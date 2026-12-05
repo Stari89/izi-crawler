@@ -23,13 +23,13 @@ The product and technology decisions are in `docs/spec.md`.
    npm install
    ```
 
-2. Create the config file:
+2. Create `.env` with freshly generated dev secrets (don't copy `.env.example` by hand):
 
    ```
-   cp .env.example .env
+   npm run dev:setup
    ```
 
-   Everything in `.env.example` is a throwaway dev value. The mobile app needs no config in development: it calls port 3000 on the PC that runs the Expo dev server. To point it at another API, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` (see `apps/mobile/.env.example`).
+   The mobile app needs no config in development: it calls port 3000 on the PC that runs the Expo dev server. To point it at another API, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` (see `apps/mobile/.env.example`).
 
 3. Start PostgreSQL and Garage in Docker, then create the database schema:
 
@@ -59,11 +59,7 @@ The product and technology decisions are in `docs/spec.md`.
 - **Expo Go or a dev client.** Expo Go only works if its SDK version matches the SDK this app uses. Check the Expo Go version in the app store against `expo` in `apps/mobile/package.json`. If they differ, you need a dev client build. That comes in a later plan.
 - **Windows firewall.** The first time the API runs, Windows Defender Firewall asks about Node. Allow it on private networks, or your phone can't reach port 3000.
 - **Stop the infrastructure:** `npm run dev:infra:down`.
-- **Reset everything** (deletes the dev database and storage):
-
-  ```
-  docker compose -f docker-compose.dev.yml down -v
-  ```
+- **Reset everything** (deletes the dev database and storage): `npm run dev:infra:reset`. To also get new secrets, run `npm run dev:setup -- --force` after it.
 
 ## Tests and lint
 
