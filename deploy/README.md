@@ -58,6 +58,11 @@ Run from a checkout of the repo; needs `jq`. A deploy:
 
 `IZI_SKIP_PULL=1` and `IZI_SKIP_HOST=1` skip the pull and the host step (rehearsals only).
 
+Caveats:
+
+- `compose.yml` and `garage.toml` are copied before the migrations run, so a changed PostgreSQL or Garage definition recreates those containers even if the migration then fails. The API container itself is untouched.
+- An `IMAGE_TAG` exported in your shell overrides `deployed.env` for `compose.sh`. Do not keep one set.
+
 ### Rolling back staging
 
 Deploy an older tag: `deploy/scripts/deploy.sh staging sha-<previous>`. The history in `www/status/staging-history.json` lists the versions that were live. Migrations are not reverted, so an old image must work with the current schema.

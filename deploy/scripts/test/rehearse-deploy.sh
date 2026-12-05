@@ -106,6 +106,15 @@ grep -qx "IMAGE_TAG=$GOOD" "$ENV_DIR/deployed.env" || fail "deployed.env changed
 [ "$json_before" = "$(rehearse_checksum "$STATUS_DIR/staging.json")" ] || fail "staging.json changed"
 [ "$hist_before" = "$(rehearse_checksum "$STATUS_DIR/staging-history.json")" ] || fail "history changed"
 
+echo "== corrupt or empty history starts over"
+for content in 'garbage{' ''; do
+  printf '%s' "$content" >"$STATUS_DIR/staging-history.json"
+  out="$("$DEPLOY" staging "$GOOD" 2>&1)" || fail "deploy with a bad history failed"
+  grep -q 'warning:.*starting a new history' <<<"$out" || fail "no warning for a bad history"
+  [ "$(jq length <"$STATUS_DIR/staging-history.json")" = 1 ] || fail "history was not restarted with 1 entry"
+done
+[ -z "$(find "$STATUS_DIR" -name '.*' -type f)" ] || fail "a temp file was left in the status directory"
+
 echo "== invalid input changes nothing"
 before="$(snapshot)"
 expect_exit 2 "injected tag" "$DEPLOY" staging 'main; rm -rf /'

@@ -74,7 +74,9 @@ fi
 }
 
 health_file="$(mktemp)"
-trap 'rm -f "$health_file"' EXIT
+tmp_files=()
+cleanup() { rm -f "$health_file" ${tmp_files[@]+"${tmp_files[@]}"}; }
+trap cleanup EXIT
 version=""
 deadline=$((SECONDS + HEALTH_TIMEOUT))
 while :; do
@@ -95,38 +97,60 @@ done
 log "healthy, version $version"
 
 # 5. Record the deploy; every file is written next to its target and moved into place.
-write_atomic() { # write_atomic <target>; content on stdin; readable by Caddy
+write_atomic() { # write_atomic <target> <content>; readable by Caddy
   local tmp
   tmp="$(mktemp "$(dirname "$1")/.tmp.XXXXXX")"
-  cat >"$tmp"
+  tmp_files+=("$tmp")
+  printf '%s
+' "$2" >"$tmp"
   chmod 644 "$tmp"
   mv -f "$tmp" "$1"
 }
 
-printf 'IMAGE_TAG=%s\n' "$tag" | write_atomic "$dir/deployed.env"
+write_atomic "$dir/deployed.env" "IMAGE_TAG=$tag"
 
 status_dir="$IZI_ROOT/www/status"
 mkdir -p "$status_dir"
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-jq -n --arg env "$env_name" --arg version "$version" --arg at "$now" \
-  '{env: $env, version: $version, deployedAt: $at}' | write_atomic "$status_dir/$env_name.json"
+status_json="$(jq -n --arg env "$env_name" --arg version "$version" --arg at "$now"   '{env: $env, version: $version, deployedAt: $at}')"
+[ -n "$status_json" ] || {
+  log "could not build the status JSON"
+  exit 1
+}
+write_atomic "$status_dir/$env_name.json" "$status_json"
 
+# A missing, empty or corrupt history starts over; it never fails the deploy or gets blanked by a jq error.
 history="$status_dir/$env_name-history.json"
 previous='[]'
-[ -f "$history" ] && previous="$(cat "$history")"
-printf '%s\n' "$previous" |
-  jq --arg version "$version" --arg at "$now" --argjson keep "$HISTORY_KEEP" \
-    '. + [{version: $version, deployedAt: $at}] | .[-$keep:]' | write_atomic "$history"
+if [ -f "$history" ]; then
+  if jq -e 'type == "array"' <"$history" >/dev/null 2>&1; then
+    previous="$(cat "$history")"
+  else
+    log "warning: $history is empty or not a JSON array; starting a new history"
+  fi
+fi
+new_history="$(printf '%s
+' "$previous" |
+  jq --arg version "$version" --arg at "$now" --argjson keep "$HISTORY_KEEP"     '. + [{version: $version, deployedAt: $at}] | .[-$keep:]')" || new_history=""
+if [ -n "$new_history" ]; then
+  write_atomic "$history" "$new_history"
+else
+  log "warning: could not update $history"
+fi
 
 # 6. Host files: static site, Caddy site file, reload.
-if [ "${IZI_SKIP_HOST:-}" != "1" ]; then
+host_step() {
   mkdir -p "$IZI_ROOT/www" "$IZI_ROOT/deploy/caddy"
-  for entry in "$DEPLOY_DIR"/www/*; do
-    case "$(basename "$entry")" in status | apk) continue ;; esac
-    cp -a "$entry" "$IZI_ROOT/www/"
-  done
+  # Contents of deploy/www, dotfiles included, never status/ or apk/.
+  find "$DEPLOY_DIR/www" -mindepth 1 -maxdepth 1 ! -name status ! -name apk     -exec cp -a {} "$IZI_ROOT/www/" \;
   cp "$DEPLOY_DIR/caddy/izi-crawler.caddy" "$IZI_ROOT/deploy/caddy/"
-  sudo /usr/local/sbin/izi-caddy-apply
+  sudo -n /usr/local/sbin/izi-caddy-apply
+}
+if [ "${IZI_SKIP_HOST:-}" != "1" ]; then
+  if ! host_step; then
+    log "deploy recorded; host step (www/Caddy) failed"
+    exit 1
+  fi
 fi
 
 log "deployed $env_name at $version"
