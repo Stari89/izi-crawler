@@ -33,9 +33,13 @@ class ProbeFail1900000000002 implements MigrationInterface {
 
 async function cleanUp(ds: DataSource) {
   await ds.query('DROP TABLE IF EXISTS t_rollback_probe');
-  const [{ exists }] = await ds.query(`SELECT to_regclass('public.migrations') IS NOT NULL AS exists`);
+  const [{ exists }] = await ds.query(
+    `SELECT to_regclass('public.migrations') IS NOT NULL AS exists`,
+  );
   if (exists) {
-    await ds.query(`DELETE FROM migrations WHERE name IN ('ProbeCreate1900000000001', 'ProbeFail1900000000002')`);
+    await ds.query(
+      `DELETE FROM migrations WHERE name IN ('ProbeCreate1900000000001', 'ProbeFail1900000000002')`,
+    );
   }
 }
 
@@ -56,11 +60,19 @@ describe('migrations', () => {
     await cleanUp(ds);
     // Start clean so the migration really has to run.
     await ds.query('DROP EXTENSION IF EXISTS postgis CASCADE');
-    await ds.query(`DELETE FROM migrations WHERE name = 'EnablePostgis1796428800000'`);
+    // The migrations table does not exist yet on a fresh test database.
+    const [{ exists }] = await ds.query(
+      `SELECT to_regclass('public.migrations') IS NOT NULL AS exists`,
+    );
+    if (exists) {
+      await ds.query(`DELETE FROM migrations WHERE name = 'EnablePostgis1796428800000'`);
+    }
     await ds.runMigrations();
     const rows = await ds.query('SELECT postgis_version() AS v');
     expect(rows).toHaveLength(1);
-    const applied = await ds.query(`SELECT 1 FROM migrations WHERE name = 'EnablePostgis1796428800000'`);
+    const applied = await ds.query(
+      `SELECT 1 FROM migrations WHERE name = 'EnablePostgis1796428800000'`,
+    );
     expect(applied).toHaveLength(1);
   });
 

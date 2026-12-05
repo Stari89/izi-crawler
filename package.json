@@ -11,7 +11,12 @@
   "scripts": {
     "lint": "eslint .",
     "format": "prettier --write .",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "dev:infra": "docker compose -f docker-compose.dev.yml up -d --wait",
+    "dev:infra:down": "docker compose -f docker-compose.dev.yml down",
+    "dev:api": "npm run start:dev -w @izi-crawler/api",
+    "dev:mobile": "npm run start -w @izi-crawler/mobile",
+    "db:migrate": "npm run migration:run -w @izi-crawler/api"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,0 +1,88 @@
+# Izi Crawler
+
+A pub crawl app. This repo is a monorepo:
+
+- `apps/api`: NestJS API (PostgreSQL + PostGIS, S3-compatible storage)
+- `apps/mobile`: Expo (React Native) app
+- `packages/shared`: TypeScript types shared by both
+- `legacy/`: the old code, kept for reference only
+
+The product and technology decisions are in `docs/spec.md`.
+
+## Prerequisites
+
+- Node 26 and npm
+- Docker Desktop (running)
+- A phone with Expo Go, on the same network as your PC
+
+## Getting started
+
+1. Install dependencies (this also builds `packages/shared`):
+
+   ```
+   npm install
+   ```
+
+2. Create the config files:
+
+   ```
+   cp .env.example .env
+   cp apps/mobile/.env.example apps/mobile/.env
+   ```
+
+   In `apps/mobile/.env`, replace `<your-PC-LAN-IP>` with your PC's LAN address, so your phone can reach the API. Everything in `.env.example` is a throwaway dev value.
+
+3. Start PostgreSQL and Garage in Docker, then create the database schema:
+
+   ```
+   npm run dev:infra
+   npm run db:migrate
+   ```
+
+4. Start the API (watch mode), in one terminal:
+
+   ```
+   npm run dev:api
+   ```
+
+   Check it at `http://localhost:3000/health`. It should report `database` and `storage` as `up`.
+
+5. Start the mobile app, in a second terminal:
+
+   ```
+   npm run dev:mobile
+   ```
+
+   Scan the QR code with Expo Go. The health screen should show `ok`.
+
+## Notes
+
+- **Expo Go or a dev client.** Expo Go only works if its SDK version matches the SDK this app uses. Check the Expo Go version in the app store against `expo` in `apps/mobile/package.json`. If they differ, you need a dev client build. That comes in a later plan.
+- **Windows firewall.** The first time the API runs, Windows Defender Firewall asks about Node. Allow it on private networks, or your phone can't reach port 3000.
+- **Stop the infrastructure:** `npm run dev:infra:down`.
+- **Reset everything** (deletes the dev database and storage):
+
+  ```
+  docker compose -f docker-compose.dev.yml down -v
+  ```
+
+## Tests and lint
+
+```
+npm test
+npm run test:e2e -w @izi-crawler/api
+npm run lint
+```
+
+The e2e tests need the dev infrastructure running (`npm run dev:infra`).
+
+## Adding a database migration
+
+1. Change the entities, then run:
+
+   ```
+   npm run migration:generate -w @izi-crawler/api --name=Xyz
+   ```
+
+2. Add the new migration class to `apps/api/src/database/migrations/index.ts`.
+3. Apply it with `npm run db:migrate`.
