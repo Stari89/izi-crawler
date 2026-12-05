@@ -3,6 +3,17 @@ import type { HealthResponse } from '@izi-crawler/shared';
 export type HealthResult =
   { kind: 'ok' | 'degraded'; body: HealthResponse } | { kind: 'unreachable'; error: string };
 
+function isHealthResponse(value: unknown): value is HealthResponse {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  if (v.status !== 'ok' && v.status !== 'degraded') return false;
+  if (typeof v.version !== 'string') return false;
+  if (typeof v.checks !== 'object' || v.checks === null) return false;
+  const checks = v.checks as Record<string, unknown>;
+  const valid = (c: unknown) => c === 'up' || c === 'down';
+  return valid(checks.database) && valid(checks.storage);
+}
+
 export async function fetchHealth(
   baseUrl: string,
   opts: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
@@ -23,8 +34,20 @@ export async function fetchHealth(
   try {
     const request = (async (): Promise<HealthResult> => {
       const response = await fetchImpl(url, { signal: controller.signal });
-      const body = (await response.json()) as HealthResponse;
-      return { kind: body.status === 'ok' ? 'ok' : 'degraded', body };
+      const unexpected: HealthResult = {
+        kind: 'unreachable',
+        error: `Unexpected response (HTTP ${response.status})`,
+      };
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        return unexpected;
+      }
+      if (!isHealthResponse(body)) return unexpected;
+      if (response.status === 200 && body.status === 'ok') return { kind: 'ok', body };
+      if (response.status === 503 && body.status === 'degraded') return { kind: 'degraded', body };
+      return unexpected;
     })();
     return await Promise.race([request, timeout]);
   } catch (error) {

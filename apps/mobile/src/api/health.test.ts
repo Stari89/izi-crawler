@@ -66,4 +66,22 @@ describe('fetchHealth', () => {
     expect(calls[0][0]).toBe('http://api/health');
     expect(calls[1][0]).toBe('http://api/health');
   });
+
+  it.each([
+    ['500 with a JSON body', 500, degradedBody],
+    ['404 with a JSON body', 404, { message: 'Not Found' }],
+    ['200 with a bad shape', 200, { status: 'ok', version: '1' }],
+    ['503 with a non-degraded body', 503, okBody],
+  ])('returns unreachable for %s', async (_name, status, body) => {
+    const result = await fetchHealth('http://api', { fetchImpl: respond(status, body) });
+    expect(result).toEqual({ kind: 'unreachable', error: `Unexpected response (HTTP ${status})` });
+  });
+
+  it('returns unreachable for a 200 with non-JSON', async () => {
+    const fetchImpl = jest.fn(
+      async () => new Response('<html>', { status: 200 }),
+    ) as unknown as typeof fetch;
+    const result = await fetchHealth('http://api', { fetchImpl });
+    expect(result).toEqual({ kind: 'unreachable', error: 'Unexpected response (HTTP 200)' });
+  });
 });
