@@ -18,7 +18,16 @@ esac
 
 dir="$(env_dir "$env_name")"
 target="$dir/.env"
-template="$SCRIPT_DIR/../env.template"
+template="${IZI_ENV_TEMPLATE:-$SCRIPT_DIR/../env.template}"
+
+command -v openssl >/dev/null 2>&1 || {
+  echo "error: openssl is required" >&2
+  exit 1
+}
+[ -f "$template" ] || {
+  echo "error: template $template not found" >&2
+  exit 1
+}
 
 if [ -e "$target" ]; then
   echo "error: $target already exists; not overwriting" >&2
@@ -36,12 +45,14 @@ value_for() {
   esac
 }
 
-umask 077
+# Create the directory with the default umask (parents of IZI_ROOT stay readable); only the file is private.
 mkdir -p "$dir"
+umask 077
 tmp="$(mktemp "$dir/.env.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 
 while IFS= read -r line || [ -n "$line" ]; do
+  line="${line%$''}"
   case "$line" in
     '#'* | '') printf '%s\n' "$line" ;;
     *=)
@@ -51,6 +62,11 @@ while IFS= read -r line || [ -n "$line" ]; do
     *) printf '%s\n' "$line" ;;
   esac
 done <"$template" >"$tmp"
+
+if grep -qE '^[A-Z_][A-Z0-9_]*=$' "$tmp"; then
+  echo "error: an empty value remained; nothing written" >&2
+  exit 1
+fi
 
 chmod 600 "$tmp"
 # ln fails if the target appeared meanwhile, unlike mv.

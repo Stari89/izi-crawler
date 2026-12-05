@@ -2,6 +2,8 @@
 # Shared helpers, meant to be sourced.
 
 IZI_ROOT="${IZI_ROOT:-/srv/izi-crawler}"
+# IZI_PROJECT_PREFIX (compose.sh, default "izi") is for rehearsals only: it keeps their Compose project
+# apart from the real izi-<env> ones. Never set it for a real environment.
 
 # env_dir <env>: directory holding one environment's compose file, .env, deployed.env and data/.
 env_dir() {

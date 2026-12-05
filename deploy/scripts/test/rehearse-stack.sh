@@ -6,7 +6,8 @@
 #   docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal \
 #     -t ghcr.io/stari89/izi-crawler-api:rehearsal .
 #
-# DO NOT RUN ON THE MINI PC: it uses the real Compose project name `izi-staging` and ends with `down -v`.
+# Uses its own Compose project (izi-rehearsal-staging) and refuses to start if a real izi-staging project
+# or host ports 3100/9100 are in use, but still: do not run it on the mini PC.
 # Uses host ports 3100 and 9100, so the dev infra (5432, 3900) can keep running.
 set -euo pipefail
 
@@ -14,16 +15,28 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 IMAGE_TAG_UNDER_TEST="${IMAGE_TAG_UNDER_TEST:-rehearsal}"
 
-IZI_ROOT="$(mktemp -d)"
-export IZI_ROOT
-ENV_DIR="$IZI_ROOT/staging"
-INIT="$DEPLOY_DIR/scripts/init-env.sh"
-COMPOSE="$DEPLOY_DIR/scripts/compose.sh"
+export IZI_PROJECT_PREFIX=izi-rehearsal
 
 fail() {
   echo "FAIL: $*" >&2
   exit 1
 }
+
+# Collision guard, before anything is created or torn down.
+if [ -n "$(docker ps -aq --filter label=com.docker.compose.project=izi-staging)" ]; then
+  fail "a Compose project izi-staging exists; refusing to run"
+fi
+for port in 3100 9100; do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    fail "port $port is already in use; refusing to run"
+  fi
+done
+
+IZI_ROOT="$(mktemp -d)"
+export IZI_ROOT
+ENV_DIR="$IZI_ROOT/staging"
+INIT="$DEPLOY_DIR/scripts/init-env.sh"
+COMPOSE="$DEPLOY_DIR/scripts/compose.sh"
 
 cleanup() {
   local code=$?
@@ -75,6 +88,15 @@ rc=0
 rc=0
 "$INIT" prod >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "init-env.sh prod exited $rc, expected 2"
+
+echo "== init-env.sh failure path"
+bad_template="$IZI_ROOT/bad.template"
+{ cat "$DEPLOY_DIR/env.template"; echo "NO_GENERATOR_KEY="; } >"$bad_template"
+rc=0
+IZI_ROOT="$IZI_ROOT/bad" IZI_ENV_TEMPLATE="$bad_template" "$INIT" beta >/dev/null 2>&1 || rc=$?
+[ "$rc" -ne 0 ] || fail "init-env.sh succeeded with a key that has no generator"
+[ ! -e "$IZI_ROOT/bad/beta/.env" ] || fail "init-env.sh published a .env on failure"
+[ -z "$(find "$IZI_ROOT/bad" -name '.env.*' 2>/dev/null)" ] || fail "init-env.sh left a temp file"
 
 echo "== compose.sh without deployed.env"
 rc=0
