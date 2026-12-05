@@ -155,7 +155,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - **Real-time:** WebSockets (a NestJS gateway with Socket.IO). Each crawl has a room, and the server filters observer events by the observer permissions.
 - **Push notifications:** Expo Push Service (FCM and APNs). SOS repeats are sent by a server-side worker. On iOS they are time-sensitive notifications; critical alerts are not in v1.
 - **Background location:** `expo-location` + `expo-task-manager`, sending updates over HTTP while the app is in the background.
-- **Photos:** S3-compatible object storage, uploaded directly from the app with presigned URLs. MinIO in development, staging and beta.
+- **Photos:** S3-compatible object storage, uploaded directly from the app with presigned URLs. Garage in development, staging and beta (MinIO's free edition was discontinued).
 - **Exposure:** subdomains of `izi-crawler.dko.si` (wildcard DNS to the mini PC's static IP, router port forwarding 80/443, Caddy on the host for TLS and reverse proxy). The detailed infrastructure design is kept locally (git-ignored, `docs/superpowers/`) and isn't in the repo.
 - **Repo layout:** a monorepo with workspaces: `apps/mobile`, `apps/api`, `packages/shared`.
 - **Auth:** email and password, Google and Apple sign-in (more providers later), JWT access and refresh tokens for accounts, and device tokens for guests.

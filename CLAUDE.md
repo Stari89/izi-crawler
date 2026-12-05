@@ -33,7 +33,7 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 2. ~~Move the legacy code to `legacy/`~~ (done on `chore/move-legacy`).
 3. ~~**Check the mini PC (read-only):** the OS, CPU and RAM, disk, whether Docker and Docker Compose are installed, which containers and ports are in use.~~ (done)
 4. **Scaffold the monorepo:** workspaces `apps/mobile` (Expo), `apps/api` (NestJS) and `packages/shared` (shared TypeScript types). Use the current stable versions, and check them at that point rather than reusing the legacy versions.
-5. **Docker Compose:** local development uses a dev compose file with only PostgreSQL+PostGIS and MinIO, while the API and worker run on the host in watch mode. Staging and beta each run as their own Compose project on the mini PC (API, worker, PostgreSQL+PostGIS, MinIO) from a deploy compose file. All configuration comes from environment variables, with a committed `.env.example`.
+5. **Docker Compose:** local development uses a dev compose file with only PostgreSQL+PostGIS and Garage, while the API and worker run on the host in watch mode. Staging and beta each run as their own Compose project on the mini PC (API, worker, PostgreSQL+PostGIS, Garage) from a deploy compose file. All configuration comes from environment variables, with a committed `.env.example`.
 6. **Staging and beta on the mini PC:** the detailed design and plans live locally in git-ignored `docs/superpowers/` on Damjan's PC. A session without them should ask him.
 7. **Then build the features** in the spec's order.
 

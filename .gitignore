@@ -2,3 +2,12 @@
 CLAUDE.local.md
 .playwright-mcp/
 docs/superpowers/
+
+# Node / build
+node_modules/
+dist/
+.env
+apps/mobile/.env
+.expo/
+coverage/
+*.tsbuildinfo
