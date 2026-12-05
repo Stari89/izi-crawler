@@ -101,8 +101,7 @@ write_atomic() { # write_atomic <target> <content>; readable by Caddy
   local tmp
   tmp="$(mktemp "$(dirname "$1")/.tmp.XXXXXX")"
   tmp_files+=("$tmp")
-  printf '%s
-' "$2" >"$tmp"
+  printf '%s\n' "$2" >"$tmp"
   chmod 644 "$tmp"
   mv -f "$tmp" "$1"
 }
@@ -112,7 +111,8 @@ write_atomic "$dir/deployed.env" "IMAGE_TAG=$tag"
 status_dir="$IZI_ROOT/www/status"
 mkdir -p "$status_dir"
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-status_json="$(jq -n --arg env "$env_name" --arg version "$version" --arg at "$now"   '{env: $env, version: $version, deployedAt: $at}')"
+status_json="$(jq -n --arg env "$env_name" --arg version "$version" --arg at "$now" \
+  '{env: $env, version: $version, deployedAt: $at}')"
 [ -n "$status_json" ] || {
   log "could not build the status JSON"
   exit 1
@@ -129,9 +129,9 @@ if [ -f "$history" ]; then
     log "warning: $history is empty or not a JSON array; starting a new history"
   fi
 fi
-new_history="$(printf '%s
-' "$previous" |
-  jq --arg version "$version" --arg at "$now" --argjson keep "$HISTORY_KEEP"     '. + [{version: $version, deployedAt: $at}] | .[-$keep:]')" || new_history=""
+new_history="$(printf '%s\n' "$previous" |
+  jq --arg version "$version" --arg at "$now" --argjson keep "$HISTORY_KEEP" \
+    '. + [{version: $version, deployedAt: $at}] | .[-$keep:]')" || new_history=""
 if [ -n "$new_history" ]; then
   write_atomic "$history" "$new_history"
 else
@@ -140,11 +140,17 @@ fi
 
 # 6. Host files: static site, Caddy site file, reload.
 host_step() {
-  mkdir -p "$IZI_ROOT/www" "$IZI_ROOT/deploy/caddy"
-  # Contents of deploy/www, dotfiles included, never status/ or apk/.
-  find "$DEPLOY_DIR/www" -mindepth 1 -maxdepth 1 ! -name status ! -name apk     -exec cp -a {} "$IZI_ROOT/www/" \;
-  cp "$DEPLOY_DIR/caddy/izi-crawler.caddy" "$IZI_ROOT/deploy/caddy/"
-  sudo -n /usr/local/sbin/izi-caddy-apply
+  mkdir -p "$IZI_ROOT/www" "$IZI_ROOT/deploy/caddy" || return 1
+  # Contents of deploy/www, dotfiles included, never status/ or apk/. No -e inside an `if`, so each
+  # command is checked explicitly.
+  local entry
+  for entry in "$DEPLOY_DIR"/www/* "$DEPLOY_DIR"/www/.[!.]*; do
+    [ -e "$entry" ] || continue
+    case "$(basename "$entry")" in status | apk) continue ;; esac
+    cp -a "$entry" "$IZI_ROOT/www/" || return 1
+  done
+  cp "$DEPLOY_DIR/caddy/izi-crawler.caddy" "$IZI_ROOT/deploy/caddy/" || return 1
+  sudo -n /usr/local/sbin/izi-caddy-apply || return 1
 }
 if [ "${IZI_SKIP_HOST:-}" != "1" ]; then
   if ! host_step; then

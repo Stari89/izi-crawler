@@ -115,6 +115,30 @@ for content in 'garbage{' ''; do
 done
 [ -z "$(find "$STATUS_DIR" -name '.*' -type f)" ] || fail "a temp file was left in the status directory"
 
+echo "== host step (sudo stubbed)"
+mkdir -p "$WORK/bin" "$STATUS_DIR/../apk"
+# printf, not echo: the recorded args start with -n.
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/sudo.log"\n' "$WORK" >"$WORK/bin/sudo"
+chmod +x "$WORK/bin/sudo"
+echo keep >"$IZI_ROOT/www/apk/marker"
+PATH="$WORK/bin:$PATH" env -u IZI_SKIP_HOST "$DEPLOY" staging "$GOOD" >/dev/null 2>&1 || fail "deploy with the host step failed"
+cmp -s "$DEPLOY_DIR/www/index.html" "$IZI_ROOT/www/index.html" || fail "www/index.html was not copied"
+cmp -s "$DEPLOY_DIR/caddy/izi-crawler.caddy" "$IZI_ROOT/deploy/caddy/izi-crawler.caddy" || fail "the Caddy file was not copied"
+[ "$(cat "$IZI_ROOT/www/apk/marker")" = keep ] || fail "www/apk was touched"
+[ -f "$STATUS_DIR/staging.json" ] || fail "www/status was touched"
+grep -qx -- '-n /usr/local/sbin/izi-caddy-apply' "$WORK/sudo.log" || fail "sudo -n izi-caddy-apply was not called"
+
+echo "== host step failure"
+rm -f "$WORK/sudo.log"
+rm -rf "${IZI_ROOT:?}/deploy"
+: >"$IZI_ROOT/deploy" # mkdir -p of deploy/caddy now fails
+rc=0
+out="$(PATH="$WORK/bin:$PATH" env -u IZI_SKIP_HOST "$DEPLOY" staging "$GOOD" 2>&1)" || rc=$?
+rm -f "$IZI_ROOT/deploy"
+[ "$rc" -eq 1 ] || fail "deploy with a failing host step exited $rc, expected 1"
+grep -q 'host step (www/Caddy) failed' <<<"$out" || fail "no host step failure message"
+[ ! -e "$WORK/sudo.log" ] || fail "sudo was called although the copy failed"
+
 echo "== invalid input changes nothing"
 before="$(snapshot)"
 expect_exit 2 "injected tag" "$DEPLOY" staging 'main; rm -rf /'
