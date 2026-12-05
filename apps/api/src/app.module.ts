@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { validateEnv, type Env } from './config/env.schema.js';
 import { buildDataSourceOptions } from './database/data-source.options.js';
+import { HealthModule } from './health/health.module.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { buildDataSourceOptions } from './database/data-source.options.js';
         autoLoadEntities: true,
       }),
     }),
+    HealthModule,
   ],
 })
 export class AppModule {}
