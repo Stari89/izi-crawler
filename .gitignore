@@ -7,7 +7,9 @@ docs/superpowers/
 node_modules/
 dist/
 .env
-apps/mobile/.env
+.env.*
+!.env.example
+credentials.json
 .expo/
 coverage/
 *.tsbuildinfo

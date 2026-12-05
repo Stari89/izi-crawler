@@ -1,5 +1,6 @@
 import type { DataSourceOptions } from 'typeorm';
 import type { Env } from '../config/env.schema.js';
+import { entities } from './entities.js';
 import { migrations } from './migrations/index.js';
 
 export function buildDataSourceOptions(
@@ -16,7 +17,6 @@ export function buildDataSourceOptions(
     // All pending migrations run in one transaction: all or nothing.
     migrationsTransactionMode: 'all',
     migrations,
-    // Entities are registered through the Nest module (autoLoadEntities).
-    entities: [],
+    entities,
   };
 }

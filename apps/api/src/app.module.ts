@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -9,7 +10,8 @@ import { HealthModule } from './health/health.module.js';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['../../.env'],
+      // src/ and dist/ are the same depth: three levels up from this file is the repo root.
+      envFilePath: [resolve(import.meta.dirname, '../../../.env')],
       validate: validateEnv,
     }),
     TypeOrmModule.forRootAsync({
@@ -22,7 +24,6 @@ import { HealthModule } from './health/health.module.js';
           DB_PASSWORD: config.get('DB_PASSWORD', { infer: true }),
           DB_NAME: config.get('DB_NAME', { infer: true }),
         }),
-        autoLoadEntities: true,
       }),
     }),
     HealthModule,

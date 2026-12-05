@@ -10,6 +10,8 @@ services:
       POSTGRES_DB: ${DB_NAME}
     volumes:
       - pgdata:/var/lib/postgresql
+      # Intentionally replaces the image's own init dir (hides its PostGIS init script): PostGIS comes from
+      # the migration, as in production; the test DB comes from 01-test-db.sql.
       - ./dev/postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
       - '127.0.0.1:5432:5432'

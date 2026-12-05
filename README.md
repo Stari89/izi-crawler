@@ -78,7 +78,7 @@ The e2e tests need the dev infrastructure running (`npm run dev:infra`).
 
 ## Adding a database migration
 
-1. Change the entities, then run:
+1. Add new entity classes to `apps/api/src/database/entities.ts` (the CLI only sees entities listed there), then run:
 
    ```
    npm run migration:generate -w @izi-crawler/api --name=Xyz
