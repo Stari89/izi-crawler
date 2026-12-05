@@ -1,3 +1,4 @@
 # Private host details, never commit
 CLAUDE.local.md
 .playwright-mcp/
+docs/superpowers/

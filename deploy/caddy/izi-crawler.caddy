@@ -1,0 +1,5 @@
+izi-crawler.dko.si {
+	root * /srv/izi-crawler/www
+	file_server
+	encode gzip
+}

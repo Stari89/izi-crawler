@@ -13,7 +13,7 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 
 ## Current state (handoff from planning, 5 Dec 2026)
 
-- The spec is done (`docs/spec.md`). No new code exists yet.
+- The spec is done (`docs/spec.md`). The mini PC host foundation (Docker, NAS backup mount, Caddy serving izi-crawler.dko.si) is in place, and `deploy/` holds the Caddy site and placeholder page. No app code yet.
 - The legacy code is under `legacy/` (moved with `git mv` on branch `chore/move-legacy`), last changed May 2025. `legacy/CLAUDE.md` describes it.
   - `legacy/src/client-mobile-v1`: Expo 53 / React Native 0.79, expo-router, react-native-paper, react-native-maps.
   - `legacy/src/server-api-v1`: NestJS 10, TypeORM, MySQL, JWT, Swagger, nodemailer.
@@ -24,21 +24,21 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 ## Environments
 
 - **Development PC:** Damjan's Windows PC, where this folder is.
-- **Mini PC:** Ubuntu Server off-site (host details in the git-ignored `CLAUDE.local.md`), reached from the development PC over VPN and SSH. Used for **development and staging only**. Production hosting gets chosen later, so nothing may depend on the mini PC.
+- **Mini PC:** Ubuntu Server off-site (host details in the git-ignored `CLAUDE.local.md`), reached from the development PC over VPN and SSH. Runs staging and beta (see the infrastructure design). Production hosting gets chosen later, so nothing may depend on the mini PC.
 - **Shared hosting at hitrost.net (dko.si):** not used for this project. It can't run Docker or PostgreSQL.
 
 ## Next steps, in order
 
 1. ~~Bring the repo into this folder~~ (done: this folder is the repo clone).
 2. ~~Move the legacy code to `legacy/`~~ (done on `chore/move-legacy`).
-3. **Check the mini PC (read-only):** the OS, CPU and RAM, disk, whether Docker and Docker Compose are installed, which containers and ports are in use, and whether `cloudflared` is installed. Report back to Damjan before installing anything.
+3. ~~**Check the mini PC (read-only):** the OS, CPU and RAM, disk, whether Docker and Docker Compose are installed, which containers and ports are in use.~~ (done)
 4. **Scaffold the monorepo:** workspaces `apps/mobile` (Expo), `apps/api` (NestJS) and `packages/shared` (shared TypeScript types). Use the current stable versions, and check them at that point rather than reusing the legacy versions.
-5. **Docker Compose for development and staging:** the API, PostgreSQL with PostGIS, MinIO, and a worker for SOS repeats and montage jobs. All configuration comes from environment variables, with a committed `.env.example`.
-6. **Staging on the mini PC:** deploy with Compose and expose it through Cloudflare Tunnel.
+5. **Docker Compose:** local development uses a dev compose file with only PostgreSQL+PostGIS and MinIO, while the API and worker run on the host in watch mode. Staging and beta each run as their own Compose project on the mini PC (API, worker, PostgreSQL+PostGIS, MinIO) from a deploy compose file. All configuration comes from environment variables, with a committed `.env.example`.
+6. **Staging and beta on the mini PC:** the detailed design and plans live locally in git-ignored `docs/superpowers/` on Damjan's PC. A session without them should ask him.
 7. **Then build the features** in the spec's order.
 
 ## Conventions
 
-- Every backend service runs in Docker. The same images serve development, staging and production.
+- Every backend service runs in Docker. The same images run in staging, beta and production (local development runs the API from source).
 - Keep the design provider-agnostic where the spec says so: venue data, sign-in providers and object storage.
 - Observer permissions are a list of data kinds, filtered on the server. A hidden kind must never reach an observer's client.

@@ -86,8 +86,9 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - **Transparency for members:** members can always see what observers can currently see. The live location sharing toggle states clearly whether observers will see the member's location too.
 
 ### Hosting and deployment
-- **Docker everywhere:** every backend service runs in a container, defined in Docker Compose. The same images run in development, staging and production.
-- **Development and staging:** Damjan's mini PC (Ubuntu Server), reached over VPN and SSH.
+- **Docker everywhere:** every backend service runs in a container, defined in Docker Compose. The same images run in staging, beta and production (local development runs the API from source).
+- **Environments:** local development (Docker Desktop on each developer's PC), staging and beta. Staging and beta both run on Damjan's mini PC (Ubuntu Server), reached over VPN and SSH.
+- **Beta:** production-grade data integrity: tested migrations and nightly backups to the NAS. Downtime is acceptable.
 - **Production:** not decided. When the project goes to production, it moves to proper hosting. Because everything is in containers, moving means redeploying the same images there.
 - **Portable by design:** all configuration comes from environment variables. Nothing is tied to the mini PC, so production can use managed services (database, object storage) instead of self-hosted containers without changing code.
 - **Not used:** the shared hosting at hitrost.net (dko.si). It has no Docker support and no PostgreSQL.
@@ -154,8 +155,8 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - **Real-time:** WebSockets (a NestJS gateway with Socket.IO). Each crawl has a room, and the server filters observer events by the observer permissions.
 - **Push notifications:** Expo Push Service (FCM and APNs). SOS repeats are sent by a server-side worker. On iOS they are time-sensitive notifications; critical alerts are not in v1.
 - **Background location:** `expo-location` + `expo-task-manager`, sending updates over HTTP while the app is in the background.
-- **Photos:** S3-compatible object storage, uploaded directly from the app with presigned URLs. MinIO in development and staging.
-- **Exposure in staging:** Cloudflare Tunnel, which needs no open ports and provides TLS and WebSocket support.
+- **Photos:** S3-compatible object storage, uploaded directly from the app with presigned URLs. MinIO in development, staging and beta.
+- **Exposure:** subdomains of `izi-crawler.dko.si` (wildcard DNS to the mini PC's static IP, router port forwarding 80/443, Caddy on the host for TLS and reverse proxy). The detailed infrastructure design is kept locally (git-ignored, `docs/superpowers/`) and isn't in the repo.
 - **Repo layout:** a monorepo with workspaces: `apps/mobile`, `apps/api`, `packages/shared`.
 - **Auth:** email and password, Google and Apple sign-in (more providers later), JWT access and refresh tokens for accounts, and device tokens for guests.
 
