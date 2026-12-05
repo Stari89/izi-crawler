@@ -46,7 +46,6 @@
 - [ ] **Step 2: Edit `CLAUDE.md`**
   - "Environments" → Mini PC: "Runs staging and beta (see the infrastructure design). Production hosting gets chosen later, so nothing may depend on the mini PC."
   - Next steps: mark step 3 (check the mini PC) as done. Change step 6 to "Staging and beta on the mini PC: follow `docs/superpowers/specs/2026-12-05-infrastructure-design.md` and the plans in `docs/superpowers/plans/`." Remove Cloudflare Tunnel.
-  - Keep the uncommitted shared-tmux bullet already in the file.
 - [ ] **Step 3: Verify**
   Run: `grep -niE "cloudflare" docs/spec.md CLAUDE.md`
   Expected: no output, except a mention of the optional `cloudflared` quick tunnel for local dev if you added one.
