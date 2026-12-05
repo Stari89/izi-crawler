@@ -11,9 +11,10 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 - **Mini PC commands always go through the shared tmux session**, so Damjan sees them live in PuTTY: `ssh <MINI_PC> 'tmux send-keys -t shared "<cmd>" Enter'`, then read the output with `tmux capture-pane -p -t shared`. Never run commands over a separate SSH session, not even read-only ones. If the `shared` session doesn't exist, ask him to start it (`tmux new -s shared`). He types sudo passwords in PuTTY.
 - Get his OK before anything on the mini PC that is hard to undo: installing system packages, changing firewall or network settings, deleting data, or touching services that already run there.
 
-## Current state (handoff from planning, 5 Dec 2026)
+## Current state (5 Dec 2026)
 
-- The spec is done (`docs/spec.md`). The mini PC host foundation (Docker, NAS backup mount, Caddy serving izi-crawler.dko.si) is in place, and `deploy/` holds the Caddy site and placeholder page. No app code yet.
+- The spec is done (`docs/spec.md`). The mini PC host foundation (Docker, NAS backup mount, Caddy serving izi-crawler.dko.si) is in place, and `deploy/` holds the Caddy site and placeholder page.
+- The monorepo scaffold is done: `apps/api` (NestJS 12, TypeORM, `/health`), `apps/mobile` (Expo, health screen, variants) and `packages/shared`, with local Postgres+PostGIS and Garage in `docker-compose.dev.yml`. `README.md` has the setup steps.
 - The legacy code is under `legacy/` (moved with `git mv` on branch `chore/move-legacy`), last changed May 2025. `legacy/CLAUDE.md` describes it.
   - `legacy/src/client-mobile-v1`: Expo 53 / React Native 0.79, expo-router, react-native-paper, react-native-maps.
   - `legacy/src/server-api-v1`: NestJS 10, TypeORM, MySQL, JWT, Swagger, nodemailer.
@@ -32,8 +33,8 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 1. ~~Bring the repo into this folder~~ (done: this folder is the repo clone).
 2. ~~Move the legacy code to `legacy/`~~ (done on `chore/move-legacy`).
 3. ~~**Check the mini PC (read-only):** the OS, CPU and RAM, disk, whether Docker and Docker Compose are installed, which containers and ports are in use.~~ (done)
-4. **Scaffold the monorepo:** workspaces `apps/mobile` (Expo), `apps/api` (NestJS) and `packages/shared` (shared TypeScript types). Use the current stable versions, and check them at that point rather than reusing the legacy versions.
-5. **Docker Compose:** local development uses a dev compose file with only PostgreSQL+PostGIS and Garage, while the API and worker run on the host in watch mode. Staging and beta each run as their own Compose project on the mini PC (API, worker, PostgreSQL+PostGIS, Garage) from a deploy compose file. All configuration comes from environment variables, with a committed `.env.example`.
+4. ~~**Scaffold the monorepo:** workspaces `apps/mobile` (Expo), `apps/api` (NestJS) and `packages/shared` (shared TypeScript types). Use the current stable versions, and check them at that point rather than reusing the legacy versions.~~ (done)
+5. **Docker Compose:** ~~local development uses a dev compose file with only PostgreSQL+PostGIS and Garage, while the API and worker run on the host in watch mode~~ (done). Staging and beta each run as their own Compose project on the mini PC (API, worker, PostgreSQL+PostGIS, Garage) from a deploy compose file. All configuration comes from environment variables, with a committed `.env.example`.
 6. **Staging and beta on the mini PC:** the detailed design and plans live locally in git-ignored `docs/superpowers/` on Damjan's PC. A session without them should ask him.
 7. **Then build the features** in the spec's order.
 
