@@ -60,7 +60,7 @@ fi
 
 touched=1
 install -m 644 "$tmp" "$DEST"
-caddy validate --config "$MAIN" --adapter caddyfile >/dev/null 2>&1
+caddy validate --config "$MAIN" --adapter caddyfile >&2
 systemctl reload caddy
 ok=1
 echo "izi-caddy-apply: applied"

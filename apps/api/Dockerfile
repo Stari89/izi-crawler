@@ -18,6 +18,7 @@ COPY apps/api apps/api
 RUN npm run build -w @izi-crawler/api
 
 FROM ${NODE_IMAGE} AS runtime
+LABEL org.opencontainers.image.source="https://github.com/Stari89/izi-crawler"
 ARG APP_VERSION=dev
 ENV NODE_ENV=production \
     APP_VERSION=${APP_VERSION}

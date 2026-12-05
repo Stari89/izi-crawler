@@ -45,7 +45,7 @@ Host ports are bound to 127.0.0.1: staging API 3100 and Garage S3 9100, beta 320
 ## Deploying (`scripts/deploy.sh`)
 
 ```sh
-deploy/scripts/deploy.sh staging sha-1a2b3c4   # tag: main, sha-<7-40 hex> or vX.Y.Z
+deploy/scripts/deploy.sh staging sha-1a2b3c4   # tag: main, sha-<7 hex> or vX.Y.Z
 ```
 
 Run from a checkout of the repo; needs `jq`. A deploy:
@@ -62,6 +62,7 @@ Run from a checkout of the repo; needs `jq`. A deploy:
 Caveats:
 
 - `compose.yml` and `garage.toml` are copied before the migrations run, so a changed PostgreSQL or Garage definition recreates those containers even if the migration then fails. The API container itself is untouched.
+- After a failed `main` deploy the host's local `:main` tag points at the image that failed, so `compose.sh staging up -d` would start it. Redeploy a known-good `sha-` tag to recover.
 - An `IMAGE_TAG` exported in your shell overrides `deployed.env` for `compose.sh`. Do not keep one set.
 
 ### Rolling back staging
@@ -98,6 +99,6 @@ sudo install -o root -g root -m 440 deploy/host/sudoers-izi-crawler /etc/sudoers
 sudo visudo -cf /etc/sudoers.d/izi-crawler
 ```
 
-- `izi-caddy-apply` (no arguments, root only, must be started through sudo by an unprivileged user): reads `/srv/izi-crawler/deploy/caddy/izi-crawler.caddy` with the caller's privileges (`setpriv`, so a symlink to a root-only file fails) into a root-owned temp file, backs up `/etc/caddy/izi-crawler.caddy` to `.bak`, installs the temp file (mode 644), validates `/etc/caddy/Caddyfile` and reloads Caddy. If the install, validation or reload fails it restores the old file (or removes the new one on a first run) and exits 1. It installs whatever Caddy config the runner user provides: that is trusted config, not a sandbox. It has no test hooks; the tests run a `sed`-substituted copy with test doubles. It uses `PATH=/usr/sbin:/usr/bin:/sbin:/bin`; check that `command -v caddy` resolves there on the host.
+- `izi-caddy-apply` (no arguments, root only, must be started through sudo by an unprivileged user): reads `/srv/izi-crawler/deploy/caddy/izi-crawler.caddy` with the caller's privileges (`setpriv`, so a symlink to a root-only file fails) into a root-owned temp file, backs up `/etc/caddy/izi-crawler.caddy` to `.bak`, installs the temp file (mode 644), validates `/etc/caddy/Caddyfile` and reloads Caddy. If the install, validation or reload fails it restores the old file (or removes the new one on a first run) and exits 1. It installs whatever Caddy config the runner user provides: that is trusted config, not a sandbox. It has no test hooks; `host/test/test-izi-caddy-apply.sh` runs a `sed`-substituted copy in an `ubuntu:24.04` container with a stub `systemctl` and the real `caddy` binary (CI runs it in the `deploy-scripts` job). It uses `PATH=/usr/sbin:/usr/bin:/sbin:/bin`; check that `command -v caddy` resolves there on the host.
 - `sudoers-izi-crawler`: lets the runner user run that one script as root, nothing else (mode 0440, do not extend).
 - The host's main Caddyfile must contain `import /etc/caddy/izi-crawler.caddy`.

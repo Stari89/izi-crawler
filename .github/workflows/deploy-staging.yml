@@ -4,13 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Image tag to deploy: main, sha-<7-40 hex> or vX.Y.Z'
+        description: 'Image tag to deploy: main, sha-<7 hex> or vX.Y.Z'
         type: string
         default: main
-
-concurrency:
-  group: deploy-staging
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -20,6 +16,10 @@ jobs:
   deploy:
     # The workflow file comes from the ref picked in the dispatch UI; only main may deploy.
     if: github.ref == 'refs/heads/main'
+    # In the job, so a dispatch from another branch (skipped by the if) cannot take the pending slot.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
     runs-on: [self-hosted, mini-pc]
     timeout-minutes: 20
     env:
@@ -30,6 +30,13 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+
+      - name: Validate the tag
+        run: |
+          if ! [[ "$TAG" =~ ^(main|sha-[0-9a-f]{7}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "error: image tag must be main, sha-<7 hex> or vX.Y.Z, got '$TAG'" >&2
+            exit 1
+          fi
 
       - name: Create the staging .env (first deploy only)
         run: |

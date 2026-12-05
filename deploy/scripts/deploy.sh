@@ -20,8 +20,8 @@ tag="${2:-}"
 
 # 1. Validate everything before changing anything.
 require_env_name "$env_name"
-if ! [[ "$tag" =~ ^(main|sha-[0-9a-f]{7,40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-  echo "error: image tag must be main, sha-<7-40 hex> or vX.Y.Z, got '$tag'" >&2
+if ! [[ "$tag" =~ ^(main|sha-[0-9a-f]{7}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+  echo "error: image tag must be main, sha-<7 hex> or vX.Y.Z, got '$tag'" >&2
   exit 2
 fi
 dir="$(env_dir "$env_name")"

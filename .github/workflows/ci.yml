@@ -59,22 +59,26 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           short="sha-${SHA::7}"
-          tags="$IMAGE:$short"
+          # A tag push publishes only vX.Y.Z: its build has a different APP_VERSION, so it must
+          # not overwrite the sha tag of the main build of the same commit.
           case "$REF" in
             refs/tags/*)
               version="$REF_NAME"
-              tags="$tags"$'\n'"$IMAGE:$REF_NAME"
+              tags="$IMAGE:$REF_NAME"
               ;;
             refs/heads/main)
               version="$short"
-              tags="$tags"$'\n'"$IMAGE:main"
+              tags="$IMAGE:$short"$'\n'"$IMAGE:main"
               ;;
             *)
               version="pr-$PR_NUMBER"
+              tags="$IMAGE:$short"
               ;;
           esac
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          smoke_tag="${tags%%$'\n'*}"
           {
+            echo "version=$version"
+            echo "smoke_tag=$smoke_tag"
             echo 'tags<<EOF'
             echo "$tags"
             echo 'EOF'
@@ -99,9 +103,9 @@ jobs:
 
       - run: npm run dev:setup
       - name: Smoke test
-        run: scripts/image-smoke.sh "$IMAGE:sha-${SHA::7}" "$EXPECTED_VERSION"
+        run: scripts/image-smoke.sh "$SMOKE_TAG" "$EXPECTED_VERSION"
         env:
-          SHA: ${{ github.sha }}
+          SMOKE_TAG: ${{ steps.meta.outputs.smoke_tag }}
           EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
 
       - name: Log in to GHCR
@@ -121,7 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Shellcheck
-        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-caddy-apply scripts/*.sh
+        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-caddy-apply deploy/host/test/*.sh scripts/*.sh
       # The rehearsals run the real Compose stack on the runner (ports 3100 and 9100).
       - name: Build the image the stack rehearsal needs
         run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-api:rehearsal .
@@ -129,3 +133,5 @@ jobs:
         run: deploy/scripts/test/rehearse-stack.sh
       - name: Rehearse the deploy script
         run: deploy/scripts/test/rehearse-deploy.sh
+      - name: Test the Caddy apply wrapper
+        run: deploy/host/test/test-izi-caddy-apply.sh

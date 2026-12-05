@@ -24,7 +24,7 @@ fi
 
 body="$(mktemp)"
 trap 'rm -f "$body"' EXIT
-jq -n --arg content "$message" '{content: $content}' >"$body"
+jq -n --arg content "$message" '{content: $content, allowed_mentions: {parse: []}}' >"$body"
 
 code="$(
   printf 'url = "%s"\n' "$DISCORD_WEBHOOK_URL" |
