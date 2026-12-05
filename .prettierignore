@@ -1,0 +1,11 @@
+node_modules
+dist
+.expo
+coverage
+legacy
+package-lock.json
+docs
+deploy
+.superpowers
+CLAUDE.md
+CLAUDE.local.md

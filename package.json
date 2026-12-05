@@ -1,0 +1,32 @@
+{
+  "name": "izi-crawler",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "npm run test --workspaces --if-present",
+    "dev:setup": "node scripts/dev-setup.mjs",
+    "dev:infra": "docker compose -f docker-compose.dev.yml up -d --wait",
+    "dev:infra:down": "docker compose -f docker-compose.dev.yml down",
+    "dev:infra:reset": "docker compose -f docker-compose.dev.yml down -v",
+    "dev:api": "npm run start:dev -w @izi-crawler/api",
+    "dev:mobile": "npm run start -w @izi-crawler/mobile",
+    "db:migrate": "npm run migration:run -w @izi-crawler/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.74.0"
+  }
+}

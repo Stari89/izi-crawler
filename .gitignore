@@ -2,3 +2,14 @@
 CLAUDE.local.md
 .playwright-mcp/
 docs/superpowers/
+
+# Node / build
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+credentials.json
+.expo/
+coverage/
+*.tsbuildinfo
