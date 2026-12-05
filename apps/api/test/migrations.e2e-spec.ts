@@ -54,9 +54,14 @@ describe('migrations', () => {
     ds = new DataSource(baseOptions);
     await ds.initialize();
     await cleanUp(ds);
+    // Start clean so the migration really has to run.
+    await ds.query('DROP EXTENSION IF EXISTS postgis CASCADE');
+    await ds.query(`DELETE FROM migrations WHERE name = 'EnablePostgis1796428800000'`);
     await ds.runMigrations();
     const rows = await ds.query('SELECT postgis_version() AS v');
     expect(rows).toHaveLength(1);
+    const applied = await ds.query(`SELECT 1 FROM migrations WHERE name = 'EnablePostgis1796428800000'`);
+    expect(applied).toHaveLength(1);
   });
 
   it('rolls back a failing batch completely', async () => {
