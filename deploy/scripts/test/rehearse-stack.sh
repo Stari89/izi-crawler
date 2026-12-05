@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Rehearses the staging Compose project in a temp IZI_ROOT, with a locally built image.
+# Needs: docker, curl, openssl. Run from anywhere (Linux CI, dev PC with Git Bash).
+#
+# Prerequisite: build the image first:
+#   docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal \
+#     -t ghcr.io/stari89/izi-crawler-api:rehearsal .
+#
+# DO NOT RUN ON THE MINI PC: it uses the real Compose project name `izi-staging` and ends with `down -v`.
+# Uses host ports 3100 and 9100, so the dev infra (5432, 3900) can keep running.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOY_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+IMAGE_TAG_UNDER_TEST="${IMAGE_TAG_UNDER_TEST:-rehearsal}"
+
+IZI_ROOT="$(mktemp -d)"
+export IZI_ROOT
+ENV_DIR="$IZI_ROOT/staging"
+INIT="$DEPLOY_DIR/scripts/init-env.sh"
+COMPOSE="$DEPLOY_DIR/scripts/compose.sh"
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+cleanup() {
+  local code=$?
+  set +e
+  if [ -f "$ENV_DIR/compose.yml" ] && [ -f "$ENV_DIR/.env" ] && [ -f "$ENV_DIR/deployed.env" ]; then
+    "$COMPOSE" staging down -v --remove-orphans >/dev/null 2>&1
+  fi
+  # Containers write files owned by other users into data/; let a container remove them.
+  if [ -d "$ENV_DIR/data" ]; then
+    MSYS_NO_PATHCONV=1 docker run --rm -v "$ENV_DIR/data:/data" --entrypoint sh \
+      postgis/postgis:18-3.7 -c 'rm -rf /data/postgres /data/garage' >/dev/null 2>&1
+  fi
+  rm -rf "$IZI_ROOT" 2>/dev/null
+  if [ "$code" -eq 0 ]; then echo "PASS"; else echo "rehearsal failed (exit $code)" >&2; fi
+  exit "$code"
+}
+trap cleanup EXIT
+
+checksum() { sha256sum "$1" | cut -d' ' -f1; }
+
+mkdir -p "$ENV_DIR/data/postgres" "$ENV_DIR/data/garage"
+cp "$DEPLOY_DIR/compose.yml" "$ENV_DIR/compose.yml" || fail "deploy/compose.yml is missing"
+cp "$DEPLOY_DIR/garage/garage.toml" "$ENV_DIR/garage.toml" || fail "deploy/garage/garage.toml is missing"
+
+echo "== init-env.sh"
+"$INIT" staging >/dev/null || fail "init-env.sh staging failed"
+[ -f "$ENV_DIR/.env" ] || fail ".env was not created"
+
+case "$(uname -s)" in
+  MINGW* | MSYS*) echo "skip: .env mode check (NTFS cannot hold mode 600)" ;;
+  *)
+    mode="$(stat -c %a "$ENV_DIR/.env")"
+    [ "$mode" = "600" ] || fail ".env mode is $mode, expected 600"
+    ;;
+esac
+
+for key in DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN; do
+  grep -qE "^${key}=.+" "$ENV_DIR/.env" || fail "$key is empty in .env"
+done
+grep -qx 'API_HOST_PORT=3100' "$ENV_DIR/.env" || fail "API_HOST_PORT is not 3100"
+grep -qx 'GARAGE_HOST_PORT=9100' "$ENV_DIR/.env" || fail "GARAGE_HOST_PORT is not 9100"
+
+before="$(checksum "$ENV_DIR/.env")"
+rc=0
+"$INIT" staging >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || fail "second init-env.sh exited $rc, expected 1"
+[ "$before" = "$(checksum "$ENV_DIR/.env")" ] || fail "second init-env.sh changed .env"
+
+rc=0
+"$INIT" prod >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail "init-env.sh prod exited $rc, expected 2"
+
+echo "== compose.sh without deployed.env"
+rc=0
+"$COMPOSE" staging config >/dev/null 2>&1 || rc=$?
+[ "$rc" -ne 0 ] || fail "compose.sh config succeeded without deployed.env"
+
+echo "IMAGE_TAG=$IMAGE_TAG_UNDER_TEST" >"$ENV_DIR/deployed.env"
+
+echo "== up"
+"$COMPOSE" staging up -d --wait --wait-timeout 180 || {
+  "$COMPOSE" staging ps -a >&2 || true
+  "$COMPOSE" staging logs --tail 40 >&2 || true
+  fail "stack did not become healthy"
+}
+
+echo "== migrate"
+"$COMPOSE" staging run --rm migrate || fail "migrate failed"
+
+echo "== /health"
+body="$(curl -sS --max-time 10 -w '\n%{http_code}' http://127.0.0.1:3100/health)" || fail "curl /health failed"
+code="${body##*$'\n'}"
+json="${body%$'\n'*}"
+[ "$code" = "200" ] || fail "/health returned $code: $json"
+grep -q '"database":"up"' <<<"$json" || fail "database check is not up: $json"
+grep -q '"storage":"up"' <<<"$json" || fail "storage check is not up: $json"
+grep -q '"version":"rehearsal"' <<<"$json" || fail "unexpected version: $json"

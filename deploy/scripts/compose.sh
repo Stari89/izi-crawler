@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Usage: compose.sh <staging|beta> <docker compose args...>
+# Runs Compose for one environment with its .env and deployed.env.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$SCRIPT_DIR/lib.sh"
+
+env_name="${1:-}"
+require_env_name "$env_name"
+shift
+
+dir="$(env_dir "$env_name")"
+exec docker compose -p "izi-$env_name" \
+  -f "$dir/compose.yml" \
+  --env-file "$dir/.env" \
+  --env-file "$dir/deployed.env" \
+  "$@"
