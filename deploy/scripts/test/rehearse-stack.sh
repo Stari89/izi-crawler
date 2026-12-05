@@ -15,22 +15,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 IMAGE_TAG_UNDER_TEST="${IMAGE_TAG_UNDER_TEST:-rehearsal}"
 
-export IZI_PROJECT_PREFIX=izi-rehearsal
-
-fail() {
-  echo "FAIL: $*" >&2
-  exit 1
-}
+# shellcheck source-path=SCRIPTDIR source=rehearse-lib.sh
+. "$SCRIPT_DIR/rehearse-lib.sh"
+export IZI_PROJECT_PREFIX="$REHEARSAL_PREFIX"
+fail() { rehearse_fail "$@"; }
 
 # Collision guard, before anything is created or torn down.
-if [ -n "$(docker ps -aq --filter label=com.docker.compose.project=izi-staging)" ]; then
-  fail "a Compose project izi-staging exists; refusing to run"
-fi
-for port in 3100 9100; do
-  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    fail "port $port is already in use; refusing to run"
-  fi
-done
+rehearse_guard
 
 IZI_ROOT="$(mktemp -d)"
 export IZI_ROOT
@@ -41,21 +32,18 @@ COMPOSE="$DEPLOY_DIR/scripts/compose.sh"
 cleanup() {
   local code=$?
   set +e
-  if [ -f "$ENV_DIR/compose.yml" ] && [ -f "$ENV_DIR/.env" ] && [ -f "$ENV_DIR/deployed.env" ]; then
-    "$COMPOSE" staging down -v --remove-orphans >/dev/null 2>&1
+  if [ -f "$ENV_DIR/compose.yml" ] && [ -f "$ENV_DIR/.env" ]; then
+    # down interpolates the whole file, so IMAGE_TAG needs some value; it does not pull anything.
+    IMAGE_TAG=cleanup "$COMPOSE" staging down -v --remove-orphans >/dev/null 2>&1
   fi
-  # Containers write files owned by other users into data/; let a container remove them.
-  if [ -d "$ENV_DIR/data" ]; then
-    MSYS_NO_PATHCONV=1 docker run --rm -v "$ENV_DIR/data:/data" --entrypoint sh \
-      postgis/postgis:18-3.7 -c 'rm -rf /data/postgres /data/garage' >/dev/null 2>&1
-  fi
+  rehearse_purge "$ENV_DIR"
   rm -rf "$IZI_ROOT" 2>/dev/null
   if [ "$code" -eq 0 ]; then echo "PASS"; else echo "rehearsal failed (exit $code)" >&2; fi
   exit "$code"
 }
 trap cleanup EXIT
 
-checksum() { sha256sum "$1" | cut -d' ' -f1; }
+checksum() { rehearse_checksum "$1"; }
 
 mkdir -p "$ENV_DIR/data/postgres" "$ENV_DIR/data/garage"
 cp "$DEPLOY_DIR/compose.yml" "$ENV_DIR/compose.yml" || fail "deploy/compose.yml is missing"

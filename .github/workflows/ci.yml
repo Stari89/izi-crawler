@@ -114,3 +114,17 @@ jobs:
       - name: Push image
         if: env.PUSH == 'true'
         run: docker push --all-tags "$IMAGE"
+
+  deploy-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Shellcheck
+        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh scripts/*.sh
+      # The rehearsals run the real Compose stack on the runner (ports 3100 and 9100).
+      - name: Build the image the stack rehearsal needs
+        run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-api:rehearsal .
+      - name: Rehearse the staging stack
+        run: deploy/scripts/test/rehearse-stack.sh
+      - name: Rehearse the deploy script
+        run: deploy/scripts/test/rehearse-deploy.sh

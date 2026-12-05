@@ -19,8 +19,10 @@ case "$prefix" in
     exit 2
     ;;
 esac
-exec docker compose -p "$prefix-$env_name" \
-  -f "$dir/compose.yml" \
-  --env-file "$dir/.env" \
-  --env-file "$dir/deployed.env" \
-  "$@"
+# deployed.env is written by the first successful deploy; until then IMAGE_TAG comes from the caller's
+# environment (deploy.sh exports it) or Compose fails on the missing ${IMAGE_TAG:?}.
+env_files=(--env-file "$dir/.env")
+if [ -f "$dir/deployed.env" ]; then
+  env_files+=(--env-file "$dir/deployed.env")
+fi
+exec docker compose -p "$prefix-$env_name" -f "$dir/compose.yml" "${env_files[@]}" "$@"

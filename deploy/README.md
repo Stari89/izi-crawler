@@ -12,7 +12,7 @@ Until the self-hosted runner exists, the host copies are installed by hand. They
 - `compose.yml`: the Compose project for one environment (PostgreSQL+PostGIS, Garage, API, and a one-off `migrate` service).
 - `garage/garage.toml`: Garage config shared by staging and beta.
 - `env.template`: the `.env` template; secrets are empty and filled by `init-env.sh`.
-- `scripts/`: `lib.sh` (helpers), `init-env.sh`, `compose.sh`; `scripts/test/rehearse-stack.sh` rehearses the whole stack in a temp directory (never run it on the mini PC).
+- `scripts/`: `lib.sh` (helpers), `init-env.sh`, `compose.sh`, `deploy.sh`, `notify-discord.sh`; `scripts/test/rehearse-stack.sh` rehearses the whole stack in a temp directory (never run it on the mini PC).
 
 Host layout, under `IZI_ROOT` (default `/srv/izi-crawler`):
 
@@ -40,3 +40,30 @@ deploy/scripts/compose.sh staging run --rm migrate
 ```
 
 Host ports are bound to 127.0.0.1: staging API 3100 and Garage S3 9100, beta 3200 and 9200.
+
+## Deploying (`scripts/deploy.sh`)
+
+```sh
+deploy/scripts/deploy.sh staging sha-1a2b3c4   # tag: main, sha-<7-40 hex> or vX.Y.Z
+```
+
+Run from a checkout of the repo; needs `jq`. A deploy:
+
+1. Validates the environment name, the tag and the env's `.env` (exists, mode 600). Any failure exits 2 before anything changes.
+2. Copies `compose.yml` and `garage.toml` into the env directory and creates `data/`.
+3. Pulls the new image, starts PostgreSQL and Garage, and runs the migrations with the new image while the old API keeps running. If the migration fails the script exits 1 and the running API is untouched.
+4. Swaps the API (`up -d --wait`), then polls `/health` for up to 60 s. For `sha-...` and `vX.Y.Z` tags the reported version must equal the tag; for `main` any `sha-...` version is accepted. Otherwise it exits 1 (the new API is left as it is; roll back by deploying the previous tag).
+5. Only after a healthy API: writes `deployed.env`, `www/status/<env>.json` (`env`, `version`, `deployedAt`) and appends to `www/status/<env>-history.json` (last 50 entries). Every file is written to a temp file and moved into place.
+6. Copies `deploy/www/` (except `status/` and `apk/`) and the Caddy site file to `IZI_ROOT` and runs `sudo /usr/local/sbin/izi-caddy-apply`.
+
+`IZI_SKIP_PULL=1` and `IZI_SKIP_HOST=1` skip the pull and the host step (rehearsals only).
+
+### Rolling back staging
+
+Deploy an older tag: `deploy/scripts/deploy.sh staging sha-<previous>`. The history in `www/status/staging-history.json` lists the versions that were live. Migrations are not reverted, so an old image must work with the current schema.
+
+### Discord notifications
+
+`scripts/notify-discord.sh "<message>"` posts to `$DISCORD_WEBHOOK_URL`. Without the variable, or when Discord is down, it logs a warning and exits 0. The URL is never printed.
+
+`scripts/test/rehearse-deploy.sh` rehearses all of this (good deploy, repeat deploy, failing migration, invalid input) in a temp directory; CI runs it with `rehearse-stack.sh` in the `deploy-scripts` job.
