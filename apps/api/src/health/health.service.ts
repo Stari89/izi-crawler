@@ -1,5 +1,5 @@
 import type { HealthResponse } from '@izi-crawler/shared';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.schema.js';
 import { runCheck } from './check-timeout.js';
@@ -7,6 +7,8 @@ import { DATABASE_CHECK, STORAGE_CHECK, type HealthCheck } from './health-check.
 
 @Injectable()
 export class HealthService {
+  private readonly logger = new Logger(HealthService.name);
+
   constructor(
     @Inject(DATABASE_CHECK) private readonly database: HealthCheck,
     @Inject(STORAGE_CHECK) private readonly storage: HealthCheck,
@@ -16,8 +18,8 @@ export class HealthService {
   async get(): Promise<HealthResponse> {
     // runCheck here is a backstop: it also bounds a check that ignores its own timeout.
     const [database, storage] = await Promise.all([
-      this.run(this.database),
-      this.run(this.storage),
+      this.run('database', this.database),
+      this.run('storage', this.storage),
     ]);
     return {
       status: database === 'up' && storage === 'up' ? 'ok' : 'degraded',
@@ -26,10 +28,12 @@ export class HealthService {
     };
   }
 
-  private async run(check: HealthCheck) {
-    const result = await runCheck(async () => {
-      if ((await check.check()) !== 'up') throw new Error('down');
+  private async run(name: string, check: HealthCheck) {
+    const { status, reason } = await runCheck(async () => {
+      const outcome = await check.check();
+      if (outcome.status !== 'up') throw new Error(outcome.reason ?? 'unknown');
     });
-    return result;
+    if (status !== 'up') this.logger.warn(`Health check "${name}" is down: ${reason}`);
+    return status;
   }
 }
