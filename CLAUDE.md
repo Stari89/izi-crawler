@@ -24,17 +24,17 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 ## Environments
 
 - **Development PC:** Damjan's Windows PC, where this folder is.
-- **Mini PC:** Ubuntu Server off-site (host details in the git-ignored `CLAUDE.local.md`), reached from the development PC over VPN and SSH. Used for **development and staging only**. Production hosting gets chosen later, so nothing may depend on the mini PC.
+- **Mini PC:** Ubuntu Server off-site (host details in the git-ignored `CLAUDE.local.md`), reached from the development PC over VPN and SSH. Runs staging and beta (see the infrastructure design). Production hosting gets chosen later, so nothing may depend on the mini PC.
 - **Shared hosting at hitrost.net (dko.si):** not used for this project. It can't run Docker or PostgreSQL.
 
 ## Next steps, in order
 
 1. ~~Bring the repo into this folder~~ (done: this folder is the repo clone).
 2. ~~Move the legacy code to `legacy/`~~ (done on `chore/move-legacy`).
-3. **Check the mini PC (read-only):** the OS, CPU and RAM, disk, whether Docker and Docker Compose are installed, which containers and ports are in use, and whether `cloudflared` is installed. Report back to Damjan before installing anything.
+3. ~~**Check the mini PC (read-only):** the OS, CPU and RAM, disk, whether Docker and Docker Compose are installed, which containers and ports are in use, and whether `cloudflared` is installed. Report back to Damjan before installing anything.~~ (done)
 4. **Scaffold the monorepo:** workspaces `apps/mobile` (Expo), `apps/api` (NestJS) and `packages/shared` (shared TypeScript types). Use the current stable versions, and check them at that point rather than reusing the legacy versions.
 5. **Docker Compose for development and staging:** the API, PostgreSQL with PostGIS, MinIO, and a worker for SOS repeats and montage jobs. All configuration comes from environment variables, with a committed `.env.example`.
-6. **Staging on the mini PC:** deploy with Compose and expose it through Cloudflare Tunnel.
+6. **Staging and beta on the mini PC:** follow `docs/superpowers/specs/2026-12-05-infrastructure-design.md` and the plans in `docs/superpowers/plans/`.
 7. **Then build the features** in the spec's order.
 
 ## Conventions
