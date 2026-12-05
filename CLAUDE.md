@@ -1,0 +1,44 @@
+# Izi Crawler
+
+A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari89/izi-crawler.
+
+**Read `docs/spec.md` before anything else.** It holds every product and technology decision made so far. Follow it, and don't reopen settled decisions unless Damjan raises them.
+
+## Working with Damjan
+
+- Be direct and terse. No hedging, no long recaps.
+- Ask only when a decision is his to make; otherwise make the reasonable call and say what you chose.
+- **Mini PC commands always go through the shared tmux session**, so Damjan sees them live in PuTTY: `ssh <MINI_PC> 'tmux send-keys -t shared "<cmd>" Enter'`, then read the output with `tmux capture-pane -p -t shared`. Never run commands over a separate SSH session, not even read-only ones. If the `shared` session doesn't exist, ask him to start it (`tmux new -s shared`). He types sudo passwords in PuTTY.
+- Get his OK before anything on the mini PC that is hard to undo: installing system packages, changing firewall or network settings, deleting data, or touching services that already run there.
+
+## Current state (handoff from planning, 5 Dec 2026)
+
+- The spec is done (`docs/spec.md`). No new code exists yet.
+- The legacy code is under `legacy/` (moved with `git mv` on branch `chore/move-legacy`), last changed May 2025. `legacy/CLAUDE.md` describes it.
+  - `legacy/src/client-mobile-v1`: Expo 53 / React Native 0.79, expo-router, react-native-paper, react-native-maps.
+  - `legacy/src/server-api-v1`: NestJS 10, TypeORM, MySQL, JWT, Swagger, nodemailer.
+  - `legacy/src/index-v1`: a small landing page and build-artifacts page (PHP).
+  - `legacy/src/docker-compose.yml` and `legacy/src/docker/`.
+- The legacy API needs a `.env.development` file with secrets, which was never committed. Never commit secrets.
+
+## Environments
+
+- **Development PC:** Damjan's Windows PC, where this folder is.
+- **Mini PC:** Ubuntu Server off-site (host details in the git-ignored `CLAUDE.local.md`), reached from the development PC over VPN and SSH. Used for **development and staging only**. Production hosting gets chosen later, so nothing may depend on the mini PC.
+- **Shared hosting at hitrost.net (dko.si):** not used for this project. It can't run Docker or PostgreSQL.
+
+## Next steps, in order
+
+1. ~~Bring the repo into this folder~~ (done: this folder is the repo clone).
+2. ~~Move the legacy code to `legacy/`~~ (done on `chore/move-legacy`).
+3. **Check the mini PC (read-only):** the OS, CPU and RAM, disk, whether Docker and Docker Compose are installed, which containers and ports are in use, and whether `cloudflared` is installed. Report back to Damjan before installing anything.
+4. **Scaffold the monorepo:** workspaces `apps/mobile` (Expo), `apps/api` (NestJS) and `packages/shared` (shared TypeScript types). Use the current stable versions, and check them at that point rather than reusing the legacy versions.
+5. **Docker Compose for development and staging:** the API, PostgreSQL with PostGIS, MinIO, and a worker for SOS repeats and montage jobs. All configuration comes from environment variables, with a committed `.env.example`.
+6. **Staging on the mini PC:** deploy with Compose and expose it through Cloudflare Tunnel.
+7. **Then build the features** in the spec's order.
+
+## Conventions
+
+- Every backend service runs in Docker. The same images serve development, staging and production.
+- Keep the design provider-agnostic where the spec says so: venue data, sign-in providers and object storage.
+- Observer permissions are a list of data kinds, filtered on the server. A hidden kind must never reach an observer's client.
