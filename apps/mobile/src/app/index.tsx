@@ -1,9 +1,14 @@
+import Constants from 'expo-constants';
 import { useEffect, useState } from 'react';
 import { Button, ScrollView, StyleSheet, Text } from 'react-native';
 
+import { resolveApiUrl } from '@/api/api-url';
 import { fetchHealth, type HealthResult } from '@/api/health';
 
-const apiUrl = process.env.EXPO_PUBLIC_API_URL;
+const apiUrl = resolveApiUrl(
+  process.env.EXPO_PUBLIC_API_URL,
+  __DEV__ ? Constants.expoConfig?.hostUri : undefined,
+);
 
 export default function HomeScreen() {
   const [result, setResult] = useState<HealthResult | null>(null);
@@ -30,7 +35,10 @@ export default function HomeScreen() {
     return (
       <ScrollView contentContainerStyle={styles.container}>
         <Text style={styles.title}>API URL not configured</Text>
-        <Text>Set EXPO_PUBLIC_API_URL (see apps/mobile/.env.example) and restart the bundler.</Text>
+        <Text>
+          Set EXPO_PUBLIC_API_URL (see apps/mobile/.env.example), or run the app from the Expo dev
+          server, and restart the bundler.
+        </Text>
       </ScrollView>
     );
   }

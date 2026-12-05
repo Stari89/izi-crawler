@@ -23,14 +23,13 @@ The product and technology decisions are in `docs/spec.md`.
    npm install
    ```
 
-2. Create the config files:
+2. Create the config file:
 
    ```
    cp .env.example .env
-   cp apps/mobile/.env.example apps/mobile/.env
    ```
 
-   In `apps/mobile/.env`, replace `<your-PC-LAN-IP>` with your PC's LAN address, so your phone can reach the API. Everything in `.env.example` is a throwaway dev value.
+   Everything in `.env.example` is a throwaway dev value. The mobile app needs no config in development: it calls port 3000 on the PC that runs the Expo dev server. To point it at another API, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` (see `apps/mobile/.env.example`).
 
 3. Start PostgreSQL and Garage in Docker, then create the database schema:
 
