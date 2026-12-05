@@ -2,8 +2,9 @@
 
 Files that run on the host, outside the Docker images.
 
-- `caddy/izi-crawler.caddy`: Caddy site file for izi-crawler.dko.si.
-- `www/`: static document root served by that site (placeholder page for now).
+- `caddy/izi-crawler.caddy`: Caddy sites: izi-crawler.dko.si (status page, `/health/staging` proxied to the staging API), api.staging and s3.staging. No beta sites yet.
+- `www/`: the status page (`index.html`, `style.css`, `status.js`, `status-model.js`). `status-model.test.mjs` is tested with `npm run test:www`. The page reads `status/<env>.json`, written by `deploy.sh`.
+- `host/`: files installed on the host by hand (see below).
 
 Until the self-hosted runner exists, the host copies are installed by hand. They must stay identical to the files here.
 
@@ -72,3 +73,17 @@ Deploy an older tag: `deploy/scripts/deploy.sh staging sha-<previous>`. The hist
 `scripts/notify-discord.sh "<message>"` posts to `$DISCORD_WEBHOOK_URL`. Without the variable, or when Discord is down, it logs a warning and exits 0. The URL is never printed.
 
 `scripts/test/rehearse-deploy.sh` rehearses all of this (good deploy, repeat deploy, failing migration, invalid input) in a temp directory; CI runs it with `rehearse-stack.sh` in the `deploy-scripts` job.
+
+## Host files (`host/`)
+
+Installed once on the mini PC, root-owned (the self-hosted runner setup does this):
+
+```sh
+sudo install -o root -g root -m 755 deploy/host/izi-caddy-apply /usr/local/sbin/izi-caddy-apply
+sudo install -o root -g root -m 440 deploy/host/sudoers-izi-crawler /etc/sudoers.d/izi-crawler
+sudo visudo -cf /etc/sudoers.d/izi-crawler
+```
+
+- `izi-caddy-apply` (no arguments, root only): backs up `/etc/caddy/izi-crawler.caddy` to `.bak`, installs `/srv/izi-crawler/deploy/caddy/izi-crawler.caddy` (mode 644), validates `/etc/caddy/Caddyfile`, and reloads Caddy. If validation fails it restores the old file (or removes the new one on a first run) and exits 1. It uses `/usr/bin/caddy` and `/usr/bin/systemctl`; check the first against `command -v caddy` on the host. Setting `IZI_CADDY_APPLY_TEST=1` allows path and command overrides (`IZI_SRC`, `IZI_DEST`, `IZI_MAIN`, `IZI_CADDY`, `IZI_SYSTEMCTL`, `IZI_INSTALL`) for off-host tests; sudo's default `env_reset` strips it.
+- `sudoers-izi-crawler`: lets the runner user run that one script as root, nothing else.
+- The host's main Caddyfile must contain `import /etc/caddy/izi-crawler.caddy`.

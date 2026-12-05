@@ -1,1 +1,39 @@
-<!doctype html><title>Izi Crawler</title><p>Coming soon.</p>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Izi Crawler status</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Izi Crawler</h1>
+      <p class="lead">A pub crawl app, in development. Current state of the test environments.</p>
+      <ul class="rows" id="rows">
+        <li class="row" data-env="staging">
+          <span class="name">Staging</span>
+          <span class="state" data-state="unknown">checking</span>
+          <span class="detail"></span>
+        </li>
+        <li class="row" data-env="beta">
+          <span class="name">Beta</span>
+          <span class="state" data-state="unknown">checking</span>
+          <span class="detail"></span>
+        </li>
+        <li class="row">
+          <span class="name">Last backup</span>
+          <span class="state" data-state="none">&mdash;</span>
+          <span class="detail"></span>
+        </li>
+        <li class="row">
+          <span class="name">Android builds</span>
+          <span class="state" data-state="none">none yet</span>
+          <span class="detail"></span>
+        </li>
+      </ul>
+      <noscript><p class="note">This page needs JavaScript to show the live status.</p></noscript>
+    </main>
+    <script type="module" src="status.js"></script>
+  </body>
+</html>

@@ -29,6 +29,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      - run: npm run test:www
       - run: npm run dev:setup
       - run: npm run dev:infra
       - run: npm run db:migrate
@@ -120,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Shellcheck
-        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh scripts/*.sh
+        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-caddy-apply scripts/*.sh
       # The rehearsals run the real Compose stack on the runner (ports 3100 and 9100).
       - name: Build the image the stack rehearsal needs
         run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-api:rehearsal .

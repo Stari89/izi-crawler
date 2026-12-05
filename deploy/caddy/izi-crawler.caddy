@@ -1,5 +1,22 @@
 izi-crawler.dko.si {
 	root * /srv/izi-crawler/www
-	file_server
 	encode gzip
+
+	handle /health/staging {
+		rewrite * /health
+		reverse_proxy 127.0.0.1:3100
+	}
+
+	handle {
+		header /status/* Cache-Control no-store
+		file_server
+	}
+}
+
+api.staging.izi-crawler.dko.si {
+	reverse_proxy 127.0.0.1:3100
+}
+
+s3.staging.izi-crawler.dko.si {
+	reverse_proxy 127.0.0.1:9100
 }

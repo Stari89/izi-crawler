@@ -18,7 +18,8 @@
     "dev:infra:reset": "docker compose -f docker-compose.dev.yml down -v",
     "dev:api": "npm run start:dev -w @izi-crawler/api",
     "dev:mobile": "npm run start -w @izi-crawler/mobile",
-    "db:migrate": "npm run migration:run -w @izi-crawler/api"
+    "db:migrate": "npm run migration:run -w @izi-crawler/api",
+    "test:www": "node --test deploy/www/status-model.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

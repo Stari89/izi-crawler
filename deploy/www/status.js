@@ -1,0 +1,62 @@
+import { parseEnvStatus, formatDeployedAt, liveState } from './status-model.js';
+
+const TIMEOUT_MS = 5000;
+const REFRESH_MS = 30000;
+const STATE_LABEL = { up: 'up', degraded: 'degraded', down: 'down', unknown: 'checking', none: '' };
+
+async function fetchWithTimeout(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    return await fetch(url, { cache: 'no-store', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readEnvStatus(env) {
+  try {
+    const res = await fetchWithTimeout(`status/${env}.json`);
+    if (!res.ok) return null;
+    return parseEnvStatus(await res.text());
+  } catch {
+    return null;
+  }
+}
+
+async function readLiveState(env) {
+  try {
+    const res = await fetchWithTimeout(`/health/${env}`);
+    return liveState(res);
+  } catch {
+    return liveState(null);
+  }
+}
+
+function render(row, state, detail) {
+  const stateEl = row.querySelector('.state');
+  stateEl.dataset.state = state;
+  stateEl.textContent = state === 'notdeployed' ? 'not deployed' : STATE_LABEL[state];
+  row.querySelector('.detail').textContent = detail;
+}
+
+async function refreshEnv(row) {
+  const env = row.dataset.env;
+  const status = await readEnvStatus(env);
+  if (!status) {
+    render(row, 'notdeployed', '');
+    return;
+  }
+  const detail = `${status.version}, deployed ${formatDeployedAt(status.deployedAt, new Date())}`;
+  render(row, 'unknown', detail);
+  render(row, await readLiveState(env), detail);
+}
+
+function refresh() {
+  for (const row of document.querySelectorAll('.row[data-env]')) {
+    refreshEnv(row);
+  }
+}
+
+refresh();
+setInterval(refresh, REFRESH_MS);
