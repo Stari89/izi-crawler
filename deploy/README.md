@@ -74,6 +74,20 @@ Deploy an older tag: `deploy/scripts/deploy.sh staging sha-<previous>`. The hist
 
 `scripts/test/rehearse-deploy.sh` rehearses all of this (good deploy, repeat deploy, failing migration, invalid input) in a temp directory; CI runs it with `rehearse-stack.sh` in the `deploy-scripts` job.
 
+## Deploy to staging (GitHub Actions)
+
+`.github/workflows/deploy-staging.yml` runs `deploy.sh staging <tag>` on the self-hosted runner on the mini PC.
+
+Deploy: Actions, "Deploy to staging", "Run workflow" from `main`, with `tag` (default `main`; or `sha-<short>`, `vX.Y.Z`). From a terminal: `gh workflow run deploy-staging.yml -f tag=<tag>`.
+
+What it does: checks out `main`, creates `/srv/izi-crawler/staging/.env` only if it is missing (secrets generated on the host, never printed), logs in to GHCR with a per-job Docker config that is removed at the end, then runs `deploy.sh`. Runs are serialized (`concurrency: deploy-staging`, nothing is cancelled).
+
+Branch guard: the job has `if: github.ref == 'refs/heads/main'` and the checkout is pinned to `main`. The workflow file itself comes from the ref chosen in the dispatch UI, so without the guard a feature-branch workflow could run on the host; with it, dispatching from another branch does nothing. Scripts always come from `main`. The tag reaches the scripts only through an environment variable.
+
+When it fails: the run is red and a Discord message with the tag and the run URL is posted (if the secret is set). If the migrations failed, the old API keeps serving and nothing is recorded. If the new API did not become healthy it is left as is: fix forward, or roll back by deploying an older tag (see above). Read the log of the failed run first.
+
+One-time setup (Task 8 of the CI plan): install and register the runner with the `mini-pc` label under the `gha-runner` user (in the `docker` group), install the files in `host/` (sudoers entry for `izi-caddy-apply`), and add the `DISCORD_WEBHOOK_URL` repository secret.
+
 ## Host files (`host/`)
 
 Installed once on the mini PC, root-owned (the self-hosted runner setup does this):
