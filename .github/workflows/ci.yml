@@ -81,24 +81,27 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      # The smoke test reads the image's own APP_VERSION and expects "smoke", so this build is
-      # a throwaway local image. Everything before the APP_VERSION line is shared with the
-      # publish build below through the Actions cache.
-      - name: Build image for the smoke test
+      # One build: the image that is smoke-tested is the image that gets pushed. provenance is
+      # off so a version is a single manifest (no untagged attestation children that the
+      # cleanup workflow could delete from under a kept tag).
+      - name: Build image
         uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/api/Dockerfile
           load: true
-          tags: izi-crawler-api:smoke
-          build-args: APP_VERSION=smoke
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: APP_VERSION=${{ steps.meta.outputs.version }}
           provenance: false
           cache-from: type=gha,scope=api-image
           cache-to: type=gha,scope=api-image,mode=max
 
       - run: npm run dev:setup
       - name: Smoke test
-        run: scripts/image-smoke.sh izi-crawler-api:smoke
+        run: scripts/image-smoke.sh "$IMAGE:sha-${SHA::7}" "$EXPECTED_VERSION"
+        env:
+          SHA: ${{ github.sha }}
+          EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
 
       - name: Log in to GHCR
         if: env.PUSH == 'true'
@@ -108,16 +111,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # provenance is off so a version is a single manifest (no untagged attestation children
-      # that the cleanup workflow could delete from under a kept tag).
-      - name: Build and push image
+      - name: Push image
         if: env.PUSH == 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: apps/api/Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          build-args: APP_VERSION=${{ steps.meta.outputs.version }}
-          provenance: false
-          cache-from: type=gha,scope=api-image
+        run: docker push --all-tags "$IMAGE"

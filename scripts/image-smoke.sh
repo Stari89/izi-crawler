@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Smoke test for the API image: usage scripts/image-smoke.sh <image>
+# Smoke test for the API image: usage scripts/image-smoke.sh <image> [expected-version]
 # Starts the dev infra, runs the image's migrations and the API against it, and checks /health,
 # the user and the shutdown time. Settings come from the root .env, which is passed to the
 # containers by variable name only (never mounted, never printed).
 set -euo pipefail
 
-image="${1:?usage: scripts/image-smoke.sh <image>}"
+image="${1:?usage: scripts/image-smoke.sh <image> [expected-version]}"
+expected_version="${2:-${EXPECTED_VERSION:-smoke}}"
 cd "$(dirname "$0")/.."
 [ -f .env ] || { echo "No .env: run 'npm run dev:setup' first" >&2; exit 1; }
 
@@ -65,7 +66,7 @@ for _ in $(seq 1 30); do
 done
 echo "GET /health -> $body"
 [ "${body%% *}" = 200 ] || fail "/health did not return 200 within 30 s"
-case "$body" in *'"version":"smoke"'*) ;; *) fail "version is not \"smoke\"" ;; esac
+case "$body" in *"\"version\":\"$expected_version\""*) ;; *) fail "version is not \"$expected_version\"" ;; esac
 case "$body" in *'"database":"up"'*) ;; *) fail "database check is not up" ;; esac
 case "$body" in *'"storage":"up"'*) ;; *) fail "storage check is not up" ;; esac
 
