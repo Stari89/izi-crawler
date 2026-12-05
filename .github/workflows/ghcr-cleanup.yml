@@ -1,0 +1,38 @@
+name: GHCR cleanup
+
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OWNER: ${{ github.repository_owner }}
+      PACKAGE: izi-crawler-api
+      KEEP: '20'
+    steps:
+      # actions/delete-package-versions cannot do this: its ignore-versions regex is matched
+      # against the version name (the digest for containers), never against tags, so v* and
+      # main could not be protected. This keeps the newest KEEP versions and deletes older
+      # ones unless they carry a v<major>.<minor>.<patch> or main tag.
+      - name: Delete old versions
+        run: |
+          base="/users/$OWNER/packages/container/$PACKAGE/versions"
+          gh api --paginate "$base?per_page=100" > versions.json
+          jq -rs --argjson keep "$KEEP" '
+            [.[][]] | sort_by(.created_at) | reverse | .[$keep:][]
+            | select([.metadata.container.tags[] | select(test("^(v[0-9]+[.][0-9]+[.][0-9]+|main)$"))] | length == 0)
+            | .id' versions.json > delete-ids.txt
+          echo "Deleting $(wc -l < delete-ids.txt) of $(jq -s '[.[][]] | length' versions.json) versions"
+          while read -r id; do
+            gh api -X DELETE "$base/$id"
+            echo "deleted $id"
+          done < delete-ids.txt
