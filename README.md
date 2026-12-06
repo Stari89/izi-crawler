@@ -87,9 +87,9 @@ The e2e tests need the dev infrastructure running (`npm run dev:infra`).
 Staging deploys from `main`, beta only runs released versions.
 
 1. Tag `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`. CI builds `ghcr.io/stari89/izi-crawler-api:vX.Y.Z`.
-2. Run the "Deploy to staging" workflow (Actions tab) with that tag, and check staging.
-3. Run the "Deploy to beta" workflow with the same tag.
+2. Run the "Deploy to staging" workflow (Actions tab) and pick that tag in "Use workflow from". Check staging.
+3. Run the "Deploy to beta" workflow and pick the same tag in "Use workflow from".
 
 "Deploy to beta" dumps the database first and refuses versions that never ran on staging. Each deploy posts its result to Discord.
 
-To roll back, restore the database (see `deploy/README.md`) and deploy the previous version.
+What you pick in "Use workflow from" is what gets deployed, together with the deploy process as it was at that point. To roll back, restore the database (see `deploy/README.md`) and deploy the previous version's tag.

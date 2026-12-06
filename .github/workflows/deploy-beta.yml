@@ -1,12 +1,8 @@
 name: Deploy to beta
 
+# Pick the release tag vX.Y.Z to deploy in "Use workflow from". It must already have run on staging.
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Version to deploy: vX.Y.Z, already deployed to staging'
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -17,6 +13,6 @@ jobs:
     uses: ./.github/workflows/deploy-env.yml
     with:
       environment: beta
-      tag: ${{ inputs.tag }}
+      tag: ${{ github.ref_name }}
     secrets:
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}

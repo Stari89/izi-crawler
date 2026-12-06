@@ -22,8 +22,9 @@ permissions:
 
 jobs:
   deploy:
-    # In a reusable workflow github.ref is the caller's ref; only main may deploy.
-    if: github.ref == 'refs/heads/main'
+    # In a reusable workflow github.ref is the caller's ref. Only main and release tags may deploy, so a
+    # feature branch's workflow file never runs on the host. The deploy process comes from the same ref.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     # In the job, so a dispatch from another branch (skipped by the if) cannot take the pending slot.
     concurrency:
       group: deploy-${{ inputs.environment }}
@@ -37,7 +38,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
           persist-credentials: false
 
       - name: Validate the environment and tag
@@ -52,7 +52,7 @@ jobs:
           esac
           if ! [[ "$TAG" =~ $pattern ]]; then
             if [ "$ENVIRONMENT" = beta ]; then
-              echo "error: beta image tag must be vX.Y.Z, got '$TAG'" >&2
+              echo "error: beta deploys a release: pick a tag vX.Y.Z in 'Use workflow from', got '$TAG'" >&2
             else
               echo "error: image tag must be main, sha-<7 hex> or vX.Y.Z, got '$TAG'" >&2
             fi
