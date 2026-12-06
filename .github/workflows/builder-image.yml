@@ -60,6 +60,7 @@ jobs:
           # The image was built with UID=TEST_UID, so mount dirs owned by that UID.
           work="$(mktemp -d)"; cache="$(mktemp -d)"
           sudo chown "$TEST_UID:$TEST_UID" "$work" "$cache"
-          docker run --rm -v "$work:/work" -v "$cache:/cache" izi-crawler-builder:local \n            sh -c 'touch /work/probe /cache/probe'
+          docker run --rm -v "$work:/work" -v "$cache:/cache" izi-crawler-builder:local \
+            sh -c 'touch /work/probe /cache/probe'
           sudo test -f "$work/probe" && sudo test -f "$cache/probe"
           sudo rm -rf "$work" "$cache"
