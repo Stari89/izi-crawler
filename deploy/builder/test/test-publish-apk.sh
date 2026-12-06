@@ -102,10 +102,21 @@ for bad in 'not json' '' '{"a":1}'; do
   if [ "$RC" -eq 0 ] && [ "$(jqs 'length')" = 1 ] && [[ "$ERR" =~ warning ]] &&
     [ -e "$ROOT/www/apk/beta/izi-crawler-beta-0.0.9.apk" ]; then ok "bad list '$bad' starts over, old APK kept"; else fail "bad list '$bad': rc=$RC err='$ERR'"; fi
 done
+
 rm "$LIST"
 publish beta 0.2.1 6 "$(mkapk y.apk 7)"
 if [ "$RC" -eq 0 ] && [ "$(jqs 'length')" = 1 ] && [[ "$ERR" =~ "no builds list yet" ]] &&
   [ -e "$ROOT/www/apk/beta/izi-crawler-beta-0.0.9.apk" ]; then ok "missing list starts over"; else fail "missing list rc=$RC"; fi
+
+# Malformed entries (not an object, or no string file/profile) are dropped with a warning; valid ones stay
+# and the orphan sweep still runs.
+jq -c '. + ["junk", 3, {"profile": "beta"}, {"file": 1, "profile": "beta"}, {"file": "apk/beta/x.apk", "profile": null}]' "$LIST" >"$T/l"
+mv "$T/l" "$LIST"
+touch "$ROOT/www/apk/beta/izi-crawler-beta-0.0.8.apk"
+publish beta 0.2.2 8 "$(mkapk m.apk 7)"
+if [ "$RC" -eq 0 ] && [[ "$ERR" =~ "dropped 5 malformed" ]] && [ "$(jqs 'length')" = 2 ] &&
+  [ "$(jqs '[.[].version] | join(",")')" = "0.2.2,0.2.1" ] &&
+  [ ! -e "$ROOT/www/apk/beta/izi-crawler-beta-0.0.8.apk" ]; then ok "malformed entries dropped, sweep runs"; else fail "malformed: rc=$RC err='$ERR' list=$(cat "$LIST")"; fi
 
 # 6. Invalid arguments: exit 2, nothing changed.
 : >"$T/empty.apk"

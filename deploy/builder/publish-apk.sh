@@ -53,7 +53,13 @@ if [ ! -f "$list" ]; then
   log "no builds list yet; starting a new one"
   reset=1
 elif jq -e 'type == "array"' <"$list" >/dev/null 2>&1; then
-  previous="$(cat "$list")"
+  # A hand-edited entry without a string file and profile would break the sweep on every run: drop it.
+  valid='type == "object" and (.file | type) == "string" and (.profile | type) == "string"'
+  previous="$(jq -c "map(select($valid))" <"$list")"
+  dropped="$(jq "map(select(($valid) | not)) | length" <"$list")"
+  if [ "$dropped" != 0 ]; then
+    log "warning: dropped $dropped malformed entries from $list"
+  fi
 else
   log "warning: $list is empty or not a JSON array; starting a new list"
   reset=1
