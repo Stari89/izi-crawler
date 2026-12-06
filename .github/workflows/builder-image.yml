@@ -45,7 +45,7 @@ jobs:
           run java -version
           installed="$(run sdkmanager --list_installed)"
           echo "$installed"
-          for p in 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.1.12297006'; do
+          for p in 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006'; do
             grep -qF "$p" <<<"$installed" || { echo "missing $p"; exit 1; }
           done
           expected="$(sed -n 's/^ARG EAS_CLI_VERSION=//p' deploy/builder/Dockerfile)"

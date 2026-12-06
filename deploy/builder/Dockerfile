@@ -4,6 +4,7 @@
 #     Java 17 and NDK 27.1.12297006), matching RN 0.88's ndkVersion in
 #     node_modules/react-native/gradle/libs.versions.toml and its jvmToolchain(17).
 #   compileSdk 37, build-tools 37.0.0: same libs.versions.toml (RN 0.88.1).
+#   Platform package android-37.0: verified with `sdkmanager --list` on 2026-12-06 (Android platforms use minor-versioned names since 36.1).
 #   Node 26: .nvmrc (Expo's own image uses 22, but the repo pins 26).
 #   eas-cli 28.2.0 and the matching eas-cli-local-build-plugin 28.2.0: `npm view` (same version).
 #   Command-line tools 13114758: dl.google.com/android/repository (latest at lookup time).
@@ -12,7 +13,7 @@ FROM ${NODE_IMAGE}
 
 ARG JDK_VERSION=17
 ARG CMDLINE_TOOLS_BUILD=13114758
-ARG ANDROID_PLATFORM=android-37
+ARG ANDROID_PLATFORM=android-37.0
 ARG ANDROID_BUILD_TOOLS=37.0.0
 ARG ANDROID_NDK=27.1.12297006
 ARG EAS_CLI_VERSION=28.2.0
