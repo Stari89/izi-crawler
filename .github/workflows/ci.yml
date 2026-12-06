@@ -140,3 +140,5 @@ jobs:
       # Beta-like stack (postgres, garage) on ports 3200/9200; tests the backup library, not the root entry points.
       - name: Rehearse the backup library
         run: deploy/host/test/rehearse-backup.sh
+      - name: Test the health check
+        run: deploy/host/test/test-healthcheck.sh
