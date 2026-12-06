@@ -75,17 +75,17 @@ Deploy an older tag: `deploy/scripts/deploy.sh staging sha-<previous>`. The hist
 
 `scripts/test/rehearse-deploy.sh` rehearses all of this (good deploy, repeat deploy, failing migration, invalid input) in a temp directory; CI runs it with `rehearse-stack.sh` in the `deploy-scripts` job.
 
-## Deploy to staging (GitHub Actions)
+## Deploy to staging and beta (GitHub Actions)
 
-`.github/workflows/deploy-staging.yml` runs `deploy.sh staging <tag>` on the self-hosted runner on the mini PC.
+`.github/workflows/deploy-staging.yml` ("Deploy to staging") and `.github/workflows/deploy-beta.yml` ("Deploy to beta") only call the reusable `.github/workflows/deploy-env.yml`, which runs `deploy.sh <environment> <tag>` on the self-hosted runner on the mini PC. The shared job holds everything below.
 
-Deploy: Actions, "Deploy to staging", "Run workflow" from `main`, with `tag` (default `main`; or `sha-<short>`, `vX.Y.Z`). From a terminal: `gh workflow run deploy-staging.yml -f tag=<tag>`.
+Deploy: Actions, "Deploy to staging" or "Deploy to beta", "Run workflow" from `main`, with `tag`. Staging takes `main` (default), `sha-<short>` or `vX.Y.Z`; beta takes only `vX.Y.Z` (required, no default). From a terminal: `gh workflow run deploy-staging.yml -f tag=<tag>` or `gh workflow run deploy-beta.yml -f tag=vX.Y.Z`.
 
-What it does: checks out `main`, creates `/srv/izi-crawler/staging/.env` only if it is missing (secrets generated on the host, never printed), logs in to GHCR with a per-job Docker config that is removed at the end, then runs `deploy.sh`. Runs are serialized (`concurrency: deploy-staging`, nothing is cancelled).
+What it does: validates the environment and tag, checks out `main`, creates `/srv/izi-crawler/<environment>/.env` only if it is missing (secrets generated on the host, never printed), logs in to GHCR with a per-job Docker config that is removed at the end, then runs `deploy.sh`. Runs are serialized per environment (`concurrency: deploy-<environment>`, nothing is cancelled).
 
-Branch guard: the job has `if: github.ref == 'refs/heads/main'` and the checkout is pinned to `main`. The workflow file itself comes from the ref chosen in the dispatch UI, so without the guard a feature-branch workflow could run on the host; with it, dispatching from another branch does nothing. Scripts always come from `main`. The tag reaches the scripts only through an environment variable.
+Branch guard: the job in `deploy-env.yml` has `if: github.ref == 'refs/heads/main'` (in a reusable workflow `github.ref` is the caller's ref) and the checkout is pinned to `main`. The workflow file itself comes from the ref chosen in the dispatch UI, so without the guard a feature-branch workflow could run on the host; with it, dispatching from another branch does nothing. Scripts always come from `main`. The tag reaches the scripts only through an environment variable.
 
-When it fails: the run is red and a Discord message with the tag and the run URL is posted (if the secret is set). If the migrations failed, the old API keeps serving and nothing is recorded. If the new API did not become healthy it is left as is: fix forward, or roll back by deploying an older tag (see above). Read the log of the failed run first.
+Discord: on success a message `✅ <env> deployed <version>: <run url>` is posted (the version comes from `www/status/<env>.json`, falling back to the tag). On failure the run is red and `<Env> deploy of <tag> failed: <run url>` is posted (if the secret is set). If the migrations failed, the old API keeps serving and nothing is recorded. If the new API did not become healthy it is left as is: fix forward, or roll back by deploying an older tag (see above). Read the log of the failed run first.
 
 One-time setup (Task 8 of the CI plan): install and register the runner with the `mini-pc` label under the `gha-runner` user (in the `docker` group), install the files in `host/` (sudoers entry for `izi-caddy-apply`), and add the `DISCORD_WEBHOOK_URL` repository secret.
 

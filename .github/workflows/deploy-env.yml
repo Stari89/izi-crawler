@@ -85,7 +85,9 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          version="$(jq -r .version "$IZI_ROOT/www/status/$ENVIRONMENT.json")"
+          # The deploy already succeeded; a missing status file must not turn the run red.
+          version="$(jq -r '.version // empty' "$IZI_ROOT/www/status/$ENVIRONMENT.json" 2>/dev/null || true)"
+          version="${version:-$TAG}"
           deploy/scripts/notify-discord.sh \
             "✅ $ENVIRONMENT deployed $version: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
