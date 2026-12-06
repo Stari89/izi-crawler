@@ -112,3 +112,11 @@ export function parseBuilds(text) {
   }
   return builds;
 }
+
+// null means "could not tell" (network error, timeout, 5xx): the page keeps what it shows. 404 means no list yet.
+export function buildsFromResponse(response, text) {
+  if (!response) return null;
+  if (response.status === 404) return [];
+  if (!response.ok) return null;
+  return parseBuilds(text);
+}

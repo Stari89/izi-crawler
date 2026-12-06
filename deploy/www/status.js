@@ -1,4 +1,4 @@
-import { parseEnvStatus, formatDeployedAt, liveState, parseBackupStatus, backupState, formatBytes, parseBuilds, appName } from './status-model.js';
+import { parseEnvStatus, formatDeployedAt, liveState, parseBackupStatus, backupState, formatBytes, buildsFromResponse, appName } from './status-model.js';
 
 const TIMEOUT_MS = 5000;
 const REFRESH_MS = 30000;
@@ -82,10 +82,9 @@ async function refreshBackup(row) {
 async function readBuilds() {
   try {
     const res = await fetchWithTimeout('status/builds.json');
-    if (!res.ok) return [];
-    return parseBuilds(await res.text());
+    return buildsFromResponse(res, res.status === 404 ? '' : await res.text());
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -97,9 +96,9 @@ function buildItem(build, now) {
   name.textContent = appName(build.profile);
   const meta = document.createElement('span');
   meta.className = 'build-meta';
-  meta.textContent = `${build.version}, ${formatDeployedAt(build.builtAt, now)}, ${formatBytes(build.size)}`;
+  meta.textContent = `v${build.version}, ${formatDeployedAt(build.builtAt, now)}, ${formatBytes(build.size)}`;
   const link = document.createElement('a');
-  link.href = build.file;
+  link.href = encodeURI(build.file);
   link.textContent = 'download';
   link.setAttribute('download', '');
   item.append(name, meta, link);
@@ -108,12 +107,18 @@ function buildItem(build, now) {
 
 async function refreshBuilds(row) {
   const builds = await readBuilds();
-  const now = new Date();
+  const list = row.querySelector('.builds');
   const stateEl = row.querySelector('.state');
+  if (builds === null) {
+    // Failed poll: keep a good list; on first load show a dash, like the backup row
+    if (list.children.length === 0) stateEl.textContent = '—';
+    return;
+  }
+  const now = new Date();
   stateEl.dataset.state = 'none';
   stateEl.textContent = builds.length === 0 ? 'none yet' : '';
   // replaceChildren, not append: each refresh swaps the whole list
-  row.querySelector('.builds').replaceChildren(...builds.map((b) => buildItem(b, now)));
+  list.replaceChildren(...builds.map((b) => buildItem(b, now)));
 }
 
 function refresh() {
