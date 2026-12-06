@@ -1,0 +1,63 @@
+#!/bin/bash
+# Monthly restore test of the newest nightly beta dump. Installed root-owned at /usr/local/sbin/izi-restore-test
+# and run as root by izi-restore-test.service (timer). Takes no arguments and no configuration.
+#
+# Restores daily/<newest>.dump into a throwaway container (no network, removed afterwards), checks that
+# public has tables and that migrations has rows, and posts "beta restore test OK: <dump>, <n> tables".
+# Any failure posts "beta restore test FAILED: <step>". Never touches the running beta database.
+set -euo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+LIB=/usr/local/lib/izi-crawler/backup-lib.sh
+SHARE=/mnt/izi-backups
+BASE=/mnt/izi-backups/beta
+LOCK=/run/izi-backup.lock
+DEPLOYED=/srv/izi-crawler/beta/deployed.env
+
+if [ "$#" -ne 0 ]; then
+  echo "izi-restore-test: takes no arguments" >&2
+  exit 2
+fi
+if [ "$(id -u)" -ne 0 ]; then
+  echo "izi-restore-test: must run as root" >&2
+  exit 1
+fi
+
+# shellcheck source-path=SCRIPTDIR source=backup-lib.sh
+. "$LIB"
+umask 077
+
+if [ ! -f "$DEPLOYED" ]; then
+  backup_log "beta has not been deployed yet ($DEPLOYED is missing); nothing to restore-test"
+  exit 0
+fi
+
+step="starting"
+on_exit() {
+  local code=$?
+  if [ "$code" -ne 0 ]; then
+    backup_log "izi-restore-test failed at: $step"
+    backup_notify "beta restore test FAILED: $step"
+  fi
+  exit "$code"
+}
+trap on_exit EXIT
+
+# The lock keeps the nightly backup from pruning the dump while it is being restored.
+step="waiting for the backup lock"
+exec 9>>"$LOCK"
+flock -w 1800 9
+
+step="checking that $SHARE is mounted"
+backup_require_mount "$SHARE"
+
+step="finding the newest daily dump"
+dump="$(backup_newest "$BASE/daily" "$BACKUP_NAME_DATED")"
+name="$(basename "$dump")"
+
+step="restoring $name"
+tables="$(backup_restore_test "$dump")"
+
+step="done"
+backup_log "restore test of $name passed ($tables tables)"
+backup_notify "beta restore test OK: $name, $tables tables"

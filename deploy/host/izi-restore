@@ -1,0 +1,88 @@
+#!/bin/bash
+# Usage: sudo izi-restore beta <dump>
+# Replaces the beta database with a dump from the backup share. Installed root-owned at
+# /usr/local/sbin/izi-restore and run by hand, interactively. Takes no configuration. Destructive.
+#
+# <dump> must be a backup file directly in /mnt/izi-backups/beta/{daily,weekly,predeploy,prerestore}/,
+# named as those scripts name it. After typing "restore" it: stops the beta API, takes a pre-restore dump
+# of the current database to prerestore/, drops and recreates the database, restores <dump> into it and keeps the last 5 pre-restore dumps. The API stays stopped: deploy
+# the version that matches the dump with "Deploy to beta". Photos are not touched (see deploy/README.md).
+# A failure after the confirmation posts "beta restore FAILED: <step>".
+set -euo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+LIB=/usr/local/lib/izi-crawler/backup-lib.sh
+SHARE=/mnt/izi-backups
+BASE=/mnt/izi-backups/beta
+PROJECT=izi-beta
+LOCK=/run/izi-backup.lock
+KEEP_PRERESTORE=5
+
+usage() {
+  echo "usage: izi-restore beta <dump under $BASE/>" >&2
+  exit 2
+}
+[ "$#" -eq 2 ] || usage
+[ "$1" = beta ] || usage
+if [ "$(id -u)" -ne 0 ]; then
+  echo "izi-restore: must run as root" >&2
+  exit 1
+fi
+
+# shellcheck source-path=SCRIPTDIR source=backup-lib.sh
+. "$LIB"
+umask 077
+
+backup_require_mount "$SHARE" || exit 1
+
+# Only a backup made by these scripts: a correctly named file directly in daily/, weekly/, predeploy/ or
+# prerestore/ (never, for example, an uploaded object in the bucket mirror).
+if ! dump="$(backup_restorable_dump "$BASE" "$2")"; then
+  exit 2
+fi
+
+echo "This replaces the beta database with $dump."
+echo "The beta API is stopped and the current database is dumped to $BASE/prerestore/ first."
+answer=""
+read -r -p 'Type "restore" to continue: ' answer || true
+if [ "$answer" != restore ]; then
+  echo "izi-restore: not confirmed; nothing changed" >&2
+  exit 1
+fi
+
+step="starting"
+on_exit() {
+  local code=$?
+  if [ "$code" -ne 0 ]; then
+    backup_log "izi-restore failed at: $step"
+    backup_notify "beta restore FAILED: $step"
+  fi
+  exit "$code"
+}
+trap on_exit EXIT
+
+step="waiting for the backup lock"
+exec 9>>"$LOCK"
+flock -w 1800 9
+
+step="checking the dump"
+backup_verify_dump "$dump"
+
+# The API stops first, so the pre-restore dump is exactly the database that gets replaced.
+step="stopping the beta API"
+backup_stop_service "$PROJECT" api
+
+step="taking the pre-restore dump"
+mkdir -p "$BASE/prerestore"
+backup_dump_db "$PROJECT" "$BASE/prerestore/$(date -u +%Y%m%dT%H%M%SZ).dump"
+
+step="restoring the database"
+backup_restore_db "$PROJECT" "$dump"
+
+# Pruned only after the restore: the dump being restored may itself be an old pre-restore dump.
+step="pruning old pre-restore dumps"
+backup_prune "$BASE/prerestore" "$BACKUP_NAME_PRERESTORE" "$KEEP_PRERESTORE"
+
+step="done"
+backup_log "restored $dump into beta; the API is stopped"
+echo "Deploy the version that matches this dump with Deploy to beta."

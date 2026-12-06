@@ -1,3 +1,7 @@
-# Installed as /etc/sudoers.d/izi-crawler, mode 0440, root-owned. Do not extend this file.
+# Installed as /etc/sudoers.d/izi-crawler, mode 0440, root-owned by host/install.sh. Lets the runner user
+# run exactly two root scripts, nothing else: add a rule only for a script that is root-owned and takes
+# no configuration from its caller.
 Defaults!/usr/local/sbin/izi-caddy-apply env_reset
+Defaults!/usr/local/sbin/izi-backup-predeploy env_reset
 gha-runner ALL=(root) NOPASSWD: /usr/local/sbin/izi-caddy-apply
+gha-runner ALL=(root) NOPASSWD: /usr/local/sbin/izi-backup-predeploy

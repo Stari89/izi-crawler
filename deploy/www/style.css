@@ -87,6 +87,14 @@ h1 {
   background: var(--up);
 }
 
+.state[data-state='ok']::before {
+  display: none;
+}
+
+.state[data-state='ok'] {
+  color: var(--up);
+}
+
 .state[data-state='degraded']::before {
   background: var(--degraded);
 }

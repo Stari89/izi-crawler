@@ -25,3 +25,17 @@ require_env_name() {
 log() {
   printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2
 }
+
+# require_staged_version <version> <history_file>: exit 2 unless the file is a JSON array with an entry
+# whose .version equals <version> (deploy.sh writes it on every successful staging deploy).
+require_staged_version() {
+  local version="$1" file="$2"
+  if [ ! -f "$file" ]; then
+    echo "error: $version has not been deployed to staging (no $file)" >&2
+    exit 2
+  fi
+  if ! jq -e --arg v "$version" 'type == "array" and any(.[]; type == "object" and .version == $v)'     <"$file" >/dev/null 2>&1; then
+    echo "error: $version is not in the staging history ($file); deploy it to staging first" >&2
+    exit 2
+  fi
+}

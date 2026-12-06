@@ -1,0 +1,105 @@
+#!/bin/bash
+# Nightly beta backup. Installed root-owned at /usr/local/sbin/izi-backup and run as root by
+# izi-backup.service (timer, 03:00 Europe/Ljubljana). Takes no arguments and no configuration.
+#
+# Skips quietly while beta has never been deployed. Otherwise: dumps the database to daily/<date>.dump
+# (Sunday's is also copied to weekly/), mirrors the bucket to bucket/current (deleted or replaced objects go
+# to bucket/deleted/<date>), copies the secrets, prunes, writes the status page's backup.json and posts to
+# Discord. Any failure posts "beta backup FAILED: <step>" and writes a failed backup.json.
+set -euo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+LIB=/usr/local/lib/izi-crawler/backup-lib.sh
+SHARE=/mnt/izi-backups
+BASE=/mnt/izi-backups/beta
+ENV_FILE=/srv/izi-crawler/beta/.env
+OPS_ENV=/srv/izi-crawler/ops/.env
+DEPLOYED=/srv/izi-crawler/beta/deployed.env
+KEYSTORE=/srv/izi-crawler/android/keystore
+STATUS=/srv/izi-crawler/www/status/backup.json
+PROJECT=izi-beta
+LOCK=/run/izi-backup.lock
+KEEP_DAILY=14
+KEEP_WEEKLY=8
+KEEP_DELETED_DAYS=30
+
+if [ "$#" -ne 0 ]; then
+  echo "izi-backup: takes no arguments" >&2
+  exit 2
+fi
+if [ "$(id -u)" -ne 0 ]; then
+  echo "izi-backup: must run as root" >&2
+  exit 1
+fi
+
+# shellcheck source-path=SCRIPTDIR source=backup-lib.sh
+. "$LIB"
+umask 077
+
+if [ ! -f "$DEPLOYED" ]; then
+  backup_log "beta has not been deployed yet ($DEPLOYED is missing); nothing to back up"
+  exit 0
+fi
+
+step="starting"
+on_exit() {
+  local code=$?
+  if [ "$code" -ne 0 ]; then
+    backup_log "izi-backup failed at: $step"
+    backup_write_status "$STATUS" failed || backup_log "could not write $STATUS"
+    backup_notify "beta backup FAILED: $step"
+  fi
+  exit "$code"
+}
+trap on_exit EXIT
+
+step="waiting for the backup lock"
+exec 9>>"$LOCK"
+flock -w 1800 9
+
+step="checking that $SHARE is mounted"
+backup_require_mount "$SHARE"
+
+today="$(TZ=Europe/Ljubljana date +%F)"
+weekday="$(TZ=Europe/Ljubljana date +%u)"
+
+step="creating the backup directories"
+mkdir -p "$BASE/daily" "$BASE/weekly" "$BASE/bucket/current" "$BASE/bucket/deleted" "$BASE/secrets"
+
+step="dumping the database"
+dump="$BASE/daily/$today.dump"
+backup_dump_db "$PROJECT" "$dump"
+
+if [ "$weekday" -eq 7 ]; then
+  step="copying the weekly dump"
+  install -m 600 "$dump" "$BASE/weekly/$today.dump.partial"
+  mv -f "$BASE/weekly/$today.dump.partial" "$BASE/weekly/$today.dump"
+fi
+
+step="syncing the bucket"
+backup_sync_bucket "$ENV_FILE" "$PROJECT" "$BASE/bucket/current" "$BASE/bucket/deleted/$today"
+
+step="copying the secrets"
+backup_copy_secret_file "$ENV_FILE" "$BASE/secrets/beta.env"
+backup_copy_secret_file "$OPS_ENV" "$BASE/secrets/ops.env"
+if [ -d "$KEYSTORE" ]; then
+  backup_copy_secret_dir "$KEYSTORE" "$BASE/secrets/android-keystore"
+fi
+
+step="pruning old backups"
+backup_prune "$BASE/daily" "$BACKUP_NAME_DATED" "$KEEP_DAILY"
+backup_prune "$BASE/weekly" "$BACKUP_NAME_DATED" "$KEEP_WEEKLY"
+backup_prune_dated_dirs "$BASE/bucket/deleted" "$KEEP_DELETED_DAYS" "$today"
+
+step="measuring the backup"
+db_bytes="$(backup_bytes "$dump")"
+photo_bytes="$(backup_bytes "$BASE/bucket/current")"
+daily_n="$(backup_count "$BASE/daily" "$BACKUP_NAME_DATED")"
+weekly_n="$(backup_count "$BASE/weekly" "$BACKUP_NAME_DATED")"
+
+step="writing $STATUS"
+backup_write_status "$STATUS" ok "$db_bytes" "$photo_bytes"
+
+step="done"
+backup_log "backup done"
+backup_notify "beta backup OK: database $(backup_human_bytes "$db_bytes"), photos $(backup_human_bytes "$photo_bytes"); $daily_n daily / $weekly_n weekly kept"

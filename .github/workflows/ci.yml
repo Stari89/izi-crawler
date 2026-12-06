@@ -125,7 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Shellcheck
-        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-caddy-apply deploy/host/test/*.sh scripts/*.sh
+        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-* deploy/host/*.sh deploy/host/test/*.sh scripts/*.sh
       # The rehearsals run the real Compose stack on the runner (ports 3100 and 9100).
       - name: Build the image the stack rehearsal needs
         run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-api:rehearsal .
@@ -133,5 +133,14 @@ jobs:
         run: deploy/scripts/test/rehearse-stack.sh
       - name: Rehearse the deploy script
         run: deploy/scripts/test/rehearse-deploy.sh
+      - name: Rehearse the beta rules
+        run: deploy/scripts/test/rehearse-beta.sh
       - name: Test the Caddy apply wrapper
         run: deploy/host/test/test-izi-caddy-apply.sh
+      # Beta-like stack (postgres, garage) on ports 3200/9200; tests the backup library, not the root entry points.
+      - name: Rehearse the backup library
+        run: deploy/host/test/rehearse-backup.sh
+      - name: Test the health check
+        run: deploy/host/test/test-healthcheck.sh
+      - name: Test the host installer and verify the systemd units
+        run: deploy/host/test/test-install.sh

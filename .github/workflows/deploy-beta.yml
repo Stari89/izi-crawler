@@ -1,0 +1,22 @@
+name: Deploy to beta
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version to deploy: vX.Y.Z, already deployed to staging'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: beta
+      tag: ${{ inputs.tag }}
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}

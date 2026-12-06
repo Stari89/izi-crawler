@@ -1,0 +1,13 @@
+[Unit]
+Description=Izi Crawler health check
+
+[Service]
+Type=oneshot
+User=gha-runner
+Group=gha-runner
+ExecStart=/usr/local/lib/izi-crawler/healthcheck.sh
+TimeoutStartSec=50
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/izi-crawler/ops/state
+PrivateTmp=yes

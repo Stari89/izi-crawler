@@ -1,0 +1,9 @@
+[Unit]
+Description=Izi Crawler nightly beta backup
+
+[Timer]
+OnCalendar=*-*-* 03:00 Europe/Ljubljana
+Persistent=true
+
+[Install]
+WantedBy=timers.target
