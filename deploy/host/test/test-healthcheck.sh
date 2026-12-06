@@ -159,7 +159,7 @@ exec sleep 30
 ' >"$T/bin/mountpoint"
 start=$SECONDS
 IZI_FS_TIMEOUT=1 run 1
-if [ $((SECONDS - start)) -lt 15 ]; then pass "hanging mountpoint: run finishes"; else fail "hanging mountpoint: run took too long"; fi
+if [ $((SECONDS - start)) -lt 5 ]; then pass "hanging mountpoint: run finishes"; else fail "hanging mountpoint: run took too long"; fi
 expect_count 1 "hanging mountpoint: share message sent"
 cp "$T/mountpoint.ok" "$T/bin/mountpoint"
 chmod +x "$T/bin/mountpoint"
@@ -172,13 +172,13 @@ exec sleep 30
 ' >"$T/bin/df"
 start=$SECONDS
 IZI_FS_TIMEOUT=1 run 1
-if [ $((SECONDS - start)) -lt 15 ]; then pass "hanging df: run finishes"; else fail "hanging df: run took too long"; fi
+if [ $((SECONDS - start)) -lt 5 ]; then pass "hanging df: run finishes"; else fail "hanging df: run took too long"; fi
 expect_count 0 "hanging df: no message"
 cp "$T/df.ok" "$T/bin/df"
 chmod +x "$T/bin/df"
 
-# A second run while the lock is held exits 0 and sends nothing.
 if command -v flock >/dev/null 2>&1; then
+  # A second run while the lock is held exits 0 and sends nothing.
   reset "$DOWN_PORT"
   mkdir -p "$IZI_STATE_DIR"
   flock "$IZI_STATE_DIR/healthcheck.lock" sleep 5 &
@@ -186,10 +186,30 @@ if command -v flock >/dev/null 2>&1; then
   sleep 0.5
   run 6
   expect_count 0 "lock held: concurrent runs exit 0 and send nothing"
+  pkill -P "$holder" 2>/dev/null
   kill "$holder" 2>/dev/null
   wait "$holder" 2>/dev/null
+
+  # A child that outlives the run (stuck df) must not keep the lock: the next run still counts.
+  reset "$DOWN_PORT"
+  cp "$T/bin/df" "$T/df.ok"
+  cat >"$T/bin/df" <<'STUB'
+#!/bin/sh
+sleep 20 >/dev/null 2>&1 &
+echo $! >"$IZI_TEST_DIR/leakpid"
+printf 'Use%%
+ 10%%
+'
+STUB
+  chmod +x "$T/bin/df"
+  run 1
+  run 1
+  if grep -qx 'failures=2' "$IZI_STATE_DIR/beta.health"; then pass "leaked df child does not hold the lock"; else fail "leaked df child held the lock"; fi
+  kill "$(cat "$T/leakpid")" 2>/dev/null
+  cp "$T/df.ok" "$T/bin/df"
+  chmod +x "$T/bin/df"
 else
-  echo "skip - lock test: flock is not available on this platform"
+  echo "skip - lock tests: flock is not available on this platform"
 fi
 
 if [ "$fails" -ne 0 ]; then

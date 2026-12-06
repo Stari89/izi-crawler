@@ -25,6 +25,8 @@ FAIL_LIMIT=5
 FS_TIMEOUT="${IZI_FS_TIMEOUT:-10}"
 
 mkdir -p "$STATE_DIR"
+# fd 9 is closed (9>&-) for every external command below: a child stuck on a dead NFS mount that timeout
+# cannot kill would otherwise keep the lock held after this script exits and silence every later run.
 # One run at a time: a manual run during the timer's run exits quietly instead of racing on the counters.
 # (flock is part of util-linux on the host; it may be missing on a dev PC.)
 if command -v flock >/dev/null 2>&1; then
@@ -36,7 +38,7 @@ fi
 # read from the ops .env by grep. A failed notification is logged, never fatal.
 notify() {
   if [ -n "${IZI_NOTIFY:-}" ]; then
-    "$IZI_NOTIFY" "$1" || log "warning: IZI_NOTIFY failed"
+    "$IZI_NOTIFY" "$1" 9>&- || log "warning: IZI_NOTIFY failed"
     return 0
   fi
   local url=""
@@ -45,7 +47,7 @@ notify() {
     url="${url%\"}"
     url="${url#\"}"
   fi
-  DISCORD_WEBHOOK_URL="$url" "$LIB_DIR/notify-discord.sh" "$1" || log "warning: notify-discord.sh failed"
+  DISCORD_WEBHOOK_URL="$url" "$LIB_DIR/notify-discord.sh" "$1" 9>&- || log "warning: notify-discord.sh failed"
 }
 
 # write_state <file> <content>: atomic.
@@ -75,7 +77,7 @@ check_service() {
     failures=$((10#$failures))
   fi
 
-  code="$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null || true)"
+  code="$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null 9>&- || true)"
   if [ "$code" = "200" ]; then
     if [ "$alerted" = 1 ]; then
       notify "🟢 $env is back up"
@@ -99,7 +101,7 @@ check_disk() {
   local mount="$1" flag pct
   flag="$STATE_DIR/disk-$(printf '%s' "$mount" | tr -c 'A-Za-z0-9' '_').alerted"
   # The backup share is a hard NFS mount: without a timeout a dead NAS would hang df and stall every later run.
-  pct="$(timeout -k 2 "$FS_TIMEOUT" df --output=pcent "$mount" 2>/dev/null | tail -n 1 | tr -dc '0-9' || true)"
+  pct="$(timeout -k 2 "$FS_TIMEOUT" df --output=pcent "$mount" 2>/dev/null 9>&- | tail -n 1 | tr -dc '0-9' || true)"
   if [ -z "$pct" ]; then
     log "warning: could not read disk usage of $mount"
     return 0
@@ -120,7 +122,7 @@ done
 
 share_flag="$STATE_DIR/share.alerted"
 share_mounted=1
-if ! timeout -k 2 "$FS_TIMEOUT" mountpoint -q -- "$BACKUP_SHARE" 2>/dev/null; then
+if ! timeout -k 2 "$FS_TIMEOUT" mountpoint -q -- "$BACKUP_SHARE" 2>/dev/null 9>&-; then
   share_mounted=0
   if [ "$(flag_get "$share_flag")" = 0 ]; then
     notify "⚠️ $BACKUP_SHARE is not mounted"
