@@ -29,12 +29,15 @@ g tag v0.1.0
 g commit -q --allow-empty -m two
 g tag v0.1.1
 g commit -q --allow-empty -m three
+# Stray non-release tags after v0.1.1 must not be picked by describe.
+g tag v0.2.0-rc1
 g commit -q --allow-empty -m four
+g tag v1.0.0.1
 echo '[{"version":"v0.1.0"}]' >"$T/root/www/status/staging-history.json"
 
 # run <profile> <ref>: sets OUT, ERR, RC.
 run() {
-  OUT="$(cd "$T/repo" && IZI_ROOT="$T/root" bash "$SCRIPT" "$@" 2>"$T/err")"
+  OUT="$(cd "${REPO:-$T/repo}" && IZI_ROOT="$T/root" bash "$SCRIPT" "$@" 2>"$T/err")"
   RC=$?
   ERR="$(cat "$T/err")"
 }
@@ -71,9 +74,15 @@ g checkout -q --detach main
 
 # Missing and corrupt history files.
 rm "$T/root/www/status/staging-history.json"
-expect_refused beta refs/tags/v0.1.0
+expect_refused beta refs/tags/v0.1.0 staging
 echo 'not json' >"$T/root/www/status/staging-history.json"
-expect_refused beta refs/tags/v0.1.0
+expect_refused beta refs/tags/v0.1.0 staging
+
+# No v* tag at all: refused.
+mkdir "$T/bare"
+git -C "$T/bare" init -q
+git -C "$T/bare" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m one
+REPO="$T/bare" expect_refused staging refs/heads/main
 
 if [ "$FAILS" -ne 0 ]; then
   echo "$FAILS failed"

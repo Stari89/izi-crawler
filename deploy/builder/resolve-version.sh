@@ -22,12 +22,19 @@ case "$profile" in
 esac
 
 if [ "$ref" = "refs/heads/main" ] && [ "$profile" = "staging" ]; then
+  # Only release tags count: a stray v0.2.0-rc1 or v1.0.0.1 must not win or shadow the real one.
   # Fixed abbrev so the name does not depend on the repo's size.
-  describe="$(git describe --tags --abbrev=7 --match 'v[0-9]*')" || {
+  describe="$(git describe --tags --abbrev=7 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*-*' --exclude 'v*.*.*.*')" || {
     echo "error: no vX.Y.Z tag reachable from HEAD (is the history fetched with tags?)" >&2
     exit 2
   }
-  echo "${describe#v}"
+  name="${describe#v}"
+  # Same shape the publish step accepts; fail now, not after a 60 minute build.
+  if ! [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+-g[0-9a-f]+)?$ ]]; then
+    echo "error: '$describe' is not a usable version name" >&2
+    exit 2
+  fi
+  echo "$name"
 elif [[ "$ref" =~ ^refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
   tag="${BASH_REMATCH[1]}"
   if [ "$profile" = "beta" ]; then
