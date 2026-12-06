@@ -2,7 +2,8 @@
 # Usage: deploy.sh <staging|beta> <image-tag>   (run from a checkout of the repo)
 # Migration-first deploy: migrate against the new image while the old API keeps running, then swap the
 # API, wait for /health, and only then record the deploy (deployed.env, status files).
-# Env: IZI_ROOT, IZI_SKIP_PULL=1 (local images), IZI_SKIP_HOST=1 (skip www/Caddy install).
+# Env: IZI_ROOT, IZI_SKIP_PULL=1 (local images), IZI_SKIP_HOST=1 (skip www/Caddy install),
+# IZI_PREDEPLOY (beta's pre-deploy backup command; default sudo -n /usr/local/sbin/izi-backup-predeploy).
 # Roll back by deploying an older tag. A failed API swap is not rolled back automatically.
 set -euo pipefail
 
@@ -49,6 +50,37 @@ command -v jq >/dev/null 2>&1 || {
   echo "error: jq is required" >&2
   exit 2
 }
+
+# Beta takes release tags that staging has already run, and is backed up before it changes.
+predeploy_old=""
+if [ "$env_name" = "beta" ]; then
+  if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "error: beta only takes release tags (vX.Y.Z), got '$tag'" >&2
+    exit 2
+  fi
+  require_staged_version "$tag" "$IZI_ROOT/www/status/staging-history.json"
+  if [ -f "$dir/deployed.env" ]; then
+    predeploy_old="$(grep -E '^IMAGE_TAG=v[0-9]+\.[0-9]+\.[0-9]+$' "$dir/deployed.env" | head -n 1 | cut -d= -f2)"
+    if [ -z "$predeploy_old" ]; then
+      echo "error: IMAGE_TAG in $dir/deployed.env is not a release tag; cannot take a pre-deploy backup" >&2
+      exit 2
+    fi
+  fi
+fi
+
+# Pre-deploy backup (beta, not the first deploy): a failure stops the deploy before any file is copied or image pulled.
+if [ "$env_name" = "beta" ]; then
+  if [ -n "$predeploy_old" ]; then
+    # Split into words on purpose: IZI_PREDEPLOY is a command plus optional arguments.
+    read -r -a predeploy_cmd <<<"${IZI_PREDEPLOY:-sudo -n /usr/local/sbin/izi-backup-predeploy}"
+    if ! "${predeploy_cmd[@]}" "$predeploy_old" "$tag"; then
+      log "pre-deploy backup failed; nothing changed"
+      exit 1
+    fi
+  else
+    log "first beta deploy; no pre-deploy backup"
+  fi
+fi
 
 # 2. Environment directory.
 cp "$DEPLOY_DIR/compose.yml" "$dir/compose.yml"
@@ -150,6 +182,18 @@ host_step() {
     cp -a "$entry" "$IZI_ROOT/www/" || return 1
   done
   cp "$DEPLOY_DIR/caddy/izi-crawler.caddy" "$IZI_ROOT/deploy/caddy/" || return 1
+  # Host scripts and deploy scripts (never their test/ directories) for the root installer.
+  mkdir -p "$IZI_ROOT/deploy/host" "$IZI_ROOT/deploy/scripts" || return 1
+  for entry in "$DEPLOY_DIR"/host/* "$DEPLOY_DIR"/host/.[!.]*; do
+    [ -e "$entry" ] || continue
+    [ "$(basename "$entry")" = test ] && continue
+    cp -a "$entry" "$IZI_ROOT/deploy/host/" || return 1
+  done
+  for entry in "$DEPLOY_DIR"/scripts/* "$DEPLOY_DIR"/scripts/.[!.]*; do
+    [ -e "$entry" ] || continue
+    [ "$(basename "$entry")" = test ] && continue
+    cp -a "$entry" "$IZI_ROOT/deploy/scripts/" || return 1
+  done
   sudo -n /usr/local/sbin/izi-caddy-apply || return 1
 }
 if [ "${IZI_SKIP_HOST:-}" != "1" ]; then

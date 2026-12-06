@@ -133,5 +133,7 @@ jobs:
         run: deploy/scripts/test/rehearse-stack.sh
       - name: Rehearse the deploy script
         run: deploy/scripts/test/rehearse-deploy.sh
+      - name: Rehearse the beta rules
+        run: deploy/scripts/test/rehearse-beta.sh
       - name: Test the Caddy apply wrapper
         run: deploy/host/test/test-izi-caddy-apply.sh
