@@ -105,7 +105,7 @@ Version: the version name is the tag without the `v`, or for `main` the `git des
 
 Where things live under `/srv/izi-crawler/`:
 
-- APKs: `www/apk/<profile>/izi-crawler-<profile>-<version>.apk`, served by Caddy; the last 10 per profile are kept.
+- APKs: `www/apk/<profile>/izi-crawler-<profile>-<version>-b<build>.apk`, served by Caddy; the last 10 per profile are kept. `<build>` is the version code, so two builds of one commit are separate files; a re-run of the same build replaces its file. The status page shows it as "(build N)".
 - The list the status page reads: `www/status/builds.json`, newest first. A missing or corrupt file is started over.
 - Keystore: `android/keystore/` (see above). Build caches: `android/cache/` (npm and Gradle, safe to delete).
 

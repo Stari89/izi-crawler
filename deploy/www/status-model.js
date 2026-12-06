@@ -108,7 +108,9 @@ export function parseBuilds(text) {
     const builtAt = new Date(entry.builtAt);
     if (Number.isNaN(builtAt.getTime())) continue;
     if (!Number.isFinite(entry.size) || entry.size < 0) continue;
-    builds.push({ profile: entry.profile, version: entry.version, builtAt, file: entry.file, size: entry.size });
+    // The build number (Android version code) tells two builds of one commit apart; older entries may lack it.
+    const build = Number.isInteger(entry.versionCode) && entry.versionCode > 0 ? entry.versionCode : null;
+    builds.push({ profile: entry.profile, version: entry.version, build, builtAt, file: entry.file, size: entry.size });
   }
   return builds;
 }
