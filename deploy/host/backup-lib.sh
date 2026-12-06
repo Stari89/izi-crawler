@@ -53,14 +53,16 @@ backup_find_container() {
   printf '%s\n' "$ids"
 }
 
-# backup_verify_dump <file>: fails unless <file> is non-empty and pg_restore can read its table of contents.
+# backup_verify_dump <file>: fails unless <file> is non-empty and pg_restore can read all of it. pg_restore
+# turns the whole archive into SQL (discarded), so a dump cut short anywhere fails, not only one whose table
+# of contents is damaged (--list would read only the front of the file).
 backup_verify_dump() {
   local file="$1"
   if [ ! -s "$file" ]; then
     backup_log "error: $file is missing or empty"
     return 1
   fi
-  if ! docker run --rm -i --network none --entrypoint pg_restore "$BACKUP_PG_IMAGE" --list \
+  if ! MSYS_NO_PATHCONV=1 docker run --rm -i --network none --entrypoint pg_restore "$BACKUP_PG_IMAGE" -f /dev/null \
     <"$file" >/dev/null; then
     backup_log "error: pg_restore cannot read $file"
     return 1
@@ -126,8 +128,7 @@ _backup_rclone_env() {
     rm -f -- "$envf"
     return 1
   fi
-  printf '%s
-' "$envf"
+  printf '%s\n' "$envf"
 }
 
 # backup_sync_bucket <env_file> <project> <dest_current> <dest_deleted_dir>: mirrors the project's bucket
@@ -138,7 +139,11 @@ backup_sync_bucket() {
   bucket="$(backup_env_value "$env_file" S3_BUCKET '[a-z0-9][a-z0-9.-]*')" || return 1
   mkdir -p -- "$current" "$deleted" || return 1
   envf="$(_backup_rclone_env "$env_file")" || return 1
-  MSYS_NO_PATHCONV=1 docker run --rm --network "${project}_default"     --env-file "$(backup_host_path "$envf")"     -v "$(backup_host_path "$current"):/backup/current"     -v "$(backup_host_path "$deleted"):/backup/deleted"     "$BACKUP_RCLONE_IMAGE" --config "" sync "src:$bucket" /backup/current --backup-dir /backup/deleted || rc=$?
+  MSYS_NO_PATHCONV=1 docker run --rm --network "${project}_default" \
+    --env-file "$(backup_host_path "$envf")" \
+    -v "$(backup_host_path "$current"):/backup/current" \
+    -v "$(backup_host_path "$deleted"):/backup/deleted" \
+    "$BACKUP_RCLONE_IMAGE" --config "" sync "src:$bucket" /backup/current --backup-dir /backup/deleted || rc=$?
   rm -f -- "$envf"
   if [ "$rc" -ne 0 ]; then
     backup_log "error: rclone sync of $project's bucket failed (exit $rc)"
@@ -158,7 +163,10 @@ backup_restore_bucket() {
     return 1
   }
   envf="$(_backup_rclone_env "$env_file")" || return 1
-  MSYS_NO_PATHCONV=1 docker run --rm --network "${project}_default"     --env-file "$(backup_host_path "$envf")"     -v "$(backup_host_path "$current"):/backup/current:ro"     "$BACKUP_RCLONE_IMAGE" --config "" copy /backup/current "src:$bucket" || rc=$?
+  MSYS_NO_PATHCONV=1 docker run --rm --network "${project}_default" \
+    --env-file "$(backup_host_path "$envf")" \
+    -v "$(backup_host_path "$current"):/backup/current:ro" \
+    "$BACKUP_RCLONE_IMAGE" --config "" copy /backup/current "src:$bucket" || rc=$?
   rm -f -- "$envf"
   if [ "$rc" -ne 0 ]; then
     backup_log "error: rclone copy into $project's bucket failed (exit $rc)"
@@ -167,43 +175,84 @@ backup_restore_bucket() {
   backup_log "copied $current into $project's bucket"
 }
 
-# _backup_list <dir> <glob>: regular files in <dir> matching <glob>, never *.partial, sorted by name (C
-# locale), one per line. Backup names contain no whitespace.
+# Names of the dumps each directory holds (anchored ERE on the file name). Only names that match count as
+# backups: anything else (a manual copy, a *.partial) is never counted, pruned or picked for a restore test.
+BACKUP_NAME_DATED='[0-9]{4}-[0-9]{2}-[0-9]{2}\.dump'
+BACKUP_NAME_PREDEPLOY='[0-9]{8}T[0-9]{6}Z-v[0-9]+\.[0-9]+\.[0-9]+-to-v[0-9]+\.[0-9]+\.[0-9]+\.dump'
+BACKUP_NAME_PRERESTORE='[0-9]{8}T[0-9]{6}Z\.dump'
+
+# _backup_list <dir> <name_regex>: regular files (not symlinks) directly in <dir> whose name matches
+# <name_regex> as a whole, sorted by name (C locale), one per line. Backup names contain no whitespace.
 _backup_list() {
-  local dir="$1" glob="$2" f
-  for f in "$dir"/$glob; do
+  local dir="$1" re="$2" f
+  for f in "$dir"/*; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
-    case "$f" in *.partial) continue ;; esac
+    [[ ${f##*/} =~ ^$re$ ]] || continue
     printf '%s\n' "$f"
   done | LC_ALL=C sort
 }
 
-# backup_count <dir> <glob>: number of files _backup_list finds.
+# backup_count <dir> <name_regex>: number of files _backup_list finds.
 backup_count() {
   _backup_list "$1" "$2" | grep -c . || true
 }
 
-# backup_newest <dir> <glob>: prints the newest file by name; fails if there is none.
+# backup_newest <dir> <name_regex>: prints the newest matching file by name; fails if there is none.
 backup_newest() {
   local f
   f="$(_backup_list "$1" "$2" | tail -n 1)"
   if [ -z "$f" ]; then
-    backup_log "error: no $2 files in $1"
+    backup_log "error: no backups in $1"
     return 1
   fi
-  printf '%s
-' "$f"
+  printf '%s\n' "$f"
 }
 
-# backup_prune <dir> <glob> <keep>: keeps the newest <keep> files by name (names sort by time) and deletes
-# the rest. Never deletes when there are <keep> or fewer; ignores *.partial; <keep> must be at least 1.
+# backup_restorable_dump <base> <path>: resolves <path> (symlinks, ..) and prints it if it is a regular
+# file directly in <base>/daily or <base>/weekly (YYYY-MM-DD.dump), <base>/predeploy or <base>/prerestore,
+# named as the backup scripts name them. Fails with a message otherwise.
+backup_restorable_dump() {
+  local base file dir name re
+  base="$(realpath -e -- "$1" 2>/dev/null)" || {
+    backup_log "error: $1 does not exist"
+    return 1
+  }
+  file="$(realpath -e -- "$2" 2>/dev/null)" || {
+    backup_log "error: $2 does not exist"
+    return 1
+  }
+  dir="${file%/*}"
+  name="${file##*/}"
+  case "$dir" in
+    "$base/daily" | "$base/weekly") re="$BACKUP_NAME_DATED" ;;
+    "$base/predeploy") re="$BACKUP_NAME_PREDEPLOY" ;;
+    "$base/prerestore") re="$BACKUP_NAME_PRERESTORE" ;;
+    *)
+      backup_log "error: $file is not in $base/daily, weekly, predeploy or prerestore"
+      return 1
+      ;;
+  esac
+  if ! [[ $name =~ ^$re$ ]]; then
+    backup_log "error: $name is not a backup file name for $dir"
+    return 1
+  fi
+  if [ ! -f "$file" ]; then
+    backup_log "error: $file is not a regular file"
+    return 1
+  fi
+  printf '%s\n' "$file"
+}
+
+# backup_prune <dir> <name_regex> <keep>: keeps the newest <keep> matching files by name (names sort by
+# time) and deletes the other matching files. Never deletes when there are <keep> or fewer; files that do
+# not match are left alone; <keep> must be at least 1.
 backup_prune() {
-  local dir="$1" glob="$2" keep="$3" files=() f n
+  local dir="$1" re="$2" keep="$3" files=() f n
   if ! [[ $keep =~ ^[1-9][0-9]*$ ]]; then
     backup_log "error: keep must be a positive number, got '$keep'"
     return 1
   fi
-  while IFS= read -r f; do files+=("$f"); done < <(_backup_list "$dir" "$glob")
+  while IFS= read -r f; do files+=("$f"); done < <(_backup_list "$dir" "$re")
   n=${#files[@]}
   if [ "$n" -le "$keep" ]; then return 0; fi
   for f in "${files[@]:0:n-keep}"; do

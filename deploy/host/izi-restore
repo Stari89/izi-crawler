@@ -3,9 +3,9 @@
 # Replaces the beta database with a dump from the backup share. Installed root-owned at
 # /usr/local/sbin/izi-restore and run by hand, interactively. Takes no configuration. Destructive.
 #
-# <dump> must be a regular *.dump file under /mnt/izi-backups/beta/. After typing "restore" it: takes a
-# pre-restore dump of the current database to prerestore/, stops the beta API, drops and recreates the
-# database, restores <dump> into it and keeps the last 5 pre-restore dumps. The API stays stopped: deploy
+# <dump> must be a backup file directly in /mnt/izi-backups/beta/{daily,weekly,predeploy,prerestore}/,
+# named as those scripts name it. After typing "restore" it: stops the beta API, takes a pre-restore dump
+# of the current database to prerestore/, drops and recreates the database, restores <dump> into it and keeps the last 5 pre-restore dumps. The API stays stopped: deploy
 # the version that matches the dump with "Deploy to beta". Photos are not touched (see deploy/README.md).
 # A failure after the confirmation posts "beta restore FAILED: <step>".
 set -euo pipefail
@@ -15,7 +15,7 @@ LIB=/usr/local/lib/izi-crawler/backup-lib.sh
 SHARE=/mnt/izi-backups
 BASE=/mnt/izi-backups/beta
 PROJECT=izi-beta
-LOCK=/run/lock/izi-backup.lock
+LOCK=/run/izi-backup.lock
 KEEP_PRERESTORE=5
 
 usage() {
@@ -35,25 +35,14 @@ umask 077
 
 backup_require_mount "$SHARE" || exit 1
 
-# Resolve symlinks and .., then require a regular *.dump file inside the beta backup tree.
-if ! dump="$(realpath -e -- "$2" 2>/dev/null)"; then
-  echo "izi-restore: $2 does not exist" >&2
-  exit 2
-fi
-case "$dump" in
-  "$BASE"/*.dump) ;;
-  *)
-    echo "izi-restore: $dump is not a .dump file under $BASE/" >&2
-    exit 2
-    ;;
-esac
-if [ ! -f "$dump" ]; then
-  echo "izi-restore: $dump is not a regular file" >&2
+# Only a backup made by these scripts: a correctly named file directly in daily/, weekly/, predeploy/ or
+# prerestore/ (never, for example, an uploaded object in the bucket mirror).
+if ! dump="$(backup_restorable_dump "$BASE" "$2")"; then
   exit 2
 fi
 
 echo "This replaces the beta database with $dump."
-echo "The current database is dumped to $BASE/prerestore/ first, and the beta API is stopped."
+echo "The beta API is stopped and the current database is dumped to $BASE/prerestore/ first."
 answer=""
 read -r -p 'Type "restore" to continue: ' answer || true
 if [ "$answer" != restore ]; then
@@ -79,19 +68,20 @@ flock -w 1800 9
 step="checking the dump"
 backup_verify_dump "$dump"
 
+# The API stops first, so the pre-restore dump is exactly the database that gets replaced.
+step="stopping the beta API"
+backup_stop_service "$PROJECT" api
+
 step="taking the pre-restore dump"
 mkdir -p "$BASE/prerestore"
 backup_dump_db "$PROJECT" "$BASE/prerestore/$(date -u +%Y%m%dT%H%M%SZ).dump"
-
-step="stopping the beta API"
-backup_stop_service "$PROJECT" api
 
 step="restoring the database"
 backup_restore_db "$PROJECT" "$dump"
 
 # Pruned only after the restore: the dump being restored may itself be an old pre-restore dump.
 step="pruning old pre-restore dumps"
-backup_prune "$BASE/prerestore" '*.dump' "$KEEP_PRERESTORE"
+backup_prune "$BASE/prerestore" "$BACKUP_NAME_PRERESTORE" "$KEEP_PRERESTORE"
 
 step="done"
 backup_log "restored $dump into beta; the API is stopped"

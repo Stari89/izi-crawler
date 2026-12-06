@@ -18,7 +18,7 @@ DEPLOYED=/srv/izi-crawler/beta/deployed.env
 KEYSTORE=/srv/izi-crawler/android/keystore
 STATUS=/srv/izi-crawler/www/status/backup.json
 PROJECT=izi-beta
-LOCK=/run/lock/izi-backup.lock
+LOCK=/run/izi-backup.lock
 KEEP_DAILY=14
 KEEP_WEEKLY=8
 KEEP_DELETED_DAYS=30
@@ -87,15 +87,15 @@ if [ -d "$KEYSTORE" ]; then
 fi
 
 step="pruning old backups"
-backup_prune "$BASE/daily" '*.dump' "$KEEP_DAILY"
-backup_prune "$BASE/weekly" '*.dump' "$KEEP_WEEKLY"
+backup_prune "$BASE/daily" "$BACKUP_NAME_DATED" "$KEEP_DAILY"
+backup_prune "$BASE/weekly" "$BACKUP_NAME_DATED" "$KEEP_WEEKLY"
 backup_prune_dated_dirs "$BASE/bucket/deleted" "$KEEP_DELETED_DAYS" "$today"
 
 step="measuring the backup"
 db_bytes="$(backup_bytes "$dump")"
 photo_bytes="$(backup_bytes "$BASE/bucket/current")"
-daily_n="$(backup_count "$BASE/daily" '*.dump')"
-weekly_n="$(backup_count "$BASE/weekly" '*.dump')"
+daily_n="$(backup_count "$BASE/daily" "$BACKUP_NAME_DATED")"
+weekly_n="$(backup_count "$BASE/weekly" "$BACKUP_NAME_DATED")"
 
 step="writing $STATUS"
 backup_write_status "$STATUS" ok "$db_bytes" "$photo_bytes"

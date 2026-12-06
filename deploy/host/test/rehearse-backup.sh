@@ -107,7 +107,8 @@ ok "finds running services, fails for missing ones"
 
 echo "== backup_dump_db"
 psql_beta "CREATE TABLE items (id int PRIMARY KEY, name text); INSERT INTO items VALUES (1,'a'),(2,'b'),(3,'c');
-  CREATE TABLE migrations (id serial PRIMARY KEY, name text); INSERT INTO migrations (name) VALUES ('Init1');" ||
+  CREATE TABLE migrations (id serial PRIMARY KEY, name text); INSERT INTO migrations (name) VALUES ('Init1');
+  CREATE TABLE filler AS SELECT g AS id, md5(g::text) AS t FROM generate_series(1, 20000) g;" ||
   fail "could not create the test tables"
 mkdir -p "$SHARE/daily"
 DUMP="$SHARE/daily/$TODAY.dump"
@@ -116,6 +117,18 @@ backup_dump_db "$PROJECT" "$DUMP" || fail "backup_dump_db failed"
 [ ! -e "$DUMP.partial" ] || fail "a .partial file was left behind"
 if linux; then [ "$(mode_of "$DUMP")" = 600 ] || fail "the dump has mode $(mode_of "$DUMP"), expected 600"; fi
 ok "dump written, no .partial left"
+
+# A -Fc stream starts with its table of contents, so a dump cut anywhere in the data section still has a
+# readable TOC; verification must read the whole file.
+backup_verify_dump "$DUMP" || fail "backup_verify_dump refused a good dump"
+size="$(stat -c %s "$DUMP")"
+for pct in 60 95; do
+  head -c $((size * pct / 100)) "$DUMP" >"$WORK/cut-$pct.dump"
+  if backup_verify_dump "$WORK/cut-$pct.dump" 2>/dev/null; then fail "backup_verify_dump accepted a dump cut to $pct%"; fi
+done
+: >"$WORK/empty.dump"
+if backup_verify_dump "$WORK/empty.dump" 2>/dev/null; then fail "backup_verify_dump accepted an empty file"; fi
+ok "backup_verify_dump: good dump passes; cut to 60% or 95%, or empty, fails"
 
 if backup_dump_db "$REHEARSAL_PREFIX-nothing" "$SHARE/daily/none.dump" 2>/dev/null; then
   fail "backup_dump_db succeeded for a project without postgres"
@@ -152,29 +165,68 @@ echo "== backup_prune"
 P="$WORK/prune"
 mkdir -p "$P"
 for d in $(seq -w 1 16); do : >"$P/2026-11-$d.dump"; done
+# Names that are not backups sort after (and before) the real ones: never counted, pruned or picked.
 : >"$P/2026-11-30.dump.partial"
-backup_prune "$P" '*.dump' 14 || fail "backup_prune failed"
+: >"$P/manual.dump"
+: >"$P/zz-copy.dump"
+: >"$P/0000.dump"
+mkdir -p "$P/2026-11-31.dump"
+backup_prune "$P" "$BACKUP_NAME_DATED" 14 || fail "backup_prune failed"
 [ ! -e "$P/2026-11-01.dump" ] && [ ! -e "$P/2026-11-02.dump" ] || fail "the two oldest dumps were not removed"
-[ "$(find "$P" -name '*.dump' | wc -l)" -eq 14 ] || fail "expected 14 dumps after pruning"
+[ "$(find "$P" -type f -name '2026-11-??.dump' | wc -l)" -eq 14 ] || fail "expected 14 dumps after pruning"
 [ -e "$P/2026-11-03.dump" ] && [ -e "$P/2026-11-16.dump" ] || fail "a dump that should be kept was removed"
-[ -e "$P/2026-11-30.dump.partial" ] || fail "the .partial file was removed"
-[ "$(backup_count "$P" '*.dump')" -eq 14 ] || fail "backup_count does not say 14"
-[ "$(backup_newest "$P" '*.dump')" = "$P/2026-11-16.dump" ] || fail "backup_newest did not find 2026-11-16.dump"
-if backup_newest "$WORK/deleted-nothing" '*.dump' 2>/dev/null; then fail "backup_newest succeeded on an empty dir"; fi
-ok "16 dumps, keep 14: the newest 14 remain; backup_newest finds the newest"
+[ -e "$P/2026-11-30.dump.partial" ] && [ -e "$P/manual.dump" ] && [ -e "$P/zz-copy.dump" ] && [ -e "$P/0000.dump" ] ||
+  fail "a file that is not a backup was removed"
+[ "$(backup_count "$P" "$BACKUP_NAME_DATED")" -eq 14 ] || fail "backup_count does not say 14"
+[ "$(backup_newest "$P" "$BACKUP_NAME_DATED")" = "$P/2026-11-16.dump" ] || fail "backup_newest did not pick 2026-11-16.dump"
+if backup_newest "$WORK/deleted-nothing" "$BACKUP_NAME_DATED" 2>/dev/null; then fail "backup_newest succeeded on an empty dir"; fi
+ok "16 dumps, keep 14: the newest 14 remain; other names never counted, pruned or picked"
 P3="$WORK/prune3"
 mkdir -p "$P3"
-: >"$P3/a.dump"
-: >"$P3/b.dump"
-: >"$P3/c.dump"
-: >"$P3/d.dump.partial"
-backup_prune "$P3" '*' 3 || fail "backup_prune failed"
-[ -e "$P3/a.dump" ] && [ -e "$P3/b.dump" ] && [ -e "$P3/c.dump" ] && [ -e "$P3/d.dump.partial" ] ||
-  fail "pruning 3 files to 3 removed something (a .partial must not count)"
-[ "$(backup_count "$P3" '*')" -eq 3 ] || fail "backup_count counted the .partial"
-if backup_prune "$P3" '*' 0 2>/dev/null; then fail "keep 0 was accepted"; fi
-[ -e "$P3/c.dump" ] || fail "keep 0 removed a file"
-ok "3 dumps, keep 3: all remain; .partial never counted or removed; keep 0 refused"
+: >"$P3/20261201T010000Z-v0.1.0-to-v0.2.0.dump"
+: >"$P3/20261202T010000Z-v0.2.0-to-v0.3.0.dump"
+: >"$P3/20261203T010000Z-v0.3.0-to-v0.4.0.dump"
+: >"$P3/20261204T010000Z-v0.4.0-to-v0.5.0.dump.partial"
+: >"$P3/20261205T010000Z-main-to-v0.5.0.dump"
+backup_prune "$P3" "$BACKUP_NAME_PREDEPLOY" 3 || fail "backup_prune failed"
+[ "$(find "$P3" -type f | wc -l)" -eq 5 ] || fail "pruning 3 pre-deploy dumps to 3 removed something"
+[ "$(backup_count "$P3" "$BACKUP_NAME_PREDEPLOY")" -eq 3 ] || fail "backup_count counted a file that is not a backup"
+backup_prune "$P3" "$BACKUP_NAME_PREDEPLOY" 2 || fail "backup_prune failed"
+[ ! -e "$P3/20261201T010000Z-v0.1.0-to-v0.2.0.dump" ] || fail "the oldest pre-deploy dump was kept"
+[ "$(find "$P3" -type f | wc -l)" -eq 4 ] || fail "pruning to 2 removed more than the oldest pre-deploy dump"
+if backup_prune "$P3" "$BACKUP_NAME_PREDEPLOY" 0 2>/dev/null; then fail "keep 0 was accepted"; fi
+[ "$(backup_count "$P3" "$BACKUP_NAME_PREDEPLOY")" -eq 2 ] || fail "keep 0 removed a file"
+P4="$WORK/prune4"
+mkdir -p "$P4"
+: >"$P4/20261201T010000Z.dump"
+: >"$P4/20261202T010000Z.dump"
+: >"$P4/latest.dump"
+[ "$(backup_newest "$P4" "$BACKUP_NAME_PRERESTORE")" = "$P4/20261202T010000Z.dump" ] || fail "prerestore names not matched"
+ok "pre-deploy and pre-restore names: only those count; keep 0 refused"
+
+echo "== backup_restorable_dump (what izi-restore accepts)"
+R="$WORK/rbase"
+mkdir -p "$R/daily" "$R/weekly" "$R/predeploy" "$R/prerestore" "$R/bucket/current/photos" "$R/daily/sub"
+for f in daily/2026-12-01.dump weekly/2026-11-29.dump predeploy/20261201T010000Z-v0.1.0-to-v0.2.0.dump \
+  prerestore/20261201T010000Z.dump bucket/current/photos/2026-12-01.dump bucket/current/x.dump \
+  daily/manual.dump daily/2026-12-01.dump.partial daily/sub/2026-12-02.dump predeploy/2026-12-01.dump; do
+  : >"$R/$f"
+done
+for f in daily/2026-12-01.dump weekly/2026-11-29.dump predeploy/20261201T010000Z-v0.1.0-to-v0.2.0.dump \
+  prerestore/20261201T010000Z.dump; do
+  [ "$(backup_restorable_dump "$R" "$R/$f")" = "$(realpath "$R/$f")" ] || fail "$f was refused"
+done
+[ "$(backup_restorable_dump "$R" "$R/bucket/../daily/2026-12-01.dump")" = "$(realpath "$R/daily/2026-12-01.dump")" ] ||
+  fail "a path with .. was not resolved"
+for f in bucket/current/photos/2026-12-01.dump bucket/current/x.dump daily/manual.dump daily/2026-12-01.dump.partial \
+  daily/sub/2026-12-02.dump predeploy/2026-12-01.dump daily/missing.dump daily; do
+  if backup_restorable_dump "$R" "$R/$f" >/dev/null 2>&1; then fail "$f was accepted"; fi
+done
+ln -s "$R/bucket/current/photos/2026-12-01.dump" "$R/daily/2026-12-03.dump" 2>/dev/null &&
+  if [ -L "$R/daily/2026-12-03.dump" ] && backup_restorable_dump "$R" "$R/daily/2026-12-03.dump" >/dev/null 2>&1; then
+    fail "a symlink into the bucket mirror was accepted"
+  fi
+ok "only correctly named files directly in daily, weekly, predeploy or prerestore"
 
 echo "== backup_prune_dated_dirs"
 D="$WORK/deleted"
@@ -195,11 +247,9 @@ ok "restore brings back the 3 rows of the dump"
 
 echo "== backup_restore_test"
 tables="$(backup_restore_test "$DUMP")" || fail "the restore test failed on a good dump"
-[ "$tables" = 2 ] || fail "the restore test reported '$tables' tables, expected 2"
+[ "$tables" = 3 ] || fail "the restore test reported '$tables' tables, expected 3"
 [ -z "$(docker ps -aq --filter name=^izi-restore-test$)" ] || fail "the restore-test container was left behind"
-size="$(stat -c %s "$DUMP")"
-head -c $((size / 2)) "$DUMP" >"$WORK/truncated.dump"
-if backup_restore_test "$WORK/truncated.dump" >/dev/null 2>&1; then fail "the restore test passed a truncated dump"; fi
+if backup_restore_test "$WORK/cut-60.dump" >/dev/null 2>&1; then fail "the restore test passed a truncated dump"; fi
 [ -z "$(docker ps -aq --filter name=^izi-restore-test$)" ] || fail "the restore-test container was left behind after a failure"
 ok "good dump passes ($tables tables), truncated dump fails, container removed"
 

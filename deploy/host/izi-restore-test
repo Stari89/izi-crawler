@@ -11,7 +11,7 @@ PATH=/usr/sbin:/usr/bin:/sbin:/bin
 LIB=/usr/local/lib/izi-crawler/backup-lib.sh
 SHARE=/mnt/izi-backups
 BASE=/mnt/izi-backups/beta
-LOCK=/run/lock/izi-backup.lock
+LOCK=/run/izi-backup.lock
 
 if [ "$#" -ne 0 ]; then
   echo "izi-restore-test: takes no arguments" >&2
@@ -46,7 +46,7 @@ step="checking that $SHARE is mounted"
 backup_require_mount "$SHARE"
 
 step="finding the newest daily dump"
-dump="$(backup_newest "$BASE/daily" '*.dump')"
+dump="$(backup_newest "$BASE/daily" "$BACKUP_NAME_DATED")"
 name="$(basename "$dump")"
 
 step="restoring $name"

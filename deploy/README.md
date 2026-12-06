@@ -105,7 +105,7 @@ sudo visudo -cf /etc/sudoers.d/izi-crawler
 
 ## Beta backups (`host/izi-backup*`, `host/izi-restore*`, `host/backup-lib.sh`)
 
-Beta only; staging is never backed up. Everything runs as root from root-owned files: the entry points `izi-backup`, `izi-backup-predeploy`, `izi-restore-test` and `izi-restore` in `/usr/local/sbin/`, and `backup-lib.sh` (with `lib.sh` and `notify-discord.sh`) in `/usr/local/lib/izi-crawler/`. The entry points take no configuration: paths are constants (share `/mnt/izi-backups`, env file `/srv/izi-crawler/beta/.env`, Compose project `izi-beta`). They share one lock (`/run/lock/izi-backup.lock`, waiting up to 30 minutes), so a backup, a pre-deploy dump, a restore test and a restore never overlap.
+Beta only; staging is never backed up. Everything runs as root from root-owned files: the entry points `izi-backup`, `izi-backup-predeploy`, `izi-restore-test` and `izi-restore` in `/usr/local/sbin/`, and `backup-lib.sh` (with `lib.sh` and `notify-discord.sh`) in `/usr/local/lib/izi-crawler/`. The entry points take no configuration: paths are constants (share `/mnt/izi-backups`, env file `/srv/izi-crawler/beta/.env`, Compose project `izi-beta`). They share one lock (`/run/izi-backup.lock`, waiting up to 30 minutes), so a backup, a pre-deploy dump, a restore test and a restore never overlap.
 
 If `/mnt/izi-backups` is not a mount point (the NAS share is down), every job fails before writing anything. After a NAS outage remount it with `sudo mount /mnt/izi-backups`.
 
@@ -114,7 +114,7 @@ Discord: the scripts read `DISCORD_WEBHOOK_URL` by `grep` from `/srv/izi-crawler
 ### Share layout and retention
 
 ```
-/mnt/izi-backups/beta/          root only (mode 700), files mode 600
+/mnt/izi-backups/beta/          mode 700 like the share root: only root can read anything below it
   daily/<YYYY-MM-DD>.dump       nightly pg_dump -Fc, Europe/Ljubljana date; last 14 kept
   weekly/<YYYY-MM-DD>.dump      copy of Sunday's daily dump; last 8 kept
   predeploy/<YYYYmmddTHHMMSSZ>-<from>-to-<to>.dump
@@ -128,7 +128,7 @@ Discord: the scripts read `DISCORD_WEBHOOK_URL` by `grep` from `/srv/izi-crawler
   secrets/android-keystore/     copy of /srv/izi-crawler/android/keystore/ (once it exists)
 ```
 
-Dumps are written to `<name>.partial`, checked (non-empty, `pg_restore --list` reads it) and only then renamed, so a `.partial` file is never a valid dump; pruning ignores `.partial` files and keeps the newest dumps by name. Secrets and the keystore are stored unencrypted (a decision in the infrastructure design); the share is readable by root only.
+Dumps and secrets are mode 600; the bucket mirror keeps rclone's modes (files 644), so the 700 directories above it are what keep it private. Dumps are written to `<name>.partial`, checked (non-empty, and `pg_restore` reads the whole file, so a dump cut short fails) and only then renamed. Only files named exactly as in the layout count as backups: a `.partial` or any other file (say `manual.dump`) is never counted, pruned, picked by the restore test or accepted by `izi-restore`. Pruning keeps the newest backups by name. Secrets and the keystore are stored unencrypted (a decision in the infrastructure design); the share is readable by root only.
 
 ### The jobs
 
@@ -158,7 +158,7 @@ The way back after a bad beta deploy, or after data loss, is a dump: usually the
    sudo izi-restore beta /mnt/izi-backups/beta/predeploy/<timestamp>-<from>-to-<to>.dump
    ```
 
-   It refuses a path that is not a `.dump` file under `/mnt/izi-backups/beta/`. Then it takes a pre-restore dump of the current database to `prerestore/` (so the restore itself can be undone the same way), stops the beta API, drops and recreates the database, and restores the dump in one transaction. The API stays stopped, and the health check alerts that beta is down until the next step.
+   It accepts only a backup file directly in `daily/`, `weekly/`, `predeploy/` or `prerestore/`, named as in the layout above (symlinks and `..` are resolved first). Then it stops the beta API, takes a pre-restore dump of the current database to `prerestore/` (so the restore itself can be undone the same way), drops and recreates the database, and restores the dump in one transaction. The API stays stopped, and the health check alerts that beta is down until the next step.
 3. Deploy the version that matches the dump: Actions, "Deploy to beta", with that tag (for a pre-deploy dump, `<from>`). The deploy takes a pre-deploy dump of the restored database first, runs the (already applied) migrations and starts the API.
 
 If the restore fails half-way the database is empty (the restore runs in one transaction) and Discord gets `beta restore FAILED: <step>`; restore the `prerestore/` dump the same way.
@@ -173,4 +173,4 @@ That runs `rclone/rclone` on the `izi-beta_default` network with `copy /backup/c
 
 ### Tests
 
-`host/test/rehearse-backup.sh` starts a beta-like stack (PostgreSQL and Garage, project `izi-rehearsal-beta`, ports 3200/9200) in a temp directory and tests the functions of `backup-lib.sh` against it: dumps and failed dumps, the bucket mirror and deleted objects, pruning, the restore that `izi-restore` runs, the restore test on a good and a truncated dump, and `backup.json` parsed by `www/status-model.js`. The entry points are not run (they need root and the host paths); keep them thin. CI runs the rehearsal in the `deploy-scripts` job. Never run it on the mini PC.
+`host/test/rehearse-backup.sh` starts a beta-like stack (PostgreSQL and Garage, project `izi-rehearsal-beta`, ports 3200/9200) in a temp directory and tests the functions of `backup-lib.sh` against it: dumps, failed and truncated dumps, the bucket mirror and deleted objects, pruning and backup names, which paths `izi-restore` accepts, the restore it runs, the restore test on a good and a truncated dump, and `backup.json` parsed by `www/status-model.js`. The entry points are not run (they need root and the host paths); keep them thin. CI runs the rehearsal in the `deploy-scripts` job. Never run it on the mini PC.
