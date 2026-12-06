@@ -182,8 +182,9 @@ host_step() {
     cp -a "$entry" "$IZI_ROOT/www/" || return 1
   done
   cp "$DEPLOY_DIR/caddy/izi-crawler.caddy" "$IZI_ROOT/deploy/caddy/" || return 1
-  # Host scripts and deploy scripts (never their test/ directories) for the root installer.
-  mkdir -p "$IZI_ROOT/deploy/host" "$IZI_ROOT/deploy/scripts" || return 1
+  # Host scripts, deploy scripts and builder scripts (never their test/ directories): the root installer
+  # and init-keystore.sh run from here. builder/ sources ../scripts/lib.sh, so they stay siblings.
+  mkdir -p "$IZI_ROOT/deploy/host" "$IZI_ROOT/deploy/scripts" "$IZI_ROOT/deploy/builder" || return 1
   for entry in "$DEPLOY_DIR"/host/* "$DEPLOY_DIR"/host/.[!.]*; do
     [ -e "$entry" ] || continue
     [ "$(basename "$entry")" = test ] && continue
@@ -193,6 +194,11 @@ host_step() {
     [ -e "$entry" ] || continue
     [ "$(basename "$entry")" = test ] && continue
     cp -a "$entry" "$IZI_ROOT/deploy/scripts/" || return 1
+  done
+  for entry in "$DEPLOY_DIR"/builder/* "$DEPLOY_DIR"/builder/.[!.]*; do
+    [ -e "$entry" ] || continue
+    [ "$(basename "$entry")" = test ] && continue
+    cp -a "$entry" "$IZI_ROOT/deploy/builder/" || return 1
   done
   sudo -n /usr/local/sbin/izi-caddy-apply || return 1
 }
