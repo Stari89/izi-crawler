@@ -1,0 +1,66 @@
+#!/bin/bash
+# Installs the izi-crawler Caddy site file and reloads Caddy. Installed root-owned at
+# /usr/local/sbin/izi-caddy-apply and run through sudo by the deploy. Takes no arguments.
+#
+# The source file lives in a tree the runner user controls, so it is read with that user's
+# privileges (never as root) into a root-owned temp file, and only the temp file is installed.
+# The result is still whatever Caddy config the runner provides: this is trusted config, not a sandbox.
+set -euo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+SRC=/srv/izi-crawler/deploy/caddy/izi-crawler.caddy
+DEST=/etc/caddy/izi-crawler.caddy
+MAIN=/etc/caddy/Caddyfile
+
+if [ "$#" -ne 0 ]; then
+  echo "izi-caddy-apply: takes no arguments" >&2
+  exit 2
+fi
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "izi-caddy-apply: must run as root" >&2
+  exit 1
+fi
+
+# sudo sets these to the calling user; refuse to read the source as root.
+if ! [[ ${SUDO_UID:-} =~ ^[1-9][0-9]*$ && ${SUDO_GID:-} =~ ^[1-9][0-9]*$ ]]; then
+  echo "izi-caddy-apply: must be run through sudo by an unprivileged user" >&2
+  exit 1
+fi
+
+bak="$DEST.bak"
+tmpdir=$(mktemp -d)
+tmp="$tmpdir/new.caddy"
+touched=0
+had_old=0
+ok=0
+
+cleanup() {
+  if [ "$ok" -ne 1 ] && [ "$touched" -eq 1 ]; then
+    echo "izi-caddy-apply: failed, restoring the previous file" >&2
+    if [ "$had_old" -eq 1 ]; then
+      install -m 644 "$bak" "$DEST" || true
+    else
+      rm -f "$DEST" || true
+    fi
+  fi
+  rm -rf "$tmpdir"
+}
+trap cleanup EXIT
+
+if ! setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --clear-groups cat -- "$SRC" >"$tmp"; then
+  echo "izi-caddy-apply: cannot read $SRC as the calling user" >&2
+  exit 1
+fi
+
+if [ -f "$DEST" ]; then
+  had_old=1
+  install -m 644 "$DEST" "$bak"
+fi
+
+touched=1
+install -m 644 "$tmp" "$DEST"
+caddy validate --config "$MAIN" --adapter caddyfile >&2
+systemctl reload caddy
+ok=1
+echo "izi-caddy-apply: applied"

@@ -1,0 +1,76 @@
+name: Deploy to staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Image tag to deploy: main, sha-<7 hex> or vX.Y.Z'
+        type: string
+        default: main
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    # The workflow file comes from the ref picked in the dispatch UI; only main may deploy.
+    if: github.ref == 'refs/heads/main'
+    # In the job, so a dispatch from another branch (skipped by the if) cannot take the pending slot.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    runs-on: [self-hosted, mini-pc]
+    timeout-minutes: 20
+    env:
+      TAG: ${{ inputs.tag }}
+      IZI_ROOT: /srv/izi-crawler
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Validate the tag
+        run: |
+          if ! [[ "$TAG" =~ ^(main|sha-[0-9a-f]{7}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "error: image tag must be main, sha-<7 hex> or vX.Y.Z, got '$TAG'" >&2
+            exit 1
+          fi
+
+      - name: Create the staging .env (first deploy only)
+        run: |
+          if [ ! -f "$IZI_ROOT/staging/.env" ]; then
+            deploy/scripts/init-env.sh staging
+          fi
+
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          # A per-job Docker config keeps the credentials out of the runner user's ~/.docker.
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-config"
+          mkdir -p "$DOCKER_CONFIG"
+          chmod 700 "$DOCKER_CONFIG"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Deploy
+        run: deploy/scripts/deploy.sh staging "$TAG"
+
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          deploy/scripts/notify-discord.sh \
+            "Staging deploy of $TAG failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Log out of GHCR
+        if: always()
+        run: |
+          if [ -n "${DOCKER_CONFIG:-}" ]; then
+            docker logout ghcr.io || true
+            rm -rf "$DOCKER_CONFIG"
+          fi

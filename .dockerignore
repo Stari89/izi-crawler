@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.env*
+!**/.env.example
+.git
+legacy
+apps/mobile/*
+!apps/mobile/package.json
+docs
+.superpowers
+coverage
+**/*.tsbuildinfo

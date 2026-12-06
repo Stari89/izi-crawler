@@ -1,8 +1,9 @@
 import type { HealthCheckStatus } from '@izi-crawler/shared';
+import { Logger } from '@nestjs/common';
 import { HealthService } from './health.service.js';
 
 const fake = (result: HealthCheckStatus | Promise<HealthCheckStatus>) => ({
-  check: () => Promise.resolve(result),
+  check: async () => ({ status: await result }),
 });
 
 const env = { get: () => 'test' } as never;
@@ -10,6 +11,7 @@ const env = { get: () => 'test' } as never;
 describe('HealthService', () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('reports ok when both checks are up', async () => {
@@ -45,5 +47,43 @@ describe('HealthService', () => {
     const boom = { check: () => Promise.reject(new Error('x')) };
     const service = new HealthService(boom, fake('up'), env);
     expect((await service.get()).checks.database).toBe('down');
+  });
+
+  describe('logging', () => {
+    it('logs nothing when both checks are up', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      await new HealthService(fake('up'), fake('up'), env).get();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('logs the check and reason when a check reports down with one', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      const down = { check: async () => ({ status: 'down' as const, reason: 'no such bucket' }) };
+      await new HealthService(fake('up'), down, env).get();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain('storage');
+      expect(warn.mock.calls[0]?.[0]).toContain('no such bucket');
+    });
+
+    it('logs the error message when a check throws', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      const boom = { check: () => Promise.reject(new Error('connection refused')) };
+      await new HealthService(fake('up'), boom, env).get();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain('storage');
+      expect(warn.mock.calls[0]?.[0]).toContain('connection refused');
+    });
+
+    it('logs timeout when a check never resolves', async () => {
+      vi.useFakeTimers();
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      const hang = { check: () => new Promise<never>(() => {}) };
+      const pending = new HealthService(fake('up'), hang, env).get();
+      await vi.advanceTimersByTimeAsync(2500);
+      await pending;
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain('storage');
+      expect(warn.mock.calls[0]?.[0]).toContain('timeout');
+    });
   });
 });

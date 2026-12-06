@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Usage: deploy.sh <staging|beta> <image-tag>   (run from a checkout of the repo)
+# Migration-first deploy: migrate against the new image while the old API keeps running, then swap the
+# API, wait for /health, and only then record the deploy (deployed.env, status files).
+# Env: IZI_ROOT, IZI_SKIP_PULL=1 (local images), IZI_SKIP_HOST=1 (skip www/Caddy install).
+# Roll back by deploying an older tag. A failed API swap is not rolled back automatically.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOY_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$SCRIPT_DIR/lib.sh"
+COMPOSE="$SCRIPT_DIR/compose.sh"
+
+HEALTH_TIMEOUT=60
+HISTORY_KEEP=50
+
+env_name="${1:-}"
+tag="${2:-}"
+
+# 1. Validate everything before changing anything.
+require_env_name "$env_name"
+if ! [[ "$tag" =~ ^(main|sha-[0-9a-f]{7}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+  echo "error: image tag must be main, sha-<7 hex> or vX.Y.Z, got '$tag'" >&2
+  exit 2
+fi
+dir="$(env_dir "$env_name")"
+if [ ! -f "$dir/.env" ]; then
+  echo "error: $dir/.env does not exist; run init-env.sh $env_name first" >&2
+  exit 2
+fi
+case "$(uname -s)" in
+  MINGW* | MSYS*) ;; # NTFS cannot hold mode 600
+  *)
+    mode="$(stat -c %a "$dir/.env")"
+    if [ "$mode" != "600" ]; then
+      echo "error: $dir/.env has mode $mode, expected 600" >&2
+      exit 2
+    fi
+    ;;
+esac
+# Only this one line is read; .env holds secrets and is never sourced or printed.
+api_port="$(grep -E '^API_HOST_PORT=[0-9]+$' "$dir/.env" | head -n 1 | cut -d= -f2)"
+if [ -z "$api_port" ]; then
+  echo "error: API_HOST_PORT is missing or invalid in $dir/.env" >&2
+  exit 2
+fi
+command -v jq >/dev/null 2>&1 || {
+  echo "error: jq is required" >&2
+  exit 2
+}
+
+# 2. Environment directory.
+cp "$DEPLOY_DIR/compose.yml" "$dir/compose.yml"
+cp "$DEPLOY_DIR/garage/garage.toml" "$dir/garage.toml"
+mkdir -p "$dir/data/postgres" "$dir/data/garage"
+
+# 3. Migrate first. IMAGE_TAG in the environment overrides deployed.env.
+export IMAGE_TAG="$tag"
+log "deploying $env_name: $tag"
+if [ "${IZI_SKIP_PULL:-}" != "1" ]; then
+  "$COMPOSE" "$env_name" pull api migrate
+fi
+"$COMPOSE" "$env_name" up -d --wait postgres garage
+if ! "$COMPOSE" "$env_name" run --rm -T migrate; then
+  log "migration failed; the running API is untouched"
+  exit 1
+fi
+
+# 4. Swap the API and wait for it.
+"$COMPOSE" "$env_name" up -d --wait api || {
+  log "the new API did not become healthy"
+  exit 1
+}
+
+health_file="$(mktemp)"
+tmp_files=()
+cleanup() { rm -f "$health_file" ${tmp_files[@]+"${tmp_files[@]}"}; }
+trap cleanup EXIT
+version=""
+deadline=$((SECONDS + HEALTH_TIMEOUT))
+while :; do
+  code="$(curl -sS --max-time 5 -o "$health_file" -w '%{http_code}' "http://127.0.0.1:$api_port/health" 2>/dev/null)" || code=000
+  if [ "$code" = "200" ]; then
+    version="$(jq -r '.version // empty' <"$health_file" 2>/dev/null || true)"
+    case "$tag" in
+      main) [[ "$version" =~ ^sha-[0-9a-f]{7,40}$ ]] && break ;;
+      *) [ "$version" = "$tag" ] && break ;;
+    esac
+  fi
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    log "/health did not report the expected version within ${HEALTH_TIMEOUT}s (last HTTP $code, version '${version}')"
+    exit 1
+  fi
+  sleep 2
+done
+log "healthy, version $version"
+
+# 5. Record the deploy; every file is written next to its target and moved into place.
+write_atomic() { # write_atomic <target> <content>; readable by Caddy
+  local tmp
+  tmp="$(mktemp "$(dirname "$1")/.tmp.XXXXXX")"
+  tmp_files+=("$tmp")
+  printf '%s\n' "$2" >"$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$1"
+}
+
+write_atomic "$dir/deployed.env" "IMAGE_TAG=$tag"
+
+status_dir="$IZI_ROOT/www/status"
+mkdir -p "$status_dir"
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+status_json="$(jq -n --arg env "$env_name" --arg version "$version" --arg at "$now" \
+  '{env: $env, version: $version, deployedAt: $at}')"
+[ -n "$status_json" ] || {
+  log "could not build the status JSON"
+  exit 1
+}
+write_atomic "$status_dir/$env_name.json" "$status_json"
+
+# A missing, empty or corrupt history starts over; it never fails the deploy or gets blanked by a jq error.
+history="$status_dir/$env_name-history.json"
+previous='[]'
+if [ -f "$history" ]; then
+  if jq -e 'type == "array"' <"$history" >/dev/null 2>&1; then
+    previous="$(cat "$history")"
+  else
+    log "warning: $history is empty or not a JSON array; starting a new history"
+  fi
+fi
+new_history="$(printf '%s\n' "$previous" |
+  jq --arg version "$version" --arg at "$now" --argjson keep "$HISTORY_KEEP" \
+    '. + [{version: $version, deployedAt: $at}] | .[-$keep:]')" || new_history=""
+if [ -n "$new_history" ]; then
+  write_atomic "$history" "$new_history"
+else
+  log "warning: could not update $history"
+fi
+
+# 6. Host files: static site, Caddy site file, reload.
+host_step() {
+  mkdir -p "$IZI_ROOT/www" "$IZI_ROOT/deploy/caddy" || return 1
+  # Contents of deploy/www, dotfiles included, never status/ or apk/. No -e inside an `if`, so each
+  # command is checked explicitly.
+  local entry
+  for entry in "$DEPLOY_DIR"/www/* "$DEPLOY_DIR"/www/.[!.]*; do
+    [ -e "$entry" ] || continue
+    case "$(basename "$entry")" in status | apk) continue ;; esac
+    cp -a "$entry" "$IZI_ROOT/www/" || return 1
+  done
+  cp "$DEPLOY_DIR/caddy/izi-crawler.caddy" "$IZI_ROOT/deploy/caddy/" || return 1
+  sudo -n /usr/local/sbin/izi-caddy-apply || return 1
+}
+if [ "${IZI_SKIP_HOST:-}" != "1" ]; then
+  if ! host_step; then
+    log "deploy recorded; host step (www/Caddy) failed"
+    exit 1
+  fi
+fi
+
+log "deployed $env_name at $version"

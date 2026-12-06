@@ -1,7 +1,7 @@
-import type { HealthCheckStatus } from '@izi-crawler/shared';
+import type { CheckOutcome } from './check-timeout.js';
 
 export interface HealthCheck {
-  check(): Promise<HealthCheckStatus>;
+  check(): Promise<CheckOutcome>;
 }
 
 export const DATABASE_CHECK = Symbol('DATABASE_CHECK');

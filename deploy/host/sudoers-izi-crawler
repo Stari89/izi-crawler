@@ -1,0 +1,3 @@
+# Installed as /etc/sudoers.d/izi-crawler, mode 0440, root-owned. Do not extend this file.
+Defaults!/usr/local/sbin/izi-caddy-apply env_reset
+gha-runner ALL=(root) NOPASSWD: /usr/local/sbin/izi-caddy-apply
