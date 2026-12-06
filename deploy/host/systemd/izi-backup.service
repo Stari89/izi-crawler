@@ -1,0 +1,11 @@
+[Unit]
+Description=Izi Crawler nightly beta backup
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/sbin/izi-backup
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=yes

@@ -91,16 +91,25 @@ One-time setup (Task 8 of the CI plan): install and register the runner with the
 
 ## Host files (`host/`)
 
-Installed once on the mini PC, root-owned (the self-hosted runner setup does this):
+Installed and updated by `host/install.sh`. After a staging deploy (whose host step copies `deploy/host/` and `deploy/scripts/`, without their `test/` directories, to `/srv/izi-crawler/deploy/`), run:
 
 ```sh
-sudo install -o root -g root -m 755 deploy/host/izi-caddy-apply /usr/local/sbin/izi-caddy-apply
-sudo install -o root -g root -m 440 deploy/host/sudoers-izi-crawler /etc/sudoers.d/izi-crawler
-sudo visudo -cf /etc/sudoers.d/izi-crawler
+sudo /srv/izi-crawler/deploy/host/install.sh
 ```
 
+It refuses unless root, validates the sudoers file with `visudo -cf` before copying anything, and checks that the `gha-runner` user exists. It then installs, root-owned: the entry points (`izi-caddy-apply`, `izi-backup`, `izi-backup-predeploy`, `izi-restore-test`, `izi-restore`; 755) to `/usr/local/sbin/`; `backup-lib.sh` and `lib.sh` (644), `notify-discord.sh` and `healthcheck.sh` (755, both are run by path) to `/usr/local/lib/izi-crawler/`; the sudoers rule to `/etc/sudoers.d/izi-crawler` (440); the six units in `host/systemd/` (644) to `/etc/systemd/system/`; and creates `/srv/izi-crawler/ops/state` (`gha-runner`, 750). Then it runs `systemctl daemon-reload` and `systemctl enable --now` for the three timers. Running it again is safe. `DESTDIR` prefixes every target path and skips `systemctl`; it exists for the tests only.
+
+Timers: `izi-backup.timer` (daily 03:00 Europe/Ljubljana), `izi-restore-test.timer` (day 1 of each month, 04:30 Europe/Ljubljana), `izi-healthcheck.timer` (every minute, as `gha-runner`, sandboxed with `ProtectSystem=strict`, writes only `ops/state`). The backup and restore-test services run as root with a 2 hour limit at low CPU and IO priority.
+
+```sh
+systemctl list-timers 'izi-*'
+journalctl -u izi-backup          # also izi-restore-test, izi-healthcheck
+```
+
+`host/test/test-install.sh` runs the installer with `DESTDIR` in an `ubuntu:24.04` container (modes and owners, a broken sudoers file installs nothing, a second run is identical, non-root is refused) and runs `systemd-analyze verify` on the six units. CI runs it in the `deploy-scripts` job.
+
 - `izi-caddy-apply` (no arguments, root only, must be started through sudo by an unprivileged user): reads `/srv/izi-crawler/deploy/caddy/izi-crawler.caddy` with the caller's privileges (`setpriv`, so a symlink to a root-only file fails) into a root-owned temp file, backs up `/etc/caddy/izi-crawler.caddy` to `.bak`, installs the temp file (mode 644), validates `/etc/caddy/Caddyfile` and reloads Caddy. If the install, validation or reload fails it restores the old file (or removes the new one on a first run) and exits 1. It installs whatever Caddy config the runner user provides: that is trusted config, not a sandbox. It has no test hooks; `host/test/test-izi-caddy-apply.sh` runs a `sed`-substituted copy in an `ubuntu:24.04` container with a stub `systemctl` and the real `caddy` binary (CI runs it in the `deploy-scripts` job). It uses `PATH=/usr/sbin:/usr/bin:/sbin:/bin`; check that `command -v caddy` resolves there on the host.
-- `sudoers-izi-crawler`: lets the runner user run that one script as root, nothing else (mode 0440, do not extend).
+- `sudoers-izi-crawler`: lets the runner user run `izi-caddy-apply` and `izi-backup-predeploy` as root, nothing else (mode 0440). Add a rule only for a root-owned script that takes no configuration from its caller.
 - The host's main Caddyfile must contain `import /etc/caddy/izi-crawler.caddy`.
 
 ## Beta backups (`host/izi-backup*`, `host/izi-restore*`, `host/backup-lib.sh`)

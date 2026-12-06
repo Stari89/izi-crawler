@@ -142,3 +142,5 @@ jobs:
         run: deploy/host/test/rehearse-backup.sh
       - name: Test the health check
         run: deploy/host/test/test-healthcheck.sh
+      - name: Test the host installer and verify the systemd units
+        run: deploy/host/test/test-install.sh
