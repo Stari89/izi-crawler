@@ -7,6 +7,11 @@ izi-crawler.dko.si {
 		reverse_proxy 127.0.0.1:3100
 	}
 
+	handle /health/beta {
+		rewrite * /health
+		reverse_proxy 127.0.0.1:3200
+	}
+
 	handle {
 		header /status/* Cache-Control no-store
 		file_server
@@ -19,4 +24,12 @@ api.staging.izi-crawler.dko.si {
 
 s3.staging.izi-crawler.dko.si {
 	reverse_proxy 127.0.0.1:9100
+}
+
+api.beta.izi-crawler.dko.si {
+	reverse_proxy 127.0.0.1:3200
+}
+
+s3.beta.izi-crawler.dko.si {
+	reverse_proxy 127.0.0.1:9200
 }

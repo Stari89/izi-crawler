@@ -1,8 +1,8 @@
-import { parseEnvStatus, formatDeployedAt, liveState } from './status-model.js';
+import { parseEnvStatus, formatDeployedAt, liveState, parseBackupStatus, backupState, formatBytes } from './status-model.js';
 
 const TIMEOUT_MS = 5000;
 const REFRESH_MS = 30000;
-const STATE_LABEL = { up: 'up', degraded: 'degraded', down: 'down', unknown: 'checking', none: '' };
+const STATE_LABEL = { up: 'up', degraded: 'degraded', down: 'down', ok: '✓', unknown: 'checking', none: '' };
 
 async function fetchWithTimeout(url) {
   const controller = new AbortController();
@@ -52,7 +52,37 @@ async function refreshEnv(row) {
   render(row, await readLiveState(env), detail);
 }
 
+async function readBackupStatus() {
+  try {
+    const res = await fetchWithTimeout('status/backup.json');
+    if (!res.ok) return null;
+    return parseBackupStatus(await res.text());
+  } catch {
+    return null;
+  }
+}
+
+async function refreshBackup(row) {
+  const status = await readBackupStatus();
+  const now = new Date();
+  const state = backupState(status, now);
+  if (state === 'none') {
+    const stateEl = row.querySelector('.state');
+    stateEl.dataset.state = 'none';
+    stateEl.textContent = '—';
+    row.querySelector('.detail').textContent = '';
+    return;
+  }
+  let detail = formatDeployedAt(status.at, now);
+  if (state === 'ok' && status.totalBytes !== null) detail += ` (${formatBytes(status.totalBytes)})`;
+  render(row, { ok: 'ok', failed: 'down', stale: 'degraded' }[state], detail);
+  if (state === 'failed' || state === 'stale') row.querySelector('.state').textContent = state;
+}
+
 function refresh() {
+  for (const row of document.querySelectorAll('.row[data-backup]')) {
+    refreshBackup(row);
+  }
   for (const row of document.querySelectorAll('.row[data-env]')) {
     refreshEnv(row);
   }
