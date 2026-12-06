@@ -11,13 +11,14 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 - **Mini PC commands always go through the shared tmux session**, so Damjan sees them live in PuTTY: `ssh <MINI_PC> 'tmux send-keys -t shared "<cmd>" Enter'`, then read the output with `tmux capture-pane -p -t shared`. Never run commands over a separate SSH session, not even read-only ones. If the `shared` session doesn't exist, ask him to start it (`tmux new -s shared`). He types sudo passwords in PuTTY.
 - Get his OK before anything on the mini PC that is hard to undo: installing system packages, changing firewall or network settings, deleting data, or touching services that already run there.
 
-## Current state (6 Dec 2026, evening)
+## Current state (6 Dec 2026, infrastructure done)
 
 - The spec is done (`docs/spec.md`). The mini PC host foundation (Docker, NAS backup mount, Caddy serving izi-crawler.dko.si) is in place, and `deploy/` holds the Caddy site and placeholder page.
 - The monorepo scaffold is done: `apps/api` (NestJS 12, TypeORM, `/health`), `apps/mobile` (Expo, health screen, variants) and `packages/shared`, with local Postgres+PostGIS and Garage in `docker-compose.dev.yml`. `README.md` has the setup steps.
 - CI, the staging deploy and the status page are done (plan 3). CI builds the API image to GHCR. "Deploy to staging" is a manual workflow that runs on a self-hosted runner on the mini PC and deploys `main`, a `sha-` tag or a `vX.Y.Z` tag. Staging is live at `api.staging.izi-crawler.dko.si`, the status page is at izi-crawler.dko.si, and failed deploys alert Discord. `README.md` has the deploy section.
 - Beta, backups and alerts are done (plan 4). Beta runs released versions (`vX.Y.Z`, first release `v0.1.0`) at `api.beta.izi-crawler.dko.si`; a deploy runs the version picked in "Use workflow from" (main or a release tag). Beta is backed up nightly to the NAS with a monthly restore test, a health check alerts Discord, and host files are installed with `sudo /srv/izi-crawler/deploy/host/install.sh` after a staging deploy. `deploy/README.md` has the details.
-- The Android builder (plan 5) is built on `chore/android-builder`: a manual "Build Android" workflow builds staging/beta APKs on the mini PC and lists them on the status page. `deploy/README.md` has the setup and the keystore restore.
+- The Android builder (plan 5) is done: a manual "Build Android" workflow builds staging/beta APKs on the mini PC and lists them on the status page as `izi-crawler-<profile>-<version>-b<build>.apk`, where the build number is the version code. Staging builds are verified on a phone, including an in-place upgrade. The beta build is untested until the next release tag. `deploy/README.md` has the setup and the keystore restore.
+- **The infrastructure is done.** The next step is the features.
 - The legacy code is under `legacy/` (moved with `git mv` on branch `chore/move-legacy`), last changed May 2025. `legacy/CLAUDE.md` describes it.
   - `legacy/src/client-mobile-v1`: Expo 53 / React Native 0.79, expo-router, react-native-paper, react-native-maps.
   - `legacy/src/server-api-v1`: NestJS 10, TypeORM, MySQL, JWT, Swagger, nodemailer.
@@ -38,8 +39,8 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 3. ~~**Check the mini PC (read-only):** the OS, CPU and RAM, disk, whether Docker and Docker Compose are installed, which containers and ports are in use.~~ (done)
 4. ~~**Scaffold the monorepo:** workspaces `apps/mobile` (Expo), `apps/api` (NestJS) and `packages/shared` (shared TypeScript types). Use the current stable versions, and check them at that point rather than reusing the legacy versions.~~ (done)
 5. ~~**Docker Compose:** a dev compose file for local development, and a deploy compose file for staging and beta on the mini PC~~ (done; the worker gets added with the features that need it).
-6. **Staging and beta on the mini PC:** done (plans 3 and 4). Plan 5 (the Android builder) is done once it is merged and the first build is verified; the next step is the features. The detailed design and plans live locally in git-ignored `docs/superpowers/` on Damjan's PC. A session without them should ask him.
-7. **Then build the features** in the spec's order.
+6. ~~**Staging and beta on the mini PC and the Android builder**~~ (done: plans 3, 4 and 5). The detailed design and plans live locally in git-ignored `docs/superpowers/` on Damjan's PC. A session without them should ask him.
+7. **Build the features** in the spec's order (next).
 
 ## Conventions
 
