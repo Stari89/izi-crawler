@@ -44,3 +44,4 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 - Every backend service runs in Docker. The same images run in staging, beta and production (local development runs the API from source).
 - Keep the design provider-agnostic where the spec says so: venue data, sign-in providers and object storage.
 - Observer permissions are a list of data kinds, filtered on the server. A hidden kind must never reach an observer's client.
+- Branch names are `<type>/<short-kebab-description>`, branched from `main`. The only types are `feature/` (product features from the spec), `bug/` (fixes) and `chore/` (everything else: infrastructure, CI, tooling, dependencies, refactors, docs). A finished branch gets a PR; never push to `main`.
