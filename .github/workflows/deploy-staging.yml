@@ -1,12 +1,13 @@
 name: Deploy to staging
 
+# Pick what to deploy in "Use workflow from": main, or a release tag vX.Y.Z.
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Image tag to deploy: main, sha-<7 hex> or vX.Y.Z'
+      sha:
+        description: 'Rollback only: a sha-<7 hex> build to deploy instead. Leave empty to deploy the branch or tag picked above.'
         type: string
-        default: main
+        default: ''
 
 permissions:
   contents: read
@@ -17,6 +18,6 @@ jobs:
     uses: ./.github/workflows/deploy-env.yml
     with:
       environment: staging
-      tag: ${{ inputs.tag }}
+      tag: ${{ inputs.sha != '' && inputs.sha || github.ref_name }}
     secrets:
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
