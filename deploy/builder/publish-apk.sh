@@ -29,7 +29,8 @@ command -v jq >/dev/null 2>&1 || die "jq is required"
 apk_dir="$IZI_ROOT/www/apk/$profile"
 status_dir="$IZI_ROOT/www/status"
 list="$status_dir/builds.json"
-name="izi-crawler-$profile-$version.apk"
+# The build number (version code) is in the name, so two builds of one commit are separate files.
+name="izi-crawler-$profile-$version-b$code.apk"
 mkdir -p "$apk_dir" "$status_dir"
 
 tmp_files=()
@@ -65,13 +66,13 @@ else
   reset=1
 fi
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-# Prepend the new entry (same profile+version is replaced), then keep the first $KEEP of this profile.
+# Prepend the new entry (the same file, i.e. a re-run of one build, is replaced), then keep the first $KEEP of this profile.
 # Order is by array position, not builtAt, so builds within one second still sort correctly.
 new_list="$(printf '%s\n' "$previous" |
   jq --arg profile "$profile" --arg version "$version" --argjson code "$code" --arg at "$now" \
     --arg file "apk/$profile/$name" --argjson size "$size" --argjson keep "$KEEP" '
     [{profile: $profile, version: $version, versionCode: $code, builtAt: $at, file: $file, size: $size}]
-    + map(select(type == "object" and ((.profile == $profile and .version == $version) | not)))
+    + map(select(type == "object" and (.file == $file | not)))
     | reduce .[] as $e ({n: 0, out: []};
         if $e.profile == $profile then
           (if .n < $keep then .out += [$e] else . end) | .n += 1

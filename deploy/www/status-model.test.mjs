@@ -101,6 +101,20 @@ test('parseBuilds keeps valid entries in order', () => {
   assert.equal(builds[1].profile, 'staging');
 });
 
+test('parseBuilds keeps the build number, or null when it is missing or invalid', () => {
+  const text = JSON.stringify([
+    build(),
+    build({ versionCode: undefined }),
+    build({ versionCode: 0 }),
+    build({ versionCode: 1.5 }),
+    build({ versionCode: '7' }),
+  ]);
+  assert.deepEqual(
+    parseBuilds(text).map((b) => b.build),
+    [40, null, null, null, null],
+  );
+});
+
 test('parseBuilds returns [] for bad JSON or a non-array', () => {
   assert.deepEqual(parseBuilds(null), []);
   assert.deepEqual(parseBuilds(''), []);

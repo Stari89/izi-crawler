@@ -96,7 +96,8 @@ function buildItem(build, now) {
   name.textContent = appName(build.profile);
   const meta = document.createElement('span');
   meta.className = 'build-meta';
-  meta.textContent = `v${build.version}, ${formatDeployedAt(build.builtAt, now)}, ${formatBytes(build.size)}`;
+  const number = build.build === null ? '' : ` (build ${build.build})`;
+  meta.textContent = `v${build.version}${number}, ${formatDeployedAt(build.builtAt, now)}, ${formatBytes(build.size)}`;
   const link = document.createElement('a');
   link.href = encodeURI(build.file);
   link.textContent = 'download';
