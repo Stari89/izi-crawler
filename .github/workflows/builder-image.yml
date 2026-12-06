@@ -54,8 +54,8 @@ jobs:
           run jq --version
           test "$(run id -u)" = "$TEST_UID"
           test "$(run pwd)" = /work
-          # The plugin must start (not just exist): --help needs no network or credentials.
-          run sh -c '"$EAS_LOCAL_BUILD_PLUGIN_PATH" --help' >/dev/null
+          # The plugin must load: --version is the only flag that exits 0 without input or network.
+          test "$(run eas-cli-local-build-plugin --version)" = "$expected"
           # The container user must write to bind mounts owned by the host UID (/work, /cache).
           # The image was built with UID=TEST_UID, so mount dirs owned by that UID.
           work="$(mktemp -d)"; cache="$(mktemp -d)"

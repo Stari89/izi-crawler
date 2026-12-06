@@ -34,15 +34,30 @@ RUN apt-get update \
 
 # The node image's `node` user owns UID/GID 1000; drop it so any UID/GID (including 1000) works.
 # The SDK dir is created and owned by builder before the install, so no big chown layer is needed.
-RUN (userdel -r node 2>/dev/null || true)     && (groupdel node 2>/dev/null || true)     && groupadd -o -g "${GID}" builder     && useradd -o -m -u "${UID}" -g "${GID}" -s /bin/bash -d /home/builder builder     && mkdir -p "$ANDROID_HOME" /work /cache /keystore     && chown builder:builder "$ANDROID_HOME" /work /cache     && git config --system safe.directory '*'
+RUN (userdel -r node 2>/dev/null || true) \
+    && (groupdel node 2>/dev/null || true) \
+    && groupadd -o -g "${GID}" builder \
+    && useradd -o -m -u "${UID}" -g "${GID}" -s /bin/bash -d /home/builder builder \
+    && mkdir -p "$ANDROID_HOME" /work /cache /keystore \
+    && chown builder:builder "$ANDROID_HOME" /work /cache \
+    && git config --system safe.directory '*'
 
 # eas build --local fetches eas-cli-local-build-plugin at run time unless
 # EAS_LOCAL_BUILD_PLUGIN_PATH points at an installed one; install it so builds need no network install.
 # npm creates the plugin's bin link in /usr/local/bin itself.
-RUN npm install -g "eas-cli@${EAS_CLI_VERSION}" "eas-cli-local-build-plugin@${EAS_CLI_VERSION}"     && test -x "$EAS_LOCAL_BUILD_PLUGIN_PATH"
+RUN npm install -g "eas-cli@${EAS_CLI_VERSION}" "eas-cli-local-build-plugin@${EAS_CLI_VERSION}" \
+    && test -x "$EAS_LOCAL_BUILD_PLUGIN_PATH"
 
 USER builder
 ENV HOME=/home/builder
-RUN mkdir -p "$ANDROID_HOME/cmdline-tools"     && curl -fsSL -o /tmp/cmdline-tools.zip         "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_BUILD}_latest.zip"     && unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"     && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"     && rm /tmp/cmdline-tools.zip     && (yes || true) | sdkmanager --licenses >/dev/null     && sdkmanager --install "platform-tools" "platforms;${ANDROID_PLATFORM}"         "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK}"
+RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && curl -fsSL -o /tmp/cmdline-tools.zip \
+        "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_BUILD}_latest.zip" \
+    && unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools" \
+    && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
+    && rm /tmp/cmdline-tools.zip \
+    && (yes || true) | sdkmanager --licenses >/dev/null \
+    && sdkmanager --install "platform-tools" "platforms;${ANDROID_PLATFORM}" \
+        "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK}"
 
 WORKDIR /work
