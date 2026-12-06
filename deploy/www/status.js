@@ -111,7 +111,7 @@ async function refreshBuilds(row) {
   const stateEl = row.querySelector('.state');
   if (builds === null) {
     // Failed poll: keep a good list; on first load show a dash, like the backup row
-    if (list.children.length === 0) stateEl.textContent = '—';
+    if (list.children.length === 0) stateEl.textContent = '\u2014';
     return;
   }
   const now = new Date();
