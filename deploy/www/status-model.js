@@ -77,3 +77,38 @@ export function formatBytes(n) {
   if (i === 0) return `${value} B`;
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[i]}`;
 }
+
+const APP_NAMES = { staging: 'Izi Crawler Staging', beta: 'Izi Crawler Beta' };
+
+export function appName(profile) {
+  return APP_NAMES[profile];
+}
+
+const APK_FILE = /^apk\/(staging|beta)\/[^/]+\.apk$/;
+
+// The file becomes a link href, so anything but a relative apk path of the entry's own profile is dropped.
+export function parseBuilds(text) {
+  if (typeof text !== 'string' || text.trim() === '') return [];
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(data)) return [];
+  const builds = [];
+  for (const entry of data) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    if (!Object.hasOwn(APP_NAMES, entry.profile)) continue;
+    if (typeof entry.version !== 'string' || entry.version === '') continue;
+    if (typeof entry.file !== 'string') continue;
+    const match = APK_FILE.exec(entry.file);
+    if (!match || match[1] !== entry.profile) continue;
+    if (typeof entry.builtAt !== 'string') continue;
+    const builtAt = new Date(entry.builtAt);
+    if (Number.isNaN(builtAt.getTime())) continue;
+    if (!Number.isFinite(entry.size) || entry.size < 0) continue;
+    builds.push({ profile: entry.profile, version: entry.version, builtAt, file: entry.file, size: entry.size });
+  }
+  return builds;
+}
