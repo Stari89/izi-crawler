@@ -2,7 +2,7 @@ process.env.TZ = 'UTC';
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEnvStatus, formatDeployedAt, liveState, parseBackupStatus, backupState, formatBytes } from './status-model.js';
+import { parseEnvStatus, formatDeployedAt, liveState, parseBackupStatus, backupState, formatBytes, parseBuilds, appName, buildsFromResponse } from './status-model.js';
 
 test('parseEnvStatus accepts a valid status file', () => {
   const parsed = parseEnvStatus('{"env":"staging","version":"sha-1a2b3c4","deployedAt":"2026-12-03T14:10:00Z"}');
@@ -76,4 +76,89 @@ test('formatBytes uses base 1000 units', () => {
   assert.equal(formatBytes(412_000_000), '412 MB');
   assert.equal(formatBytes(1_500_000_000), '1.5 GB');
   assert.equal(formatBytes(5_000), '5.0 KB');
+});
+
+const build = (o = {}) => ({
+  profile: 'beta',
+  version: '0.4.0',
+  versionCode: 40,
+  builtAt: '2026-11-28T10:00:00Z',
+  file: 'apk/beta/izi-crawler-beta-0.4.0.apk',
+  size: 61_000_000,
+  ...o,
+});
+
+test('parseBuilds keeps valid entries in order', () => {
+  const text = JSON.stringify([build(), build({ profile: 'staging', version: '0.4.2', file: 'apk/staging/izi-crawler-staging-0.4.2.apk' })]);
+  const builds = parseBuilds(text);
+  assert.equal(builds.length, 2);
+  assert.equal(builds[0].profile, 'beta');
+  assert.equal(builds[0].version, '0.4.0');
+  assert.equal(builds[0].size, 61_000_000);
+  assert.equal(builds[0].file, 'apk/beta/izi-crawler-beta-0.4.0.apk');
+  assert.ok(builds[0].builtAt instanceof Date);
+  assert.equal(builds[0].builtAt.toISOString(), '2026-11-28T10:00:00.000Z');
+  assert.equal(builds[1].profile, 'staging');
+});
+
+test('parseBuilds returns [] for bad JSON or a non-array', () => {
+  assert.deepEqual(parseBuilds(null), []);
+  assert.deepEqual(parseBuilds(''), []);
+  assert.deepEqual(parseBuilds('{'), []);
+  assert.deepEqual(parseBuilds('{}'), []);
+  assert.deepEqual(parseBuilds('null'), []);
+});
+
+test('parseBuilds drops invalid entries', () => {
+  const good = build();
+  const text = JSON.stringify([
+    build({ profile: 'prod', file: 'apk/prod/x.apk' }),
+    build({ file: '../x.apk' }),
+    build({ file: 'apk/beta/../../x.apk' }),
+    build({ file: 'https://evil.example/apk/beta/x.apk' }),
+    build({ file: 'apk/staging/x.apk' }),
+    build({ file: 'apk/beta/x.txt' }),
+    build({ builtAt: 'yesterday' }),
+    build({ version: '' }),
+    build({ size: 'big' }),
+    null,
+    'x',
+    good,
+  ]);
+  assert.deepEqual(parseBuilds(text).map((b) => b.file), [good.file]);
+});
+
+test('appName names both profiles', () => {
+  assert.equal(appName('staging'), 'Izi Crawler Staging');
+  assert.equal(appName('beta'), 'Izi Crawler Beta');
+});
+
+test('parseBuilds drops bad size and builtAt, keeps mixed-profile order', () => {
+  const a = build({ profile: 'staging', file: 'apk/staging/a.apk' });
+  const b = build({ file: 'apk/beta/b.apk' });
+  const c = build({ profile: 'staging', file: 'apk/staging/c.apk' });
+  const text = JSON.stringify([
+    a,
+    build({ size: -1 }),
+    build({ size: null }),
+    build({ size: 'NaN' }),
+    build({ builtAt: 1764324000 }),
+    build({ builtAt: null }),
+    b,
+    c,
+  ]);
+  assert.deepEqual(parseBuilds(text).map((x) => x.file), [a.file, b.file, c.file]);
+});
+
+test('buildsFromResponse returns null on failures so the page keeps its list', () => {
+  assert.equal(buildsFromResponse(null, ''), null);
+  assert.equal(buildsFromResponse({ ok: false, status: 500 }, ''), null);
+  assert.equal(buildsFromResponse({ ok: false, status: 503 }, '[]'), null);
+});
+
+test('buildsFromResponse treats 404 and empty or invalid lists as none', () => {
+  assert.deepEqual(buildsFromResponse({ ok: false, status: 404 }, 'Not found'), []);
+  assert.deepEqual(buildsFromResponse({ ok: true, status: 200 }, '[]'), []);
+  assert.deepEqual(buildsFromResponse({ ok: true, status: 200 }, 'junk'), []);
+  assert.equal(buildsFromResponse({ ok: true, status: 200 }, JSON.stringify([build()])).length, 1);
 });

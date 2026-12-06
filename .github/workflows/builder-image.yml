@@ -1,0 +1,66 @@
+name: Builder image
+
+on:
+  push:
+    branches: [main]
+    paths: [deploy/builder/**, .github/workflows/builder-image.yml]
+  pull_request:
+    paths: [deploy/builder/**, .github/workflows/builder-image.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: builder-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TEST_UID: '1234'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      # Built and smoke-tested only, never pushed: the mini PC builds its own copy.
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: deploy/builder
+          load: true
+          tags: izi-crawler-builder:local
+          build-args: |
+            UID=${{ env.TEST_UID }}
+            GID=${{ env.TEST_UID }}
+          provenance: false
+          cache-from: type=gha,scope=builder-image
+          cache-to: type=gha,scope=builder-image,mode=max
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          run() { docker run --rm izi-crawler-builder:local "$@"; }
+          run java -version
+          installed="$(run sdkmanager --list_installed)"
+          echo "$installed"
+          for p in 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006'; do
+            grep -qF "$p" <<<"$installed" || { echo "missing $p"; exit 1; }
+          done
+          expected="$(sed -n 's/^ARG EAS_CLI_VERSION=//p' deploy/builder/Dockerfile)"
+          run eas --version | grep -F "eas-cli/$expected"
+          run git --version
+          run jq --version
+          test "$(run id -u)" = "$TEST_UID"
+          test "$(run pwd)" = /work
+          # The plugin must load: --version is the only flag that exits 0 without input or network.
+          test "$(run eas-cli-local-build-plugin --version)" = "$expected"
+          # The container user must write to bind mounts owned by the host UID (/work, /cache).
+          # The image was built with UID=TEST_UID, so mount dirs owned by that UID.
+          work="$(mktemp -d)"; cache="$(mktemp -d)"
+          sudo chown "$TEST_UID:$TEST_UID" "$work" "$cache"
+          docker run --rm -v "$work:/work" -v "$cache:/cache" izi-crawler-builder:local \
+            sh -c 'touch /work/probe /cache/probe'
+          sudo test -f "$work/probe" && sudo test -f "$cache/probe"
+          sudo rm -rf "$work" "$cache"

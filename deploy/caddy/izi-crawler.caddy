@@ -14,6 +14,9 @@ izi-crawler.dko.si {
 
 	handle {
 		header /status/* Cache-Control no-store
+		# APKs: right type for the Android installer; no-cache so a new build replaces the old at once.
+		header /apk/* Content-Type application/vnd.android.package-archive
+		header /apk/* Cache-Control no-cache
 		file_server
 	}
 }

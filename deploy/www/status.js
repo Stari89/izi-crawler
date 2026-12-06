@@ -1,4 +1,4 @@
-import { parseEnvStatus, formatDeployedAt, liveState, parseBackupStatus, backupState, formatBytes } from './status-model.js';
+import { parseEnvStatus, formatDeployedAt, liveState, parseBackupStatus, backupState, formatBytes, buildsFromResponse, appName } from './status-model.js';
 
 const TIMEOUT_MS = 5000;
 const REFRESH_MS = 30000;
@@ -79,7 +79,52 @@ async function refreshBackup(row) {
   if (state === 'failed' || state === 'stale') row.querySelector('.state').textContent = state;
 }
 
+async function readBuilds() {
+  try {
+    const res = await fetchWithTimeout('status/builds.json');
+    return buildsFromResponse(res, res.status === 404 ? '' : await res.text());
+  } catch {
+    return null;
+  }
+}
+
+function buildItem(build, now) {
+  const item = document.createElement('li');
+  item.className = 'build';
+  const name = document.createElement('span');
+  name.className = 'build-name';
+  name.textContent = appName(build.profile);
+  const meta = document.createElement('span');
+  meta.className = 'build-meta';
+  meta.textContent = `v${build.version}, ${formatDeployedAt(build.builtAt, now)}, ${formatBytes(build.size)}`;
+  const link = document.createElement('a');
+  link.href = encodeURI(build.file);
+  link.textContent = 'download';
+  link.setAttribute('download', '');
+  item.append(name, meta, link);
+  return item;
+}
+
+async function refreshBuilds(row) {
+  const builds = await readBuilds();
+  const list = row.querySelector('.builds');
+  const stateEl = row.querySelector('.state');
+  if (builds === null) {
+    // Failed poll: keep a good list; on first load show a dash, like the backup row
+    if (list.children.length === 0) stateEl.textContent = '\u2014';
+    return;
+  }
+  const now = new Date();
+  stateEl.dataset.state = 'none';
+  stateEl.textContent = builds.length === 0 ? 'none yet' : '';
+  // replaceChildren, not append: each refresh swaps the whole list
+  list.replaceChildren(...builds.map((b) => buildItem(b, now)));
+}
+
 function refresh() {
+  for (const row of document.querySelectorAll('.row[data-builds]')) {
+    refreshBuilds(row);
+  }
   for (const row of document.querySelectorAll('.row[data-backup]')) {
     refreshBackup(row);
   }

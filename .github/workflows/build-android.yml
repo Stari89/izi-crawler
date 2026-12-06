@@ -1,0 +1,97 @@
+name: Build Android
+
+# Pick the ref in "Use workflow from": main or a release tag vX.Y.Z (beta needs a tag already deployed to staging).
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'staging or beta'
+        type: choice
+        options:
+          - staging
+          - beta
+        default: staging
+
+permissions:
+  contents: read
+
+env:
+  # Android needs a version code that only goes up. It is the run number plus this offset; raise the offset
+  # above the last published code if this workflow is ever renamed or recreated (the run number restarts).
+  VERSION_CODE_OFFSET: 0
+
+jobs:
+  build:
+    # Only main and release tags may build, so a feature branch's workflow file never runs on the host.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # In the job, so a dispatch from another branch (skipped by the if) cannot take the pending slot.
+    concurrency:
+      group: build-android
+      cancel-in-progress: false
+    runs-on: [self-hosted, mini-pc]
+    timeout-minutes: 60
+    env:
+      PROFILE: ${{ inputs.profile }}
+      IZI_ROOT: /srv/izi-crawler
+      # Inside the checkout (build.sh wants a repo-relative path); dist/ is git-ignored.
+      APK_PATH: dist/android/app.apk
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history and tags: the version name comes from git describe.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve the version
+        id: version
+        run: |
+          version="$(deploy/builder/resolve-version.sh "$PROFILE" "$GITHUB_REF")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$((GITHUB_RUN_NUMBER + VERSION_CODE_OFFSET))" >> "$GITHUB_OUTPUT"
+
+      - name: Build the builder image
+        run: |
+          docker build --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" -t izi-crawler-builder:local deploy/builder
+          docker image prune -f
+
+      - name: Build the APK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+        # exec: on cancel or timeout the runner signals the step's shell, so build.sh must be that process for
+        # its traps to stop the container.
+        run: exec deploy/builder/build.sh "$PROFILE" "$VERSION" "$CODE" "$APK_PATH"
+
+      - name: Publish the APK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: exec deploy/builder/publish-apk.sh "$PROFILE" "$VERSION" "$CODE" "$APK_PATH"
+
+      - name: Notify Discord on success
+        if: success()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          deploy/scripts/notify-discord.sh \
+            "📱 $PROFILE app $VERSION built: https://izi-crawler.dko.si/ ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          deploy/scripts/notify-discord.sh \
+            "Android $PROFILE build of $GITHUB_REF_NAME failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      # build.sh refuses to start while credentials.json exists, and the checkout is reused between runs.
+      # A build.sh killed before its traps ran leaves its labelled containers behind (still holding
+      # EXPO_TOKEN); builds are serialized on this host, so every labelled container is this run's.
+      - name: Clean up
+        if: always()
+        run: |
+          docker ps -aq --filter label=izi-android-build | xargs -r docker rm -f >/dev/null || true
+          rm -rf dist/android apps/mobile/credentials.json

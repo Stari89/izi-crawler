@@ -87,11 +87,37 @@ Ref guard: the job in `deploy-env.yml` has `if: github.ref == 'refs/heads/main' 
 
 Discord: on success a message `✅ <env> deployed <version>: <run url>` is posted (the version comes from `www/status/<env>.json`, falling back to the tag). On failure the run is red and `<Env> deploy of <tag> failed: <run url>` is posted (if the secret is set). If the migrations failed, the old API keeps serving and nothing is recorded. If the new API did not become healthy it is left as is: fix forward, or roll back by deploying an older tag (see above). Read the log of the failed run first.
 
-One-time setup (Task 8 of the CI plan): install and register the runner with the `mini-pc` label under the `gha-runner` user (in the `docker` group), then run the first staging deploy (its host step copies `host/` and `scripts/` to `/srv/izi-crawler/deploy/` but fails until the Caddy wrapper exists on a brand-new host) followed by `sudo /srv/izi-crawler/deploy/host/install.sh` (see Host files below), and add the `DISCORD_WEBHOOK_URL` repository secret.
+One-time setup (Task 8 of the CI plan): install and register the runner with the `mini-pc` label under the `gha-runner` user (in the `docker` group), then run the first staging deploy (its host step copies `host/`, `scripts/` and `builder/` to `/srv/izi-crawler/deploy/` but fails until the Caddy wrapper exists on a brand-new host) followed by `sudo /srv/izi-crawler/deploy/host/install.sh` (see Host files below), and add the `DISCORD_WEBHOOK_URL` repository secret.
+
+## Android builds (`builder/`, `.github/workflows/build-android.yml`)
+
+"Build Android" builds a signed APK with `eas build --local` in a throwaway builder container on the mini PC, publishes it to the status page (`www/apk/<profile>/`) and posts to Discord. Nothing is uploaded to Expo's build service; the Expo token is only used to look up the EAS project.
+
+One-time setup (owner):
+
+1. Create the EAS project and save its id as the `EAS_PROJECT_ID` repository variable (a variable, not a secret).
+2. Create a robot-user access token in Expo and save it as the `EXPO_TOKEN` repository secret.
+3. After the first staging deploy that includes `deploy/builder`, create the signing keystore once, in a terminal on the mini PC: `sudo -u gha-runner /srv/izi-crawler/deploy/builder/init-keystore.sh`. It writes `keystore.jks` and `credentials.json` to `/srv/izi-crawler/android/keystore/` (dir 700, files 600, owned by `gha-runner`) and refuses to run if either exists. Every APK is signed with this keystore: if it is lost or replaced, every tester must uninstall and reinstall the app.
+
+Run a build: Actions, "Build Android", "Run workflow", pick the ref in "Use workflow from" and the profile. Only `main` and release tags `vX.Y.Z` can build (same ref guard as the deploys). `staging` builds `main` or a tag. `beta` builds a release tag that was already deployed to staging (it is checked against `www/status/staging-history.json`). From a terminal: `gh workflow run build-android.yml --ref main -f profile=staging`. Runs are serialized (`concurrency: build-android`, nothing is cancelled) and time out after 60 minutes. The mini PC has one runner, so a staging or beta deploy waits behind a running Android build (up to 60 minutes).
+
+Version: the version name is the tag without the `v`, or for `main` the `git describe` from the last release tag (`0.1.0-12-g1a2b3c4`). The version code is the run number plus `VERSION_CODE_OFFSET` (at the top of the workflow, `0`). Android only installs an APK over an older one if its code is higher, so the code must never go down: if the workflow is ever renamed or recreated the run number restarts, so raise the offset above the last published code first (`versionCode` in `www/status/builds.json`). "Re-run jobs" keeps the run number, so a re-run republishes the same code (harmless).
+
+Where things live under `/srv/izi-crawler/`:
+
+- APKs: `www/apk/<profile>/izi-crawler-<profile>-<version>.apk`, served by Caddy; the last 10 per profile are kept.
+- The list the status page reads: `www/status/builds.json`, newest first. A missing or corrupt file is started over.
+- Keystore: `android/keystore/` (see above). Build caches: `android/cache/` (npm and Gradle, safe to delete).
+
+Restoring the keystore: the nightly backup copies it to the NAS share (`secrets/android-keystore/` in the backup). After a host loss, copy that directory back to `/srv/izi-crawler/android/keystore/` and set it up the same way: `sudo chown -R gha-runner: /srv/izi-crawler/android/keystore`, `chmod 700` on the directory and `chmod 600` on the files. Do not run `init-keystore.sh` instead: it would create a different key.
+
+Failed builds: the run is red and Discord gets `Android <profile> build of <ref> failed: <run url>`. The cleanup step always removes `apps/mobile/credentials.json` (a copy of the keystore passwords that `build.sh` puts in the checkout), the output APK and any container labelled `izi-android-build` left by a cancelled or timed-out run. Before publishing, `build.sh` reads the APK's `versionCode` and `versionName` with `aapt2` (in a second container without network or secrets) and fails if they differ from the run's version.
+
+Tests: `builder/test/` has plain-bash tests for the four scripts, with a stub in place of Docker; CI runs them in the `deploy-scripts` job. The builder image is built and smoke-tested by `.github/workflows/builder-image.yml` on pull requests and `main` that touch `deploy/builder/`; it is never pushed to a registry (the mini PC builds its own copy in each run).
 
 ## Host files (`host/`)
 
-Installed and updated by `host/install.sh`. After a staging deploy (whose host step copies `deploy/host/` and `deploy/scripts/`, without their `test/` directories, to `/srv/izi-crawler/deploy/`), run:
+Installed and updated by `host/install.sh`. After a staging deploy (whose host step copies `deploy/host/`, `deploy/scripts/` and `deploy/builder/`, without their `test/` directories, to `/srv/izi-crawler/deploy/`), run:
 
 ```sh
 sudo /srv/izi-crawler/deploy/host/install.sh

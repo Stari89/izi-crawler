@@ -16,13 +16,25 @@ function resolveVariant(raw: string | undefined): Variant {
   );
 }
 
+function resolveVersionCode(raw: string | undefined): number {
+  if (raw === undefined || raw === '') return 1;
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw new Error(`ANDROID_VERSION_CODE must be a positive integer, got "${raw}"`);
+  }
+  return Number(raw);
+}
+
 const variant = resolveVariant(process.env.APP_VARIANT);
 const { name, id } = variants[variant];
+const versionCode = resolveVersionCode(process.env.ANDROID_VERSION_CODE);
+// Why env: the project id is not committed; the build machine supplies it.
+const easProjectId = process.env.EAS_PROJECT_ID;
 
 const config: ExpoConfig = {
   name,
   slug: 'izi-crawler',
-  version: '0.1.0',
+  owner: 'stari89',
+  version: process.env.APP_VERSION || '0.0.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'izicrawler',
@@ -30,6 +42,7 @@ const config: ExpoConfig = {
   ios: { bundleIdentifier: id },
   android: {
     package: id,
+    versionCode,
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',
       foregroundImage: './assets/images/android-icon-foreground.png',
@@ -45,7 +58,7 @@ const config: ExpoConfig = {
     ],
   ],
   experiments: { typedRoutes: true },
-  extra: { variant },
+  extra: { variant, ...(easProjectId ? { eas: { projectId: easProjectId } } : {}) },
 };
 
 export default config;

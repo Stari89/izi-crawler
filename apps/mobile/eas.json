@@ -1,6 +1,7 @@
 {
   "cli": {
-    "version": ">= 28.0.0"
+    "version": ">= 28.0.0",
+    "appVersionSource": "local"
   },
   "build": {
     "development": {
@@ -15,6 +16,7 @@
       "android": {
         "buildType": "apk"
       },
+      "credentialsSource": "local",
       "env": {
         "APP_VARIANT": "staging",
         "EXPO_PUBLIC_API_URL": "https://api.staging.izi-crawler.dko.si"
@@ -25,6 +27,7 @@
       "android": {
         "buildType": "apk"
       },
+      "credentialsSource": "local",
       "env": {
         "APP_VARIANT": "beta",
         "EXPO_PUBLIC_API_URL": "https://api.beta.izi-crawler.dko.si"

@@ -116,3 +116,34 @@ h1 {
 .detail:empty {
   display: none;
 }
+
+.builds {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.builds:empty {
+  display: none;
+}
+
+.build {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 1rem;
+  padding-top: 0.25rem;
+}
+
+.build-meta {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.build a {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: inherit;
+}
