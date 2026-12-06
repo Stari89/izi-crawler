@@ -398,9 +398,10 @@ backup_write_status() {
   fi
 }
 
-# backup_bytes <path>: size in bytes of a file or a directory tree.
+# backup_bytes <path>: size in bytes of a file, or the sum of the file sizes in a directory tree
+# (directory entries themselves are not counted, so an empty tree is 0).
 backup_bytes() {
-  du -sb -- "$1" | cut -f1
+  find "$1" -type f -printf '%s\n' | awk '{ s += $1 } END { printf "%d\n", s }'
 }
 
 # backup_human_bytes <n>: like the status page's formatBytes: base 1000, B/KB/MB/GB, one decimal under 10.
@@ -469,6 +470,8 @@ backup_notify() {
   local url=""
   if [ -f "$BACKUP_OPS_ENV" ]; then
     url="$(grep -E '^DISCORD_WEBHOOK_URL=' -- "$BACKUP_OPS_ENV" 2>/dev/null | head -n 1 | cut -d= -f2-)" || url=""
+    url="${url%\"}"
+    url="${url#\"}"
   fi
   DISCORD_WEBHOOK_URL="$url" bash "$BACKUP_NOTIFY_SCRIPT" "$1" || true
 }

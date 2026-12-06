@@ -12,6 +12,7 @@ LIB=/usr/local/lib/izi-crawler/backup-lib.sh
 SHARE=/mnt/izi-backups
 BASE=/mnt/izi-backups/beta
 LOCK=/run/izi-backup.lock
+DEPLOYED=/srv/izi-crawler/beta/deployed.env
 
 if [ "$#" -ne 0 ]; then
   echo "izi-restore-test: takes no arguments" >&2
@@ -25,6 +26,11 @@ fi
 # shellcheck source-path=SCRIPTDIR source=backup-lib.sh
 . "$LIB"
 umask 077
+
+if [ ! -f "$DEPLOYED" ]; then
+  backup_log "beta has not been deployed yet ($DEPLOYED is missing); nothing to restore-test"
+  exit 0
+fi
 
 step="starting"
 on_exit() {

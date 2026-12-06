@@ -52,6 +52,7 @@ expected() {
   for u in izi-backup.service izi-backup.timer izi-restore-test.service izi-restore-test.timer izi-healthcheck.service izi-healthcheck.timer; do
     echo "$R/etc/systemd/system/$u root:root 644"
   done
+  echo "$R/srv/izi-crawler/ops gha-runner:gha-runner 750"
   echo "$R/srv/izi-crawler/ops/state gha-runner:gha-runner 750"
 }
 actual() { expected | while read -r p _ _; do echo "$p $(stat -c '%U:%G %a' "$p" 2>/dev/null || echo missing)"; done; }

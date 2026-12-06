@@ -18,7 +18,8 @@ LIBDIR="$DESTDIR/usr/local/lib/izi-crawler"
 SUDOERS="$DESTDIR/etc/sudoers.d/izi-crawler"
 SUDOERS_NEW="$DESTDIR/etc/sudoers.d/.izi-crawler.new" # sudoers.d ignores names containing a dot
 UNITDIR="$DESTDIR/etc/systemd/system"
-STATE_DIR="$DESTDIR/srv/izi-crawler/ops/state"
+OPS_DIR="$DESTDIR/srv/izi-crawler/ops"
+STATE_DIR="$OPS_DIR/state"
 RUNNER=gha-runner
 
 ENTRY_POINTS=(izi-caddy-apply izi-backup izi-backup-predeploy izi-restore-test izi-restore)
@@ -79,6 +80,8 @@ for f in "${UNITS[@]}"; do
   install -o root -g root -m 644 "$HOST_DIR/systemd/$f" "$UNITDIR/$f"
 done
 
+# ops/ is plan 3's directory (gha-runner, 750); create it only if missing, never change an existing one.
+[ -d "$OPS_DIR" ] || install -d -o "$RUNNER" -g "$RUNNER" -m 750 "$OPS_DIR"
 install -d -o "$RUNNER" -g "$RUNNER" -m 750 "$STATE_DIR"
 
 if [ -z "$DESTDIR" ]; then

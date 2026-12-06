@@ -47,7 +47,7 @@ trap on_exit EXIT
 
 step="waiting for the backup lock"
 exec 9>>"$LOCK"
-flock -w 1800 9
+flock -w 600 9
 
 step="checking that $SHARE is mounted"
 backup_require_mount "$SHARE"

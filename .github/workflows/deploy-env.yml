@@ -35,6 +35,11 @@ jobs:
       TAG: ${{ inputs.tag }}
       IZI_ROOT: /srv/izi-crawler
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
       - name: Validate the environment and tag
         run: |
           case "$ENVIRONMENT" in
@@ -53,11 +58,6 @@ jobs:
             fi
             exit 1
           fi
-
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-          persist-credentials: false
 
       - name: Create the .env (first deploy only)
         run: |
