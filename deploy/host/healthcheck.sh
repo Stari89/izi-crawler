@@ -22,7 +22,15 @@ BACKUP_SHARE="${IZI_BACKUP_SHARE:-/mnt/izi-backups}"
 DISK_LIMIT=80
 FAIL_LIMIT=5
 
+FS_TIMEOUT="${IZI_FS_TIMEOUT:-10}"
+
 mkdir -p "$STATE_DIR"
+# One run at a time: a manual run during the timer's run exits quietly instead of racing on the counters.
+# (flock is part of util-linux on the host; it may be missing on a dev PC.)
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$STATE_DIR/healthcheck.lock"
+  flock -n 9 || exit 0
+fi
 
 # notify <message>: IZI_NOTIFY (a command taking the message) or notify-discord.sh with the webhook
 # read from the ops .env by grep. A failed notification is logged, never fatal.
@@ -58,8 +66,8 @@ check_service() {
   [ -f "$IZI_ROOT/$env/deployed.env" ] || return 0
 
   if [ -f "$state" ]; then
-    f="$(grep -m1 -E '^failures=[0-9]+$' "$state" || true)"
-    a="$(grep -m1 -E '^alerted=[01]$' "$state" || true)"
+    f="$(grep -a -m1 -E '^failures=[0-9]+$' "$state" || true)"
+    a="$(grep -a -m1 -E '^alerted=[01]$' "$state" || true)"
     [ -n "$f" ] && failures="${f#failures=}"
     [ -n "$a" ] && alerted="${a#alerted=}"
     # Guard against absurd numbers (arithmetic needs a sane integer).
@@ -90,7 +98,8 @@ alerted=$alerted"
 check_disk() {
   local mount="$1" flag pct
   flag="$STATE_DIR/disk-$(printf '%s' "$mount" | tr -c 'A-Za-z0-9' '_').alerted"
-  pct="$(df --output=pcent "$mount" 2>/dev/null | tail -n 1 | tr -dc '0-9' || true)"
+  # The backup share is a hard NFS mount: without a timeout a dead NAS would hang df and stall every later run.
+  pct="$(timeout -k 2 "$FS_TIMEOUT" df --output=pcent "$mount" 2>/dev/null | tail -n 1 | tr -dc '0-9' || true)"
   if [ -z "$pct" ]; then
     log "warning: could not read disk usage of $mount"
     return 0
@@ -111,7 +120,7 @@ done
 
 share_flag="$STATE_DIR/share.alerted"
 share_mounted=1
-if ! mountpoint -q -- "$BACKUP_SHARE" 2>/dev/null; then
+if ! timeout -k 2 "$FS_TIMEOUT" mountpoint -q -- "$BACKUP_SHARE" 2>/dev/null; then
   share_mounted=0
   if [ "$(flag_get "$share_flag")" = 0 ]; then
     notify "⚠️ $BACKUP_SHARE is not mounted"

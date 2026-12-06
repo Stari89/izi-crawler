@@ -151,6 +151,47 @@ run 2
 expect_count 1 "unmounted share: its disk check is skipped (share message only)"
 export IZI_DISK_MOUNTS="/"
 
+# A hanging mountpoint (dead NFS) counts as not mounted and must not stall the run.
+reset ""
+cp "$T/bin/mountpoint" "$T/mountpoint.ok"
+printf '#!/bin/sh
+exec sleep 30
+' >"$T/bin/mountpoint"
+start=$SECONDS
+IZI_FS_TIMEOUT=1 run 1
+if [ $((SECONDS - start)) -lt 15 ]; then pass "hanging mountpoint: run finishes"; else fail "hanging mountpoint: run took too long"; fi
+expect_count 1 "hanging mountpoint: share message sent"
+cp "$T/mountpoint.ok" "$T/bin/mountpoint"
+chmod +x "$T/bin/mountpoint"
+
+# A hanging df is logged and skipped, without a message.
+reset ""
+cp "$T/bin/df" "$T/df.ok"
+printf '#!/bin/sh
+exec sleep 30
+' >"$T/bin/df"
+start=$SECONDS
+IZI_FS_TIMEOUT=1 run 1
+if [ $((SECONDS - start)) -lt 15 ]; then pass "hanging df: run finishes"; else fail "hanging df: run took too long"; fi
+expect_count 0 "hanging df: no message"
+cp "$T/df.ok" "$T/bin/df"
+chmod +x "$T/bin/df"
+
+# A second run while the lock is held exits 0 and sends nothing.
+if command -v flock >/dev/null 2>&1; then
+  reset "$DOWN_PORT"
+  mkdir -p "$IZI_STATE_DIR"
+  flock "$IZI_STATE_DIR/healthcheck.lock" sleep 5 &
+  holder=$!
+  sleep 0.5
+  run 6
+  expect_count 0 "lock held: concurrent runs exit 0 and send nothing"
+  kill "$holder" 2>/dev/null
+  wait "$holder" 2>/dev/null
+else
+  echo "skip - lock test: flock is not available on this platform"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "$fails check(s) failed" >&2
   exit 1
