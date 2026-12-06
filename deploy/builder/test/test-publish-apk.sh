@@ -96,12 +96,16 @@ if [ ! -e "$ROOT/www/apk/staging/izi-crawler-staging-9.9.9.apk" ] && [ -e "$ROOT
 # 5. Corrupt, empty and non-array lists start over with a warning.
 for bad in 'not json' '' '{"a":1}'; do
   printf '%s' "$bad" >"$LIST"
+  mkdir -p "$ROOT/www/apk/beta"
+  touch "$ROOT/www/apk/beta/izi-crawler-beta-0.0.9.apk"
   publish beta 0.2.0 5 "$(mkapk x.apk 7)"
-  if [ "$RC" -eq 0 ] && [ "$(jqs 'length')" = 1 ] && [[ "$ERR" =~ warning ]]; then ok "bad list '$bad' starts over"; else fail "bad list '$bad': rc=$RC err='$ERR'"; fi
+  if [ "$RC" -eq 0 ] && [ "$(jqs 'length')" = 1 ] && [[ "$ERR" =~ warning ]] &&
+    [ -e "$ROOT/www/apk/beta/izi-crawler-beta-0.0.9.apk" ]; then ok "bad list '$bad' starts over, old APK kept"; else fail "bad list '$bad': rc=$RC err='$ERR'"; fi
 done
 rm "$LIST"
 publish beta 0.2.1 6 "$(mkapk y.apk 7)"
-if [ "$RC" -eq 0 ] && [ "$(jqs 'length')" = 1 ]; then ok "missing list starts over"; else fail "missing list rc=$RC"; fi
+if [ "$RC" -eq 0 ] && [ "$(jqs 'length')" = 1 ] && [[ "$ERR" =~ "no builds list yet" ]] &&
+  [ -e "$ROOT/www/apk/beta/izi-crawler-beta-0.0.9.apk" ]; then ok "missing list starts over"; else fail "missing list rc=$RC"; fi
 
 # 6. Invalid arguments: exit 2, nothing changed.
 : >"$T/empty.apk"
@@ -117,6 +121,7 @@ refused "bad profile" prod 0.1.0 1 "$good"
 refused "v prefix" staging v0.1.1 1 "$good"
 refused "short version" staging 0.1 1 "$good"
 refused "code 0" staging 0.1.1 0 "$good"
+refused "code too big" staging 0.1.1 2100000001 "$good"
 refused "code text" staging 0.1.1 x1 "$good"
 refused "empty apk" staging 0.1.1 1 "$T/empty.apk"
 refused "missing apk" staging 0.1.1 1 "$T/in/nope.apk"

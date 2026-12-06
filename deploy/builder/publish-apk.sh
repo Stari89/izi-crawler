@@ -22,7 +22,7 @@ die() {
 }
 case "$profile" in staging | beta) ;; *) die "profile must be 'staging' or 'beta', got '$profile'" ;; esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+-g[0-9a-f]+)?$ ]] || die "version must be X.Y.Z or X.Y.Z-N-g<hex>, got '$version'"
-[[ "$code" =~ ^[1-9][0-9]*$ ]] || die "version code must be a positive integer, got '$code'"
+[[ "$code" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$code" -le 2100000000 ] || die "version code must be an integer from 1 to 2100000000, got '$code'"
 [ -f "$apk" ] && [ -s "$apk" ] || die "APK '$apk' does not exist or is empty"
 command -v jq >/dev/null 2>&1 || die "jq is required"
 
@@ -46,13 +46,17 @@ size="$(wc -c <"$tmp_apk" | tr -d ' ')"
 mv -f "$tmp_apk" "$apk_dir/$name"
 
 # A missing, empty or corrupt list starts over; it never fails the publish or gets blanked by a jq error.
+# A reset skips the orphan sweep below: with no list, every APK on disk would look orphaned.
 previous='[]'
-if [ -f "$list" ]; then
-  if jq -e 'type == "array"' <"$list" >/dev/null 2>&1; then
-    previous="$(cat "$list")"
-  else
-    log "warning: $list is empty or not a JSON array; starting a new list"
-  fi
+reset=0
+if [ ! -f "$list" ]; then
+  log "no builds list yet; starting a new one"
+  reset=1
+elif jq -e 'type == "array"' <"$list" >/dev/null 2>&1; then
+  previous="$(cat "$list")"
+else
+  log "warning: $list is empty or not a JSON array; starting a new list"
+  reset=1
 fi
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # Prepend the new entry (same profile+version is replaced), then keep the first $KEEP of this profile.
@@ -79,12 +83,19 @@ chmod 644 "$tmp_list"
 mv -f "$tmp_list" "$list"
 
 # Only after the list no longer names them: delete this profile's .apk files that no entry names
-# (dropped by retention, or left behind by anything else).
-for f in "$apk_dir"/*.apk; do
-  [ -e "$f" ] || continue
-  if ! jq -e --arg file "apk/$profile/$(basename "$f")" 'any(.[]; .file == $file)' <<<"$new_list" >/dev/null; then
-    rm -f "$f"
-  fi
-done
+# (dropped by retention, or left behind by anything else). The named set comes from one jq call; if it
+# fails nothing is deleted.
+if [ "$reset" = 1 ]; then
+  log "builds list was reset; skipping the cleanup of unlisted APKs this run"
+else
+  named="$(jq -r --arg p "apk/$profile/" '.[] | select(.file | startswith($p)) | .file | ltrimstr($p)' <<<"$new_list")" || {
+    log "could not read the list; nothing cleaned up"
+    exit 1
+  }
+  for f in "$apk_dir"/*.apk; do
+    [ -e "$f" ] || continue
+    grep -qxF -- "$(basename "$f")" <<<"$named" || rm -f "$f"
+  done
+fi
 
 log "published $name ($size bytes)"
