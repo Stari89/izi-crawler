@@ -101,7 +101,7 @@ One-time setup (owner):
 
 Run a build: Actions, "Build Android", "Run workflow", pick the ref in "Use workflow from" and the profile. Only `main` and release tags `vX.Y.Z` can build (same ref guard as the deploys). `staging` builds `main` or a tag. `beta` builds a release tag that was already deployed to staging (it is checked against `www/status/staging-history.json`). From a terminal: `gh workflow run build-android.yml --ref main -f profile=staging`. Runs are serialized (`concurrency: build-android`, nothing is cancelled) and time out after 60 minutes.
 
-Version: the version name is the tag without the `v`, or for `main` the `git describe` from the last release tag (`0.1.0-12-g1a2b3c4`). The version code is the run number plus `VERSION_CODE_OFFSET` (at the top of the workflow, `0`). Android only installs an APK over an older one if its code is higher, so the code must never go down: if the workflow is ever renamed or recreated the run number restarts, so raise the offset above the last published code first (`versionCode` in `www/status/builds.json`).
+Version: the version name is the tag without the `v`, or for `main` the `git describe` from the last release tag (`0.1.0-12-g1a2b3c4`). The version code is the run number plus `VERSION_CODE_OFFSET` (at the top of the workflow, `0`). Android only installs an APK over an older one if its code is higher, so the code must never go down: if the workflow is ever renamed or recreated the run number restarts, so raise the offset above the last published code first (`versionCode` in `www/status/builds.json`). "Re-run jobs" keeps the run number, so a re-run republishes the same code (harmless).
 
 Where things live under `/srv/izi-crawler/`:
 
