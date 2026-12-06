@@ -54,4 +54,12 @@ jobs:
           run jq --version
           test "$(run id -u)" = "$TEST_UID"
           test "$(run pwd)" = /work
-          run test -x "$(docker run --rm izi-crawler-builder:local printenv EAS_LOCAL_BUILD_PLUGIN_PATH)"
+          # The plugin must start (not just exist): --help needs no network or credentials.
+          run sh -c '"$EAS_LOCAL_BUILD_PLUGIN_PATH" --help' >/dev/null
+          # The container user must write to bind mounts owned by the host UID (/work, /cache).
+          # The image was built with UID=TEST_UID, so mount dirs owned by that UID.
+          work="$(mktemp -d)"; cache="$(mktemp -d)"
+          sudo chown "$TEST_UID:$TEST_UID" "$work" "$cache"
+          docker run --rm -v "$work:/work" -v "$cache:/cache" izi-crawler-builder:local             sh -c 'touch /work/probe /cache/probe'
+          sudo test -f "$work/probe" && sudo test -f "$cache/probe"
+          sudo rm -rf "$work" "$cache"
