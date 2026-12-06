@@ -87,7 +87,7 @@ Branch guard: the job in `deploy-env.yml` has `if: github.ref == 'refs/heads/mai
 
 Discord: on success a message `✅ <env> deployed <version>: <run url>` is posted (the version comes from `www/status/<env>.json`, falling back to the tag). On failure the run is red and `<Env> deploy of <tag> failed: <run url>` is posted (if the secret is set). If the migrations failed, the old API keeps serving and nothing is recorded. If the new API did not become healthy it is left as is: fix forward, or roll back by deploying an older tag (see above). Read the log of the failed run first.
 
-One-time setup (Task 8 of the CI plan): install and register the runner with the `mini-pc` label under the `gha-runner` user (in the `docker` group), install the files in `host/` (sudoers entry for `izi-caddy-apply`), and add the `DISCORD_WEBHOOK_URL` repository secret.
+One-time setup (Task 8 of the CI plan): install and register the runner with the `mini-pc` label under the `gha-runner` user (in the `docker` group), then run the first staging deploy (its host step copies `host/` and `scripts/` to `/srv/izi-crawler/deploy/` but fails until the Caddy wrapper exists on a brand-new host) followed by `sudo /srv/izi-crawler/deploy/host/install.sh` (see Host files below), and add the `DISCORD_WEBHOOK_URL` repository secret.
 
 ## Host files (`host/`)
 

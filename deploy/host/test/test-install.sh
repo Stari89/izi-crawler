@@ -67,6 +67,7 @@ check "install: sudoers content" cmp -s "$T/srv/deploy/host/sudoers-izi-crawler"
 check "install: healthcheck content" cmp -s "$T/srv/deploy/host/healthcheck.sh" "$R/usr/local/lib/izi-crawler/healthcheck.sh"
 check "install: lib.sh content" cmp -s "$T/srv/deploy/scripts/lib.sh" "$R/usr/local/lib/izi-crawler/lib.sh"
 check "install: prints what it installed" grep -q 'izi-backup.timer' "$T/out"
+check "install: no temp sudoers file left" test -z "$(find "$R/etc/sudoers.d" -name '.*' -type f)"
 check "install: installed sudoers validates" visudo -cf "$R/etc/sudoers.d/izi-crawler"
 check "install: sudoers allows the predeploy script" grep -q 'NOPASSWD: /usr/local/sbin/izi-backup-predeploy' "$R/etc/sudoers.d/izi-crawler"
 
@@ -83,6 +84,7 @@ echo 'this is not valid sudoers' >>"$T/srv/deploy/host/sudoers-izi-crawler"
 install_run
 check "broken sudoers: exit non-zero" test $? -ne 0
 check "broken sudoers: says so" grep -q 'sudoers' "$T/err"
+check "broken sudoers: no temp file left" test -z "$(find "$R/etc/sudoers.d" -name '.*' -type f 2>/dev/null)"
 check "broken sudoers: nothing installed" test -z "$(find "$R" -mindepth 1 2>/dev/null)"
 
 # 4. missing runner user: non-zero, nothing installed

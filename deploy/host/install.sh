@@ -6,6 +6,8 @@
 set -euo pipefail
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
+# DESTDIR is for tests only. Through sudo, env_reset strips it; never run this installer with
+# `sudo -E` or under a sudoers SETENV rule, or the caller could redirect every target path.
 DESTDIR="${DESTDIR:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOST_DIR="$SCRIPT_DIR"
@@ -14,6 +16,7 @@ SCRIPTS_DIR="$SCRIPT_DIR/../scripts"
 SBIN="$DESTDIR/usr/local/sbin"
 LIBDIR="$DESTDIR/usr/local/lib/izi-crawler"
 SUDOERS="$DESTDIR/etc/sudoers.d/izi-crawler"
+SUDOERS_NEW="$DESTDIR/etc/sudoers.d/.izi-crawler.new" # sudoers.d ignores names containing a dot
 UNITDIR="$DESTDIR/etc/systemd/system"
 STATE_DIR="$DESTDIR/srv/izi-crawler/ops/state"
 RUNNER=gha-runner
@@ -62,12 +65,15 @@ install -o root -g root -m 644 "$SCRIPTS_DIR/lib.sh" "$LIBDIR/lib.sh"
 install -o root -g root -m 755 "$SCRIPTS_DIR/notify-discord.sh" "$LIBDIR/notify-discord.sh"
 install -o root -g root -m 755 "$HOST_DIR/healthcheck.sh" "$LIBDIR/healthcheck.sh"
 
-install -o root -g root -m 440 "$HOST_DIR/sudoers-izi-crawler" "$SUDOERS"
-if ! visudo -cf "$SUDOERS" >/dev/null; then
-  rm -f "$SUDOERS"
-  echo "install.sh: installed sudoers file failed validation and was removed" >&2
+# Validate the installed copy under an ignored name, then move it into place atomically; a failure
+# removes only the temp file and leaves a previously good rule alone.
+install -o root -g root -m 440 "$HOST_DIR/sudoers-izi-crawler" "$SUDOERS_NEW"
+if ! visudo -cf "$SUDOERS_NEW" >/dev/null; then
+  rm -f "$SUDOERS_NEW"
+  echo "install.sh: sudoers file failed validation, previous rule left in place" >&2
   exit 1
 fi
+mv -f "$SUDOERS_NEW" "$SUDOERS"
 
 for f in "${UNITS[@]}"; do
   install -o root -g root -m 644 "$HOST_DIR/systemd/$f" "$UNITDIR/$f"
