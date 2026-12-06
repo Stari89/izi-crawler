@@ -60,13 +60,15 @@ jobs:
           CODE: ${{ steps.version.outputs.code }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
-        run: deploy/builder/build.sh "$PROFILE" "$VERSION" "$CODE" "$APK_PATH"
+        # exec: on cancel or timeout the runner signals the step's shell, so build.sh must be that process for
+        # its traps to stop the container.
+        run: exec deploy/builder/build.sh "$PROFILE" "$VERSION" "$CODE" "$APK_PATH"
 
       - name: Publish the APK
         env:
           VERSION: ${{ steps.version.outputs.version }}
           CODE: ${{ steps.version.outputs.code }}
-        run: deploy/builder/publish-apk.sh "$PROFILE" "$VERSION" "$CODE" "$APK_PATH"
+        run: exec deploy/builder/publish-apk.sh "$PROFILE" "$VERSION" "$CODE" "$APK_PATH"
 
       - name: Notify Discord on success
         if: success()
@@ -86,6 +88,10 @@ jobs:
             "Android $PROFILE build of $GITHUB_REF_NAME failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
       # build.sh refuses to start while credentials.json exists, and the checkout is reused between runs.
+      # A build.sh killed before its traps ran leaves its labelled containers behind (still holding
+      # EXPO_TOKEN); builds are serialized on this host, so every labelled container is this run's.
       - name: Clean up
         if: always()
-        run: rm -rf dist/android apps/mobile/credentials.json
+        run: |
+          docker ps -aq --filter label=izi-android-build | xargs -r docker rm -f >/dev/null || true
+          rm -rf dist/android apps/mobile/credentials.json

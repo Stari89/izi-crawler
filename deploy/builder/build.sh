@@ -48,10 +48,13 @@ if [ -e "$creds" ] || [ -L "$creds" ]; then
   die "$creds already exists; remove it first"
 fi
 
-# Unique per run, so an interrupted build stops and removes exactly its own container.
+# Unique per run, so an interrupted build stops and removes exactly its own containers. The label lets the
+# workflow's cleanup step remove any left behind if this script is killed without running its traps.
 container="izi-android-build-$$-$(date +%s)"
+verifier="$container-verify"
 started=0
 pid=
+badging_file="$(mktemp)"
 
 # eas-cli reads credentials.json from the project dir (apps/mobile) and the keystore from its keystorePath
 # (/keystore/keystore.jks, the read-only mount). The copy holds the keystore passwords, so it must leave the
@@ -59,10 +62,10 @@ pid=
 # container: killing the docker client alone would leave it running with EXPO_TOKEN.
 cleanup() {
   if [ "$started" -eq 1 ]; then
-    "$DOCKER" rm -f "$container" >/dev/null 2>&1 || true
+    "$DOCKER" rm -f "$container" "$verifier" >/dev/null 2>&1 || true
     if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
   fi
-  rm -f "$creds"
+  rm -f "$creds" "$badging_file"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -80,14 +83,16 @@ chmod 600 "$creds"
 export APP_VERSION="$version" ANDROID_VERSION_CODE="$code"
 log "building $profile $version ($code)"
 # Secrets go in by name (-e NAME), so their values never appear in an argument list. The profile and
-# output reach the inner script as positional arguments, not spliced into its text. npm ci (third-party
-# install scripts) runs without EXPO_TOKEN. --init gives the container a PID 1 that forwards signals.
+# output reach the inner script as positional arguments, not spliced into its text. The first npm ci
+# (third-party install scripts) runs without EXPO_TOKEN; that covers only this first install, since the
+# local build plugin installs again inside eas build with the token in its env. --init gives the container a
+# PID 1 that forwards signals.
 # docker runs in the background and the script waits for it: bash defers traps while a foreground command
 # runs, so a TERM from the runner would otherwise wait for the whole build.
 rc=0
 started=1
 # shellcheck disable=SC2016 # expanded by the inner shell
-"$DOCKER" run --rm --init --name "$container" --memory 8g --cpus 6 \
+"$DOCKER" run --rm --init --name "$container" --label izi-android-build --memory 8g --cpus 6 \
   -v "$repo:/work" \
   -v "$cache_dir:/cache" \
   -v "$keystore_dir:/keystore:ro" \
@@ -113,4 +118,34 @@ if [ ! -s "$out" ]; then
   log "error: the build finished but the APK $out is missing or empty"
   exit 1
 fi
-log "built $out"
+
+# The APK must carry the version it is published as. aapt2 reads it in a second short container: no
+# secrets, no keystore, no network, the checkout read-only. Only one build-tools version is installed. The
+# output goes to a temp file because the container runs in the background (see above).
+log "checking the APK version"
+rc=0
+# shellcheck disable=SC2016 # expanded by the inner shell
+"$DOCKER" run --rm --name "$verifier" --label izi-android-build --network none \
+  -v "$repo:/work:ro" \
+  -w /work \
+  "$IMAGE" \
+  bash -euo pipefail -c 'aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | tail -n 1)"
+"$aapt2" dump badging "$1"' \
+  verify "/work/$out" >"$badging_file" &
+pid=$!
+wait "$pid" || rc=$?
+pid=
+if [ "$rc" -ne 0 ]; then
+  log "error: could not read the APK version (aapt2 exit $rc)"
+  rm -f "$out"
+  exit 1
+fi
+package_line="$(grep -m 1 '^package:' "$badging_file" || true)"
+got_code="$(sed -n "s/.* versionCode='\([^']*\)'.*/\1/p" <<<"$package_line")"
+got_name="$(sed -n "s/.* versionName='\([^']*\)'.*/\1/p" <<<"$package_line")"
+if [ "$got_code" != "$code" ] || [ "$got_name" != "$version" ]; then
+  log "error: the APK has versionCode '$got_code' and versionName '$got_name', expected '$code' and '$version'"
+  rm -f "$out"
+  exit 1
+fi
+log "built $out ($version, $code)"

@@ -28,17 +28,33 @@ CREDS="$REPO/apps/mobile/credentials.json"
 OUT="dist/app.apk"
 
 RMLOG="$T/rm"
+VARGV="$T/vargv"
 INNER="$T/inner"
 
-# The stub logs `docker rm` calls to STUB_RM. For `docker run` it logs its argv (one per line), records
-# what it saw of the checkout and env, then writes the APK unless told to fail (STUB_FAIL), skip it
-# (STUB_NOAPK) or hang (STUB_SLEEP). STUB_EXEC runs the in-container command (the args after the image)
-# here, with fake npm and eas first on PATH.
+# The stub logs `docker rm` calls to STUB_RM. The version check (`docker run ... --network none`) logs
+# its argv to STUB_VARGV and prints aapt2 badging with the version from APP_VERSION/ANDROID_VERSION_CODE
+# (or STUB_BADGE_NAME/STUB_BADGE_CODE), or fails (STUB_VFAIL). Any other `docker run` logs its argv (one
+# per line), records what it saw of the checkout and env, then writes the APK unless told to fail
+# (STUB_FAIL), skip it (STUB_NOAPK) or hang (STUB_SLEEP). STUB_EXEC runs the in-container command (the args
+# after the image) here, with fake npm and eas first on PATH and ANDROID_HOME at a fake SDK.
 STUB="$T/docker"
 cat >"$STUB" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = rm ]; then
   printf '%s\n' "$*" >>"$STUB_RM"
+  exit 0
+fi
+if printf '%s\n' "$@" | grep -qx -- --network; then
+  printf '%s\n' "$@" >"$STUB_VARGV"
+  [ -n "${STUB_VFAIL:-}" ] && exit 1
+  if [ -n "${STUB_EXEC:-}" ]; then
+    while [ "$1" != izi-crawler-builder:local ]; do shift; done
+    shift
+    ANDROID_HOME="$STUB_FAKESDK" "$@"
+    exit $?
+  fi
+  echo "package: name='si.example.app' versionCode='${STUB_BADGE_CODE-$ANDROID_VERSION_CODE}' versionName='${STUB_BADGE_NAME-$APP_VERSION}' platformBuildVersionName='16'"
+  echo "sdkVersion:'24'"
   exit 0
 fi
 printf '%s\n' "$@" >"$STUB_ARGV"
@@ -82,8 +98,21 @@ EOF
   chmod +x "$FAKEBIN/$tool"
 done
 
+# Fake SDK for STUB_EXEC's version check: aapt2 logs its args and prints badging like the stub does.
+FAKESDK="$T/sdk"
+mkdir -p "$FAKESDK/build-tools/37.0.0"
+cat >"$FAKESDK/build-tools/37.0.0/aapt2" <<EOF
+#!/usr/bin/env bash
+{
+  echo "== aapt2"
+  printf 'arg=%s\n' "\$@"
+} >>"$INNER"
+echo "package: name='si.example.app' versionCode='\$ANDROID_VERSION_CODE' versionName='\$APP_VERSION'"
+EOF
+chmod +x "$FAKESDK/build-tools/37.0.0/aapt2"
+
 reset() {
-  rm -rf "$ROOT" "$REPO" "$ARGV" "$SEEN" "$RMLOG" "$INNER"
+  rm -rf "$ROOT" "$REPO" "$ARGV" "$VARGV" "$SEEN" "$RMLOG" "$INNER"
   mkdir -p "$ROOT/android/keystore" "$REPO/apps/mobile"
   echo '{}' >"$REPO/package.json"
   echo '{}' >"$REPO/apps/mobile/package.json"
@@ -101,13 +130,13 @@ build() {
   shift
   (cd "$REPO" && env IZI_ROOT="$ROOT" IZI_DOCKER="$STUB" EXPO_TOKEN="$TOKEN" EAS_PROJECT_ID="proj-id" \
     STUB_ARGV="$ARGV" STUB_SEEN="$SEEN" STUB_TOKEN="$TOKEN" STUB_OUT="$REPO/$OUT" STUB_RM="$RMLOG" STUB_FAKEBIN="$FAKEBIN" \
-    ${envs[@]+"${envs[@]}"} bash "$SCRIPT" "$@") >"$T/out" 2>"$T/err"
+    STUB_VARGV="$VARGV" STUB_FAKESDK="$FAKESDK" ${envs[@]+"${envs[@]}"} bash "$SCRIPT" "$@") >"$T/out" 2>"$T/err"
   RC=$?
   ERR="$(cat "$T/out" "$T/err")"
 }
 
-has_arg_pair() { # <a> <b>: argv has <a> immediately followed by <b>
-  awk -v a="$1" -v b="$2" 'prev == a && $0 == b { f = 1 } { prev = $0 } END { exit !f }' "$ARGV"
+has_arg_pair() { # <a> <b> [file]: the argv log (default the build's) has <a> immediately followed by <b>
+  awk -v a="$1" -v b="$2" 'prev == a && $0 == b { f = 1 } { prev = $0 } END { exit !f }' "${3:-$ARGV}"
 }
 
 # 1. Success: docker argv, secrets by name only, credentials present during and gone after.
@@ -120,6 +149,16 @@ if ! grep -q "$TOKEN" "$ARGV" && [[ "$ERR" != *"$TOKEN"* ]]; then ok "token valu
 if grep -q '^token=env$' "$SEEN"; then ok "token reaches docker via env"; else fail "token env: $(cat "$SEEN")"; fi
 if has_arg_pair --memory 8g && has_arg_pair --cpus 6 && has_arg_pair run --rm && grep -qx -- --init "$ARGV"; then ok "limits, --rm, --init"; else fail "limits: $argv"; fi
 if awk 'prev == "--name" && $0 ~ /^izi-android-build-[0-9]+-[0-9]+$/ { f = 1 } { prev = $0 } END { exit !f }' "$ARGV"; then ok "named container"; else fail "name: $argv"; fi
+if has_arg_pair --label izi-android-build; then ok "labelled for the workflow cleanup"; else fail "label: $argv"; fi
+# The version check: a second container with the label, no network, no secrets, no keystore, checkout read-only.
+vargv="$(cat "$VARGV" 2>/dev/null)"
+if [ -n "$vargv" ] && has_arg_pair run --rm "$VARGV" && has_arg_pair --label izi-android-build "$VARGV" &&
+  has_arg_pair --network none "$VARGV" && has_arg_pair -v "$REPO:/work:ro" "$VARGV" &&
+  has_arg_pair verify "/work/$OUT" "$VARGV" && grep -q 'dump badging' "$VARGV" &&
+  ! grep -qx -- -e "$VARGV" && ! grep -q keystore "$VARGV" && ! grep -q "$TOKEN" "$VARGV"; then
+  ok "version check container: label, no network, no secrets, read-only"
+else fail "version check argv: $vargv"; fi
+if [[ "$ERR" == *"built $OUT (0.1.0, 3)"* ]]; then ok "version checked"; else fail "version log: $ERR"; fi
 if has_arg_pair -v "$ROOT/android/keystore:/keystore:ro" && has_arg_pair -v "$REPO:/work" &&
   has_arg_pair -v "$ROOT/android/cache:/cache"; then ok "mounts after -v (keystore read-only)"; else fail "mounts: $argv"; fi
 if [ -d "$ROOT/android/cache/npm" ] && [ -d "$ROOT/android/cache/gradle" ]; then ok "cache dirs created"; else fail "cache dirs"; fi
@@ -146,6 +185,18 @@ mkdir -p "$REPO/dist"
 printf 'old' >"$REPO/$OUT"
 build STUB_NOAPK=1 -- staging 0.1.0 3 "$OUT"
 if [ "$RC" -ne 0 ] && [ ! -e "$CREDS" ] && [[ "$ERR" =~ APK ]]; then ok "missing APK: non-zero"; else fail "missing APK rc=$RC err='$ERR'"; fi
+
+# 3b. The APK's version does not match: non-zero, both versions logged, APK removed so it cannot be
+# published. A failing version check also fails the build.
+for case in "STUB_BADGE_CODE=4" "STUB_BADGE_NAME=0.0.0"; do
+  reset
+  build "$case" -- staging 0.1.0 3 "$OUT"
+  if [ "$RC" -eq 1 ] && [[ "$ERR" == *"expected '3' and '0.1.0'"* ]] && [[ "$ERR" == *"has versionCode '${case#STUB_BADGE_CODE=}"* || "$ERR" == *"versionName '0.0.0'"* ]] &&
+    [ ! -e "$REPO/$OUT" ] && [ ! -e "$CREDS" ]; then ok "version mismatch ($case): exit 1, APK removed"; else fail "mismatch $case: rc=$RC err='$ERR'"; fi
+done
+reset
+build STUB_VFAIL=1 -- staging 0.1.0 3 "$OUT"
+if [ "$RC" -eq 1 ] && [[ "$ERR" =~ "could not read the APK version" ]] && [ ! -e "$REPO/$OUT" ]; then ok "version check failure: exit 1, APK removed"; else fail "vfail: rc=$RC err='$ERR'"; fi
 
 # 4. Refused before docker runs: exit 2, no docker call, no credentials.json.
 refused() { # <label> [VAR=value ...] -- <args...>
@@ -204,7 +255,7 @@ SPACED="dist/my app.apk"
 build STUB_EXEC=1 STUB_OUT="$REPO/$SPACED" -- staging 0.1.0 3 "$SPACED"
 inner="$(cat "$INNER" 2>/dev/null)"
 npm_part="$(sed -n '/^== npm$/,/^== eas$/p' "$INNER" 2>/dev/null)"
-eas_part="$(sed -n '/^== eas$/,$p' "$INNER" 2>/dev/null)"
+eas_part="$(sed -n '/^== eas$/,/^== aapt2$/p' "$INNER" 2>/dev/null)"
 if [ "$RC" -eq 0 ] && grep -qx "cwd=$REPO" <<<"$npm_part" && grep -qx 'token=' <<<"$npm_part" &&
   [ "$(grep '^arg=' <<<"$npm_part")" = "arg=ci" ]; then
   ok "npm ci at the repo root without EXPO_TOKEN"
@@ -214,6 +265,10 @@ if grep -qx "cwd=$REPO/apps/mobile" <<<"$eas_part" && grep -qx 'token=set' <<<"$
   [ "$(grep '^arg=' <<<"$eas_part")" = "$want_eas" ]; then
   ok "eas in apps/mobile with profile and spaced output"
 else fail "eas: inner='$inner'"; fi
+aapt_part="$(sed -n '/^== aapt2$/,$p' "$INNER" 2>/dev/null)"
+if [ "$(grep '^arg=' <<<"$aapt_part")" = "$(printf 'arg=%s\n' dump badging "/work/$SPACED")" ]; then
+  ok "aapt2 from ANDROID_HOME/build-tools dumps the spaced output"
+else fail "aapt2: inner='$inner' err='$ERR'"; fi
 
 # 7. TERM while the container runs: build.sh exits promptly, removes its named container and credentials.json.
 reset
@@ -251,9 +306,9 @@ wait "$wrapper"
 elapsed=$((${ended:-$start} - start))
 [ -n "${ended:-}" ] || elapsed=99
 name="$(awk 'prev == "--name" { print; exit } { prev = $0 }' "$ARGV" 2>/dev/null)"
-if [ "${RC:-0}" -ne 0 ] && [ "$elapsed" -le 15 ] && [ -n "$name" ] && grep -qx "rm -f $name" "$RMLOG" 2>/dev/null &&
+if [ "${RC:-0}" -ne 0 ] && [ "$elapsed" -le 15 ] && [ -n "$name" ] && grep -qxF "rm -f $name $name-verify" "$RMLOG" 2>/dev/null &&
   [ ! -e "$CREDS" ]; then
-  ok "TERM: exits $RC, removes container $name and credentials.json"
+  ok "TERM: exits $RC, removes containers $name(-verify) and credentials.json"
 else fail "TERM: rc=$RC elapsed=${elapsed}s name='$name' rm='$(cat "$RMLOG" 2>/dev/null)' creds=$([ -e "$CREDS" ] && echo y)"; fi
 
 if [ "$FAILS" -eq 0 ]; then
