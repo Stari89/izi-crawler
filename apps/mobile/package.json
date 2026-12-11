@@ -11,10 +11,7 @@
     "test": "jest"
   },
   "jest": {
-    "preset": "jest-expo",
-    "moduleNameMapper": {
-      "^react$": "<rootDir>/node_modules/react"
-    }
+    "preset": "jest-expo"
   },
   "dependencies": {
     "@izi-crawler/shared": "*",
