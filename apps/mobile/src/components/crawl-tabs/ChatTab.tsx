@@ -1,10 +1,9 @@
-import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { CrewStrip } from '@/components/CrewStrip';
 import type { ChatLine, Crawl } from '@/sample';
 
-import { openStop } from './stop-link';
+import { openStop, openStopsTab } from './stop-link';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
@@ -40,18 +39,7 @@ export function ChatTab({ crawl, mode }: Props) {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.lines}>
-        <CrewStrip
-          crawl={crawl}
-          onPress={() => {
-            // The observer's Stops tab is /observe/[crawlId]/stops, which Task 7 adds.
-            if (mode === 'member') {
-              router.navigate({
-                pathname: '/crawl/[crawlId]/stops',
-                params: { crawlId: crawl.id },
-              });
-            }
-          }}
-        />
+        <CrewStrip crawl={crawl} onPress={() => openStopsTab(mode, crawl.id)} />
         {crawl.chat.map((line) => (
           <ChatRow
             key={line.id}

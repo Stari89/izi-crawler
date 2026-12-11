@@ -13,11 +13,13 @@ export function CrewTab({ crawl, mode }: Props) {
       <View style={styles.box}>
         <View style={styles.flex}>
           <Text style={styles.bold}>{crawl.crewLine}</Text>
-          {crawl.fromYouLine && <Text>{crawl.fromYouLine}</Text>}
+          {member && crawl.fromYouLine && <Text>{crawl.fromYouLine}</Text>}
         </View>
-        <Pressable accessibilityRole="button" onPress={() => {}} style={styles.button}>
-          <Text>Directions</Text>
-        </Pressable>
+        {member && (
+          <Pressable accessibilityRole="button" onPress={() => {}} style={styles.button}>
+            <Text>Directions</Text>
+          </Pressable>
+        )}
       </View>
       {member && (
         <View style={styles.box}>

@@ -144,6 +144,39 @@ export const screenList: ScreenEntry[] = [
     path: '/crawl/[crawlId]/sos/respond',
   },
   {
+    group: 'Outside only',
+    title: 'Observer: Map',
+    href: { pathname: '/observe/[crawlId]/map', params: { crawlId: ACTIVE_CRAWL_ID } },
+    path: '/observe/[crawlId]/map',
+  },
+  {
+    group: 'Outside only',
+    title: 'Observer: Stops',
+    href: { pathname: '/observe/[crawlId]/stops', params: { crawlId: ACTIVE_CRAWL_ID } },
+    path: '/observe/[crawlId]/stops',
+  },
+  {
+    group: 'Outside only',
+    title: 'Observer: Chat',
+    href: { pathname: '/observe/[crawlId]/chat', params: { crawlId: ACTIVE_CRAWL_ID } },
+    path: '/observe/[crawlId]/chat',
+  },
+  {
+    group: 'Outside only',
+    title: 'Observer: Crew',
+    href: { pathname: '/observe/[crawlId]/crew', params: { crawlId: ACTIVE_CRAWL_ID } },
+    path: '/observe/[crawlId]/crew',
+  },
+  {
+    group: 'Outside only',
+    title: 'Observer: Stop',
+    href: {
+      pathname: '/observe/[crawlId]/stop/[stopId]',
+      params: { crawlId: ACTIVE_CRAWL_ID, stopId: CURRENT_STOP_ID },
+    },
+    path: '/observe/[crawlId]/stop/[stopId]',
+  },
+  {
     group: 'After the crawl',
     title: 'Montage',
     href: { pathname: '/crawl/[crawlId]/montage', params: { crawlId: ACTIVE_CRAWL_ID } },

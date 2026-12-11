@@ -11,3 +11,9 @@ test('says what was not found and links back to Crawls', async () => {
   await fireEvent.press(screen.getByText('Back to Crawls'));
   expect(app.getPathname()).toBe('/crawls');
 });
+
+test('backHref null shows no link', async () => {
+  await renderRouter({ index: () => <NotFound what="Crawl" backHref={null} /> });
+  expect(screen.getByText('Crawl not found')).toBeTruthy();
+  expect(screen.queryByText('Back to Crawls')).toBeNull();
+});

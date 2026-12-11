@@ -1,24 +1,17 @@
-import { router } from 'expo-router';
 import { ScrollView, StyleSheet } from 'react-native';
 
 import { CrewStrip } from '@/components/CrewStrip';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import type { Crawl } from '@/sample';
 
+import { openStopsTab } from './stop-link';
+
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
 export function MapTab({ crawl, mode }: Props) {
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <CrewStrip
-        crawl={crawl}
-        onPress={() => {
-          // The observer's Stops tab is /observe/[crawlId]/stops, which Task 7 adds.
-          if (mode === 'member') {
-            router.navigate({ pathname: '/crawl/[crawlId]/stops', params: { crawlId: crawl.id } });
-          }
-        }}
-      />
+      <CrewStrip crawl={crawl} onPress={() => openStopsTab(mode, crawl.id)} />
       <MapPlaceholder
         label={
           mode === 'member'

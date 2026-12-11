@@ -10,7 +10,7 @@ import { StopsTab } from './StopsTab';
 
 const crawl = findCrawl(ACTIVE_CRAWL_ID)!;
 
-// Task 7 builds the observer screens; these checks cover the shared parts they reuse.
+// The shared parts the observer screens reuse. The observer flows are in test/flows-observer.
 test('the title row shows the name and "observing", with nothing to press', async () => {
   await render(<CrawlTitleRow crawl={crawl} mode="observer" />);
   expect(screen.getByText('observing')).toBeTruthy();
@@ -43,9 +43,3 @@ test('the Crew tab has no Invite, heading home, settings or location toggle', as
   expect(screen.queryByText('Crawl settings')).toBeNull();
   expect(screen.queryByText('Share my location')).toBeNull();
 });
-
-// The observer stop screen is /observe/[crawlId]/stop/[stopId], which Task 7 adds. Until then
-// an observer's stop rows do nothing.
-test.todo('observer stop rows open /observe/[crawlId]/stop/[stopId]');
-
-test.todo('observer crew strip opens /observe/[crawlId]/stops');
