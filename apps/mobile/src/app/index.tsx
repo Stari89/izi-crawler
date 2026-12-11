@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { Button, ScrollView, StyleSheet, Text } from 'react-native';
 
 export default function WelcomeScreen() {
@@ -6,8 +6,8 @@ export default function WelcomeScreen() {
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Izi Crawler</Text>
       <Button title="Join a crawl" onPress={() => {}} />
-      <Button title="Sign in" onPress={() => {}} />
-      <Button title="Create an account" onPress={() => {}} />
+      <Button title="Sign in" onPress={() => router.push('/sign-in')} />
+      <Button title="Create an account" onPress={() => router.push('/sign-in')} />
       <Link href="/dev">Dev</Link>
     </ScrollView>
   );

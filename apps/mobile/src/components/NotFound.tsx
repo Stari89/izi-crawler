@@ -1,12 +1,11 @@
-import { Link, type Href } from 'expo-router';
+import { Link } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 export function NotFound({ what }: { what: string }) {
   return (
     <View style={styles.container}>
       <Text>{what} not found</Text>
-      {/* Task 3 adds the /crawls route and removes the cast. */}
-      <Link href={'/crawls' as Href}>Back to Crawls</Link>
+      <Link href="/crawls">Back to Crawls</Link>
     </View>
   );
 }
