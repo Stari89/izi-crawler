@@ -15,6 +15,7 @@ export function TabBarWithMiddleButton({
   state,
   descriptors,
   emitter,
+  insets,
   navigateToTab,
   middleLabel,
   onMiddlePress,
@@ -51,15 +52,19 @@ export function TabBarWithMiddleButton({
       onPress={onMiddlePress}
       style={styles.item}
     >
-      <Text style={styles.middle}>{middleLabel}</Text>
+      <Text style={middleLabel.length === 1 ? styles.middleLarge : styles.middle}>
+        {middleLabel}
+      </Text>
     </Pressable>,
   );
-  return <View style={styles.bar}>{items}</View>;
+  return <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>{items}</View>;
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingBottom: 8 },
+  bar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
   item: { flex: 1, alignItems: 'center', padding: 12 },
   focused: { fontWeight: '700' },
-  middle: { fontSize: 22, fontWeight: '700' },
+  // A one-character label (the plus) can be large; a word has to fit between the tabs.
+  middle: { fontWeight: '700' },
+  middleLarge: { fontSize: 22, fontWeight: '700' },
 });

@@ -1,11 +1,11 @@
 import { router } from 'expo-router';
 import { Button, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ACTIVE_CRAWL_ID, crawls, findCrawl, PAST_CRAWL_ID, PLANNED_CRAWL_ID } from '@/sample';
+import { ACTIVE_CRAWL_ID, crawls, findCrawl } from '@/sample';
 
 const active = findCrawl(ACTIVE_CRAWL_ID);
-const planned = crawls.filter((crawl) => crawl.id === PLANNED_CRAWL_ID);
-const past = crawls.filter((crawl) => crawl.id === PAST_CRAWL_ID);
+const planned = crawls.filter((crawl) => crawl.status === 'planned');
+const past = crawls.filter((crawl) => crawl.status === 'ended');
 
 export default function CrawlsScreen() {
   return (

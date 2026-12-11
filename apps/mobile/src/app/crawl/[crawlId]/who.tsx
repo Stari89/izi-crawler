@@ -11,7 +11,7 @@ export default function WhoScreen() {
   if (!crawl) return <NotFound what="Crawl" />;
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Stack.Screen options={{ title: 'Join' }} />
+      <Stack.Screen options={{ title: 'Who are you?' }} />
       <Text style={styles.title}>{crawl.name}</Text>
       <Text>{`Started by ${crawl.admin} · ${crawl.members.length} members · ${crawl.status}`}</Text>
       <Text style={styles.label}>Your name</Text>

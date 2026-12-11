@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, Stack } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { screenList } from '@/dev/screen-list';
@@ -8,6 +8,7 @@ const groups = [...new Set(screenList.map((s) => s.group))];
 export default function AllScreensScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
+      <Stack.Screen options={{ title: 'All screens' }} />
       {groups.map((group) => (
         <View key={group} style={styles.section}>
           <Text style={styles.group}>{group}</Text>

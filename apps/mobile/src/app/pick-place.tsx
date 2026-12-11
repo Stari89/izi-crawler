@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 
 import { MapPlaceholder } from '@/components/MapPlaceholder';
@@ -6,7 +6,6 @@ import { nearbyVenues } from '@/sample';
 
 // Opened for a crawl (crawlId) or a route (routeId). It ignores both: choosing only goes back.
 export default function PickPlaceScreen() {
-  useLocalSearchParams<{ crawlId?: string; routeId?: string }>();
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Stack.Screen options={{ title: 'Pick a place' }} />

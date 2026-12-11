@@ -17,18 +17,10 @@ export default function SosSentScreen() {
       <Stack.Screen options={{ title: 'SOS sent', headerBackVisible: false }} />
       <MapPlaceholder label="Map: me and the members who share location" />
       <Text style={styles.label}>On their way</Text>
-      {responder && (
-        <Text style={styles.row}>{`${responder.name} · ${crawl.sos?.responderLine}`}</Text>
+      {responder && crawl.sos && (
+        <Text style={styles.row}>{`${responder.name} · ${crawl.sos.responderLine}`}</Text>
       )}
       <Text style={styles.row}>{`Waiting for the others (${waiting})…`}</Text>
-      <Pressable
-        accessibilityRole="link"
-        onPress={() =>
-          router.push({ pathname: '/crawl/[crawlId]/sos/respond', params: { crawlId: crawl.id } })
-        }
-      >
-        <Text style={styles.link}>See what the others get</Text>
-      </Pressable>
       <Pressable
         accessibilityRole="button"
         onPress={() =>
@@ -49,6 +41,5 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   label: { fontWeight: '600' },
   row: { borderWidth: 1, padding: 12 },
-  link: { textDecorationLine: 'underline' },
   button: { borderWidth: 1, padding: 16, alignItems: 'center' },
 });

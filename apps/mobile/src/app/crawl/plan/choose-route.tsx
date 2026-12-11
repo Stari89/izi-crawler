@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RoutesBrowser } from '@/components/RoutesBrowser';
 
 // A modal over Plan. Picking a route dismisses back to the plan that opened it.
 export default function ChooseRouteScreen() {
   return (
-    <View style={styles.container}>
+    <SafeAreaView edges={['top']} style={styles.container}>
       <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.close}>
         <Text>Close</Text>
       </Pressable>
@@ -15,7 +16,7 @@ export default function ChooseRouteScreen() {
           router.dismissTo({ pathname: '/crawl/plan', params: { routeId: route.id } })
         }
       />
-    </View>
+    </SafeAreaView>
   );
 }
 

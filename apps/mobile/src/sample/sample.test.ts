@@ -11,6 +11,7 @@ import {
   findCrawl,
   findRoute,
   findStop,
+  observersLocationLine,
   routes,
 } from '@/sample';
 
@@ -63,4 +64,16 @@ test('the active crawl has the story the prototype tells', () => {
   expect(crawl?.chat.some((line) => line.observer)).toBe(true);
   expect(findCrawl(PLANNED_CRAWL_ID)?.stops).toHaveLength(5);
   expect(findCrawl(PAST_CRAWL_ID)?.stops).toHaveLength(6);
+});
+
+test('the observers line follows the "Live locations" permission', () => {
+  const crawl = findCrawl(ACTIVE_CRAWL_ID)!;
+  expect(observersLocationLine(crawl)).toBe("Observers can't see locations right now.");
+  const sees = {
+    ...crawl,
+    observerKinds: crawl.observerKinds.map((kind) =>
+      kind.label === 'Live locations' ? { ...kind, on: true } : kind,
+    ),
+  };
+  expect(observersLocationLine(sees)).toBe('Observers can see locations.');
 });

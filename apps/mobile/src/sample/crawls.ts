@@ -236,3 +236,9 @@ export function findStop(
 ): Stop | undefined {
   return findCrawl(crawlId)?.stops.find((stop) => stop.id === stopId);
 }
+
+// The line on what observers see of the user's location, for the Location screen and the Crew tab.
+export function observersLocationLine(crawl: Crawl): string {
+  const sees = crawl.observerKinds.some((kind) => kind.label === 'Live locations' && kind.on);
+  return sees ? 'Observers can see locations.' : "Observers can't see locations right now.";
+}

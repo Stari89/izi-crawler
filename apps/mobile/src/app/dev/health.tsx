@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Button, ScrollView, StyleSheet, Text } from 'react-native';
 
@@ -34,6 +35,7 @@ export default function HealthScreen() {
   if (!apiUrl) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
+        <Stack.Screen options={{ title: 'API health' }} />
         <Text style={styles.title}>API URL not configured</Text>
         <Text>
           Set EXPO_PUBLIC_API_URL (see apps/mobile/.env.example), or run the app from the Expo dev
@@ -45,6 +47,7 @@ export default function HealthScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
+      <Stack.Screen options={{ title: 'API health' }} />
       <Text style={styles.title}>API health</Text>
       <Text>API: {apiUrl}</Text>
       {loading && <Text>Checking...</Text>}

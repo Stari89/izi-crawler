@@ -9,7 +9,20 @@ jest.mock('@/api/health', () => ({
 }));
 
 test.each(screenList)('$title renders at $path', async ({ href }) => {
-  await renderApp(hrefToUrl(href));
+  const url = hrefToUrl(href);
+  const app = await renderApp(url);
+  expect(app.getPathname()).toBe(url.split('?')[0]);
   expect(screen.queryByText(/not found/i)).toBeNull();
   expect(screen.toJSON()).not.toBeNull();
+});
+
+// The native header's title is a prop of the header config, so it shows in the rendered tree.
+test.each([
+  ['/sign-in', 'Sign in'],
+  ['/profile', 'Profile'],
+  ['/dev', 'All screens'],
+  ['/dev/health', 'API health'],
+])('%s has the header title "%s"', async (url, title) => {
+  await renderApp(url);
+  expect(JSON.stringify(screen.toJSON())).toContain(`"title":"${title}"`);
 });

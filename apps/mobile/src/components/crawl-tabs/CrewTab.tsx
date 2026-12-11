@@ -1,13 +1,15 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
-import type { Crawl } from '@/sample';
+import { observersLocationLine, type Crawl } from '@/sample';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
 export function CrewTab({ crawl, mode }: Props) {
   const member = mode === 'member';
   const params = { crawlId: crawl.id };
+  const [sharing, setSharing] = useState(false);
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.box}>
@@ -25,9 +27,13 @@ export function CrewTab({ crawl, mode }: Props) {
         <View style={styles.box}>
           <View style={styles.flex}>
             <Text>Share my location</Text>
-            <Text>crew only · observers can't see it</Text>
+            <Text>{`crew only · ${observersLocationLine(crawl)}`}</Text>
           </View>
-          <Switch value={false} />
+          <Switch
+            accessibilityLabel="Share my location"
+            value={sharing}
+            onValueChange={setSharing}
+          />
         </View>
       )}
       <View style={styles.header}>

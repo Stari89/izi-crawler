@@ -19,7 +19,7 @@ export default function ShareRouteScreen() {
   if (!route) return <NotFound what="Route" />;
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Stack.Screen options={{ title: 'Share route' }} />
+      <Stack.Screen options={{ title: 'Share a route' }} />
       <Text style={styles.label}>Who can see it</Text>
       {choices.map((choice) => (
         <Pressable
