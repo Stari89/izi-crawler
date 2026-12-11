@@ -103,6 +103,12 @@ test.each([
   expect(app.getPathname()).toBe(`${base}/${path}`);
 });
 
+test('Crew: a member who shares a location can be shown on the Map tab', async () => {
+  const app = await renderApp(`${base}/crew`);
+  await fireEvent.press(screen.getAllByLabelText(/^Show .* on the map$/)[0]!);
+  expect(app.getPathname()).toBe(map);
+});
+
 test("Heading home: I'm heading home returns to the Crew tab", async () => {
   const app = await renderApp(`${base}/heading-home`);
   await fireEvent.press(screen.getByText("I'm heading home"));
