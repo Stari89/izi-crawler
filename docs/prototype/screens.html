@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Izi Crawler: clickable screens</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg: #f5f5f7; --panel: #ffffff; --soft: #e5e5e7; --line: #c9c9ce; --text: #1d1d1f; --muted: #6e6e73; --accent: #0071e3; --red: #d70015; --warn: #b25000; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1d1d1f; --panel: #2c2c2e; --soft: #3a3a3c; --line: #545458; --text: #f5f5f7; --muted: #a1a1a6; --accent: #409cff; --red: #ff6961; --warn: #ffb340; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); display: flex; line-height: 1.4; overflow: hidden; }
+
+  /* page layout */
+  nav { width: 230px; flex-shrink: 0; overflow-y: auto; padding: 16px 12px; border-right: 1px solid var(--line); font-size: 13px; }
+  nav h1 { font-size: 15px; margin-bottom: 4px; }
+  nav p { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  nav h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 12px 0 4px; }
+  nav a { display: block; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+  nav a:hover { background: var(--soft); }
+  nav a.on { background: var(--text); color: var(--panel); }
+  main { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+  aside { width: 300px; flex-shrink: 0; overflow-y: auto; padding: 20px 16px; border-left: 1px solid var(--line); font-size: 13px; }
+  aside h2 { font-size: 16px; margin-bottom: 8px; }
+  aside ul { padding-left: 18px; color: var(--muted); }
+  aside li { margin-bottom: 6px; }
+  aside .legend { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  aside button { margin-top: 10px; font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+
+  /* the phone */
+  .phone { width: 340px; height: min(680px, calc(100vh - 32px)); flex-shrink: 0; border: 2px solid var(--line); border-radius: 28px; background: var(--panel); padding: 18px 14px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; overflow-y: auto; }
+  .phone > * { flex-shrink: 0; }
+  .phone .grow { flex: 1 1 0; min-height: 8px; }
+  .phone .box.grow { min-height: 110px; }
+
+  /* wireframe parts */
+  [data-go], [data-back] { cursor: pointer; }
+  body.hot [data-go], body.hot [data-back] { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .bar.plain { border: 0; }
+  .title { font-size: 18px; font-weight: 700; text-align: center; margin-top: 8px; }
+  .huge { font-size: 56px; font-weight: 800; text-align: center; line-height: 1.1; }
+  .hint { color: var(--muted); text-align: center; font-size: 12px; }
+  .btn { border: 1.5px solid var(--text); border-radius: 9px; padding: 8px; text-align: center; font-weight: 600; }
+  .btn.primary { background: var(--text); color: var(--panel); }
+  .btn.big { padding: 15px 8px; font-size: 15px; }
+  .btn.small { padding: 3px 9px; font-size: 12px; flex: none; }
+  .btn.danger, .btn.sos { border-color: var(--red); color: var(--red); }
+  .pill { background: var(--red); color: #fff; font-weight: 700; border-radius: 14px; padding: 3px 13px; font-size: 12.5px; }
+  .btn.sosfill { background: var(--red); border-color: var(--red); color: #fff; }
+  .field { border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; color: var(--muted); }
+  .field.round { border-radius: 18px; flex: 1; }
+  .code { border: 1px solid var(--line); border-radius: 7px; padding: 8px; text-align: center; font-size: 20px; letter-spacing: 0.3em; font-weight: 700; }
+  .box { background: var(--soft); border: 1.5px dashed var(--line); border-radius: 9px; display: flex; align-items: center; justify-content: center; color: var(--muted); text-align: center; padding: 8px; }
+  .row { display: flex; gap: 7px; align-items: center; }
+  .row.fill > * { flex: 1; }
+  .item { border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .item.sel { border: 2px solid var(--text); }
+  .item small, .strip small { color: var(--muted); display: block; font-size: 11.5px; }
+  .item small.warn { color: var(--warn); }
+  .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-top: 4px; }
+  .link { text-decoration: underline; text-align: center; }
+  .tabs { display: flex; gap: 6px; align-items: center; border-bottom: 1px solid var(--line); }
+  .tab { flex: 1; border-bottom: 2px solid transparent; text-align: center; padding: 5px 0; color: var(--muted); font-weight: 600; }
+  .tab.on { border-color: var(--text); color: var(--text); }
+  .strip { border: 1.5px solid var(--text); border-radius: 9px; padding: 6px 9px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .banner { background: var(--red); color: #fff; border-radius: 9px; padding: 6px 9px; font-weight: 600; text-align: center; }
+  .log { color: var(--muted); text-align: center; font-size: 11.5px; }
+  .log.red { color: var(--red); }
+  .msg { border: 1px solid var(--line); border-radius: 12px; padding: 5px 10px; max-width: 80%; align-self: flex-start; }
+  .msg.me { align-self: flex-end; background: var(--soft); }
+  .msg b { display: block; font-size: 11px; color: var(--muted); }
+  .seg { height: 3px; background: var(--line); border-radius: 2px; flex: 1; }
+  .seg.on { background: var(--text); }
+  .tog { font-weight: 700; font-size: 12px; }
+  .hero { border: 2px solid var(--text); border-radius: 13px; padding: 13px; display: flex; flex-direction: column; gap: 6px; }
+  .hero b { font-size: 16px; }
+  .hero .hint { text-align: left; }
+  .tabbar { display: flex; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
+  .tabbar > span { flex: 1; text-align: center; color: var(--muted); font-weight: 600; }
+  .tabbar > span.on { color: var(--text); text-decoration: underline; }
+  .tabbar .plus { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--panel); display: flex; align-items: center; justify-content: center; font-size: 24px; }
+  .tabbar .main { flex: none; border-radius: 22px; background: var(--text); color: var(--panel); padding: 10px 13px; font-weight: 700; }
+  .thumb { width: 36px; height: 36px; flex: none; padding: 0; font-size: 10px; }
+  .item .wide { flex: 1; }
+  .sheet { border: 1.5px solid var(--text); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+
+  @media (max-width: 900px) { aside { display: none; } }
+  @media (max-width: 620px) { nav { display: none; } }
+</style>
+</head>
+<body>
+
+<nav id="nav">
+  <h1>Izi Crawler</h1>
+  <p>Clickable screens. Tap through the phone, or jump to a screen here.</p>
+</nav>
+
+<main><div class="phone" id="phone"></div></main>
+
+<aside>
+  <h2 id="note-title"></h2>
+  <ul id="note-list"></ul>
+  <div class="legend">
+    Solid buttons, list rows and underlined text lead somewhere. Dashed boxes stand for maps, photos and the camera.
+    <br><button id="hot">Show what is clickable</button>
+  </div>
+</aside>
+
+<script>
+// ---------- shared pieces ----------
+const strip = `
+  <div class="strip" data-go="crawl-stops">
+    <span>Crew is at Lajbah<small>35 min &middot; next: Kavarna Rog, 400 m</small></span>
+    <span>&rsaquo;</span>
+  </div>`;
+
+// The crawl's title row: back to Home, and SOS in the same corner on every tab.
+const crawlTop = `
+  <div class="bar plain"><span data-go="home-active">&larr; Friday night</span><span class="pill" data-go="sos">SOS</span></div>`;
+
+// The crawl's bottom bar: places on the left, people on the right, "Check in" between them.
+function crawlBar(tab) {
+  const t = (id, label) => `<span class="${tab === id ? 'on' : ''}" data-go="crawl-${id}">${label}</span>`;
+  return `
+  <div class="tabbar">
+    ${t('map', 'Map')}${t('stops', 'Stops')}
+    <div class="main" data-go="checkin">Check in</div>
+    ${t('chat', tab === 'chat' ? 'Chat' : 'Chat &bull; 3')}${t('crew', 'Crew')}
+  </div>`;
+}
+
+// The observer's version of the crawl: the same tabs, nothing that changes the crawl.
+const observerTop = `
+  <div class="bar plain"><span>Friday night</span><span class="hint">observing</span></div>`;
+
+const observerStrip = `
+  <div class="strip" data-go="observer-stops">
+    <span>Crew is at Lajbah<small>35 min &middot; next: Kavarna Rog</small></span>
+    <span>&rsaquo;</span>
+  </div>`;
+
+function observerBar(tab) {
+  const t = (id, label) => `<span class="${tab === id ? 'on' : ''}" data-go="${id === 'map' ? 'observer' : 'observer-' + id}">${label}</span>`;
+  return `
+  <div class="tabbar">${t('map', 'Map')}${t('stops', 'Stops')}${t('chat', 'Chat')}${t('crew', 'Crew')}</div>`;
+}
+
+function routesTop(tab) {
+  const t = (id, label) => `<div class="tab ${tab === id ? 'on' : ''}" data-go="routes-${id}">${label}</div>`;
+  return `
+  <div class="bar plain"><span>Routes</span><span data-go="profile">&#9787;</span></div>
+  <div class="tabs">${t('nearby', 'Nearby')}${t('mine', 'Mine')}${t('shared', 'Shared')}</div>`;
+}
+
+// The bottom navigation: two tabs with the plus button between them.
+function tabbar(on, home = 'home') {
+  return `
+  <div class="tabbar">
+    <span class="${on === 'crawls' ? 'on' : ''}" data-go="${home}">Crawls</span>
+    <div class="plus" data-go="new">+</div>
+    <span class="${on === 'routes' ? 'on' : ''}" data-go="routes-nearby">Routes</span>
+  </div>`;
+}
+
+const pastList = `
+    <div class="lbl">Past</div>
+    <div class="item" data-go="past"><div class="box thumb">pic</div><span class="wide">Last Friday<small>4 Dec &middot; 6 stops</small></span></div>
+    <div class="item" data-go="past"><div class="box thumb">pic</div><span class="wide">Untitled crawl<small>21 Nov &middot; 3 stops</small></span></div>`;
+
+function homeScreen(hero, planned, home) {
+  return `
+    <div class="bar plain"><span>Crawls</span><span data-go="profile">&#9787;</span></div>
+    ${hero}
+    ${planned ? `<div class="lbl">Planned</div>
+    <div class="item" data-go="planned"><span>Birthday crawl<small>Sat 19 Dec, 20:00 &middot; 5 stops</small></span></div>` : ''}
+    ${pastList}
+    <div class="grow"></div>
+    ${tabbar('crawls', home)}`;
+}
+
+const segs = (on, total = 6) => `<div class="row">${Array.from({ length: total }, (_, i) => `<div class="seg ${i < on ? 'on' : ''}"></div>`).join('')}</div>`;
+
+// ---------- the screens ----------
+const groups = [
+  ['Entry', ['welcome', 'signin', 'signup']],
+  ['Home', ['home', 'home-today', 'home-active', 'new']],
+  ['Join and invite', ['join', 'who', 'location', 'invite']],
+  ['Routes', ['routes-nearby', 'routes-mine', 'routes-shared', 'route', 'route-share', 'route-public']],
+  ['Planning', ['plan', 'planned']],
+  ['Active crawl', ['crawl-map', 'crawl-stops', 'crawl-chat', 'crawl-crew', 'heading-home', 'checkin', 'pick-place', 'stop', 'settings', 'settings-member']],
+  ['SOS', ['sos', 'sos-sent', 'sos-receiver']],
+  ['Observers', ['observer', 'observer-stops', 'observer-chat', 'observer-crew', 'observer-hidden', 'observer-ended']],
+  ['After the crawl', ['montage', 'montage-2', 'montage-last', 'past']],
+  ['Profile', ['profile', 'profile-guest']],
+];
+
+const screens = {
+
+  'welcome': { name: 'Welcome', notes: [
+    '"Join a crawl" is the main button and needs no account.',
+    'Shown only when nobody is signed in on this phone.',
+  ], html: `
+    <div class="grow"></div>
+    <div class="title">Izi Crawler</div>
+    <div class="hint">Pub crawl companion</div>
+    <div class="grow"></div>
+    <div class="btn primary big" data-go="join">Join a crawl</div>
+    <div class="hint">Code or QR. No account needed.</div>
+    <div class="btn" data-go="signin">Sign in</div>
+    <div class="link" data-go="signup">Create an account</div>` },
+
+  'signin': { name: 'Sign in', notes: [
+    'Google, Apple, or email and password.',
+    'After signing in you land on Home.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Sign in</span><span></span></div>
+    <div class="btn" data-go="home">Continue with Google</div>
+    <div class="btn" data-go="home">Continue with Apple</div>
+    <div class="hint">or</div>
+    <div class="field">Email</div>
+    <div class="field">Password</div>
+    <div class="btn primary" data-go="home">Sign in</div>
+    <div class="link">Forgot password?</div>
+    <div class="grow"></div>
+    <div class="link" data-go="signup">Create an account</div>` },
+
+  'signup': { name: 'Create an account', notes: [
+    'The same screen as Sign in, plus a name.',
+    'The name is what the crew sees.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Create an account</span><span></span></div>
+    <div class="btn" data-go="home">Continue with Google</div>
+    <div class="btn" data-go="home">Continue with Apple</div>
+    <div class="hint">or</div>
+    <div class="field">Name</div>
+    <div class="field">Email</div>
+    <div class="field">Password</div>
+    <div class="btn primary" data-go="home">Create account</div>
+    <div class="grow"></div>
+    <div class="link" data-go="signin">I already have one</div>` },
+
+  'home': { name: 'Crawls (nothing on)', notes: [
+    'The first tab. The bottom bar has Crawls, the plus button and Routes. The profile is the icon in the top right corner.',
+    'The big card changes with your situation. With nothing on today, it offers "Start a crawl" in one tap.',
+    'Planned crawls on other days sit in the list.',
+    'A guest sees the same screen. Starting, planning and Routes ask for an account.',
+  ], html: homeScreen(`
+    <div class="hero">
+      <span class="hint">TONIGHT</span>
+      <b>Start a crawl</b>
+      <span class="hint">One tap. Invite the crew once you're in.</span>
+      <div class="btn primary" data-go="location">Start</div>
+    </div>`, true, 'home') },
+
+  'home-today': { name: 'Crawls (one planned today)', notes: [
+    'On the day of a planned crawl, the card shows that crawl.',
+    'Only the admin gets "Start the crawl" here. Members get "Open".',
+  ], html: homeScreen(`
+    <div class="hero">
+      <span class="hint">TODAY, 20:00</span>
+      <b>Birthday crawl</b>
+      <span class="hint">5 stops &middot; 4 members</span>
+      <div class="row fill">
+        <div class="btn" data-go="planned">Open</div>
+        <div class="btn primary" data-go="location">Start the crawl</div>
+      </div>
+    </div>`, false, 'home-today') },
+
+  'home-active': { name: 'Crawls (in a crawl)', notes: [
+    'While you are in an active crawl, the card leads back to it.',
+    'The app also opens straight to the crawl, so you see this screen only after going back.',
+  ], html: homeScreen(`
+    <div class="hero">
+      <span class="hint">NOW</span>
+      <b>Friday night</b>
+      <span class="hint">Crew is at Lajbah &middot; 5 members</span>
+      <div class="btn primary" data-go="crawl-map">Back to crawl</div>
+    </div>`, true, 'home-active') },
+
+  'new': { name: 'Plus button', notes: [
+    'A sheet over the current tab, with the three ways into a crawl.',
+    '"Start a crawl" creates the crawl and opens it.',
+    'For a guest, "Start" and "Plan" ask for an account.',
+  ], html: `
+    <div class="box grow" data-back>the tab behind, dimmed<br>tap to close</div>
+    <div class="sheet">
+      <div class="btn primary big" data-go="location">Start a crawl</div>
+      <div class="btn" data-go="plan">Plan a crawl</div>
+      <div class="btn" data-go="join">Join a crawl</div>
+    </div>` },
+
+  'join': { name: 'Join a crawl', notes: [
+    'Scan the QR code or type the short code.',
+    'An invite link skips this screen.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Join a crawl</span><span></span></div>
+    <div class="box grow">Camera<br>scan the QR code</div>
+    <div class="hint">or type the code</div>
+    <div class="code">K7QM2P</div>
+    <div class="btn primary" data-go="who">Continue</div>` },
+
+  'who': { name: 'Who are you?', notes: [
+    'Shows the crawl first, so you know it is the right one.',
+    'If you are signed in, this is only a "Join" button.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Join</span><span></span></div>
+    <div class="title">Friday night</div>
+    <div class="hint">Started by Damjan &middot; 3 members &middot; active</div>
+    <div class="grow"></div>
+    <div class="lbl">Your name</div>
+    <div class="field">Name the crew will see</div>
+    <div class="btn primary big" data-go="location">Join as guest</div>
+    <div class="link" data-go="signin">Sign in instead</div>
+    <div class="grow"></div>` },
+
+  'location': { name: 'Location', notes: [
+    'Shown once per crawl, to everyone who joins and to the person who starts it.',
+    '"Continue" brings up the phone\'s permission prompts, then opens the crawl.',
+    'Refusing the permission does not block joining. An SOS then goes out without a location.',
+  ], html: `
+    <div class="bar"><span></span><span>Before you go</span><span></span></div>
+    <div class="title">Let your crew find you</div>
+    <div class="hint">Share your live location with the members of this crawl. You can turn it off at any time.</div>
+    <div class="item"><span>Share my location</span><span class="tog">OFF</span></div>
+    <div class="hint">Observers can't see locations right now.</div>
+    <div class="grow"></div>
+    <div class="item"><span>SOS needs location access<small>If you press SOS, your crew gets your location. The phone will now ask for permission.</small></span></div>
+    <div class="btn primary" data-go="crawl-map">Continue</div>` },
+
+  'invite': { name: 'Invite', notes: [
+    'Opened from the Crew tab. Any member can open it, not only the admin.',
+    'The observer link is here too, with a line on what observers see now.',
+  ], html: `
+    <div class="bar"><span data-back>&times;</span><span>Invite</span><span></span></div>
+    <div class="lbl">Join the crawl</div>
+    <div class="box" style="height: 150px;">QR code</div>
+    <div class="code">K7QM2P</div>
+    <div class="btn primary">Share join link</div>
+    <div class="grow"></div>
+    <div class="lbl">Only follow along</div>
+    <div class="btn" data-go="observer">Share observer link</div>
+    <div class="hint">Observers see: route, check-ins, photos</div>` },
+
+  'routes-nearby': { name: 'Routes: Nearby', notes: [
+    'The map starts at your location. Pan it to look at another town.',
+    'Public routes are drawn on the map. "Popular" is the number of crawls started with the route.',
+    'The second tab. It is also the picker for "Choose a saved route", where it opens over the plan with a close button and no bottom bar.',
+    'Open: what to show where there are no public routes.',
+  ], html: `
+    ${routesTop('nearby')}
+    <div class="box grow">Map around me<br>public routes drawn as lines</div>
+    <div class="lbl">Popular here</div>
+    <div class="item" data-go="route-public"><span>Old town classic<small>5 stops &middot; 1.2 km &middot; used 48 times</small></span></div>
+    <div class="item" data-go="route-public"><span>Metelkova night<small>6 stops &middot; 0.9 km &middot; used 31 times</small></span></div>
+    ${tabbar('routes')}` },
+
+  'routes-mine': { name: 'Routes: Mine', notes: [
+    'Your own routes, with their visibility.',
+  ], html: `
+    ${routesTop('mine')}
+    <div class="btn primary" data-go="route">+ New route</div>
+    <div class="item" data-go="route"><span>Trnovo round<small>4 stops &middot; link, editable</small></span></div>
+    <div class="item" data-go="route"><span>Sunday easy<small>3 stops &middot; only me</small></span></div>
+    <div class="item" data-go="route"><span>Last Friday<small>6 stops &middot; public &middot; used 2 times</small></span></div>
+    <div class="grow"></div>
+    ${tabbar('routes')}` },
+
+  'routes-shared': { name: 'Routes: Shared', notes: [
+    'A route lands here once you open its link.',
+    'It disappears when the author stops sharing it.',
+  ], html: `
+    ${routesTop('shared')}
+    <div class="item" data-go="route-public"><span>Siska tour<small>5 stops &middot; by Ana &middot; view only</small></span></div>
+    <div class="item" data-go="route"><span>Stag night<small>7 stops &middot; by Luka &middot; you can edit</small></span></div>
+    <div class="grow"></div>
+    ${tabbar('routes')}` },
+
+  'route': { name: 'Route (mine or editable)', notes: [
+    'The author can add, remove and reorder stops, and rename, share or delete the route.',
+    'With an editable link, others can change the stops only.',
+    '"Use for a crawl" opens Plan a crawl with this route filled in.',
+  ], html: `
+    <div class="bar"><span data-back>&larr; Trnovo round</span><span data-go="route-share"><u>Share</u></span></div>
+    <div class="box" style="height: 130px;">Map of the route</div>
+    <div class="lbl">Stops</div>
+    <div class="item"><span>1. Pivnica Union</span><span>&#8801;</span></div>
+    <div class="item"><span>2. Lajbah</span><span>&#8801;</span></div>
+    <div class="item"><span>3. Kavarna Rog</span><span>&#8801;</span></div>
+    <div class="btn" data-go="pick-place">+ Add a stop</div>
+    <div class="grow"></div>
+    <div class="btn primary" data-go="plan">Use for a crawl</div>` },
+
+  'route-share': { name: 'Share a route', notes: [
+    'One choice of three levels.',
+    '"Can edit" applies to people who opened the link.',
+    'The link opens in the app only and needs an account.',
+    'Back to "Only me": the link stops working and the route leaves the others\' lists.',
+  ], html: `
+    <div class="bar"><span data-back>&times;</span><span>Share route</span><span></span></div>
+    <div class="lbl">Who can see it</div>
+    <div class="item"><span>Only me</span></div>
+    <div class="item sel"><span>People with the link</span><span>&#10003;</span></div>
+    <div class="item"><span>Everyone (public)</span></div>
+    <div class="lbl">With the link</div>
+    <div class="item"><span>Can edit the stops</span><span class="tog">OFF</span></div>
+    <div class="btn primary">Share link</div>
+    <div class="grow"></div>
+    <div class="hint">A public route appears on the map for anyone planning a crawl nearby, with your name on it.</div>` },
+
+  'route-public': { name: 'Route (someone else\'s)', notes: [
+    'View only. To change it, save a copy.',
+    'The author is a name only. There is no profile.',
+    'The menu holds "Report this route".',
+  ], html: `
+    <div class="bar"><span data-back>&larr; Old town classic</span><span>&#8942;</span></div>
+    <div class="hint">By Ana &middot; used 48 times</div>
+    <div class="box" style="height: 130px;">Map of the route</div>
+    <div class="lbl">Stops</div>
+    <div class="item"><span>1. Pivnica Union</span></div>
+    <div class="item"><span>2. Lajbah</span></div>
+    <div class="item"><span>3. Kavarna Rog</span></div>
+    <div class="grow"></div>
+    <div class="btn primary" data-go="plan">Use for a crawl</div>
+    <div class="btn" data-go="routes-mine">Save a copy to my routes</div>` },
+
+  'plan': { name: 'Plan a crawl', notes: [
+    'Only the date is required.',
+    'The crawl gets its own copy of the route.',
+    '"Build one here" gives the same stop list as on a route, inside the crawl.',
+  ], html: `
+    <div class="bar"><span data-back>&times;</span><span>Plan a crawl</span><span data-go="planned"><u>Save</u></span></div>
+    <div class="lbl">Name</div>
+    <div class="field">Birthday crawl</div>
+    <div class="lbl">When</div>
+    <div class="field">Sat 19 Dec, 20:00</div>
+    <div class="lbl">Route</div>
+    <div class="btn" data-go="routes-nearby">Choose a saved route</div>
+    <div class="btn" data-go="pick-place">Build one here</div>
+    <div class="link" data-go="planned">No route</div>
+    <div class="grow"></div>` },
+
+  'planned': { name: 'Planned crawl', notes: [
+    'Members who joined see it too, without the start button.',
+    'The admin starts it by hand. Nothing happens on its own at the planned time.',
+    'Settings hold the date, the route, "Save as a route" and "Delete".',
+  ], html: `
+    <div class="bar"><span data-go="home">&larr; Birthday crawl</span><span><u data-go="invite">Invite</u> &nbsp; <span data-go="settings">&#9881;</span></span></div>
+    <div class="hint">Sat 19 Dec, 20:00 &middot; in 8 days &middot; 4 members</div>
+    <div class="box" style="height: 130px;">Map of the route</div>
+    <div class="lbl">Route &middot; from "Old town classic"</div>
+    <div class="item"><span>1. Pivnica Union</span></div>
+    <div class="item"><span>2. Lajbah</span></div>
+    <div class="item"><span>3. Kavarna Rog</span></div>
+    <div class="grow"></div>
+    <div class="btn primary big" data-go="location">Start the crawl</div>` },
+
+  'crawl-map': { name: 'Crawl: Map', notes: [
+    'Members who share their location, the route with its progress, and the stops.',
+    'Without a route: the check-ins so far, joined by a line.',
+    'Tapping a venue or a stop pin offers "Check in here".',
+    'The strip says where the crew is and what is next. Tapping it opens Stops.',
+    'The bottom bar: Map and Stops (places), "Check in" in the middle, Chat and Crew (people).',
+    'SOS is the red pill in the top right corner, on all four tabs.',
+  ], html: `
+    ${crawlTop}
+    ${strip}
+    <div class="box grow">Map<br><br>members who share location<br>route line: done / still ahead<br>stops as numbered pins</div>
+    ${crawlBar('map')}` },
+
+  'crawl-stops': { name: 'Crawl: Stops', notes: [
+    'Visited stops, the current one, and those still ahead.',
+    'The next stop has its own "Check in": one tap, with no venue to pick.',
+    '"Directions" opens the phone\'s maps app.',
+    'Off-route check-ins appear where they happened.',
+    'Without a route, this is the list of stops so far.',
+  ], html: `
+    ${crawlTop}
+    <div class="lbl">Stops &middot; 2 of 5</div>
+    <div class="item" data-go="stop"><span>&#10003; 1. Pivnica Union<small>20:25 &middot; 35 min &middot; 1 photo</small></span></div>
+    <div class="item sel" data-go="stop"><span>2. Lajbah<small>here now &middot; since 21:40</small></span></div>
+    <div class="item"><span>3. Kavarna Rog<small>400 m &middot; <u>directions</u></small></span><span class="btn small" data-go="crawl-chat">Check in</span></div>
+    <div class="item"><span>4. Metelkova<small>1.1 km &middot; <u>directions</u></small></span></div>
+    <div class="item"><span>5. Daktari<small>1.6 km &middot; <u>directions</u></small></span></div>
+    <div class="btn small" style="align-self: flex-start;" data-go="pick-place">+ Add a stop</div>
+    <div class="grow"></div>
+    ${crawlBar('stops')}` },
+
+  'crawl-chat': { name: 'Crawl: Chat', notes: [
+    'Messages and photos from members, mixed with grey log lines from the app.',
+    'All photos of the crawl go here. A photo belongs to the stop the crew was at when it was sent.',
+    'Tapping a check-in line shows that stop.',
+    'Messages and check-ins send a push. Each member can mute a crawl.',
+    'While the keyboard is open, it covers the bottom bar.',
+    'Observers can read it when allowed, and write when the admin allows that too. Their messages are marked "observer".',
+  ], html: `
+    ${crawlTop}
+    ${strip}
+    <div class="log">Maja joined the crawl</div>
+    <div class="log" data-go="stop"><u>Ana checked the crew in at Lajbah</u> &middot; 21:40</div>
+    <div class="msg"><b>Ana</b>upstairs, by the window</div>
+    <div class="box" style="height: 80px; width: 60%;">photo by Luka</div>
+    <div class="msg me">ordering, who wants what?</div>
+    <div class="log">Nik is heading home</div>
+    <div class="msg"><b>Luka</b>one more round here?</div>
+    <div class="msg"><b>Mojca &middot; observer</b>have fun, say hi to Ana!</div>
+    <div class="grow"></div>
+    <div class="row">
+      <span class="btn small">&#128247;</span>
+      <span class="field round">Message</span>
+    </div>
+    ${crawlBar('chat')}` },
+
+  'crawl-crew': { name: 'Crawl: Crew', notes: [
+    'The strip measures from you and offers directions.',
+    'One status line per member: with the crew, how far away, not sharing, or gone home.',
+    'Distance and battery show only for members who share their location.',
+    'The target button shows that member on the map.',
+    'The location toggle, "Invite" and the crawl settings live here.',
+  ], html: `
+    ${crawlTop}
+    <div class="strip">
+      <span>Crew is at Lajbah<small>250 m from you &middot; 3 min walk</small></span>
+      <span class="btn primary small">Directions</span>
+    </div>
+    <div class="item"><span>Share my location<small>crew only &middot; observers can't see it</small></span><span class="tog">OFF</span></div>
+    <div class="row" style="justify-content: space-between;"><span class="lbl">Members (5)</span><u data-go="invite">Invite</u></div>
+    <div class="item"><span>Ana<small>with the crew</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="item"><span>Luka<small class="warn">600 m away &middot; battery 8%</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="item"><span>Maja<small>guest &middot; not sharing</small></span></div>
+    <div class="item"><span>Nik<small>heading home since 23:50</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="row fill">
+      <span class="btn small" data-go="heading-home">I'm heading home</span>
+      <span class="btn small" data-go="settings">&#9881; Crawl settings</span>
+    </div>
+    <div class="grow"></div>
+    ${crawlBar('crew')}` },
+
+  'heading-home': { name: 'Heading home', notes: [
+    'You stay in the crawl and can still read the chat. It is not "Leave the crawl".',
+    'Sharing your location on the way is offered, on by default, for the trip only.',
+    'Afterwards the button on the Crew tab becomes "Home safe".',
+    'No reminder to tap "Home safe", and no alarm if you don\'t.',
+  ], html: `
+    <div class="bar"><span data-back>&times;</span><span>Heading home</span><span></span></div>
+    <div class="hint" style="margin-top: 10px;">The crew sees that you left for home. You stay in the crawl and can still read the chat.</div>
+    <div class="item"><span>Share my location on the way<small>stops when you tap "Home safe"</small></span><span class="tog">ON</span></div>
+    <div class="btn primary" data-go="crawl-crew">I'm heading home</div>
+    <div class="grow"></div>
+    <div class="lbl">Afterwards, the button becomes</div>
+    <div class="btn" data-go="crawl-chat">Home safe</div>
+    <div class="hint">Chat log: "Nik is heading home" &middot; "Nik is home safe"</div>` },
+
+  'checkin': { name: 'Check in', notes: [
+    'The nearest venue is preselected. With a route, the next stop comes first when it is nearby.',
+    'It moves the whole crew: the strip changes and the chat gets a log line.',
+    'If you are at the crew\'s current stop and not checked in there, the bar button reads "I\'m here too". One tap adds you, with no screen in between.',
+    'No check-out, and no photos here.',
+  ], html: `
+    <div class="bar"><span data-back>&times;</span><span>Check in</span><span></span></div>
+    <div class="lbl">Where is the crew?</div>
+    <div class="item sel"><span>Kavarna Rog<small>20 m away &middot; next on the route</small></span></div>
+    <div class="item"><span>Pivnica Union<small>90 m away</small></span></div>
+    <div class="item"><span>Lajbah<small>400 m away &middot; current stop</small></span></div>
+    <div class="link" data-go="pick-place">Somewhere else</div>
+    <div class="grow"></div>
+    <div class="btn primary big" data-go="crawl-chat">Check in</div>` },
+
+  'pick-place': { name: 'Pick a place', notes: [
+    'Used for "Somewhere else" at check-in and for adding a stop to a route.',
+    'Until the venue data source is chosen, only "Not listed?" works, plus places the crawl already used.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Pick a place</span><span></span></div>
+    <div class="field">Search venues</div>
+    <div class="item" data-back><span>Search result<small>from the venue data source</small></span></div>
+    <div class="item" data-back><span>Search result</span></div>
+    <div class="grow"></div>
+    <div class="lbl">Not listed?</div>
+    <div class="field">Name of the place</div>
+    <div class="box" style="height: 110px;">Small map<br>pin at my location</div>
+    <div class="btn" data-back>Use this place</div>` },
+
+  'stop': { name: 'Stop', notes: [
+    'One visit by the crawl to a venue.',
+    'The member who checked the crew in, and the admin, can change the venue or undo the check-in.',
+    'The photos are the ones sent in the chat during the stop.',
+  ], html: `
+    <div class="bar"><span data-back>&larr; Pivnica Union</span><span></span></div>
+    <div class="hint">Stop 1 &middot; arrived 20:25 &middot; 35 min</div>
+    <div class="box" style="height: 110px;">Small map</div>
+    <div class="lbl">Checked in</div>
+    <div class="item"><span>Damjan, Ana, Luka</span></div>
+    <div class="row fill"><div class="btn small">Change venue</div><div class="btn small">Undo check-in</div></div>
+    <div class="lbl">Photos</div>
+    <div class="row fill">
+      <div class="box" style="height: 80px;">photo</div>
+      <div class="box" style="height: 80px;">photo</div>
+      <div class="box" style="height: 80px;">photo</div>
+    </div>
+    <div class="grow"></div>` },
+
+  'settings': { name: 'Crawl settings (admin)', notes: [
+    'A toggle takes effect for observers at once. A tab with nothing left to show disappears for them.',
+    '"Members" is who is on the crawl, and who is heading home or home safe.',
+    '"Write in the chat" is off unless the admin turns it on. Turning it off stops observers writing at once.',
+    '"End the crawl" asks for confirmation, ends it for everyone and opens the montage.',
+    'Open: the default toggles, removing a member, handing over the admin role.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Crawl settings</span><span></span></div>
+    <div class="lbl">Name</div>
+    <div class="field">Friday night</div>
+    <div class="lbl">Observers can see</div>
+    <div class="item"><span>Route</span><span class="tog">ON</span></div>
+    <div class="item"><span>Check-ins</span><span class="tog">ON</span></div>
+    <div class="item"><span>Photos</span><span class="tog">ON</span></div>
+    <div class="item"><span>Chat</span><span class="tog">OFF</span></div>
+    <div class="item"><span>Members</span><span class="tog">ON</span></div>
+    <div class="item"><span>Live locations</span><span class="tog">OFF</span></div>
+    <div class="item"><span>SOS events</span><span class="tog">OFF</span></div>
+    <div class="lbl">Observers can do</div>
+    <div class="item"><span>Write in the chat<small>needs "Chat" above</small></span><span class="tog">OFF</span></div>
+    <div class="lbl">Me</div>
+    <div class="item"><span>Mute notifications</span><span class="tog">OFF</span></div>
+    <div class="btn" data-go="routes-mine">Save as a route</div>
+    <div class="grow"></div>
+    <div class="link" data-go="observer">See it as an observer</div>
+    <div class="link" data-go="settings-member">See it as another member</div>
+    <div class="btn" data-go="home">Leave the crawl</div>
+    <div class="btn danger" data-go="montage">End the crawl</div>` },
+
+  'settings-member': { name: 'Crawl settings (member)', notes: [
+    'The same screen, read-only.',
+    'If no member with an account is left after someone leaves, the crawl ends.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Crawl</span><span></span></div>
+    <div class="lbl">Name</div>
+    <div class="item"><span>Friday night</span></div>
+    <div class="lbl">Observers can see</div>
+    <div class="item"><span>Route, check-ins, photos</span></div>
+    <div class="hint">Set by Damjan</div>
+    <div class="lbl">Me</div>
+    <div class="item"><span>Mute notifications</span><span class="tog">OFF</span></div>
+    <div class="grow"></div>
+    <div class="btn danger" data-go="home">Leave the crawl</div>` },
+
+  'sos': { name: 'SOS (sender)', notes: [
+    'Holding the button for about 2 seconds sends it.',
+    '"Call 112" opens the phone\'s dialer.',
+  ], html: `
+    <div class="bar"><span data-back>&times;</span><span>SOS</span><span></span></div>
+    <div class="title">Need your crew?</div>
+    <div class="hint">Everyone on the crawl is notified and sees your location until this is resolved.</div>
+    <div class="grow"></div>
+    <div class="btn sosfill big" data-go="sos-sent">Hold to send SOS</div>
+    <div class="grow"></div>
+    <div class="btn sos">Call 112</div>
+    <div class="hint">For a real emergency, call. The app does not replace 112.</div>` },
+
+  'sos-sent': { name: 'SOS sent (sender)', notes: [
+    'Stays on screen until the SOS is resolved.',
+    'Every member sees a red banner on the crawl while an SOS is open.',
+  ], html: `
+    <div class="bar"><span></span><span>SOS sent</span><span></span></div>
+    <div class="box grow">Map<br>me &middot; members who share location</div>
+    <div class="lbl">On their way</div>
+    <div class="item"><span>Ana<small>responded 1 min ago</small></span></div>
+    <div class="item"><span>Waiting for the others&hellip;</span></div>
+    <div class="link" data-go="sos-receiver">See what the others get</div>
+    <div class="btn primary" data-go="crawl-map">I'm fine, end SOS</div>
+    <div class="btn sos">Call 112</div>` },
+
+  'sos-receiver': { name: 'SOS (receiver)', notes: [
+    'Opened from the push notification or the red banner.',
+    'After "On my way", the button becomes "Mark as resolved".',
+    'Notifications repeat until someone taps "On my way".',
+  ], html: `
+    <div class="banner">Luka needs help</div>
+    <div class="bar plain"><span data-back>&larr;</span><span>Sent 2 min ago &middot; 350 m away</span><span></span></div>
+    <div class="box grow">Map<br>Luka's live location &middot; me</div>
+    <div class="lbl">On their way</div>
+    <div class="item"><span>Ana</span></div>
+    <div class="btn primary big" data-go="crawl-map">On my way</div>
+    <div class="btn">Open in maps</div>` },
+
+  'observer': { name: 'Observer: Map', notes: [
+    'Opened with the observer link, in a browser or in the app, without signing in.',
+    'The same four tabs as the members have, without "Check in", SOS or any other button that changes something.',
+    'Needs: route, check-ins or live locations. The map shows whichever of them are allowed.',
+    'A tab disappears when everything on it is hidden. Changes apply at once.',
+  ], html: `
+    ${observerTop}
+    ${observerStrip}
+    <div class="box grow">Map<br><br>route line and stop pins<br>(members, if live locations are allowed)</div>
+    ${observerBar('map')}` },
+
+  'observer-stops': { name: 'Observer: Stops', notes: [
+    'Needs: route (the stops ahead) or check-ins (the stops visited).',
+    'With only the route allowed, it lists the plan without any progress.',
+    'No "Check in", no "Add a stop". "Directions" stays.',
+  ], html: `
+    ${observerTop}
+    <div class="lbl">Stops &middot; 2 of 5</div>
+    <div class="item" data-go="stop"><span>&#10003; 1. Pivnica Union<small>20:25 &middot; 35 min &middot; 1 photo</small></span></div>
+    <div class="item sel" data-go="stop"><span>2. Lajbah<small>here now &middot; since 21:40</small></span></div>
+    <div class="item"><span>3. Kavarna Rog<small><u>directions</u></small></span></div>
+    <div class="item"><span>4. Metelkova<small><u>directions</u></small></span></div>
+    <div class="item"><span>5. Daktari<small><u>directions</u></small></span></div>
+    <div class="grow"></div>
+    ${observerBar('stops')}` },
+
+  'observer-chat': { name: 'Observer: Chat', notes: [
+    'Needs: chat. Reading is one toggle, writing is a second one ("Observers can write").',
+    'Before the first message, the observer enters a name. Messages are marked "observer".',
+    'Text only: observers can\'t send photos.',
+    'With writing off, the field is replaced by "Only members can write."',
+    'Photos appear only if photos are allowed too.',
+    'Log lines follow their own kind: check-in lines need check-ins, SOS lines need SOS events, joined and heading-home lines need members.',
+  ], html: `
+    ${observerTop}
+    ${observerStrip}
+    <div class="log">Maja joined the crawl</div>
+    <div class="log" data-go="stop"><u>Ana checked the crew in at Lajbah</u> &middot; 21:40</div>
+    <div class="msg"><b>Ana</b>upstairs, by the window</div>
+    <div class="box" style="height: 80px; width: 60%;">photo by Luka</div>
+    <div class="msg"><b>Damjan</b>ordering, who wants what?</div>
+    <div class="log">Nik is heading home</div>
+    <div class="msg"><b>Luka</b>one more round here?</div>
+    <div class="grow"></div>
+    <div class="msg me"><b>Mojca &middot; observer</b>have fun, say hi to Ana!</div>
+    <div class="row">
+      <span class="field round">Message as Mojca</span>
+    </div>
+    ${observerBar('chat')}` },
+
+  'observer-crew': { name: 'Observer: Crew', notes: [
+    'Needs: members. It lists who is on the crawl, and who is heading home or home safe.',
+    'Distance, "with the crew" by position, and battery need live locations as well.',
+    'No location toggle, no "Invite", no settings, no "I\'m heading home".',
+  ], html: `
+    ${observerTop}
+    ${observerStrip}
+    <div class="lbl">Members (5)</div>
+    <div class="item"><span>Damjan<small>admin &middot; with the crew</small></span></div>
+    <div class="item"><span>Ana<small>with the crew</small></span><span data-go="observer">&#9678;</span></div>
+    <div class="item"><span>Luka<small class="warn">600 m away &middot; battery 8%</small></span><span data-go="observer">&#9678;</span></div>
+    <div class="item"><span>Maja<small>guest</small></span></div>
+    <div class="item"><span>Nik<small>home safe 00:20</small></span></div>
+    <div class="grow"></div>
+    ${observerBar('crew')}` },
+
+  'observer-hidden': { name: 'Observer: all hidden', notes: [
+    'What an observer sees when the admin has hidden every kind.',
+    'The name and the state of the crawl always show. Nothing else does.',
+  ], html: `
+    <div class="bar plain"><span>Friday night</span><span class="hint">observing</span></div>
+    <div class="grow"></div>
+    <div class="title">The crew isn't sharing anything right now</div>
+    <div class="hint">This page updates by itself if that changes.</div>
+    <div class="grow"></div>` },
+
+  'observer-ended': { name: 'Observer view, ended', notes: [
+    'An ended crawl links to the montage.',
+    'A non-member sees the montage with only the kinds allowed when the crawl ended.',
+  ], html: `
+    <div class="bar"><span>Friday night</span><span>ended</span></div>
+    <div class="grow"></div>
+    <div class="title">This crawl is over</div>
+    <div class="hint">11 Dec &middot; 5 stops &middot; 4 h 20 min</div>
+    <div class="btn primary" data-go="montage">Watch the montage</div>
+    <div class="grow"></div>` },
+
+  'montage': { name: 'Montage, card 1', notes: [
+    'One stat or highlight per full-screen card.',
+    'Tap to move on. Cards without data are skipped.',
+  ], html: `
+    ${segs(1)}
+    <div class="bar plain"><span>Friday night</span><span data-go="past">&times;</span></div>
+    <div class="grow" data-go="montage-2"></div>
+    <div class="huge" data-go="montage-2">5</div>
+    <div class="title" data-go="montage-2">stops</div>
+    <div class="hint">3.4 km walked &middot; 4 h 20 min</div>
+    <div class="grow" data-go="montage-2"></div>
+    <div class="hint" data-go="montage-2">tap for the next card</div>` },
+
+  'montage-2': { name: 'Montage, card 2', notes: [
+    'Candidate cards: the route on a map, totals, a timeline, the longest and quickest stop, photo highlights, who took the most photos, who checked in the most.',
+  ], html: `
+    ${segs(3)}
+    <div class="bar plain"><span>Friday night</span><span data-go="past">&times;</span></div>
+    <div class="title">Longest stop</div>
+    <div class="box grow" data-go="montage-last">photo from Lajbah</div>
+    <div class="title" data-go="montage-last">Lajbah</div>
+    <div class="hint">1 h 25 min &middot; 14 photos</div>
+    <div class="hint" data-go="montage-last">tap for the next card</div>` },
+
+  'montage-last': { name: 'Montage, last card', notes: [
+    '"Share" sends the montage link, which opens in the app or in a browser.',
+    '"Save the route" turns the stops actually visited into a route. It needs an account.',
+  ], html: `
+    ${segs(6)}
+    <div class="bar plain"><span>Friday night</span><span data-go="past">&times;</span></div>
+    <div class="grow"></div>
+    <div class="title">That was Friday night</div>
+    <div class="hint">11 Dec &middot; Damjan, Ana, Luka, Maja, Nik</div>
+    <div class="grow"></div>
+    <div class="btn primary">Share the montage</div>
+    <div class="btn" data-go="montage">Watch again</div>
+    <div class="btn" data-go="routes-mine">Save the route</div>` },
+
+  'past': { name: 'Past crawl', notes: [
+    'Opened from "Past crawls" on Home. Read-only.',
+    'A stop opens with its photos.',
+  ], html: `
+    <div class="bar"><span data-go="home">&larr; Friday night</span><span></span></div>
+    <div class="hint">11 Dec &middot; 5 stops &middot; 5 members</div>
+    <div class="btn primary" data-go="montage">Watch the montage</div>
+    <div class="box" style="height: 120px;">Map of the stops</div>
+    <div class="lbl">Stops</div>
+    <div class="item" data-go="stop"><span>1. Pivnica Union<small>20:25 &middot; 35 min &middot; 1 photo</small></span></div>
+    <div class="item" data-go="stop"><span>2. Lajbah<small>21:40 &middot; 1 h 25 min &middot; 14 photos</small></span></div>
+    <div class="item" data-go="stop"><span>3. Kavarna Rog<small>23:10 &middot; 40 min</small></span></div>
+    <div class="grow"></div>` },
+
+  'profile': { name: 'Profile (account)', notes: [
+    'The name is what the crew sees. No photo, bio or public page.',
+    'An account can have several sign-in methods linked.',
+    'Deleting an account is required by the app stores.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Profile</span><span></span></div>
+    <div class="lbl">Name</div>
+    <div class="item"><span>Damjan</span><u>edit</u></div>
+    <div class="lbl">Sign-in methods</div>
+    <div class="item"><span>Email<small>d&hellip;@example.com</small></span></div>
+    <div class="item"><span>Google</span><span>linked</span></div>
+    <div class="item"><span>Apple</span><u>link</u></div>
+    <div class="grow"></div>
+    <div class="link" data-go="profile-guest">See it as a guest</div>
+    <div class="btn" data-go="welcome">Sign out</div>
+    <div class="btn danger" data-go="welcome">Delete account</div>` },
+
+  'profile-guest': { name: 'Profile (guest)', notes: [
+    'Creating an account here keeps the guest\'s crawls.',
+    'The only place the app makes this offer. No pop-ups.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Profile</span><span></span></div>
+    <div class="lbl">Name</div>
+    <div class="item"><span>Luka</span><u>edit</u></div>
+    <div class="grow"></div>
+    <div class="title">Keep your crawls</div>
+    <div class="hint">You are a guest on this phone. Create an account to keep your crawls when you change phones, to start crawls and to save routes.</div>
+    <div class="btn primary" data-go="signup">Create an account</div>
+    <div class="link" data-go="signin">I already have one</div>
+    <div class="grow"></div>` },
+};
+
+// ---------- navigation ----------
+const phone = document.getElementById('phone');
+const nav = document.getElementById('nav');
+const trail = [];
+let current = null;
+
+for (const [group, ids] of groups) {
+  const h = document.createElement('h2');
+  h.textContent = group;
+  nav.appendChild(h);
+  for (const id of ids) {
+    const a = document.createElement('a');
+    a.textContent = screens[id].name;
+    a.dataset.id = id;
+    a.onclick = () => show(id);
+    nav.appendChild(a);
+  }
+}
+
+function show(id, remember = true) {
+  if (!screens[id]) return;
+  if (remember && current && current !== id) trail.push(current);
+  current = id;
+  phone.innerHTML = screens[id].html;
+  phone.scrollTop = 0;
+  document.getElementById('note-title').textContent = screens[id].name;
+  document.getElementById('note-list').innerHTML = screens[id].notes.map(n => `<li>${n}</li>`).join('');
+  nav.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.id === id));
+  if (location.hash.slice(1) !== id) history.replaceState(null, '', '#' + id);
+}
+
+phone.addEventListener('click', e => {
+  const back = e.target.closest('[data-back]');
+  const go = e.target.closest('[data-go]');
+  if (go && (!back || back.contains(go))) { show(go.dataset.go); return; }
+  if (back) show(trail.pop() || 'home', false);
+});
+
+document.getElementById('hot').onclick = e => {
+  const on = document.body.classList.toggle('hot');
+  e.target.textContent = on ? 'Hide what is clickable' : 'Show what is clickable';
+};
+
+show(screens[location.hash.slice(1)] ? location.hash.slice(1) : 'welcome');
+</script>
+</body>
+</html>

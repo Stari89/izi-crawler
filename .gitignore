@@ -13,3 +13,6 @@ credentials.json
 .expo/
 coverage/
 *.tsbuildinfo
+
+# Brainstorm mockups
+.superpowers/

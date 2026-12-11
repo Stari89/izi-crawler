@@ -1,8 +1,10 @@
-# Izi Crawler: Product Spec (draft v0.15)
+# Izi Crawler: Product Spec (draft v0.16)
+
+The screens are described in `docs/screens.md`.
 
 ## Vision
 
-Izi Crawler is a pub crawl companion. At its simplest, it records where the group went. A group can also plan the whole route in advance, use it all night, or anything in between. At the end of the night the app makes a montage of the crawl, and an SOS button is there if someone gets lost.
+Izi Crawler is a pub crawl companion. At its simplest, it records where the group went. A group can also plan the whole route in advance, use it all night, or anything in between. During the crawl the group has a map, a chat and a view of where everyone is. At the end of the night the app makes a montage of the crawl, and an SOS button is there if someone gets lost.
 
 **Principle:** every feature is optional and available at all times. The app has no modes and does not decide for users how much to use it. How engaged a group is happens on its own, through what they choose to use. The app also doesn't nag: it sends no prompts or reminders to use it more.
 
@@ -19,12 +21,15 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 | **Admin** | The member who controls a crawl's settings, including observer permissions. By default this is the crawl creator. |
 | **Member** | A person taking part: a user with an account or a guest. Any number of members can use the app, from one person to the whole group. Taking part requires the native app. |
 | **Guest** | A member without an account. Joins from a link or a QR code and gives only a name. Identified by a token stored on the device. |
-| **Observer** | Someone who follows a crawl without taking part, through the crawl's observer link. They have read-only access, cannot check in, and cannot send or receive an SOS. They see what the observer permissions allow. Everyone on the web is an observer. |
+| **Observer** | Someone who follows a crawl without taking part, through the crawl's observer link. They see what the observer permissions allow. They cannot check in, and cannot send or receive an SOS. The only thing they can do is write in the chat, when the admin allows it. Everyone on the web is an observer. |
 | **Observer link** | The one link a crawl has for observers. All observers who open it get the same permissions. |
 | **Observer permissions** | One set of rules per crawl, controlled by the admin, saying which kinds of crawl data observers can see. |
 | **Venue** | A place the crawl can stop at. It comes from an external data source (to be decided) or is entered by a user. |
-| **Route** | An optional, ordered list of planned venues. |
-| **Check-in** | A visit to a venue: the venue, a timestamp and a location, plus optional photo(s). |
+| **Route** | A reusable, ordered list of venues with a name. It belongs to its author and has no date and no members. It is private, shared by link, or public. |
+| **Crawl route** | A crawl's own ordered list of planned venues. It is optional, and is copied from a route or built in the crawl. |
+| **Check-in** | A member marking the crawl as being at a venue: the venue, a timestamp and a location. |
+| **Stop** | One visit by the crawl to a venue. The first check-in there creates it, and it lasts until the next check-in elsewhere. |
+| **Chat** | A crawl's message stream: text and photos from members, and log lines the app writes for crawl events. |
 | **SOS** | A help request from one member to the rest of the crawl. Its status is `active` or `resolved`. |
 | **Montage** | The summary of a crawl, generated when it ends, in the style of Spotify Wrapped. |
 
@@ -35,6 +40,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - Everyone else can join as a guest, from an invite link, a QR code or a short code. They don't need an account.
 - A guest can create an account later and keep their crawls. The guest's device token is linked to the new account.
 - When the last member with an account leaves the crawl, the crawl ends. Leaving means deliberately tapping "leave". Losing connection or a dead battery does not count as leaving.
+- The admin can also end the crawl for everyone.
 
 ### Sign-in
 - **v1:** email and password, Sign in with Google, and Sign in with Apple.
@@ -52,6 +58,31 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ### Check-in trigger
 - Check-in is manual only. The app never suggests or prompts a check-in on its own.
 - When a member checks in, the app suggests the nearest venue.
+- A check-in counts for the whole crawl. The first check-in at a venue creates a stop. A member who checks in at the current stop is added to it.
+- There is no check-out. A stop lasts until the next check-in elsewhere.
+
+### Routes
+- A route is separate from a crawl. It is a named, ordered list of venues that can be used for any number of crawls.
+- **Visibility:** the author sets it to private, shared by link, or public.
+- **Editing:** the author can let people who opened the link edit the venues. Everyone else can only view the route, or save their own copy.
+- **Access:** routes need an account, and route links open in the app only.
+- **Public routes:** when someone plans a crawl, the app suggests popular public routes near them on a map. Popularity is the number of crawls started with the route. A public route shows its author's name, and can be reported.
+- **In a crawl:** a crawl copies the route it is given. The copy and the saved route then change independently. A crawl route can be saved as a route, and so can the stops of an ended crawl.
+
+### Chat and photos
+- Each crawl has one chat for its members, with text and photos.
+- The app writes log lines into the chat for crawl events, such as a member joining, a check-in or an SOS. The chat is the crawl's live log.
+- All photos of a crawl are sent in the chat. A photo belongs to the stop the crawl was at when it was sent.
+- New messages and check-ins send push notifications, and each member can mute a crawl. This is the crew talking, so it doesn't break the no-nagging principle.
+- Messages and photos written without a connection are queued on the device and sent later.
+- Observers can read the chat when the observer permissions allow it.
+- The admin can also let observers write in the chat. This is off by default. An observer gives a name before the first message, their messages are marked as an observer's, and they can send text only.
+
+### Heading home
+- A member can mark themselves as heading home, and then as home safe. The crew sees both.
+- The member stays in the crawl. Heading home is not leaving.
+- The app offers to share the member's location for the trip.
+- The app sends no reminder to mark "home safe", and no alert when a member doesn't.
 
 ### Montage format
 - The montage works like Spotify Wrapped: a sequence of full-screen cards that the member taps through, one stat or highlight per card.
@@ -81,7 +112,9 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - **Sharing:** anyone can share the observer link. It is not tied to whoever shared it.
 - **Permissions:** only the admin (the crawl creator) can change what observers see.
 - **Live changes:** permissions can change at any point during the crawl, and the change takes effect for observers straight away. To shut observers out completely, the admin hides everything.
-- **What can be shown:** observers can potentially see any kind of crawl data, live locations and SOS events included. In v1 the kinds are: route, check-ins, photos, live locations and SOS events.
+- **What can be shown:** observers can potentially see any kind of crawl data, live locations and SOS events included. In v1 the kinds are: route, check-ins, photos, chat, members, live locations and SOS events. "Members" is who is on the crawl, and who is heading home or home safe.
+- **Same views as members:** an observer gets the same views of a crawl as a member, without the actions. A view with nothing allowed on it is not shown.
+- **Montage:** someone who is not a member sees the montage with only the kinds observers were allowed when the crawl ended.
 - **Extensibility:** the permission model is a list of data kinds, not fixed fields. Each new feature that produces crawl data registers its own kind, so it can be shown to or hidden from observers.
 - **Transparency for members:** members can always see what observers can currently see. The live location sharing toggle states clearly whether observers will see the member's location too.
 
@@ -98,9 +131,11 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ### 1. Start a crawl (native)
 - Starting a crawl requires an account. The creator becomes the crawl's admin.
 - **Ad-hoc:** one tap starts it. The name is optional and there is no plan.
-- **Planned:** set a date and time, build a route from venues, invite members.
+- **Planned:** set a date and time, choose a saved route or build one on the spot, invite members. The admin starts a planned crawl by hand; nothing starts at the planned time on its own.
 - An ad-hoc crawl can gain stops as it goes. A planned crawl can go off-route.
 - The admin can change the observer permissions at any time.
+- During a crawl, members have four views: a map (members, the route and its progress), the stops (visited, current and still ahead), the chat, and the crew (where everyone is and how to get back to them). Checking in is one tap away from all four.
+- The member who made a check-in, and the admin, can change its venue or undo it.
 
 ### 2. Join a crawl (native)
 - Join by invite link, QR code or short code, either as a guest or with an account.
@@ -108,8 +143,8 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 
 ### 3. Check in (native)
 - Check in at a venue. The app suggests the nearest venue; the member can also pick one or enter their own.
-- Photos are optional.
 - Any member can check in, and the check-in counts for the whole crawl.
+- Photos are not part of a check-in. They go to the chat.
 
 ### 4. Montage (native and web)
 - Generated when the crawl ends.
@@ -131,9 +166,24 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - In an emergency the app also shows a button to call the local emergency number (112 in the EU). The app does not replace calling 112.
 
 ### 6. Observe a crawl (native and web)
-- Follow a crawl read-only, through the crawl's single observer link.
+- Follow a crawl through its single observer link, without taking part.
+- Write in the chat, when the admin allows it.
 - Shows whatever the observer permissions currently allow. A change of permissions applies straight away.
 - When the crawl ends, it links to the montage.
+
+### 7. Routes (native)
+- Create a route, and add, remove and reorder its venues.
+- Share it by link, view-only or editable, or make it public.
+- Browse your own routes, routes shared with you, and popular public routes nearby on a map.
+- Use a route for a crawl, or save a copy of someone else's.
+
+### 8. Chat (native; observers read, and write if allowed)
+- Text and photos between the members of a crawl.
+- Log lines for crawl events, written by the app.
+
+### 9. Crew and heading home (native)
+- See where the crew is and how far each member is from it, and get directions to the current stop.
+- Mark yourself as heading home, then as home safe.
 
 ## Non-goals (v1)
 
@@ -141,7 +191,8 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - Taking part in a crawl from the web.
 - A separate web client.
 - More than one observer link per crawl, or different permissions for different observers.
-- A social feed, posts or public profiles. The legacy app had these; they are dropped.
+- A social feed, posts or public profiles. The legacy app had these; they are dropped. A public route shows its author's name and nothing more.
+- Likes, ratings or comments on routes.
 - Venue ratings or reviews.
 - Splitting tabs or payments.
 - SOS escalation outside the crawl group, such as emergency contacts or services.
@@ -173,6 +224,8 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ## To define later
 
 1. **Default observer permissions:** what observers see before the admin changes anything.
+2. **Removing a member, and handing the admin role to someone else.**
+3. **Public routes:** how reports are handled, and what is shown where there are no public routes nearby.
 
 ## Open questions
 
