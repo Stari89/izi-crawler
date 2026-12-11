@@ -1,8 +1,9 @@
+import { router } from 'expo-router';
 import { Button, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ACTIVE_CRAWL_ID, crawls, findCrawl, PAST_CRAWL_ID, PLANNED_CRAWL_ID } from '@/sample';
 
-// The crawl screens arrive in later tasks; until then these presses do nothing.
+// The planned crawl screen arrives in Task 6; until then that press does nothing.
 const active = findCrawl(ACTIVE_CRAWL_ID);
 const planned = crawls.filter((crawl) => crawl.id === PLANNED_CRAWL_ID);
 const past = crawls.filter((crawl) => crawl.id === PAST_CRAWL_ID);
@@ -15,7 +16,12 @@ export default function CrawlsScreen() {
           <Text>NOW</Text>
           <Text style={styles.title}>{active.name}</Text>
           <Text>{active.crewLine}</Text>
-          <Button title="Back to crawl" onPress={() => {}} />
+          <Button
+            title="Back to crawl"
+            onPress={() =>
+              router.push({ pathname: '/crawl/[crawlId]/map', params: { crawlId: active.id } })
+            }
+          />
         </View>
       )}
       <Text style={styles.group}>Planned</Text>
@@ -27,7 +33,13 @@ export default function CrawlsScreen() {
       ))}
       <Text style={styles.group}>Past</Text>
       {past.map((crawl) => (
-        <Pressable key={crawl.id} onPress={() => {}} style={styles.row}>
+        <Pressable
+          key={crawl.id}
+          onPress={() =>
+            router.push({ pathname: '/crawl/[crawlId]/past', params: { crawlId: crawl.id } })
+          }
+          style={styles.row}
+        >
           <Text>{crawl.name}</Text>
           <Text>{crawl.nextLine}</Text>
         </Pressable>

@@ -14,7 +14,7 @@ function ProfileButton() {
 export default function HomeLayout() {
   return (
     <Tabs
-      screenOptions={{ headerTitle: 'Izi Crawler', headerRight: () => <ProfileButton /> }}
+      screenOptions={{ headerRight: () => <ProfileButton /> }}
       tabBar={(props) => (
         <TabBarWithMiddleButton
           {...props}

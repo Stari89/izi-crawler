@@ -136,7 +136,11 @@ export const crawls: Crawl[] = [
       },
     ],
     montage: [
-      { id: 'montage-1', title: 'stops', body: '5 · 3.4 km walked · 4 h 20 min' },
+      {
+        id: 'montage-1',
+        title: 'Stops and distance',
+        body: '5 stops · 3.4 km walked · 4 h 20 min',
+      },
       { id: 'montage-2', title: 'Longest stop', body: 'Lajbah · 1 h 25 min · 14 photos' },
       {
         id: 'montage-3',
@@ -146,6 +150,7 @@ export const crawls: Crawl[] = [
     ],
     crewLine: 'Crew is at Lajbah',
     nextLine: '35 min · next: Kavarna Rog, 400 m',
+    fromYouLine: '250 m from you · 3 min walk',
   },
   {
     id: PLANNED_CRAWL_ID,
@@ -193,7 +198,7 @@ export const crawls: Crawl[] = [
       { id: 'last-chat-2', kind: 'message', author: 'Luka', text: 'best crawl of the year' },
     ],
     montage: [
-      { id: 'last-montage-1', title: 'stops', body: '6 · 4.1 km walked · 5 h' },
+      { id: 'last-montage-1', title: 'Stops and distance', body: '6 stops · 4.1 km walked · 5 h' },
       { id: 'last-montage-2', title: 'Longest stop', body: 'Lajbah · 1 h 25 min · 14 photos' },
       { id: 'last-montage-3', title: 'That was Last Friday', body: '4 Dec · Damjan, Ana, Luka' },
     ],

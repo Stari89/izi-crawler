@@ -1,0 +1,77 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+
+import { NotFound } from '@/components/NotFound';
+import { findCrawl } from '@/sample';
+
+const observerKinds = [
+  { label: 'Route', on: true },
+  { label: 'Check-ins', on: true },
+  { label: 'Photos', on: true },
+  { label: 'Chat', on: false },
+  { label: 'Members', on: true },
+  { label: 'Live locations', on: false },
+  { label: 'SOS events', on: false },
+];
+
+function ToggleRow({ label, note, on }: { label: string; note?: string; on: boolean }) {
+  return (
+    <View style={styles.row}>
+      <View style={styles.flex}>
+        <Text>{label}</Text>
+        {note && <Text>{note}</Text>}
+      </View>
+      <Switch value={on} />
+    </View>
+  );
+}
+
+export default function SettingsScreen() {
+  const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
+  const crawl = findCrawl(crawlId);
+  if (!crawl) return <NotFound what="Crawl" />;
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Stack.Screen options={{ title: 'Crawl settings' }} />
+      <Text style={styles.label}>Name</Text>
+      <TextInput defaultValue={crawl.name} style={styles.input} />
+      <Text style={styles.label}>Observers can see</Text>
+      {observerKinds.map((kind) => (
+        <ToggleRow key={kind.label} label={kind.label} on={kind.on} />
+      ))}
+      <Text style={styles.label}>Observers can do</Text>
+      <ToggleRow label="Write in the chat" note={'needs "Chat" above'} on={false} />
+      <Text style={styles.label}>Me</Text>
+      <ToggleRow label="Mute notifications" on={false} />
+      <Pressable accessibilityRole="button" onPress={() => {}} style={styles.button}>
+        <Text>Save as a route</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.dismissTo('/crawls')}
+        style={styles.button}
+      >
+        <Text>Leave the crawl</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() =>
+          router.replace({ pathname: '/crawl/[crawlId]/montage', params: { crawlId: crawl.id } })
+        }
+        style={styles.button}
+      >
+        <Text style={styles.danger}>End the crawl</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { padding: 16, gap: 8 },
+  label: { fontWeight: '600', marginTop: 8 },
+  input: { borderWidth: 1, padding: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 12 },
+  flex: { flex: 1 },
+  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  danger: { color: '#c00', fontWeight: '700' },
+});

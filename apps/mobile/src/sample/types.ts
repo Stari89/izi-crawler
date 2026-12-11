@@ -34,6 +34,8 @@ export type Crawl = {
   montage: MontageCard[];
   crewLine: string;
   nextLine: string;
+  // How far the crew is from the user, for the Crew tab strip.
+  fromYouLine?: string;
 };
 
 export type SavedRoute = {

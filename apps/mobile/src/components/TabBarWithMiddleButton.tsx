@@ -27,22 +27,30 @@ export function TabBarWithMiddleButton({
       const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
       if (!focused && !event.defaultPrevented) navigateToTab(route.key);
     };
+    const title = options?.title ?? route.name;
     return (
       <Pressable
         key={route.key}
-        accessibilityRole="button"
+        accessibilityRole="tab"
+        accessibilityLabel={title}
         accessibilityState={focused ? { selected: true } : {}}
         onPress={onPress}
         style={styles.item}
       >
-        <Text style={focused ? styles.focused : undefined}>{options?.title ?? route.name}</Text>
+        <Text style={focused ? styles.focused : undefined}>{title}</Text>
       </Pressable>
     );
   });
   items.splice(
     middleAt,
     0,
-    <Pressable key="middle" accessibilityRole="button" onPress={onMiddlePress} style={styles.item}>
+    <Pressable
+      key="middle"
+      accessibilityRole="button"
+      accessibilityLabel={middleLabel}
+      onPress={onMiddlePress}
+      style={styles.item}
+    >
       <Text style={styles.middle}>{middleLabel}</Text>
     </Pressable>,
   );
