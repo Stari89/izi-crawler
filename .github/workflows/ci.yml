@@ -28,6 +28,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run typecheck -w @izi-crawler/mobile
       - run: npm test
       - run: npm run test:www
       - run: npm run dev:setup
