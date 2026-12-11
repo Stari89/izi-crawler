@@ -217,7 +217,7 @@ test('Past crawl → montage → Close lands on the Past crawl, and back goes to
 test('End the crawl → montage → Close lands on Past, and back never returns into the crawl', async () => {
   const app = await renderApp('/crawls');
   await fireEvent.press(screen.getByText('Back to crawl'));
-  await testRouter.navigate(`${base}/crew`);
+  await fireEvent.press(tab('Crew'));
   await fireEvent.press(screen.getByText('Crawl settings'));
   await fireEvent.press(screen.getByText('End the crawl'));
   expect(app.getPathname()).toBe(`${base}/montage`);
@@ -230,7 +230,7 @@ test('End the crawl → montage → Close lands on Past, and back never returns 
 test('Leave the crawl goes to Crawls with nothing behind it', async () => {
   const app = await renderApp('/crawls');
   await fireEvent.press(screen.getByText('Back to crawl'));
-  await testRouter.navigate(`${base}/crew`);
+  await fireEvent.press(tab('Crew'));
   await fireEvent.press(screen.getByText('Crawl settings'));
   await fireEvent.press(screen.getByText('Leave the crawl'));
   expect(app.getPathname()).toBe('/crawls');
@@ -291,4 +291,19 @@ test('Location: the "Share my location" switch moves', async () => {
 test('Crew: the observers line follows the sample permissions', async () => {
   await renderApp(`${base}/crew`);
   expect(screen.getByText("crew only · Observers can't see locations right now.")).toBeTruthy();
+});
+
+// A tab reached through the bar has no crawlId of its own: its content must still show.
+test.each([
+  ['from a direct link', map, null],
+  ['after opening the crawl from Home', '/crawls', 'Back to crawl'],
+])('each bar tab shows its content, %s', async (_name, url, firstPress) => {
+  await renderApp(url);
+  if (firstPress) await fireEvent.press(screen.getByText(firstPress));
+  await fireEvent.press(tab('Stops'));
+  expect(screen.getByText('Add a stop')).toBeTruthy();
+  await fireEvent.press(tab('Chat • 3'));
+  expect(screen.getByText(findCrawl(ACTIVE_CRAWL_ID)!.chat[0].text)).toBeTruthy();
+  await fireEvent.press(tab('Crew'));
+  expect(screen.getByText("I'm heading home")).toBeTruthy();
 });

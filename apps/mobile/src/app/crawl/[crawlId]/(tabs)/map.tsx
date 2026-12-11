@@ -1,10 +1,6 @@
-import { useLocalSearchParams } from 'expo-router';
-
+import { useCrawl } from '@/components/crawl-tabs/crawl-context';
 import { MapTab } from '@/components/crawl-tabs/MapTab';
-import { findCrawl } from '@/sample';
 
 export default function MapScreen() {
-  const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
-  const crawl = findCrawl(crawlId);
-  return crawl ? <MapTab crawl={crawl} mode="member" /> : null;
+  return <MapTab crawl={useCrawl()} mode="member" />;
 }

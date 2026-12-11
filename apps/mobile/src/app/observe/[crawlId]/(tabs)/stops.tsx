@@ -1,10 +1,6 @@
-import { useLocalSearchParams } from 'expo-router';
-
+import { useCrawl } from '@/components/crawl-tabs/crawl-context';
 import { StopsTab } from '@/components/crawl-tabs/StopsTab';
-import { findCrawl } from '@/sample';
 
 export default function StopsScreen() {
-  const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
-  const crawl = findCrawl(crawlId);
-  return crawl ? <StopsTab crawl={crawl} mode="observer" /> : null;
+  return <StopsTab crawl={useCrawl()} mode="observer" />;
 }

@@ -107,3 +107,14 @@ test('an unknown stop under /observe shows not found, with no way into the membe
   expect(screen.getByText('Stop not found')).toBeTruthy();
   expect(screen.queryByText('Back to Crawls')).toBeNull();
 });
+
+// A tab reached through the bar has no crawlId of its own: its content must still show.
+test('each observer bar tab shows its content', async () => {
+  await renderApp(`${base}/map`);
+  await fireEvent.press(tabButton('Stops, tab, 2 of 4'));
+  expect(screen.getByText(new RegExp(crawl.stops[0].name))).toBeTruthy();
+  await fireEvent.press(tabButton('Chat • 3, tab, 3 of 4'));
+  expect(screen.getByText('Only members can write.')).toBeTruthy();
+  await fireEvent.press(tabButton('Crew, tab, 4 of 4'));
+  expect(screen.getByText(new RegExp(crawl.members[1].name))).toBeTruthy();
+});
