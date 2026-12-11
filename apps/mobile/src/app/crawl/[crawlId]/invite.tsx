@@ -28,12 +28,7 @@ export default function InviteScreen() {
           .map((kind) => kind.label.toLowerCase())
           .join(', ')}`}
       </Text>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() =>
-          router.dismissTo({ pathname: '/crawl/[crawlId]/crew', params: { crawlId: crawl.id } })
-        }
-      >
+      <Pressable accessibilityRole="button" onPress={() => router.back()}>
         <Text style={styles.link}>Close</Text>
       </Pressable>
     </ScrollView>

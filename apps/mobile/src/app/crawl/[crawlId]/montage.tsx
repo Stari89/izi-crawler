@@ -43,7 +43,7 @@ export default function MontageScreen() {
             accessibilityRole="button"
             accessibilityLabel="Close"
             onPress={() =>
-              router.replace({ pathname: '/crawl/[crawlId]/past', params: { crawlId: crawl.id } })
+              router.dismissTo({ pathname: '/crawl/[crawlId]/past', params: { crawlId: crawl.id } })
             }
             style={styles.close}
           >

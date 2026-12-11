@@ -101,3 +101,9 @@ test('an unknown crawl shows not found, with no way into the member screens', as
   expect(screen.getByText('Crawl not found')).toBeTruthy();
   expect(screen.queryByText('Back to Crawls')).toBeNull();
 });
+
+test('an unknown stop under /observe shows not found, with no way into the member screens', async () => {
+  await renderApp(`${base}/stop/nope`);
+  expect(screen.getByText('Stop not found')).toBeTruthy();
+  expect(screen.queryByText('Back to Crawls')).toBeNull();
+});

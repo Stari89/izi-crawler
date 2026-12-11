@@ -42,13 +42,7 @@ export default function CheckInScreen() {
       >
         <Text style={styles.link}>Somewhere else</Text>
       </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() =>
-          router.dismissTo({ pathname: '/crawl/[crawlId]/map', params: { crawlId: crawl.id } })
-        }
-        style={styles.button}
-      >
+      <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.button}>
         <Text style={styles.buttonText}>Check in</Text>
       </Pressable>
     </ScrollView>

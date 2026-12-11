@@ -13,13 +13,46 @@ test('Welcome → Sign in → Crawls, and back does not return to Sign in', asyn
   expect(testRouter.canGoBack()).toBe(false);
 });
 
-test('Create an account on Welcome opens Sign in, and the toggle shows the name field', async () => {
+test('Create an account on Welcome opens Sign in with the name field, and the toggle hides it', async () => {
   const app = await renderApp('/');
   await fireEvent.press(screen.getByText('Create an account'));
   expect(app.getPathname()).toBe('/sign-in');
+  expect(screen.getByPlaceholderText('Name')).toBeTruthy();
+  await fireEvent.press(screen.getByText('I already have one'));
+  expect(screen.queryByPlaceholderText('Name')).toBeNull();
+});
+
+test('Sign in on Welcome opens Sign in without the name field', async () => {
+  await renderApp('/');
+  await fireEvent.press(screen.getByText('Sign in'));
   expect(screen.queryByPlaceholderText('Name')).toBeNull();
   await fireEvent.press(screen.getByText('Create an account'));
   expect(screen.getByPlaceholderText('Name')).toBeTruthy();
+});
+
+test('the Welcome screen links to the dev list', async () => {
+  const app = await renderApp('/');
+  await fireEvent.press(screen.getByText('Dev'));
+  expect(app.getPathname()).toBe('/dev');
+});
+
+test('Sign out goes to Welcome with nothing behind it', async () => {
+  const app = await renderApp('/crawls');
+  await fireEvent.press(screen.getByText('Profile'));
+  await fireEvent.press(screen.getByText('Sign out'));
+  expect(app.getPathname()).toBe('/');
+  expect(testRouter.canGoBack()).toBe(false);
+});
+
+test('Start the crawl on a planned crawl opens the crawl with only Crawls behind it', async () => {
+  const app = await renderApp('/crawls');
+  await fireEvent.press(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.name));
+  await fireEvent.press(screen.getByText('Start the crawl'));
+  expect(app.getPathname()).toBe(`/crawl/${ACTIVE_CRAWL_ID}/location`);
+  await fireEvent.press(screen.getByText('Continue'));
+  expect(app.getPathname()).toBe(`/crawl/${ACTIVE_CRAWL_ID}/map`);
+  await testRouter.back('/crawls');
+  expect(testRouter.canGoBack()).toBe(false);
 });
 
 test('the Home bar switches tabs and the plus opens the sheet', async () => {

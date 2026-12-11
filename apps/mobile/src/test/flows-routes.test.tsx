@@ -138,3 +138,8 @@ test('/crawl/nope/planned shows not found', async () => {
   await renderApp('/crawl/nope/planned');
   expect(screen.getByText('Crawl not found')).toBeTruthy();
 });
+
+test('/crawl/nope/planned/settings shows not found', async () => {
+  await renderApp('/crawl/nope/planned/settings');
+  expect(screen.getByText('Crawl not found')).toBeTruthy();
+});

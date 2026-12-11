@@ -1,21 +1,20 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { Button, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
-import { findCrawl } from '@/sample';
+import { resetToHome } from '@/navigation/go-home';
+import { findCrawl, observersLocationLine } from '@/sample';
 
 export default function LocationScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
   const crawl = findCrawl(crawlId);
+  const [sharing, setSharing] = useState(false);
   if (!crawl) return <NotFound what="Crawl" />;
-  const observersSeeLocations = crawl.observerKinds.some(
-    (kind) => kind.label === 'Live locations' && kind.on,
-  );
   // Leave Home behind the crawl and nothing else, whatever came before (the entry
   // screens, or the plus sheet).
   const open = () => {
-    if (router.canDismiss()) router.dismissAll();
-    router.replace('/crawls');
+    resetToHome();
     router.push({ pathname: '/crawl/[crawlId]/map', params: { crawlId: crawl.id } });
   };
   return (
@@ -27,13 +26,9 @@ export default function LocationScreen() {
       </Text>
       <View style={styles.row}>
         <Text>Share my location</Text>
-        <Switch value={false} onValueChange={() => {}} />
+        <Switch accessibilityLabel="Share my location" value={sharing} onValueChange={setSharing} />
       </View>
-      <Text>
-        {observersSeeLocations
-          ? 'Observers can see locations.'
-          : "Observers can't see locations right now."}
-      </Text>
+      <Text>{observersLocationLine(crawl)}</Text>
       <Text style={styles.label}>SOS needs location access</Text>
       <Text>
         If you press SOS, your crew gets your location. The phone will now ask for permission.

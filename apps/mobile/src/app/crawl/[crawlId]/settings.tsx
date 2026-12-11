@@ -1,17 +1,20 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
+import { resetToHome } from '@/navigation/go-home';
 import { findCrawl } from '@/sample';
 
 function ToggleRow({ label, note, on }: { label: string; note?: string; on: boolean }) {
+  const [value, setValue] = useState(on);
   return (
     <View style={styles.row}>
       <View style={styles.flex}>
         <Text>{label}</Text>
         {note && <Text>{note}</Text>}
       </View>
-      <Switch value={on} />
+      <Switch accessibilityLabel={label} value={value} onValueChange={setValue} />
     </View>
   );
 }
@@ -45,9 +48,11 @@ export default function SettingsScreen() {
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        onPress={() =>
-          router.replace({ pathname: '/crawl/[crawlId]/montage', params: { crawlId: crawl.id } })
-        }
+        onPress={() => {
+          // The crawl is over: leave Crawls behind the montage and nothing of the crawl.
+          resetToHome();
+          router.push({ pathname: '/crawl/[crawlId]/montage', params: { crawlId: crawl.id } });
+        }}
         style={styles.button}
       >
         <Text style={styles.danger}>End the crawl</Text>

@@ -1,6 +1,13 @@
-import { fireEvent, screen } from 'expo-router/testing-library';
+import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
 
-import { ACTIVE_CRAWL_ID, CURRENT_STOP_ID, findCrawl, NEXT_STOP_ID, PAST_CRAWL_ID } from '@/sample';
+import {
+  ACTIVE_CRAWL_ID,
+  CURRENT_STOP_ID,
+  findCrawl,
+  NEXT_STOP_ID,
+  PAST_CRAWL_ID,
+  PLANNED_CRAWL_ID,
+} from '@/sample';
 
 import { renderApp } from './render-app';
 
@@ -32,12 +39,6 @@ test('Check in opens from the bar, and "Somewhere else" opens Pick a place', asy
   expect(app.getPathname()).toBe('/pick-place');
 });
 
-test('Check in on the Check in screen goes back to the crawl', async () => {
-  const app = await renderApp(`${base}/check-in`);
-  await fireEvent.press(button('Check in'));
-  expect(app.getPathname()).toBe(map);
-});
-
 test('the back button lands on Crawls with nothing behind the crawl', async () => {
   const app = await renderApp(map);
   await fireEvent.press(screen.getByText(/← Friday night/));
@@ -52,12 +53,6 @@ test('SOS: pill → hold to send → SOS sent → end SOS', async () => {
   expect(app.getPathname()).toBe(`${base}/sos/sent`);
   await fireEvent.press(screen.getByText("I'm fine, end SOS"));
   expect(app.getPathname()).toBe(map);
-});
-
-test('SOS sent shows what the others get', async () => {
-  const app = await renderApp(`${base}/sos/sent`);
-  await fireEvent.press(screen.getByText('See what the others get'));
-  expect(app.getPathname()).toBe(`${base}/sos/respond`);
 });
 
 test('SOS receiver: On my way becomes Mark as resolved', async () => {
@@ -78,7 +73,8 @@ test('Stops → a stop → Stop screen', async () => {
 test('Stops: the next stop has its own Check in', async () => {
   const app = await renderApp(`${base}/stops`);
   await fireEvent.press(screen.getByLabelText(`Check in at ${nextStop.name}`));
-  expect(app.getPathname()).toBe(`${base}/chat`);
+  // One tap that changes data: it does nothing here, and no screen opens.
+  expect(app.getPathname()).toBe(`${base}/stops`);
 });
 
 test('Stops: Add a stop opens Pick a place', async () => {
@@ -138,7 +134,7 @@ test('Crew → Settings → End the crawl → Montage → last card → Past cra
   expect(app.getPathname()).toBe(`${base}/past`);
 });
 
-test('Past crawl: Watch the montage, and a stop opens Stop', async () => {
+test('Past crawl: a stop opens Stop', async () => {
   const app = await renderApp(`/crawl/${PAST_CRAWL_ID}/past`);
   const stops = findCrawl(PAST_CRAWL_ID)?.stops ?? [];
   await fireEvent.press(screen.getByText(new RegExp(`2\\. ${stops[1]!.name}`)));
@@ -186,4 +182,113 @@ test.each([
 ])('%s shows not found', async (url) => {
   await renderApp(url);
   expect(screen.getByText(/not found/i)).toBeTruthy();
+});
+
+test('Invite: Close from the Crew tab lands on the Crew tab', async () => {
+  const app = await renderApp(`${base}/crew`);
+  await fireEvent.press(screen.getByText('Invite'));
+  expect(app.getPathname()).toBe(`${base}/invite`);
+  await fireEvent.press(button('Close'));
+  expect(app.getPathname()).toBe(`${base}/crew`);
+});
+
+test('Invite: Close from a planned crawl lands on the planned crawl, with Crawls behind it', async () => {
+  const app = await renderApp('/crawls');
+  await fireEvent.press(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.name));
+  await fireEvent.press(screen.getByText('Invite'));
+  expect(app.getPathname()).toBe(`/crawl/${PLANNED_CRAWL_ID}/invite`);
+  await fireEvent.press(button('Close'));
+  expect(app.getPathname()).toBe(`/crawl/${PLANNED_CRAWL_ID}/planned`);
+  await testRouter.back('/crawls');
+  expect(testRouter.canGoBack()).toBe(false);
+});
+
+test('Past crawl → montage → Close lands on the Past crawl, and back goes to Crawls', async () => {
+  const app = await renderApp('/crawls');
+  await fireEvent.press(screen.getByText(findCrawl(PAST_CRAWL_ID)!.name));
+  await fireEvent.press(screen.getByText('Watch the montage'));
+  expect(app.getPathname()).toBe(`/crawl/${PAST_CRAWL_ID}/montage`);
+  await fireEvent.press(button('Close'));
+  expect(app.getPathname()).toBe(`/crawl/${PAST_CRAWL_ID}/past`);
+  await testRouter.back('/crawls');
+  expect(testRouter.canGoBack()).toBe(false);
+});
+
+test('End the crawl → montage → Close lands on Past, and back never returns into the crawl', async () => {
+  const app = await renderApp('/crawls');
+  await fireEvent.press(screen.getByText('Back to crawl'));
+  await testRouter.navigate(`${base}/crew`);
+  await fireEvent.press(screen.getByText('Crawl settings'));
+  await fireEvent.press(screen.getByText('End the crawl'));
+  expect(app.getPathname()).toBe(`${base}/montage`);
+  await fireEvent.press(button('Close'));
+  expect(app.getPathname()).toBe(`${base}/past`);
+  await testRouter.back('/crawls');
+  expect(testRouter.canGoBack()).toBe(false);
+});
+
+test('Leave the crawl goes to Crawls with nothing behind it', async () => {
+  const app = await renderApp('/crawls');
+  await fireEvent.press(screen.getByText('Back to crawl'));
+  await testRouter.navigate(`${base}/crew`);
+  await fireEvent.press(screen.getByText('Crawl settings'));
+  await fireEvent.press(screen.getByText('Leave the crawl'));
+  expect(app.getPathname()).toBe('/crawls');
+  expect(testRouter.canGoBack()).toBe(false);
+});
+
+test('Check in on the Check in screen goes back to where the screen was opened from', async () => {
+  const app = await renderApp(`${base}/stops`);
+  await fireEvent.press(button('Check in'));
+  await fireEvent.press(button('Check in'));
+  expect(app.getPathname()).toBe(`${base}/stops`);
+});
+
+test('the not-found link leaves nothing behind', async () => {
+  const app = await renderApp('/crawl/nope/map');
+  await fireEvent.press(screen.getByText('Back to Crawls'));
+  expect(app.getPathname()).toBe('/crawls');
+  expect(testRouter.canGoBack()).toBe(false);
+});
+
+test('SOS sent for a crawl without an SOS does not print "undefined"', async () => {
+  await renderApp(`/crawl/${PLANNED_CRAWL_ID}/sos/sent`);
+  expect(screen.queryByText(/undefined/)).toBeNull();
+});
+
+test('SOS sent has no link to the receiver screen', async () => {
+  await renderApp(`${base}/sos/sent`);
+  expect(screen.queryByText('See what the others get')).toBeNull();
+});
+
+test.each([
+  ['Observers can see', 'Route'],
+  ['Observers can do', 'Write in the chat'],
+  ['Me', 'Mute notifications'],
+])('Crawl settings: the "%s" switch %s moves', async (_group, label) => {
+  await renderApp(`${base}/settings`);
+  const row = screen.getByLabelText(label);
+  const before = row.props.value;
+  await fireEvent(row, 'valueChange', !before);
+  expect(screen.getByLabelText(label).props.value).toBe(!before);
+});
+
+test('Crew: the "Share my location" switch moves', async () => {
+  await renderApp(`${base}/crew`);
+  const toggle = screen.getByLabelText('Share my location');
+  const before = toggle.props.value;
+  await fireEvent(toggle, 'valueChange', !before);
+  expect(screen.getByLabelText('Share my location').props.value).toBe(!before);
+});
+
+test('Location: the "Share my location" switch moves', async () => {
+  await renderApp(`${base}/location`);
+  const toggle = screen.getByLabelText('Share my location');
+  await fireEvent(toggle, 'valueChange', true);
+  expect(screen.getByLabelText('Share my location').props.value).toBe(true);
+});
+
+test('Crew: the observers line follows the sample permissions', async () => {
+  await renderApp(`${base}/crew`);
+  expect(screen.getByText("crew only · Observers can't see locations right now.")).toBeTruthy();
 });

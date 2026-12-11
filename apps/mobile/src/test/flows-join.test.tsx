@@ -27,6 +27,8 @@ test('plus sheet → Start a crawl → Location → Map', async () => {
   expect(app.getPathname()).toBe(`${base}/location`);
   await fireEvent.press(screen.getByText('Continue'));
   expect(app.getPathname()).toBe(`${base}/map`);
+  await testRouter.back('/crawls');
+  expect(testRouter.canGoBack()).toBe(false);
 });
 
 test('plus sheet → Join a crawl → /join', async () => {

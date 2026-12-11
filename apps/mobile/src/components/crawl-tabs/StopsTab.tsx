@@ -47,12 +47,8 @@ export function StopsTab({ crawl, mode }: Props) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Check in at ${stop.name}`}
-              onPress={() =>
-                router.navigate({
-                  pathname: '/crawl/[crawlId]/chat',
-                  params: { crawlId: crawl.id },
-                })
-              }
+              // One tap that changes data (it moves the crew): it does nothing in the skeleton.
+              onPress={() => {}}
               style={styles.button}
             >
               <Text>Check in</Text>
