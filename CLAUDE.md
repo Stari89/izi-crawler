@@ -41,7 +41,9 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 4. ~~**Scaffold the monorepo:** workspaces `apps/mobile` (Expo), `apps/api` (NestJS) and `packages/shared` (shared TypeScript types). Use the current stable versions, and check them at that point rather than reusing the legacy versions.~~ (done)
 5. ~~**Docker Compose:** a dev compose file for local development, and a deploy compose file for staging and beta on the mini PC~~ (done; the worker gets added with the features that need it).
 6. ~~**Staging and beta on the mini PC and the Android builder**~~ (done: plans 3, 4 and 5). The detailed design and plans live locally in git-ignored `docs/superpowers/` on Damjan's PC. A session without them should ask him.
-7. **Build the features** in the spec's order (next).
+7. **Navigation skeleton** (next): every screen in `docs/screens.md` as a real Expo Router route with real navigation (both bottom bars, the sheets, the links from outside the app) and fixed sample content. No API calls, no UI library, unstyled.
+8. **Visual design session:** the UI library, colours and fonts. Do this before the first real feature.
+9. **Build the features.** The spec's feature order predates routes, chat and the Crew tab, so agree the order with Damjan first.
 
 ## Conventions
 
