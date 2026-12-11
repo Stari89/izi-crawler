@@ -9,6 +9,10 @@ export default function RootLayout() {
         name="new"
         options={{ presentation: 'formSheet', sheetAllowedDetents: [0.4], headerShown: false }}
       />
+      <Stack.Screen
+        name="crawl/plan/choose-route"
+        options={{ presentation: 'modal', headerShown: false }}
+      />
     </Stack>
   );
 }

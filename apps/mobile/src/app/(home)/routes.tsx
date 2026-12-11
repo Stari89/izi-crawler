@@ -1,9 +1,13 @@
-import { ScrollView, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
+
+import { RoutesBrowser } from '@/components/RoutesBrowser';
 
 export default function RoutesScreen() {
-  return <ScrollView contentContainerStyle={styles.container} />;
+  return (
+    <RoutesBrowser
+      onPick={(route) =>
+        router.push({ pathname: '/route/[routeId]', params: { routeId: route.id } })
+      }
+    />
+  );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 24, gap: 12 },
-});

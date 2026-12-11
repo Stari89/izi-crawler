@@ -11,6 +11,8 @@ export const routes: SavedRoute[] = [
     author: 'Damjan',
     timesUsed: 0,
     list: 'mine',
+    visibility: 'link',
+    linkEditable: true,
     stops: [
       { id: 'trnovo-pivnica-union', name: 'Pivnica Union' },
       { id: 'trnovo-lajbah', name: 'Lajbah' },
@@ -24,6 +26,8 @@ export const routes: SavedRoute[] = [
     author: 'Damjan',
     timesUsed: 0,
     list: 'mine',
+    visibility: 'only-me',
+    linkEditable: false,
     stops: [
       { id: 'sunday-lajbah', name: 'Lajbah' },
       { id: 'sunday-kavarna-rog', name: 'Kavarna Rog' },
@@ -36,6 +40,8 @@ export const routes: SavedRoute[] = [
     author: 'Ana',
     timesUsed: 3,
     list: 'shared',
+    visibility: 'link',
+    linkEditable: false,
     stops: [
       { id: 'siska-pivnica-union', name: 'Pivnica Union' },
       { id: 'siska-lajbah', name: 'Lajbah' },
@@ -50,6 +56,8 @@ export const routes: SavedRoute[] = [
     author: 'Ana',
     timesUsed: 48,
     list: 'public',
+    visibility: 'public',
+    linkEditable: false,
     stops: [
       { id: 'classic-pivnica-union', name: 'Pivnica Union' },
       { id: 'classic-lajbah', name: 'Lajbah' },
@@ -64,6 +72,8 @@ export const routes: SavedRoute[] = [
     author: 'Luka',
     timesUsed: 31,
     list: 'public',
+    visibility: 'public',
+    linkEditable: false,
     stops: [
       { id: 'night-pivnica-union', name: 'Pivnica Union' },
       { id: 'night-lajbah', name: 'Lajbah' },

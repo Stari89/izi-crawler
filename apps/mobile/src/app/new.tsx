@@ -3,8 +3,7 @@ import { Button, ScrollView, StyleSheet } from 'react-native';
 
 import { ACTIVE_CRAWL_ID } from '@/sample';
 
-// Each choice replaces the sheet. "Plan a crawl" arrives in a later task; until then it
-// lands on Crawls.
+// Each choice replaces the sheet.
 export default function NewScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -17,7 +16,7 @@ export default function NewScreen() {
           })
         }
       />
-      <Button title="Plan a crawl" onPress={() => router.replace('/crawls')} />
+      <Button title="Plan a crawl" onPress={() => router.replace('/crawl/plan')} />
       <Button title="Join a crawl" onPress={() => router.replace('/join')} />
     </ScrollView>
   );

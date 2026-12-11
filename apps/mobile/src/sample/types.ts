@@ -37,6 +37,8 @@ export type Crawl = {
   montage: MontageCard[];
   crewLine: string;
   nextLine: string;
+  // The saved route a planned crawl was copied from, if any.
+  routeFrom?: string;
   // How far the crew is from the user, for the Crew tab strip.
   fromYouLine?: string;
   unreadCount?: number;
@@ -52,5 +54,8 @@ export type SavedRoute = {
   author: string;
   timesUsed: number;
   list: 'mine' | 'shared' | 'public';
+  // Who can see it, for the share screen.
+  visibility: 'only-me' | 'link' | 'public';
+  linkEditable: boolean;
   stops: { id: string; name: string }[];
 };

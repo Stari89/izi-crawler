@@ -3,7 +3,6 @@ import { Button, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nat
 
 import { ACTIVE_CRAWL_ID, crawls, findCrawl, PAST_CRAWL_ID, PLANNED_CRAWL_ID } from '@/sample';
 
-// The planned crawl screen arrives in Task 6; until then that press does nothing.
 const active = findCrawl(ACTIVE_CRAWL_ID);
 const planned = crawls.filter((crawl) => crawl.id === PLANNED_CRAWL_ID);
 const past = crawls.filter((crawl) => crawl.id === PAST_CRAWL_ID);
@@ -26,7 +25,13 @@ export default function CrawlsScreen() {
       )}
       <Text style={styles.group}>Planned</Text>
       {planned.map((crawl) => (
-        <Pressable key={crawl.id} onPress={() => {}} style={styles.row}>
+        <Pressable
+          key={crawl.id}
+          onPress={() =>
+            router.push({ pathname: '/crawl/[crawlId]/planned', params: { crawlId: crawl.id } })
+          }
+          style={styles.row}
+        >
           <Text>{crawl.name}</Text>
           <Text>{crawl.nextLine}</Text>
         </Pressable>

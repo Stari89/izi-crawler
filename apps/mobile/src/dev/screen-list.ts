@@ -1,6 +1,12 @@
 import type { Href } from 'expo-router';
 
-import { ACTIVE_CRAWL_ID, CURRENT_STOP_ID, PAST_CRAWL_ID } from '@/sample';
+import {
+  ACTIVE_CRAWL_ID,
+  CURRENT_STOP_ID,
+  MY_ROUTE_ID,
+  PAST_CRAWL_ID,
+  PLANNED_CRAWL_ID,
+} from '@/sample';
 
 export type ScreenEntry = {
   group: string;
@@ -30,6 +36,37 @@ export const screenList: ScreenEntry[] = [
   { group: 'Home', title: 'Crawls', href: '/crawls', path: '/crawls' },
   { group: 'Home', title: 'Routes', href: '/routes', path: '/routes' },
   { group: 'Home', title: 'Plus button', href: '/new', path: '/new' },
+  {
+    group: 'Routes',
+    title: 'Route',
+    href: { pathname: '/route/[routeId]', params: { routeId: MY_ROUTE_ID } },
+    path: '/route/[routeId]',
+  },
+  {
+    group: 'Routes',
+    title: 'Share a route',
+    href: { pathname: '/route/[routeId]/share', params: { routeId: MY_ROUTE_ID } },
+    path: '/route/[routeId]/share',
+  },
+  { group: 'Planning', title: 'Plan a crawl', href: '/crawl/plan', path: '/crawl/plan' },
+  {
+    group: 'Planning',
+    title: 'Choose a saved route',
+    href: '/crawl/plan/choose-route',
+    path: '/crawl/plan/choose-route',
+  },
+  {
+    group: 'Planning',
+    title: 'Planned crawl',
+    href: { pathname: '/crawl/[crawlId]/planned', params: { crawlId: PLANNED_CRAWL_ID } },
+    path: '/crawl/[crawlId]/planned',
+  },
+  {
+    group: 'Planning',
+    title: 'Planned crawl settings',
+    href: { pathname: '/crawl/[crawlId]/planned/settings', params: { crawlId: PLANNED_CRAWL_ID } },
+    path: '/crawl/[crawlId]/planned/settings',
+  },
   {
     group: 'Crawl',
     title: 'Map',

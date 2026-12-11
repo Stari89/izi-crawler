@@ -191,6 +191,7 @@ export const crawls: Crawl[] = [
     crewLine: 'Not started',
     observerKinds,
     nextLine: 'Sat 19 Dec, 20:00 · in 8 days · 4 members',
+    routeFrom: 'Old town classic',
   },
   {
     id: PAST_CRAWL_ID,
