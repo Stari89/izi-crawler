@@ -24,7 +24,10 @@ export default function CrawlTabsLayout() {
     >
       <Tabs.Screen name="map" options={{ title: 'Map' }} />
       <Tabs.Screen name="stops" options={{ title: 'Stops' }} />
-      <Tabs.Screen name="chat" options={{ title: 'Chat • 3' }} />
+      <Tabs.Screen
+        name="chat"
+        options={{ title: crawl.unreadCount ? `Chat • ${crawl.unreadCount}` : 'Chat' }}
+      />
       <Tabs.Screen name="crew" options={{ title: 'Crew' }} />
     </Tabs>
   );

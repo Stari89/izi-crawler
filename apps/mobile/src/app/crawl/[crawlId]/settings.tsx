@@ -4,16 +4,6 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
 
-const observerKinds = [
-  { label: 'Route', on: true },
-  { label: 'Check-ins', on: true },
-  { label: 'Photos', on: true },
-  { label: 'Chat', on: false },
-  { label: 'Members', on: true },
-  { label: 'Live locations', on: false },
-  { label: 'SOS events', on: false },
-];
-
 function ToggleRow({ label, note, on }: { label: string; note?: string; on: boolean }) {
   return (
     <View style={styles.row}>
@@ -36,7 +26,7 @@ export default function SettingsScreen() {
       <Text style={styles.label}>Name</Text>
       <TextInput defaultValue={crawl.name} style={styles.input} />
       <Text style={styles.label}>Observers can see</Text>
-      {observerKinds.map((kind) => (
+      {crawl.observerKinds.map((kind) => (
         <ToggleRow key={kind.label} label={kind.label} on={kind.on} />
       ))}
       <Text style={styles.label}>Observers can do</Text>

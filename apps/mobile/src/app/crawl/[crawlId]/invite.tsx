@@ -22,7 +22,12 @@ export default function InviteScreen() {
       <Pressable accessibilityRole="button" onPress={() => {}} style={styles.button}>
         <Text>Share observer link</Text>
       </Pressable>
-      <Text>Observers see: route, check-ins, photos</Text>
+      <Text>
+        {`Observers see: ${crawl.observerKinds
+          .filter((kind) => kind.on)
+          .map((kind) => kind.label.toLowerCase())
+          .join(', ')}`}
+      </Text>
       <Pressable
         accessibilityRole="button"
         onPress={() =>

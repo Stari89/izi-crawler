@@ -20,7 +20,7 @@ export default function SosRespondScreen() {
       <View style={styles.banner}>
         <Text style={styles.bannerText}>{`${sender?.name} needs help`}</Text>
       </View>
-      <Text>Sent 2 min ago · 350 m away</Text>
+      <Text>{crawl.sos?.sentLine}</Text>
       <MapPlaceholder label="Map: the sender's live location and me" />
       <Text style={styles.label}>On their way</Text>
       {responder && <Text style={styles.row}>{responder.name}</Text>}

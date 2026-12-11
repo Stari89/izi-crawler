@@ -1,4 +1,4 @@
-import type { Crawl, Member, Stop } from './types';
+import type { Crawl, Member, ObserverKind, Stop } from './types';
 
 export const ACTIVE_CRAWL_ID = 'friday-night';
 export const PLANNED_CRAWL_ID = 'birthday-crawl';
@@ -12,6 +12,16 @@ export const nearbyVenues = [
   { id: 'venue-kavarna-rog', name: 'Kavarna Rog', distance: '20 m' },
   { id: 'venue-pivnica-union', name: 'Pivnica Union', distance: '90 m' },
   { id: 'venue-lajbah', name: 'Lajbah', distance: '400 m' },
+];
+
+const observerKinds: ObserverKind[] = [
+  { label: 'Route', on: true },
+  { label: 'Check-ins', on: true },
+  { label: 'Photos', on: true },
+  { label: 'Chat', on: false },
+  { label: 'Members', on: true },
+  { label: 'Live locations', on: false },
+  { label: 'SOS events', on: false },
 ];
 
 const fridayMembers: Member[] = [
@@ -149,8 +159,11 @@ export const crawls: Crawl[] = [
       },
     ],
     crewLine: 'Crew is at Lajbah',
+    observerKinds,
     nextLine: '35 min · next: Kavarna Rog, 400 m',
     fromYouLine: '250 m from you · 3 min walk',
+    unreadCount: 3,
+    sos: { sentLine: 'Sent 2 min ago · 350 m away', responderLine: 'responded 1 min ago' },
   },
   {
     id: PLANNED_CRAWL_ID,
@@ -174,6 +187,7 @@ export const crawls: Crawl[] = [
     chat: [],
     montage: [],
     crewLine: 'Not started',
+    observerKinds,
     nextLine: 'Sat 19 Dec, 20:00 · in 8 days · 4 members',
   },
   {
@@ -203,6 +217,7 @@ export const crawls: Crawl[] = [
       { id: 'last-montage-3', title: 'That was Last Friday', body: '4 Dec · Damjan, Ana, Luka' },
     ],
     crewLine: 'Ended',
+    observerKinds,
     nextLine: '4 Dec · 6 stops · 5 h',
   },
 ];

@@ -47,3 +47,5 @@ test('the Crew tab has no Invite, heading home, settings or location toggle', as
 // The observer stop screen is /observe/[crawlId]/stop/[stopId], which Task 7 adds. Until then
 // an observer's stop rows do nothing.
 test.todo('observer stop rows open /observe/[crawlId]/stop/[stopId]');
+
+test.todo('observer crew strip opens /observe/[crawlId]/stops');

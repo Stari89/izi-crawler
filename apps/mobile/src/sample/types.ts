@@ -22,6 +22,8 @@ export type ChatLine = {
 
 export type MontageCard = { id: string; title: string; body: string };
 
+export type ObserverKind = { label: string; on: boolean };
+
 export type Crawl = {
   id: string;
   name: string;
@@ -36,6 +38,11 @@ export type Crawl = {
   nextLine: string;
   // How far the crew is from the user, for the Crew tab strip.
   fromYouLine?: string;
+  unreadCount?: number;
+  // What observers can see, one entry per kind of data.
+  observerKinds: ObserverKind[];
+  // The open SOS, if any.
+  sos?: { sentLine: string; responderLine: string };
 };
 
 export type SavedRoute = {

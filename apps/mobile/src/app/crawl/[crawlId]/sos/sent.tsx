@@ -17,7 +17,9 @@ export default function SosSentScreen() {
       <Stack.Screen options={{ title: 'SOS sent', headerBackVisible: false }} />
       <MapPlaceholder label="Map: me and the members who share location" />
       <Text style={styles.label}>On their way</Text>
-      {responder && <Text style={styles.row}>{`${responder.name} · responded 1 min ago`}</Text>}
+      {responder && (
+        <Text style={styles.row}>{`${responder.name} · ${crawl.sos?.responderLine}`}</Text>
+      )}
       <Text style={styles.row}>{`Waiting for the others (${waiting})…`}</Text>
       <Pressable
         accessibilityRole="link"
