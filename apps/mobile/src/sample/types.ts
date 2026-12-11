@@ -29,6 +29,7 @@ export type Crawl = {
   name: string;
   when: string;
   admin: string;
+  status: 'active' | 'planned' | 'ended';
   joinCode: string;
   members: Member[];
   stops: Stop[];

@@ -14,6 +14,19 @@ export type ScreenEntry = {
 export const screenList: ScreenEntry[] = [
   { group: 'Entry', title: 'Welcome', href: '/', path: '/' },
   { group: 'Entry', title: 'Sign in', href: '/sign-in', path: '/sign-in' },
+  { group: 'Join and start', title: 'Join a crawl', href: '/join', path: '/join' },
+  {
+    group: 'Join and start',
+    title: 'Who are you?',
+    href: { pathname: '/crawl/[crawlId]/who', params: { crawlId: ACTIVE_CRAWL_ID } },
+    path: '/crawl/[crawlId]/who',
+  },
+  {
+    group: 'Join and start',
+    title: 'Location',
+    href: { pathname: '/crawl/[crawlId]/location', params: { crawlId: ACTIVE_CRAWL_ID } },
+    path: '/crawl/[crawlId]/location',
+  },
   { group: 'Home', title: 'Crawls', href: '/crawls', path: '/crawls' },
   { group: 'Home', title: 'Routes', href: '/routes', path: '/routes' },
   { group: 'Home', title: 'Plus button', href: '/new', path: '/new' },

@@ -118,6 +118,7 @@ const lastFridayStops: Stop[] = [
 export const crawls: Crawl[] = [
   {
     id: ACTIVE_CRAWL_ID,
+    status: 'active',
     name: 'Friday night',
     when: 'Fri 11 Dec, 20:00',
     admin: 'Damjan',
@@ -167,6 +168,7 @@ export const crawls: Crawl[] = [
   },
   {
     id: PLANNED_CRAWL_ID,
+    status: 'planned',
     name: 'Birthday crawl',
     when: 'Sat 19 Dec, 20:00',
     admin: 'Damjan',
@@ -192,6 +194,7 @@ export const crawls: Crawl[] = [
   },
   {
     id: PAST_CRAWL_ID,
+    status: 'ended',
     name: 'Last Friday',
     when: 'Fri 4 Dec',
     admin: 'Damjan',
