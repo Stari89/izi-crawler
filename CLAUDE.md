@@ -2,7 +2,7 @@
 
 A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari89/izi-crawler.
 
-**Read `docs/spec.md` before anything else.** It holds every product and technology decision made so far. Follow it, and don't reopen settled decisions unless Damjan raises them.
+**Read `docs/spec.md` before anything else.** It holds every product and technology decision made so far. Follow it, and don't reopen settled decisions unless Damjan raises them. `docs/screens.md` describes every screen, and `docs/prototype/screens.html` is a clickable wireframe of them (open it in a browser). Keep all three in step when the design changes.
 
 ## Working with Damjan
 
@@ -19,6 +19,7 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 - Beta, backups and alerts are done (plan 4). Beta runs released versions (`vX.Y.Z`, first release `v0.1.0`) at `api.beta.izi-crawler.dko.si`; a deploy runs the version picked in "Use workflow from" (main or a release tag). Beta is backed up nightly to the NAS with a monthly restore test, a health check alerts Discord, and host files are installed with `sudo /srv/izi-crawler/deploy/host/install.sh` after a staging deploy. `deploy/README.md` has the details.
 - The Android builder (plan 5) is done: a manual "Build Android" workflow builds staging/beta APKs on the mini PC and lists them on the status page as `izi-crawler-<profile>-<version>-b<build>.apk`, where the build number is the version code. Staging builds are verified on a phone, including an in-place upgrade. The beta build is untested until the next release tag. `deploy/README.md` has the setup and the keystore restore.
 - **The infrastructure is done.** The next step is the features.
+- The screens are designed (11 Dec 2026): `docs/screens.md` and the clickable prototype. The spec is at v0.16, with routes, chat, the Crew tab and heading home added.
 - The legacy code is under `legacy/` (moved with `git mv` on branch `chore/move-legacy`), last changed May 2025. `legacy/CLAUDE.md` describes it.
   - `legacy/src/client-mobile-v1`: Expo 53 / React Native 0.79, expo-router, react-native-paper, react-native-maps.
   - `legacy/src/server-api-v1`: NestJS 10, TypeORM, MySQL, JWT, Swagger, nodemailer.
