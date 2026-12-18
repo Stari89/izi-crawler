@@ -1,2 +1,40 @@
 @import 'tailwindcss';
 @import 'uniwind';
+
+@theme {
+  --color-background: #0c0714;
+  --color-card: #160e24;
+  --color-card-raised: #1e1430;
+  --color-border: rgba(255, 255, 255, 0.09);
+  --color-foreground: #fbf1ff;
+  --color-muted-foreground: #a99bb8;
+  --color-orange: #ff8a4c;
+  --color-pink: #ff4fa3;
+  --color-violet: #9b5cff;
+  --color-sos: #e8172c;
+  --color-skeleton: #221833;
+  --color-own-bubble: #2a1530;
+  --color-tab-bar: #0f0919;
+
+  /* React Native Reusables' semantic names, mapped onto the tokens above */
+  --color-primary: var(--color-orange);
+  --color-primary-foreground: #ffffff;
+  --color-destructive: var(--color-pink);
+  --color-card-foreground: var(--color-foreground);
+  --color-popover: var(--color-card-raised);
+  --color-popover-foreground: var(--color-foreground);
+  --color-secondary: var(--color-card-raised);
+  --color-secondary-foreground: var(--color-foreground);
+  --color-muted: var(--color-card);
+  --color-accent: var(--color-card-raised);
+  --color-accent-foreground: var(--color-foreground);
+  --color-input: var(--color-border);
+  --color-ring: var(--color-violet);
+
+  --font-display: Unbounded_700Bold;
+  --font-display-medium: Unbounded_500Medium;
+  --font-body: Inter_400Regular;
+  --font-body-medium: Inter_500Medium;
+  --font-body-semibold: Inter_600SemiBold;
+  --font-label: JetBrainsMono_500Medium;
+}
