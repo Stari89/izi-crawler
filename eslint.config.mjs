@@ -29,6 +29,13 @@ export default tseslint.config(
   tseslint.configs.recommended,
   { ...reactHooks.configs.flat.recommended, files: ['apps/mobile/**/*.{ts,tsx}'] },
   { files: ['deploy/www/**/*.js'], languageOptions: { globals: browserGlobals } },
+  {
+    files: ['apps/mobile/*.config.js', 'apps/mobile/src/test/css-stub.js'],
+    languageOptions: {
+      globals: { require: 'readonly', module: 'readonly', __dirname: 'readonly' },
+    },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
   { files: ['deploy/www/**/*.mjs'], languageOptions: { globals: nodeGlobals } },
   prettier,
 );

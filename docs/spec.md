@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.16)
+# Izi Crawler: Product Spec (draft v0.17)
 
 The screens are described in `docs/screens.md`.
 
@@ -210,6 +210,14 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - **Exposure:** subdomains of `izi-crawler.dko.si` (wildcard DNS to the mini PC's static IP, router port forwarding 80/443, Caddy on the host for TLS and reverse proxy). The detailed infrastructure design is kept locally (git-ignored, `docs/superpowers/`) and isn't in the repo.
 - **Repo layout:** a monorepo with workspaces: `apps/mobile`, `apps/api`, `packages/shared`.
 - **Auth:** email and password, Google and Apple sign-in (more providers later), JWT access and refresh tokens for accounts, and device tokens for guests.
+
+## Look
+
+- Dark only. The app is used at night, and the look is built on a dark base.
+- React Native Reusables' setup on Uniwind (Tailwind classes, `cn`, `components.json` for later `add`s). The components in `apps/mobile/src/components/ui/` are hand-written and ours to change.
+- Colours and fonts are tokens, in `apps/mobile/global.css` and `apps/mobile/src/theme/tokens.ts`. Fonts: Unbounded for titles, Inter for text, JetBrains Mono for small labels.
+- The sunset gradient (orange, pink, violet) is an accent only: primary button, centre tab button, the border of one card per screen.
+- The SOS red is reserved for SOS. Destructive actions use pink.
 
 ## Investigations (later)
 

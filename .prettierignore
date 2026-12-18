@@ -9,3 +9,5 @@ deploy
 .superpowers
 CLAUDE.md
 CLAUDE.local.md
+apps/mobile/expo-env.d.ts
+apps/mobile/uniwind-types.d.ts

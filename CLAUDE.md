@@ -22,6 +22,7 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 - iOS builder (18 Dec 2026): a borrowed Mac Mini (host details in `CLAUDE.local.md`, same shared-tmux rule as the mini PC) is a second self-hosted runner (label `mac`). "Build iOS" makes unsigned simulator builds; there is no Apple Developer account yet, and signing plus TestFlight come when Damjan buys one. The Mac is on loan, so nothing may depend on it. `deploy/README.md` ("iOS builds") has the setup and removal.
 - The screens are designed (11 Dec 2026): `docs/screens.md` and the clickable prototype. The spec is at v0.16, with routes, chat, the Crew tab and heading home added.
 - The navigation skeleton is done (11 Dec 2026): every screen in `docs/screens.md` is an Expo Router route in `apps/mobile/src/app/` with fixed sample content from `src/sample/`, no API calls and no styling. The app opens at Welcome. `/dev` lists every route (`src/dev/screen-list.ts`, linked from Welcome and Profile); the health screen is at Dev → API health (`/dev/health`). One variant per screen. Links from outside the app are not built. The web app is not built.
+- Visual design is done (18 Dec 2026): Uniwind on the React Native Reusables setup (components hand-written), dark only. Tokens are in `apps/mobile/global.css` and `src/theme/tokens.ts`; the base components (Text, Button, Card, GradientCard, ListRow, Pill, Badge, SosPill, LiveDot, Skeleton, TabBar, Sunset) are in `src/components/ui/`; `/dev/components` shows them all. Fonts are Unbounded, Inter and JetBrains Mono. The navigation skeleton's screens are not restyled yet. The spec is at v0.17, and `docs/screens.md` has the loading rules.
 - The legacy code is under `legacy/` (moved with `git mv` on branch `chore/move-legacy`), last changed May 2025. `legacy/CLAUDE.md` describes it.
   - `legacy/src/client-mobile-v1`: Expo 53 / React Native 0.79, expo-router, react-native-paper, react-native-maps.
   - `legacy/src/server-api-v1`: NestJS 10, TypeORM, MySQL, JWT, Swagger, nodemailer.
@@ -44,8 +45,9 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 5. ~~**Docker Compose:** a dev compose file for local development, and a deploy compose file for staging and beta on the mini PC~~ (done; the worker gets added with the features that need it).
 6. ~~**Staging and beta on the mini PC and the Android builder**~~ (done: plans 3, 4 and 5). The detailed design and plans live locally in git-ignored `docs/superpowers/` on Damjan's PC. A session without them should ask him.
 7. ~~**Navigation skeleton:** every screen in `docs/screens.md` as a real Expo Router route with real navigation (both bottom bars, the sheets, the links from outside the app) and fixed sample content. No API calls, no UI library, unstyled.~~ (done; links from outside the app are still to do)
-8. **Visual design session** (next): the UI library, colours and fonts. Do this before the first real feature.
-9. **Build the features.** The spec's feature order predates routes, chat and the Crew tab, so agree the order with Damjan first.
+8. ~~**Visual design session:** the UI library, colours and fonts.~~ (done: tokens, `src/components/ui` and `/dev/components`)
+9. **Restyle the screens** with the base components (including swapping `TabBarWithMiddleButton` for `TabBar`).
+10. **Build the features.** The spec's feature order predates routes, chat and the Crew tab, so agree the order with Damjan first.
 
 ## Conventions
 
@@ -56,4 +58,5 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 - `apps/mobile`: `npm run typecheck -w @izi-crawler/mobile` runs `expo customize tsconfig.json && tsc --noEmit`; the first half regenerates the git-ignored typed-route files. CI runs it after lint.
 - `apps/mobile`: tests never live under `src/app/` (Expo Router would treat them as routes); they sit next to the code they test (components and sample data) or in `src/test/` (the flows through the routes). `src/test/screen-list.test.ts` fails when a route file has no dev-list entry. Presses in tests are async: `await fireEvent.press(...)`.
 - The root `package.json` has `"overrides": { "react": "19.3.0" }` to keep one React copy in the workspace (Expo pins React exactly). Bump it by hand when Expo's React version changes. `react-dom` is not installed; add it when the web app is built.
+- `apps/mobile`: colours and fonts come from the tokens (`global.css` classes, or `src/theme/tokens.ts` where a raw value is needed); never hard-code them. SOS red is for SOS only.
 - Branch names are `<type>/<short-kebab-description>`, branched from `main`. The only types are `feature/` (product features from the spec), `bug/` (fixes) and `chore/` (everything else: infrastructure, CI, tooling, dependencies, refactors, docs). A finished branch gets a PR; never push to `main`.

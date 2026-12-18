@@ -1,6 +1,38 @@
+import '../../global.css';
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} from '@expo-google-fonts/inter';
+import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono';
+import { Unbounded_500Medium, Unbounded_700Bold } from '@expo-google-fonts/unbounded';
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect } from 'react';
+import { fonts } from '@/theme/tokens';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    [fonts.display]: Unbounded_700Bold,
+    [fonts.displayMedium]: Unbounded_500Medium,
+    [fonts.body]: Inter_400Regular,
+    [fonts.bodyMedium]: Inter_500Medium,
+    [fonts.bodySemibold]: Inter_600SemiBold,
+    [fonts.bodyBold]: Inter_700Bold,
+    [fonts.label]: JetBrainsMono_500Medium,
+  });
+  const fontsDone = fontsLoaded || fontError !== null;
+
+  useEffect(() => {
+    if (fontsDone) SplashScreen.hideAsync().catch(() => {});
+  }, [fontsDone]);
+
+  if (!fontsDone) return null;
+
   return (
     <Stack screenOptions={{ title: 'Izi Crawler' }}>
       <Stack.Screen name="(home)" options={{ headerShown: false }} />
