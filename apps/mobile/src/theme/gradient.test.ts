@@ -26,3 +26,9 @@ test('120° on a square, like CSS', () => {
 test('a box not measured yet falls back to the square case', () => {
   expect(anglePoints(120, 0, 0)).toEqual(anglePoints(120, 1, 1));
 });
+
+test('120� on a wide box overshoots the box vertically, like CSS', () => {
+  const { start, end } = anglePoints(120, 200, 50);
+  close(start, 0.0709, -0.491);
+  close(end, 0.9291, 1.491);
+});
