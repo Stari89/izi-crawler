@@ -38,7 +38,7 @@ test('the Welcome screen links to the dev list', async () => {
 
 test('Sign out goes to Welcome with nothing behind it', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText('Profile'));
+  await fireEvent.press(screen.getByLabelText('Profile'));
   await fireEvent.press(screen.getByText('Sign out'));
   expect(app.getPathname()).toBe('/');
   expect(testRouter.canGoBack()).toBe(false);
@@ -73,7 +73,7 @@ test('choosing from the plus sheet replaces it', async () => {
 
 test('Crawls links: profile', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText('Profile'));
+  await fireEvent.press(screen.getByLabelText('Profile'));
   expect(app.getPathname()).toBe('/profile');
 });
 

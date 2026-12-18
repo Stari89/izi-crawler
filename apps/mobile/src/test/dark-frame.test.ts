@@ -5,8 +5,6 @@ const srcDir = path.join(__dirname, '..');
 
 // Files that later tasks of the restyle rewrite; each task removes its files from this list.
 const pending = [
-  'app/(home)/_layout.tsx',
-  'app/(home)/crawls.tsx',
   'app/new.tsx',
   'components/CrawlTitleRow.tsx',
   'components/CrewStrip.tsx',
