@@ -39,3 +39,9 @@ export const fonts = {
   bodySemibold: 'Inter_600SemiBold',
   label: 'JetBrainsMono_500Medium',
 } as const;
+
+export const sunset = {
+  colors: [colors.orange, colors.pink, colors.violet],
+  locations: [0, 0.5, 1],
+  angle: 120,
+} as const;
