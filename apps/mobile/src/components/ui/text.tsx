@@ -1,89 +1,53 @@
 import { cn } from '@/lib/utils';
-import { Slot } from '@rn-primitives/slot';
-import { cva, type VariantProps } from 'class-variance-authority';
+import { fonts } from '@/theme/tokens';
 import * as React from 'react';
-import { Platform, Text as RNText, type Role } from 'react-native';
+import { Text as RNText, type TextProps } from 'react-native';
 
-const textVariants = cva(
-  cn(
-    'text-foreground text-base',
-    Platform.select({
-      web: 'select-text',
-    }),
-  ),
-  {
-    variants: {
-      variant: {
-        default: '',
-        h1: cn(
-          'text-center text-4xl font-extrabold tracking-tight',
-          Platform.select({ web: 'scroll-m-20 text-balance' }),
-        ),
-        h2: cn(
-          'border-border border-b pb-2 text-3xl font-semibold tracking-tight',
-          Platform.select({ web: 'scroll-m-20 first:mt-0' }),
-        ),
-        h3: cn('text-2xl font-semibold tracking-tight', Platform.select({ web: 'scroll-m-20' })),
-        h4: cn('text-xl font-semibold tracking-tight', Platform.select({ web: 'scroll-m-20' })),
-        p: 'mt-3 leading-7 sm:mt-6',
-        blockquote: 'mt-4 border-l-2 pl-3 italic sm:mt-6 sm:pl-6',
-        code: cn(
-          'bg-muted relative rounded px-[0.3rem] py-[0.2rem] font-mono text-sm font-semibold',
-        ),
-        lead: 'text-muted-foreground text-xl',
-        large: 'text-lg font-semibold',
-        small: 'text-sm font-medium leading-none',
-        muted: 'text-muted-foreground text-sm',
-      },
-    },
-    defaultVariants: {
-      variant: 'default',
-    },
+type TextVariant = 'display' | 'title' | 'body' | 'muted' | 'label';
+
+// Class names carry the look in the app; the style carries the same font and
+// size so they are also observable in Jest, where className is not computed.
+const variants: Record<
+  TextVariant,
+  { className: string; style: { fontFamily: string; fontSize: number; letterSpacing?: number } }
+> = {
+  display: {
+    className: 'font-display text-foreground text-[22px]',
+    style: { fontFamily: fonts.display, fontSize: 22 },
   },
-);
-
-type TextVariantProps = VariantProps<typeof textVariants>;
-
-type TextVariant = NonNullable<TextVariantProps['variant']>;
-
-const ROLE: Partial<Record<TextVariant, Role>> = {
-  h1: 'heading',
-  h2: 'heading',
-  h3: 'heading',
-  h4: 'heading',
-  blockquote: Platform.select({ web: 'blockquote' as Role }),
-  code: Platform.select({ web: 'code' as Role }),
+  title: {
+    className: 'font-display text-foreground text-base',
+    style: { fontFamily: fonts.display, fontSize: 16 },
+  },
+  body: {
+    className: 'font-body text-foreground text-[15px]',
+    style: { fontFamily: fonts.body, fontSize: 15 },
+  },
+  muted: {
+    className: 'font-body text-muted-foreground text-[13px]',
+    style: { fontFamily: fonts.body, fontSize: 13 },
+  },
+  label: {
+    className: 'font-label text-muted-foreground text-[10.5px] uppercase tracking-[1px]',
+    style: { fontFamily: fonts.label, fontSize: 10.5, letterSpacing: 1 },
+  },
 };
-
-const ARIA_LEVEL: Partial<Record<TextVariant, string>> = {
-  h1: '1',
-  h2: '2',
-  h3: '3',
-  h4: '4',
-};
-
-const TextClassContext = React.createContext<string | undefined>(undefined);
 
 function Text({
+  variant = 'body',
   className,
-  asChild = false,
-  variant = 'default',
+  style,
   ...props
-}: React.ComponentProps<typeof RNText> &
-  React.RefAttributes<typeof RNText> &
-  TextVariantProps & {
-    asChild?: boolean;
-  }) {
-  const textClass = React.useContext(TextClassContext);
-  const Component = asChild ? Slot : RNText;
+}: TextProps & { variant?: TextVariant; className?: string }) {
+  const v = variants[variant];
   return (
-    <Component
-      className={cn(textVariants({ variant }), textClass, className)}
-      role={variant ? ROLE[variant] : undefined}
-      aria-level={variant ? ARIA_LEVEL[variant] : undefined}
+    <RNText
+      className={cn(v.className, className)}
+      style={[v.style, variant === 'label' && { textTransform: 'uppercase' }, style]}
       {...props}
     />
   );
 }
 
-export { Text, TextClassContext };
+export { Text };
+export type { TextVariant };

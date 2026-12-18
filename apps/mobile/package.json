@@ -13,7 +13,8 @@
   "jest": {
     "preset": "jest-expo",
     "moduleNameMapper": {
-      "\\.css$": "<rootDir>/src/test/css-stub.js"
+      "\\.css$": "<rootDir>/src/test/css-stub.js",
+      "^lucide-react-native$": "<rootDir>/../../node_modules/lucide-react-native/dist/cjs/lucide-react-native.js"
     }
   },
   "dependencies": {

@@ -1,0 +1,35 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Badge, LiveDot, Pill, SosPill } from './pill';
+
+test('Badge with 0 renders nothing', async () => {
+  await render(<Badge count={0} />);
+  expect(screen.queryByText('0')).toBeNull();
+  expect(screen.toJSON()).toBeNull();
+});
+
+test('Badge shows the count', async () => {
+  await render(<Badge count={3} />);
+  expect(screen.getByText('3')).toBeTruthy();
+});
+
+test('Badge caps at 99+', async () => {
+  await render(<Badge count={150} />);
+  expect(screen.getByText('99+')).toBeTruthy();
+});
+
+test('SosPill is a button named SOS and calls onPress', async () => {
+  const onPress = jest.fn();
+  await render(<SosPill onPress={onPress} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'SOS' }));
+  expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+test('Pill shows its label', async () => {
+  await render(<Pill label="Open" />);
+  expect(screen.getByText('Open')).toBeTruthy();
+});
+
+test('LiveDot renders', async () => {
+  await render(<LiveDot />);
+  expect(screen.getByTestId('live-dot')).toBeTruthy();
+});
