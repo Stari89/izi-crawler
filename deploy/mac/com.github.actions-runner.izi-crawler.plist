@@ -22,6 +22,15 @@
   <dict>
     <key>HOME</key>
     <string>/Users/gha-runner</string>
+    <!-- The same as ~gha-runner/tools/env.sh (written by setup-toolchain.sh): the runner's jobs inherit it. -->
+    <key>PATH</key>
+    <string>/Users/gha-runner/tools/node/bin:/Users/gha-runner/tools/gems/bin:/opt/homebrew/opt/ruby@3.4/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>GEM_HOME</key>
+    <string>/Users/gha-runner/tools/gems</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+    <key>LC_ALL</key>
+    <string>en_US.UTF-8</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
