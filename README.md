@@ -52,7 +52,7 @@ The product and technology decisions are in `docs/spec.md`.
    npm run dev:mobile
    ```
 
-   Scan the QR code with Expo Go. The health screen should show `ok`.
+   Scan the QR code with Expo Go. The app opens on the Welcome screen. The health screen is under Dev → API health (the "Dev" link on Welcome or Profile), and should show `ok`.
 
 ## Notes
 
@@ -67,6 +67,7 @@ The product and technology decisions are in `docs/spec.md`.
 npm test
 npm run test:e2e -w @izi-crawler/api
 npm run lint
+npm run typecheck -w @izi-crawler/mobile
 ```
 
 The e2e tests need the dev infrastructure running (`npm run dev:infra`).

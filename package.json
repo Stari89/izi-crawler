@@ -21,6 +21,9 @@
     "db:migrate": "npm run migration:run -w @izi-crawler/api",
     "test:www": "node --test \"deploy/www/*.test.mjs\""
   },
+  "overrides": {
+    "react": "19.3.0"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",

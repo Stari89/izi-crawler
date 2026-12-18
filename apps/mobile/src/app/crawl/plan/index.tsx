@@ -1,0 +1,50 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Button, Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+
+import { findRoute, PLANNED_CRAWL_ID } from '@/sample';
+
+export default function PlanScreen() {
+  const { routeId } = useLocalSearchParams<{ routeId?: string }>();
+  const route = findRoute(routeId);
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Stack.Screen options={{ title: 'Plan a crawl' }} />
+      <Text style={styles.label}>Name</Text>
+      <TextInput placeholder="Name" style={styles.input} />
+      <Text style={styles.label}>When</Text>
+      <TextInput placeholder="Date" style={styles.input} />
+      <TextInput placeholder="Time" style={styles.input} />
+      <Text style={styles.label}>Route</Text>
+      {route && (
+        <>
+          <Text>{route.name}</Text>
+          <Text>{`${route.stops.length} stops`}</Text>
+        </>
+      )}
+      <Button
+        title="Choose a saved route"
+        onPress={() => router.push('/crawl/plan/choose-route')}
+      />
+      <Button title="Build one here" onPress={() => router.push('/pick-place')} />
+      <Pressable accessibilityRole="button" onPress={() => router.setParams({ routeId: '' })}>
+        <Text style={styles.link}>No route</Text>
+      </Pressable>
+      <Button
+        title="Save"
+        onPress={() =>
+          router.replace({
+            pathname: '/crawl/[crawlId]/planned',
+            params: { crawlId: PLANNED_CRAWL_ID },
+          })
+        }
+      />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { padding: 16, gap: 12 },
+  label: { fontWeight: '600' },
+  input: { borderWidth: 1, padding: 8 },
+  link: { textDecorationLine: 'underline' },
+});

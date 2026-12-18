@@ -1,0 +1,28 @@
+import { screen } from 'expo-router/testing-library';
+
+import { screenList } from '@/dev/screen-list';
+
+import { hrefToUrl, renderApp } from './render-app';
+
+jest.mock('@/api/health', () => ({
+  fetchHealth: jest.fn().mockResolvedValue({ kind: 'unreachable', error: 'test' }),
+}));
+
+test.each(screenList)('$title renders at $path', async ({ href }) => {
+  const url = hrefToUrl(href);
+  const app = await renderApp(url);
+  expect(app.getPathname()).toBe(url.split('?')[0]);
+  expect(screen.queryByText(/not found/i)).toBeNull();
+  expect(screen.toJSON()).not.toBeNull();
+});
+
+// The native header's title is a prop of the header config, so it shows in the rendered tree.
+test.each([
+  ['/sign-in', 'Sign in'],
+  ['/profile', 'Profile'],
+  ['/dev', 'All screens'],
+  ['/dev/health', 'API health'],
+])('%s has the header title "%s"', async (url, title) => {
+  await renderApp(url);
+  expect(JSON.stringify(screen.toJSON())).toContain(`"title":"${title}"`);
+});
