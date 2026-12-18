@@ -82,10 +82,11 @@ test.each(['map', 'chat'] as const)(
 test.each(tabs)('no press on the %s tab leads under /crawl', async (name) => {
   const url = `${base}/${name}`;
   await renderApp(url);
-  const count = screen.queryAllByRole('button').length;
+  const pressables = () => [...screen.queryAllByRole('button'), ...screen.getAllByRole('tab')];
+  const count = pressables().length;
   for (let index = 0; index < count; index++) {
     const app = await renderApp(url);
-    await fireEvent.press(screen.getAllByRole('button')[index]!);
+    await fireEvent.press(pressables()[index]!);
     expect(app.getPathname().startsWith('/observe/')).toBe(true);
   }
 });
