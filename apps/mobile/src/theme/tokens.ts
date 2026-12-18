@@ -13,7 +13,8 @@ export type ColorToken =
   | 'sos'
   | 'skeleton'
   | 'ownBubble'
-  | 'tabBar';
+  | 'tabBar'
+  | 'white';
 
 export const colors: Record<ColorToken, string> = {
   background: '#0C0714',
@@ -29,6 +30,7 @@ export const colors: Record<ColorToken, string> = {
   skeleton: '#221833',
   ownBubble: '#2A1530',
   tabBar: '#0F0919',
+  white: '#FFFFFF',
 };
 
 export const fonts = {
@@ -37,6 +39,7 @@ export const fonts = {
   body: 'Inter_400Regular',
   bodyMedium: 'Inter_500Medium',
   bodySemibold: 'Inter_600SemiBold',
+  bodyBold: 'Inter_700Bold',
   label: 'JetBrainsMono_500Medium',
 } as const;
 

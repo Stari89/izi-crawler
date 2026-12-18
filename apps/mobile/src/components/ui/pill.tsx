@@ -1,3 +1,4 @@
+import { withAlpha } from '@/theme/color';
 import { colors, fonts } from '@/theme/tokens';
 import * as React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -22,13 +23,8 @@ function Badge({ count }: { count: number }) {
       style={{ borderRadius: 999, height: 20 }}
     >
       <Text
-        className="font-body-semibold text-xs font-bold text-white"
-        style={{
-          fontFamily: fonts.bodySemibold,
-          fontWeight: 'bold',
-          color: '#FFFFFF',
-          fontSize: 12,
-        }}
+        className="font-body-bold text-xs text-white"
+        style={{ fontFamily: fonts.bodyBold, color: colors.white, fontSize: 12 }}
       >
         {count > 99 ? '99+' : String(count)}
       </Text>
@@ -42,17 +38,13 @@ function SosPill({ onPress }: { onPress: () => void }) {
       accessibilityRole="button"
       accessibilityLabel="SOS"
       onPress={onPress}
+      hitSlop={10}
       className="bg-sos px-3.5 py-1.5"
       style={{ borderRadius: 999 }}
     >
       <Text
-        className="font-body-semibold text-sm font-bold text-white"
-        style={{
-          fontFamily: fonts.bodySemibold,
-          fontWeight: 'bold',
-          color: '#FFFFFF',
-          fontSize: 14,
-        }}
+        className="font-body-bold text-sm text-white"
+        style={{ fontFamily: fonts.bodyBold, color: colors.white, fontSize: 14 }}
       >
         SOS
       </Text>
@@ -69,11 +61,7 @@ function LiveDot() {
         width: 8,
         height: 8,
         borderRadius: 4,
-        shadowColor: colors.orange,
-        shadowOpacity: 0.9,
-        shadowRadius: 6,
-        shadowOffset: { width: 0, height: 0 },
-        elevation: 4,
+        boxShadow: `0 0 8px ${withAlpha(colors.orange, 0.9)}`,
       }}
     />
   );

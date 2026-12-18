@@ -41,3 +41,11 @@ test('ghost does not render a Sunset', async () => {
   await render(<Button label="Go" variant="ghost" onPress={() => {}} icon={Plus} />);
   expect(screen.queryByTestId('sunset')).toBeNull();
 });
+
+test('outline text is the foreground colour, primary text is white', async () => {
+  await render(<Button label="Out" variant="outline" onPress={() => {}} />);
+  expect(screen.getByText('Out')).toHaveStyle({ color: '#FBF1FF' });
+  await screen.unmount();
+  await render(<Button label="Pri" onPress={() => {}} />);
+  expect(screen.getByText('Pri')).toHaveStyle({ color: '#FFFFFF' });
+});

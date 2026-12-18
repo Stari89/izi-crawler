@@ -214,7 +214,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ## Look
 
 - Dark only. The app is used at night, and the look is built on a dark base.
-- React Native Reusables on Uniwind (Tailwind classes). The components are copied into `apps/mobile/src/components/ui/` and are ours to change.
+- React Native Reusables' setup on Uniwind (Tailwind classes, `cn`, `components.json` for later `add`s). The components in `apps/mobile/src/components/ui/` are hand-written and ours to change.
 - Colours and fonts are tokens, in `apps/mobile/global.css` and `apps/mobile/src/theme/tokens.ts`. Fonts: Unbounded for titles, Inter for text, JetBrains Mono for small labels.
 - The sunset gradient (orange, pink, violet) is an accent only: primary button, centre tab button, the border of one card per screen.
 - The SOS red is reserved for SOS. Destructive actions use pink.

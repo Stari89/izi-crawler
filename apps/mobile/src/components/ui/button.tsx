@@ -22,14 +22,19 @@ function Button({
   icon: Icon,
   testID,
 }: ButtonProps) {
-  const textColor = variant === 'ghost' ? colors.orange : '#FFFFFF';
+  const textColor =
+    variant === 'primary' ? colors.white : variant === 'ghost' ? colors.orange : colors.foreground;
   const content = (
     <View className="min-h-12 flex-row items-center justify-center gap-2 px-5">
       {Icon ? <Icon size={18} color={textColor} /> : null}
       <Text
         className={cn(
           'font-body-semibold text-base',
-          variant === 'ghost' ? 'text-orange' : 'text-white',
+          variant === 'primary'
+            ? 'text-white'
+            : variant === 'ghost'
+              ? 'text-orange'
+              : 'text-foreground',
         )}
         style={{ fontFamily: fonts.bodySemibold, color: textColor }}
       >

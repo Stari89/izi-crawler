@@ -1,5 +1,10 @@
 import '../../global.css';
-import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} from '@expo-google-fonts/inter';
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono';
 import { Unbounded_500Medium, Unbounded_700Bold } from '@expo-google-fonts/unbounded';
 import { useFonts } from 'expo-font';
@@ -17,6 +22,7 @@ export default function RootLayout() {
     [fonts.body]: Inter_400Regular,
     [fonts.bodyMedium]: Inter_500Medium,
     [fonts.bodySemibold]: Inter_600SemiBold,
+    [fonts.bodyBold]: Inter_700Bold,
     [fonts.label]: JetBrainsMono_500Medium,
   });
   const fontsDone = fontsLoaded || fontError !== null;

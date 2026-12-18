@@ -75,3 +75,12 @@ test('an icon centre button renders without label text', async () => {
   expect(screen.getByLabelText('Add')).toBeTruthy();
   expect(screen.queryByText('Add')).toBeNull();
 });
+
+test('every tab label row has the same fixed height, with or without a badge', async () => {
+  const withBadge = tabs.map((t) => (t.key === 'chat' ? { ...t, badge: 2 } : t));
+  await render(<TabBar tabs={withBadge} activeKey="map" onTabPress={jest.fn()} />);
+  const heights = screen
+    .getAllByRole('tab')
+    .map((tab) => tab.children[1] as unknown as { props: { style: { height: number } } });
+  expect(heights.every((h) => h.props.style.height === 20)).toBe(true);
+});

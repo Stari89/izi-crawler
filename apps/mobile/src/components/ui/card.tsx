@@ -18,8 +18,12 @@ function Card({ children, className, testID }: CardProps) {
 
 function GradientCard({ children, className, testID }: CardProps) {
   return (
-    <Sunset testID={testID} className={className} style={{ borderRadius: 18, padding: 1 }}>
-      <View className="bg-card p-4" style={{ borderRadius: 17 }}>
+    <Sunset testID={testID} style={{ borderRadius: 18, padding: 1 }}>
+      <View
+        testID={testID ? `${testID}-inner` : undefined}
+        className={cn('bg-card p-4', className)}
+        style={{ borderRadius: 17 }}
+      >
         {children}
       </View>
     </Sunset>

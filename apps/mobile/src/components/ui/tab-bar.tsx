@@ -36,7 +36,7 @@ function TabButton({
       style={{ flex: 1, alignItems: 'center', gap: 4 }}
     >
       <Icon size={22} strokeWidth={1.75} color={active ? colors.orange : colors.mutedForeground} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 20 }}>
         <Text
           style={{
             fontFamily: fonts.bodySemibold,
@@ -78,7 +78,7 @@ function CenterButton({ center }: { center: TabBarCenter }) {
         {Icon ? (
           <Icon size={24} strokeWidth={2} color="#FFFFFF" />
         ) : (
-          <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14, color: '#FFFFFF' }}>
+          <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14, color: colors.white }}>
             {center.label}
           </Text>
         )}

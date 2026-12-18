@@ -33,3 +33,16 @@ test('LiveDot renders', async () => {
   await render(<LiveDot />);
   expect(screen.getByTestId('live-dot')).toBeTruthy();
 });
+
+test('Badge and SOS use Inter 700 without a faked fontWeight', async () => {
+  await render(
+    <>
+      <Badge count={3} />
+      <SosPill onPress={() => {}} />
+    </>,
+  );
+  for (const t of [screen.getByText('3'), screen.getByText('SOS')]) {
+    expect(t).toHaveStyle({ fontFamily: 'Inter_700Bold' });
+    expect(t).not.toHaveStyle({ fontWeight: 'bold' });
+  }
+});

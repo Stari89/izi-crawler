@@ -24,6 +24,7 @@ test('the exact agreed values', () => {
     skeleton: '#221833',
     ownBubble: '#2A1530',
     tabBar: '#0F0919',
+    white: '#FFFFFF',
     border: 'rgba(255, 255, 255, 0.09)',
   });
 });

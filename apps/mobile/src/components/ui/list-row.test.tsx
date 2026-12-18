@@ -13,3 +13,8 @@ test('pressing the row by role and name calls onPress', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Bar One' }));
   expect(onPress).toHaveBeenCalledTimes(1);
 });
+
+test('the title is Inter 600, not the display font', async () => {
+  await render(<ListRow title="Bar One" onPress={() => {}} />);
+  expect(screen.getByText('Bar One')).toHaveStyle({ fontFamily: 'Inter_600SemiBold' });
+});
