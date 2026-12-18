@@ -8,6 +8,15 @@ jest.mock('@/api/health', () => ({
   fetchHealth: jest.fn().mockResolvedValue({ kind: 'unreachable', error: 'test' }),
 }));
 
+test('/dev/components shows the component showcase', async () => {
+  await renderApp('/dev/components');
+  expect(screen.getByText('Back to crawl')).toBeTruthy();
+  expect(screen.getByText('SOS')).toBeTruthy();
+  expect(screen.getAllByText('Check in').length).toBeGreaterThan(0);
+  expect(screen.getByText('99+')).toBeTruthy();
+  expect(screen.getAllByLabelText('Loading').length).toBeGreaterThan(0);
+});
+
 test.each(screenList)('$title renders at $path', async ({ href }) => {
   const url = hrefToUrl(href);
   const app = await renderApp(url);

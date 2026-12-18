@@ -190,5 +190,6 @@ export const screenList: ScreenEntry[] = [
   },
   { group: 'Profile', title: 'Profile', href: '/profile', path: '/profile' },
   { group: 'Dev', title: 'All screens', href: '/dev', path: '/dev' },
+  { group: 'Dev', title: 'Components', href: '/dev/components', path: '/dev/components' },
   { group: 'Dev', title: 'API health', href: '/dev/health', path: '/dev/health' },
 ];
