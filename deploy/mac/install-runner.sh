@@ -33,6 +33,7 @@ if ! as_runner test -x "$RUNNER_DIR/config.sh"; then
 fi
 
 # The runner reads its PATH from .path and other variables from .env at start.
+# shellcheck disable=SC2016 # expanded by the runner user's shell
 as_runner bash -c '. ~/tools/env.sh && printf "%s\n" "$PATH" > ~/actions-runner/.path && printf "LANG=%s\nLC_ALL=%s\nGEM_HOME=%s\n" "$LANG" "$LC_ALL" "$GEM_HOME" > ~/actions-runner/.env'
 
 if ! as_runner test -f "$RUNNER_DIR/.runner"; then
@@ -43,6 +44,7 @@ if ! as_runner test -f "$RUNNER_DIR/.runner"; then
     token_args=(--token "$(cat "$RUNNER_TOKEN_FILE")")
     rm -f "$RUNNER_TOKEN_FILE"
   fi
+  # shellcheck disable=SC2016 # expanded by the inner shell
   as_runner bash -c 'cd "$1" && shift && ./config.sh "$@"' \
     _ "$RUNNER_DIR" --url "$REPO_URL" --name "$RUNNER_NAME" --labels "$RUNNER_LABELS" --work _work --replace ${token_args[@]+"${token_args[@]}"}
 fi

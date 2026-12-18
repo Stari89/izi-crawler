@@ -18,6 +18,12 @@ fail() {
   FAILS=$((FAILS + 1))
 }
 ok() { echo "ok: $*"; }
+# expect <description> <command...>: ok when the command succeeds, FAIL otherwise.
+expect() {
+  local desc="$1"
+  shift
+  if "$@"; then ok "$desc"; else fail "$desc"; fi
+}
 
 TOKEN="tok-SECRET-1234567890"
 REPO="$T/repo"
@@ -67,31 +73,35 @@ for args in "prod 0.1.0 $OUT" "staging 0.1 $OUT" "staging v0.1.0 $OUT" "staging 
   if [ "$rc" -eq 2 ] && [ ! -f "$T/npm.log" ]; then ok "rejects: $args"; else fail "args '$args' gave rc $rc (or ran npm)"; fi
 done
 RUN_TOKEN="" run staging 0.1.0 "$OUT"
-[ $? -eq 2 ] && ok "requires EXPO_TOKEN" || fail "ran without EXPO_TOKEN"
+rc=$?
+expect "requires EXPO_TOKEN" [ "$rc" -eq 2 ]
 RUN_PROJECT="" run staging 0.1.0 "$OUT"
-[ $? -eq 2 ] && ok "requires EAS_PROJECT_ID" || fail "ran without EAS_PROJECT_ID"
+rc=$?
+expect "requires EAS_PROJECT_ID" [ "$rc" -eq 2 ]
 
 # A good build: simulator profile, output path, npm without the token, eas with it, temp workdir removed.
 if run staging 0.1.1-25-gf1ff2b0 "$OUT"; then ok "staging build succeeds"; else fail "staging build failed: $(cat "$T/out")"; fi
-[ -s "$REPO/$OUT" ] && ok "writes the output" || fail "no output at $OUT"
-grep -qx 'token=' "$T/npm.log" && ok "npm ci runs without EXPO_TOKEN" || fail "npm saw the token"
-grep -qx -- '--profile' "$T/eas.log" && grep -qx 'staging-simulator' "$T/eas.log" && ok "uses the staging-simulator profile" || fail "wrong profile: $(cat "$T/eas.log")"
-grep -qx 'ios' "$T/eas.log" && grep -qx -- '--local' "$T/eas.log" && ok "local iOS build" || fail "not a local iOS build"
-grep -qx "token=$TOKEN" "$T/eas.log" && ok "eas gets EXPO_TOKEN" || fail "eas did not get the token"
-grep -qx 'version=0.1.1-25-gf1ff2b0' "$T/eas.log" && ok "eas gets APP_VERSION" || fail "APP_VERSION not passed"
-grep -q "cwd=.*/apps/mobile$" "$T/eas.log" && ok "eas runs in apps/mobile" || fail "eas ran in the wrong folder"
+expect "writes the output" [ -s "$REPO/$OUT" ]
+expect "npm ci runs without EXPO_TOKEN" grep -qx 'token=' "$T/npm.log"
+if grep -qx -- '--profile' "$T/eas.log" && grep -qx 'staging-simulator' "$T/eas.log"; then ok "uses the staging-simulator profile"; else fail "wrong profile: $(cat "$T/eas.log")"; fi
+if grep -qx 'ios' "$T/eas.log" && grep -qx -- '--local' "$T/eas.log"; then ok "local iOS build"; else fail "local iOS build"; fi
+expect "eas gets EXPO_TOKEN" grep -qx "token=$TOKEN" "$T/eas.log"
+expect "eas gets APP_VERSION" grep -qx 'version=0.1.1-25-gf1ff2b0' "$T/eas.log"
+expect "eas runs in apps/mobile" grep -q "cwd=.*/apps/mobile$" "$T/eas.log"
 workdir="$(sed -n 's/^workdir=//p' "$T/eas.log")"
-[ -n "$workdir" ] && [ ! -e "$workdir" ] && ok "removes the eas working dir" || fail "working dir '$workdir' left behind"
-grep -q "$TOKEN" "$T/out" && fail "the token appears in the output" || ok "the token stays out of the output"
+if [ -n "$workdir" ] && [ ! -e "$workdir" ]; then ok "removes the eas working dir"; else fail "removes the eas working dir"; fi
+if grep -q "$TOKEN" "$T/out"; then fail "the token appears in the output"; else ok "the token stays out of the output"; fi
 
 run beta 0.2.0 "$OUT"
-grep -qx 'beta-simulator' "$T/eas.log" && ok "uses the beta-simulator profile" || fail "beta used the wrong profile"
+expect "uses the beta-simulator profile" grep -qx 'beta-simulator' "$T/eas.log"
 
 # Failures: eas fails, no output, wrong version in the app. A wrong-version output is removed.
 STUB_FAIL=1 run staging 0.1.0 "$OUT"
-[ $? -ne 0 ] && ok "fails when eas fails" || fail "succeeded although eas failed"
+rc=$?
+expect "fails when eas fails" [ "$rc" -ne 0 ]
 STUB_NOOUT=1 run staging 0.1.0 "$OUT"
-[ $? -eq 1 ] && ok "fails when the output is missing" || fail "succeeded without output"
+rc=$?
+expect "fails when the output is missing" [ "$rc" -eq 1 ]
 STUB_PLIST_VERSION=9.9.9 run staging 0.1.0 "$OUT"
 rc=$?
 if [ "$rc" -eq 1 ] && [ ! -e "$REPO/$OUT" ]; then ok "rejects and removes an app with the wrong version"; else fail "wrong version gave rc $rc or kept the file"; fi
