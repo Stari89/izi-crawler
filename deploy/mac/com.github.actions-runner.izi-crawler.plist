@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The GitHub Actions runner as a system service (LaunchDaemon), running as gha-runner.
+  A LaunchDaemon starts at boot without anyone logging in; the runner's own svc.sh
+  installs a LaunchAgent, which only runs while that user is logged in.
+  Installed by install-runner.sh to /Library/LaunchDaemons/.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.github.actions-runner.izi-crawler</string>
+  <key>UserName</key>
+  <string>gha-runner</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/gha-runner/actions-runner/run.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/gha-runner/actions-runner</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/gha-runner</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>/Users/gha-runner/actions-runner/_diag/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/gha-runner/actions-runner/_diag/launchd.err.log</string>
+</dict>
+</plist>

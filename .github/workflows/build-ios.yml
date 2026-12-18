@@ -1,0 +1,81 @@
+name: Build iOS
+
+# Builds the iOS simulator app on the Mac runner (unsigned: no Apple account yet). The result is a run
+# artifact: a .tar.gz holding the .app, for the iOS Simulator only. Signing and TestFlight come later.
+# Pick the ref in "Use workflow from": main or a release tag vX.Y.Z.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'staging or beta'
+        type: choice
+        options:
+          - staging
+          - beta
+        default: staging
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Only main and release tags may build, so a feature branch's workflow file never runs on the Mac.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    concurrency:
+      group: build-ios
+      cancel-in-progress: false
+    runs-on: [self-hosted, mac]
+    timeout-minutes: 60
+    env:
+      PROFILE: ${{ inputs.profile }}
+      # Inside the checkout (build-ios.sh wants a repo-relative path); dist/ is git-ignored.
+      APP_PATH: dist/ios/app.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history and tags: the version name comes from git describe.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The same names as Android. The rule that beta must already be on staging guards distribution; a
+      # simulator build distributes nothing, so the version is resolved with staging's rules for both.
+      - name: Resolve the version
+        id: version
+        run: echo "version=$(deploy/builder/resolve-version.sh staging "$GITHUB_REF")" >> "$GITHUB_OUTPUT"
+
+      - name: Build the simulator app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+        # exec: on cancel or timeout the runner signals the step's shell, so build-ios.sh gets it directly.
+        run: exec deploy/mac/build-ios.sh "$PROFILE" "$VERSION" "$APP_PATH"
+
+      - name: Keep the app
+        uses: actions/upload-artifact@v7
+        with:
+          name: izi-crawler-${{ inputs.profile }}-${{ steps.version.outputs.version }}-ios-simulator
+          path: ${{ env.APP_PATH }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Notify Discord on success
+        if: success()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          deploy/scripts/notify-discord.sh \
+            "🍏 iOS simulator $PROFILE app $VERSION built: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          deploy/scripts/notify-discord.sh \
+            "iOS $PROFILE build of $GITHUB_REF_NAME failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Clean up
+        if: always()
+        run: rm -rf dist/ios
