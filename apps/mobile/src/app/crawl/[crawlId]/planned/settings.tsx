@@ -1,8 +1,10 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 export default function PlannedSettingsScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -12,7 +14,11 @@ export default function PlannedSettingsScreen() {
     <ScrollView contentContainerStyle={styles.container}>
       <Stack.Screen options={{ title: 'Crawl settings' }} />
       <Text style={styles.label}>Date</Text>
-      <TextInput defaultValue={crawl.when} style={styles.input} />
+      <TextInput
+        placeholderTextColor={colors.mutedForeground}
+        defaultValue={crawl.when}
+        style={styles.input}
+      />
       <Text style={styles.label}>Route</Text>
       <Text>{crawl.routeFrom ? `From "${crawl.routeFrom}"` : 'No route'}</Text>
       <Pressable accessibilityRole="button" onPress={() => {}} style={styles.button}>
@@ -28,6 +34,6 @@ export default function PlannedSettingsScreen() {
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   label: { fontWeight: '600' },
-  input: { borderWidth: 1, padding: 8 },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

@@ -1,9 +1,11 @@
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { CrewStrip } from '@/components/CrewStrip';
 import type { ChatLine, Crawl } from '@/sample';
 
 import { openStop, openStopsTab } from './stop-link';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
@@ -53,7 +55,11 @@ export function ChatTab({ crawl, mode }: Props) {
           <Pressable accessibilityRole="button" accessibilityLabel="Add a photo" onPress={() => {}}>
             <Text>Photo</Text>
           </Pressable>
-          <TextInput placeholder="Message" style={styles.input} />
+          <TextInput
+            placeholderTextColor={colors.mutedForeground}
+            placeholder="Message"
+            style={styles.input}
+          />
         </View>
       ) : (
         <Text style={styles.field}>Only members can write.</Text>
@@ -65,17 +71,31 @@ export function ChatTab({ crawl, mode }: Props) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   lines: { padding: 16, gap: 8 },
-  log: { color: '#666' },
+  log: { color: colors.mutedForeground },
   author: { fontWeight: '600' },
   message: { gap: 2 },
   photo: {
     height: 80,
     width: '60%',
     borderWidth: 1,
+    borderColor: colors.border,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  field: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderTopWidth: 1 },
-  input: { flex: 1, borderWidth: 1, padding: 8 },
+  field: {
+    color: colors.foreground,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderTopWidth: 1,
+  },
+  input: {
+    color: colors.foreground,
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 8,
+  },
 });

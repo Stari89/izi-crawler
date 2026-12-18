@@ -1,9 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { findRoute } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 function Action({ label, onPress }: { label: string; onPress: () => void }) {
   return (
@@ -21,7 +23,12 @@ export default function RouteScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Stack.Screen options={{ title: route.name }} />
-      <TextInput defaultValue={route.name} accessibilityLabel="Route name" style={styles.input} />
+      <TextInput
+        placeholderTextColor={colors.mutedForeground}
+        defaultValue={route.name}
+        accessibilityLabel="Route name"
+        style={styles.input}
+      />
       <MapPlaceholder label="Map of the route" />
       <Text style={styles.label}>Stops</Text>
       {route.stops.map((stop, index) => (
@@ -59,9 +66,22 @@ export default function RouteScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  input: { borderWidth: 1, padding: 8, fontSize: 18 },
+  input: {
+    color: colors.foreground,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 8,
+    fontSize: 18,
+  },
   label: { fontWeight: '600' },
-  row: { flexDirection: 'row', gap: 12, alignItems: 'center', borderWidth: 1, padding: 12 },
+  row: {
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
+  },
   flex: { flex: 1 },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

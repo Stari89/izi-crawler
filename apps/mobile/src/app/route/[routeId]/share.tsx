@@ -1,9 +1,11 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { findRoute, type SavedRoute } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 const choices: { value: SavedRoute['visibility']; label: string }[] = [
   { value: 'only-me', label: 'Only me' },
@@ -48,9 +50,15 @@ export default function ShareRouteScreen() {
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   label: { fontWeight: '600' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', borderWidth: 1, padding: 12 },
-  selected: { borderWidth: 3 },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
+  },
+  selected: { borderWidth: 3, borderColor: colors.border },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   flex: { flex: 1 },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

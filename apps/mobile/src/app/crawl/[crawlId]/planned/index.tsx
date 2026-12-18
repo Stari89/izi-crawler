@@ -1,9 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { ACTIVE_CRAWL_ID, findCrawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 export default function PlannedCrawlScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -62,6 +64,6 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 16 },
   link: { textDecorationLine: 'underline' },
   label: { fontWeight: '600' },
-  row: { borderWidth: 1, padding: 12 },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  row: { borderWidth: 1, borderColor: colors.border, padding: 12 },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

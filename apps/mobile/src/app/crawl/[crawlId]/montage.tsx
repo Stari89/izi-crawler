@@ -1,10 +1,12 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 export default function MontageScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -79,13 +81,13 @@ const styles = StyleSheet.create({
   half: { flex: 1 },
   content: { flex: 1, padding: 16, gap: 12 },
   segments: { flexDirection: 'row', gap: 4 },
-  segment: { flex: 1, height: 4, backgroundColor: '#ccc' },
-  segmentDone: { backgroundColor: '#000' },
+  segment: { flex: 1, height: 4, backgroundColor: colors.border },
+  segmentDone: { backgroundColor: colors.foreground },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   name: { fontSize: 18, fontWeight: '600' },
   close: { paddingHorizontal: 12 },
   card: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   title: { fontSize: 28, fontWeight: '700', textAlign: 'center' },
   actions: { gap: 8 },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

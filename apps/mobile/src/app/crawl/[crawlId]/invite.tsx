@@ -1,9 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 export default function InviteScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -39,6 +41,6 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   label: { fontWeight: '600' },
   code: { fontSize: 28, fontWeight: '700', letterSpacing: 4, textAlign: 'center' },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
   link: { textDecorationLine: 'underline' },
 });

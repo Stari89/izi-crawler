@@ -1,10 +1,12 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { resetToHome } from '@/navigation/go-home';
 import { findCrawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 function ToggleRow({ label, note, on }: { label: string; note?: string; on: boolean }) {
   const [value, setValue] = useState(on);
@@ -27,7 +29,11 @@ export default function SettingsScreen() {
     <ScrollView contentContainerStyle={styles.container}>
       <Stack.Screen options={{ title: 'Crawl settings' }} />
       <Text style={styles.label}>Name</Text>
-      <TextInput defaultValue={crawl.name} style={styles.input} />
+      <TextInput
+        placeholderTextColor={colors.mutedForeground}
+        defaultValue={crawl.name}
+        style={styles.input}
+      />
       <Text style={styles.label}>Observers can see</Text>
       {crawl.observerKinds.map((kind) => (
         <ToggleRow key={kind.label} label={kind.label} on={kind.on} />
@@ -64,9 +70,16 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 8 },
   label: { fontWeight: '600', marginTop: 8 },
-  input: { borderWidth: 1, padding: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 12 },
+  input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
+  },
   flex: { flex: 1 },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
-  danger: { color: '#c00', fontWeight: '700' },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
+  danger: { color: colors.pink, fontWeight: '700' },
 });

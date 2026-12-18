@@ -1,8 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Button, Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { Button, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 // The guest form. A signed-in user would see only a "Join" button.
 export default function WhoScreen() {
@@ -15,7 +17,11 @@ export default function WhoScreen() {
       <Text style={styles.title}>{crawl.name}</Text>
       <Text>{`Started by ${crawl.admin} · ${crawl.members.length} members · ${crawl.status}`}</Text>
       <Text style={styles.label}>Your name</Text>
-      <TextInput placeholder="Name the crew will see" style={styles.field} />
+      <TextInput
+        placeholderTextColor={colors.mutedForeground}
+        placeholder="Name the crew will see"
+        style={styles.field}
+      />
       <Button
         title="Join as guest"
         onPress={() =>
@@ -33,6 +39,6 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   title: { fontSize: 22, fontWeight: '600' },
   label: { fontWeight: '600' },
-  field: { borderWidth: 1, padding: 8 },
+  field: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
   link: { textDecorationLine: 'underline' },
 });

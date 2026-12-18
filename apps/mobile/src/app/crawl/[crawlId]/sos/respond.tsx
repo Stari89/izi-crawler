@@ -1,10 +1,12 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 export default function SosRespondScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -52,9 +54,9 @@ export default function SosRespondScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  banner: { backgroundColor: '#c00', padding: 12 },
-  bannerText: { color: '#fff', fontWeight: '700' },
+  banner: { backgroundColor: colors.sos, padding: 12 },
+  bannerText: { color: colors.white, fontWeight: '700' },
   label: { fontWeight: '600' },
-  row: { borderWidth: 1, padding: 12 },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  row: { borderWidth: 1, borderColor: colors.border, padding: 12 },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

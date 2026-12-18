@@ -1,10 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Button, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Button, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { resetToHome } from '@/navigation/go-home';
 import { findCrawl, observersLocationLine } from '@/sample';
+import { Text } from '@/components/ui/text';
 
 export default function LocationScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();

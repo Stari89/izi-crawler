@@ -1,10 +1,11 @@
 import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Button, ScrollView, StyleSheet, Text } from 'react-native';
+import { Button, ScrollView, StyleSheet } from 'react-native';
 
 import { resolveApiUrl } from '@/api/api-url';
 import { fetchHealth, type HealthResult } from '@/api/health';
+import { Text } from '@/components/ui/text';
 
 const apiUrl = resolveApiUrl(
   process.env.EXPO_PUBLIC_API_URL,

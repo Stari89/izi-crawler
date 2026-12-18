@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { observersLocationLine, type Crawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
@@ -88,10 +90,17 @@ export function CrewTab({ crawl, mode }: Props) {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 8 },
-  box: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 12 },
+  box: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
+  },
   flex: { flex: 1, gap: 2 },
   bold: { fontWeight: '600' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   link: { textDecorationLine: 'underline' },
-  button: { borderWidth: 1, padding: 8 },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 8 },
 });

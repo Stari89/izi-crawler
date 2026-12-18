@@ -1,5 +1,7 @@
 import { Link, router } from 'expo-router';
-import { Button, ScrollView, StyleSheet, Text } from 'react-native';
+import { Button, ScrollView, StyleSheet } from 'react-native';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 export default function WelcomeScreen() {
   return (
@@ -11,7 +13,9 @@ export default function WelcomeScreen() {
         title="Create an account"
         onPress={() => router.push({ pathname: '/sign-in', params: { mode: 'create' } })}
       />
-      <Link href="/dev">Dev</Link>
+      <Link href="/dev" style={{ color: colors.orange }}>
+        Dev
+      </Link>
     </ScrollView>
   );
 }

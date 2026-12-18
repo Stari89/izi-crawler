@@ -1,15 +1,21 @@
 import { router, Stack } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { nearbyVenues } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 // Opened for a crawl (crawlId) or a route (routeId). It ignores both: choosing only goes back.
 export default function PickPlaceScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Stack.Screen options={{ title: 'Pick a place' }} />
-      <TextInput placeholder="Search venues" style={styles.input} />
+      <TextInput
+        placeholderTextColor={colors.mutedForeground}
+        placeholder="Search venues"
+        style={styles.input}
+      />
       {nearbyVenues.map((venue) => (
         <Pressable
           key={venue.id}
@@ -22,7 +28,11 @@ export default function PickPlaceScreen() {
         </Pressable>
       ))}
       <Text style={styles.label}>Not listed?</Text>
-      <TextInput placeholder="Name of the place" style={styles.input} />
+      <TextInput
+        placeholderTextColor={colors.mutedForeground}
+        placeholder="Name of the place"
+        style={styles.input}
+      />
       <MapPlaceholder label="Small map: pin at my location" />
       <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.button}>
         <Text>Use this place</Text>
@@ -33,8 +43,8 @@ export default function PickPlaceScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  input: { borderWidth: 1, padding: 8 },
-  row: { borderWidth: 1, padding: 12, gap: 2 },
+  input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
+  row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
   label: { fontWeight: '600' },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

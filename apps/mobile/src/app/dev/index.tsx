@@ -1,7 +1,9 @@
 import { Link, Stack } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { screenList } from '@/dev/screen-list';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 const groups = [...new Set(screenList.map((s) => s.group))];
 
@@ -15,7 +17,7 @@ export default function AllScreensScreen() {
           {screenList
             .filter((s) => s.group === group)
             .map((s) => (
-              <Link key={s.path} href={s.href}>
+              <Link key={s.path} href={s.href} style={{ color: colors.orange }}>
                 {s.title}
               </Link>
             ))}
