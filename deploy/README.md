@@ -5,6 +5,7 @@ Files that run on the host, outside the Docker images.
 - `caddy/izi-crawler.caddy`: Caddy sites: izi-crawler.dko.si (status page, `/health/staging` proxied to the staging API), api.staging and s3.staging. No beta sites yet.
 - `www/`: the status page (`index.html`, `style.css`, `status.js`, `status-model.js`). `status-model.test.mjs` is tested with `npm run test:www`. The page reads `status/<env>.json`, written by `deploy.sh`.
 - `host/`: files installed on the host by hand (see below).
+- `mac/`: the Mac runner's setup scripts and the iOS build script (see "iOS builds").
 
 Until the self-hosted runner exists, the host copies are installed by hand. They must stay identical to the files here.
 
@@ -114,6 +115,39 @@ Restoring the keystore: the nightly backup copies it to the NAS share (`secrets/
 Failed builds: the run is red and Discord gets `Android <profile> build of <ref> failed: <run url>`. The cleanup step always removes `apps/mobile/credentials.json` (a copy of the keystore passwords that `build.sh` puts in the checkout), the output APK and any container labelled `izi-android-build` left by a cancelled or timed-out run. Before publishing, `build.sh` reads the APK's `versionCode` and `versionName` with `aapt2` (in a second container without network or secrets) and fails if they differ from the run's version.
 
 Tests: `builder/test/` has plain-bash tests for the four scripts, with a stub in place of Docker; CI runs them in the `deploy-scripts` job. The builder image is built and smoke-tested by `.github/workflows/builder-image.yml` on pull requests and `main` that touch `deploy/builder/`; it is never pushed to a registry (the mini PC builds its own copy in each run).
+
+## iOS builds (`mac/`, `.github/workflows/build-ios.yml`)
+
+"Build iOS" builds the iOS **simulator** app with `eas build --local` on a Mac runner and keeps it as a run artifact for 7 days (a `.tar.gz` holding the `.app`). It is unsigned and needs no Apple Developer account. Phones cannot install it; it shows that iOS still builds, and it runs in the iOS Simulator. Signing and TestFlight come once the Apple account exists.
+
+The Mac is borrowed, so nothing else depends on it. Without it, iOS builds move to EAS cloud builds (`eas build --platform ios` without `--local`); the workflow is the only Mac-specific part.
+
+Mac setup (once, as the admin user, in a terminal on the Mac):
+
+1. Turn off sleep and turn on restart after a power cut: `sudo pmset -a sleep 0 disksleep 0 autorestart 1`. Keep FileVault off: with it on, a restart waits at the unlock screen and the runner never starts.
+2. Create the runner user (a standard user): `sudo sysadminctl -addUser gha-runner -fullName "GitHub runner" -password -`.
+3. Install Homebrew, then `brew install xcodes aria2 ruby@3.4`.
+4. Install Xcode with `xcodes install <version> --experimental-unxip` (asks for an Apple ID; a free one works), then `sudo xcode-select -s /Applications/Xcode-<version>.app`, `sudo xcodebuild -license accept`, `sudo xcodebuild -runFirstLaunch` and `xcodebuild -downloadPlatform iOS`. Expo SDK 58 needs Xcode 26.4 or newer.
+5. Install the build tools for `gha-runner` from a folder it can read (such as `/tmp`): `sudo -u gha-runner -H bash setup-toolchain.sh`. It puts pinned Node, eas-cli, fastlane and CocoaPods in `~gha-runner/tools/` and writes `tools/env.sh`, the environment builds use. The versions are at the top of the script.
+6. Register the runner: `bash install-runner.sh`. It downloads the runner into `~gha-runner/actions-runner/`, asks for a registration token (repo Settings → Actions → Runners → New self-hosted runner, the string after `--token`), registers it as `mac-mini` with the label `mac`, and starts it as the LaunchDaemon `com.github.actions-runner.izi-crawler`, so it runs at boot without anyone logged in. Check it with `sudo launchctl print system/com.github.actions-runner.izi-crawler | grep state`.
+
+The Mac uses `/bin/bash` (version 3.2) for the workflow's steps, so the scripts in `mac/` avoid newer bash features.
+
+Run a build: Actions, "Build iOS", "Run workflow", pick the ref and the profile; or `gh workflow run build-ios.yml --ref main -f profile=staging`. Only `main` and release tags can build. The version name follows the Android rules. Both profiles resolve the version with staging's rules: the rule that beta must already be on staging guards distribution, and a simulator build distributes nothing. `build-ios.sh` fails if the app's `CFBundleShortVersionString` differs from the version. Discord gets a message on success and on failure. Builds are serialized (`concurrency: build-ios`) and time out after 60 minutes.
+
+To run it in the Simulator: download the artifact from the run, unpack it, then `xcrun simctl install booted Izi*.app` with a simulator running (`open -a Simulator`).
+
+Removing everything from the Mac (before returning it): in the repo settings, remove the `mac-mini` runner. Then, as the admin user:
+
+```
+sudo launchctl bootout system/com.github.actions-runner.izi-crawler
+sudo rm /Library/LaunchDaemons/com.github.actions-runner.izi-crawler.plist
+sudo sysadminctl -deleteUser gha-runner
+```
+
+Then delete Xcode, Homebrew and the SSH key in `~/.ssh/authorized_keys`, or reset the Mac.
+
+Tests: `mac/test/test-build-ios.sh` tests `build-ios.sh` with stub npm, eas and plutil; CI runs it in the `deploy-scripts` job.
 
 ## Host files (`host/`)
 

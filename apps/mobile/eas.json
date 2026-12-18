@@ -32,6 +32,18 @@
         "APP_VARIANT": "beta",
         "EXPO_PUBLIC_API_URL": "https://api.beta.izi-crawler.dko.si"
       }
+    },
+    "staging-simulator": {
+      "extends": "staging",
+      "ios": {
+        "simulator": true
+      }
+    },
+    "beta-simulator": {
+      "extends": "beta",
+      "ios": {
+        "simulator": true
+      }
     }
   }
 }
