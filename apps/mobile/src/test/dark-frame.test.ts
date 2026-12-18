@@ -8,11 +8,8 @@ const pending = [
   'app/(home)/_layout.tsx',
   'app/(home)/crawls.tsx',
   'app/new.tsx',
-  'app/crawl/[crawlId]/(tabs)/_layout.tsx',
-  'app/observe/[crawlId]/(tabs)/_layout.tsx',
   'components/CrawlTitleRow.tsx',
   'components/CrewStrip.tsx',
-  'components/TabBarWithMiddleButton.tsx',
   'components/crawl-tabs/MapTab.tsx',
 ];
 
@@ -43,7 +40,7 @@ describe('dark frame', () => {
         /: false$/,
       );
     }
-    if (source.includes('borderWidth')) {
+    if (/border(Top|Bottom|Left|Right)?Width/.test(source)) {
       const hasColor = source.includes('borderColor') || source.includes('border-border');
       expect(`${file} has borderWidth without a border colour: ${!hasColor}`).toMatch(/: false$/);
     }

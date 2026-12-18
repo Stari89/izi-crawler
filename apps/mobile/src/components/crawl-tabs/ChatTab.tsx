@@ -90,6 +90,7 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 12,
     borderTopWidth: 1,
+    borderColor: colors.border,
   },
   input: {
     color: colors.foreground,

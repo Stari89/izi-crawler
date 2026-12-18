@@ -66,7 +66,7 @@ test('the Home bar switches tabs and the plus opens the sheet', async () => {
 
 test('choosing from the plus sheet replaces it', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText('+'));
+  await fireEvent.press(screen.getByRole('button', { name: '+' }));
   await fireEvent.press(screen.getByText('Plan a crawl'));
   expect(app.getPathname()).toBe('/crawl/plan');
 });

@@ -1,7 +1,11 @@
 import { router, Tabs } from 'expo-router';
+import { Beer, Plus, Route } from 'lucide-react-native';
 import { Pressable, Text } from 'react-native';
 
-import { TabBarWithMiddleButton } from '@/components/TabBarWithMiddleButton';
+import { RouterTabBar } from '@/components/RouterTabBar';
+import { colors } from '@/theme/tokens';
+
+const icons = { crawls: Beer, routes: Route };
 
 function ProfileButton() {
   return (
@@ -14,12 +18,15 @@ function ProfileButton() {
 export default function HomeLayout() {
   return (
     <Tabs
-      screenOptions={{ headerRight: () => <ProfileButton /> }}
+      screenOptions={{
+        headerRight: () => <ProfileButton />,
+        sceneStyle: { backgroundColor: colors.background },
+      }}
       tabBar={(props) => (
-        <TabBarWithMiddleButton
+        <RouterTabBar
           {...props}
-          middleLabel="+"
-          onMiddlePress={() => router.push('/new')}
+          icons={icons}
+          center={{ label: '+', icon: Plus, onPress: () => router.push('/new') }}
         />
       )}
     >
