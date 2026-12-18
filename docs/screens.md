@@ -239,6 +239,16 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - The name, and an offer to create an account: it keeps the guest's crawls, and allows starting crawls and saving routes.
 - This is the only place the app makes that offer.
 
+## Loading
+
+- Skeletons appear only on a screen's first load. When data is on screen and refreshing, it stays.
+- What the app already knows stays real while loading: titles, the SOS pill, the tab bar.
+- SOS works while anything loads.
+- Check in and Send are disabled until the crawl's data has arrived.
+- After about 8 s, the skeleton gives way to "Can't reach the server" with a Retry button.
+- The gradient card border is not drawn on a skeleton card.
+- With the system "reduce motion" setting on, the shimmer stops (static blocks).
+
 ## Open
 
 1. **Default observer permissions.** The wireframes showed route, check-ins and photos on, with chat, live locations and SOS events off.
