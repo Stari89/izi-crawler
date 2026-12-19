@@ -15,6 +15,10 @@ test('/dev/components shows the component showcase', async () => {
   expect(screen.getAllByText('Check in').length).toBeGreaterThan(0);
   expect(screen.getByText('99+')).toBeTruthy();
   expect(screen.getAllByLabelText('Loading').length).toBeGreaterThan(0);
+  expect(screen.getByText('Going out?')).toBeTruthy();
+  expect(screen.getByText('Today · 20:00')).toBeTruthy();
+  expect(screen.getByText('Planned and past crawls will show up here.')).toBeTruthy();
+  expect(screen.getByText('Right now, one tap')).toBeTruthy();
 });
 
 test.each(screenList)('$title renders at $path', async ({ href }) => {

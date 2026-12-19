@@ -44,6 +44,11 @@ Observer link ── Observer view ── Montage
   - in an active crawl: that crawl, with "Back to crawl";
   - on the day of a planned crawl: that crawl, with "Open", and "Start the crawl" for the admin;
   - otherwise: "Start a crawl", in one tap.
+- The card's text in each state:
+  - active: the label "Live now" with a live dot, the crawl name, a line with the stop, the venue and the crew size, and "Back to crawl";
+  - today: the label "Today · <time>", the crawl name, a line with the stops and the crew, then "Start the crawl" and "Open" for the admin, or "Open" alone for a member;
+  - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
+- A group of crawls with no rows loses its heading: "Planned" and "Past" show only when they hold a crawl. With neither, one line says "Planned and past crawls will show up here."
 - **Plus button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl".
 - **Routes tab:** see Routes.
 - While the user is in an active crawl, the app opens straight to it.
