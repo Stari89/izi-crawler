@@ -18,14 +18,13 @@ export function RouteRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={`${title}, ${detail}`}
       onPress={onPress}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
         paddingVertical: 12,
-        paddingHorizontal: 14,
       }}
     >
       <GradientIcon icon={Route} size={18} />

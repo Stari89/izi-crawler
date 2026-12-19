@@ -1,9 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Calendar, Clock, Plus, Route as RouteIcon, X } from 'lucide-react-native';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { CardRows } from '@/components/CardRows';
 import { FormScreen } from '@/components/FormScreen';
+import { IconButton } from '@/components/IconButton';
 import { ActionRow } from '@/components/SettingsRows';
 import { findRoute, PLANNED_CRAWL_ID } from '@/sample';
 import { Button } from '@/components/ui/button';
@@ -56,24 +57,11 @@ export default function PlanScreen() {
                 {route.stops.length === 1 ? '1 stop' : `${route.stops.length} stops`}
               </Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Remove route"
-              hitSlop={6}
+            <IconButton
+              icon={X}
+              label="Remove route"
               onPress={() => router.setParams({ routeId: '' })}
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 11,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: colors.cardRaised,
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-            >
-              <X size={18} color={colors.mutedForeground} />
-            </Pressable>
+            />
           </View>
         </GradientCard>
       ) : (

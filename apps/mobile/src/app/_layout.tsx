@@ -13,6 +13,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppHeader } from '@/components/AppHeader';
+import { headerRightNode } from '@/components/header-right';
 import { colors, fonts } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -46,10 +47,7 @@ export default function RootLayout() {
               title={options.title ?? ''}
               canGoBack={Boolean(back) && options.headerBackVisible !== false}
               onBack={navigation.goBack}
-              right={options.headerRight?.({
-                canGoBack: Boolean(back),
-                tintColor: colors.foreground,
-              })}
+              right={headerRightNode(options)}
             />
           ),
           contentStyle: { backgroundColor: colors.background },

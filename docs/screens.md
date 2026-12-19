@@ -111,7 +111,7 @@ A route is a reusable list of stops with a name. It has no date and no members.
 
 ### Planned crawl
 - Opened from "Planned" on Home, by the admin and by members who joined.
-- Shows the date, the route on a map and in a list, the member count and "Invite".
+- Shows one card with the date, the member count and "Invite", then the route on a map and in a list.
 - The admin has "Start the crawl". Nothing starts or notifies on its own at the planned time.
 - The settings open from a gear in the header. They hold the name, the date, the route, the observer permissions (the same as the active crawl's), "Save as a route" and "Delete". "Delete" has no colour.
 

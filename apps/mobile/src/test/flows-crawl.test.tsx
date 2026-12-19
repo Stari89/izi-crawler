@@ -5,6 +5,7 @@ import {
   CURRENT_STOP_ID,
   findCrawl,
   NEXT_STOP_ID,
+  nearbyVenues,
   PAST_CRAWL_ID,
   PLANNED_CRAWL_ID,
 } from '@/sample';
@@ -333,6 +334,16 @@ test('Check in: the first venue is selected and pressing another moves the selec
   await fireEvent.press(union);
   expect(screen.getByRole('radio', { name: /Pivnica Union/ })).toBeSelected();
   expect(screen.getByRole('radio', { name: /Kavarna Rog/ })).not.toBeSelected();
+});
+
+test('Check in: a venue row is read with its note and its distance', async () => {
+  await renderApp(`${base}/check-in`);
+  const venue = nearbyVenues.find((v) => v.name === nextStop.name)!;
+  const radio = screen.getByRole('radio', { name: new RegExp(venue.name) });
+  const name: string = radio.props.accessibilityLabel;
+  expect(name).toContain(venue.name);
+  expect(name).toContain('next on the route');
+  expect(name).toContain(venue.distance);
 });
 
 test('Check in: the next stop and the current stop are marked', async () => {

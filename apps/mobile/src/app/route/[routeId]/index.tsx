@@ -4,6 +4,7 @@ import { Pressable, View } from 'react-native';
 
 import { CardRows } from '@/components/CardRows';
 import { FormScreen } from '@/components/FormScreen';
+import { IconButton } from '@/components/IconButton';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { ActionRow } from '@/components/SettingsRows';
@@ -75,24 +76,11 @@ export default function RouteScreen() {
               >
                 {stop.name}
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${stop.name}`}
-                hitSlop={6}
+              <IconButton
+                icon={Trash2}
+                label={`Remove ${stop.name}`}
                 onPress={() => {}}
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 11,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: colors.cardRaised,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                }}
-              >
-                <Trash2 size={18} color={colors.mutedForeground} />
-              </Pressable>
+              />
             </View>
           ))}
         </CardRows>

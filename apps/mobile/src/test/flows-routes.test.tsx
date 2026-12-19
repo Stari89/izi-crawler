@@ -121,8 +121,7 @@ test('Plan → save → Planned crawl → gear → planned settings', async () =
   expect(app.getPathname()).toBe(planned);
   expect(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.when)).toBeTruthy();
   expect(screen.getByText('4 members')).toBeTruthy();
-  // The native stack also mounts headerRight in its (hidden) native header, so Jest finds two.
-  await fireEvent.press(screen.getAllByRole('button', { name: 'Settings' })[0]);
+  await fireEvent.press(screen.getByRole('button', { name: 'Settings' }));
   expect(app.getPathname()).toBe(`${planned}/settings`);
   await fireEvent.press(screen.getByRole('button', { name: 'Observer permissions' }));
   expect(screen.getByRole('switch', { name: 'Route' })).toBeTruthy();

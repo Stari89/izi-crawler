@@ -10,6 +10,8 @@ type Props = {
   selected: boolean;
   onPress: () => void;
   title: string;
+  // What a screen reader says, when it should say more than the title.
+  accessibilityLabel?: string;
   // Under the title.
   children?: React.ReactNode;
   // On the right.
@@ -18,12 +20,12 @@ type Props = {
 
 // A radio row. The selected one gets the sunset gradient border, the same way a focused text field
 // does; both states have the same 1 px frame, so the row never changes size.
-export function OptionRow({ selected, onPress, title, children, trailing }: Props) {
+export function OptionRow({ selected, onPress, title, accessibilityLabel, children, trailing }: Props) {
   return (
     <Pressable
       accessibilityRole="radio"
       accessibilityState={{ selected, checked: selected }}
-      accessibilityLabel={title}
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
     >
       <View

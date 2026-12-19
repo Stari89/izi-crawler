@@ -44,6 +44,7 @@ export default function CheckInScreen() {
             selected={on}
             onPress={() => setSelected(venue.id)}
             title={venue.name}
+            accessibilityLabel={`${venue.name}${note ? `, ${note}` : ''}, ${venue.distance}`}
             trailing={
               <Text
                 style={{ fontFamily: fonts.label, fontSize: 11, color: colors.mutedForeground }}

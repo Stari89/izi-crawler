@@ -1,8 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Footprints, Settings, UserPlus } from 'lucide-react-native';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { FormScreen } from '@/components/FormScreen';
+import { headerRightOption } from '@/components/header-right';
+import { IconButton } from '@/components/IconButton';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { ACTIVE_CRAWL_ID, findCrawl } from '@/sample';
@@ -25,30 +27,17 @@ export default function PlannedCrawlScreen() {
       <Stack.Screen
         options={{
           title: crawl.name,
-          headerRight: () => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Settings"
-              hitSlop={6}
+          ...headerRightOption(
+            <IconButton
+              icon={Settings}
+              label="Settings"
               onPress={() =>
                 router.push({
                   pathname: '/crawl/[crawlId]/planned/settings',
                   params: { crawlId: crawl.id },
                 })
               }
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 11,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: colors.cardRaised,
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-            >
-              <Settings size={18} color={colors.foreground} />
-            </Pressable>
+            />,
           ),
         }}
       />

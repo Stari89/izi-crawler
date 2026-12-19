@@ -119,7 +119,7 @@ export function MapPlaceholder({
   routePins?: number;
   routeLines?: boolean;
 }) {
-  if (routePins || routeLines) {
+  if (routePins !== undefined || routeLines) {
     return (
       <View
         accessible
