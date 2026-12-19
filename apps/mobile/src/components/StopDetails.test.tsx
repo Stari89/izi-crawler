@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { Stop } from '@/sample';
 import { StopDetails } from './StopDetails';
@@ -25,6 +25,9 @@ test('a visited stop shows the times, the crew, who checked in and the photos', 
   expect(screen.getByText('Damjan, Ana, Luka')).toBeTruthy();
   expect(screen.getByText('Checked in by Damjan')).toBeTruthy();
   expect(screen.getByText('Photos · 4')).toBeTruthy();
+  await fireEvent(screen.getByTestId('stop-photo-grid'), 'layout', {
+    nativeEvent: { layout: { width: 300, height: 0 } },
+  });
   expect(screen.getAllByTestId('stop-photo')).toHaveLength(4);
 });
 
@@ -43,6 +46,9 @@ test('a stop without a duration has one tile', async () => {
 
 test('more than 6 photos show 6 tiles and the real count', async () => {
   await render(<StopDetails stop={{ ...visited, photoCount: 9 }} canChange={false} />);
+  await fireEvent(screen.getByTestId('stop-photo-grid'), 'layout', {
+    nativeEvent: { layout: { width: 300, height: 0 } },
+  });
   expect(screen.getAllByTestId('stop-photo')).toHaveLength(6);
   expect(screen.getByText('Photos · 9')).toBeTruthy();
 });
@@ -62,4 +68,27 @@ test('canChange decides whether the two buttons show', async () => {
   await rerender(<StopDetails stop={visited} canChange />);
   expect(screen.getByText('Change venue')).toBeTruthy();
   expect(screen.getByText('Undo check-in')).toBeTruthy();
+});
+
+test('photo tiles are squares, three to a row, and wait for the grid to be measured', async () => {
+  await render(<StopDetails stop={visited} canChange={false} />);
+  expect(screen.queryAllByTestId('stop-photo')).toHaveLength(0);
+  await fireEvent(screen.getByTestId('stop-photo-grid'), 'layout', {
+    nativeEvent: { layout: { width: 300, height: 0 } },
+  });
+  const tile = screen.getAllByTestId('stop-photo')[0]!;
+  expect(tile).toHaveStyle({ width: (300 - 16) / 3, height: (300 - 16) / 3 });
+});
+
+test('more than 5 names show 5 avatars and a +N circle, and all the names', async () => {
+  const names = Array.from({ length: 10 }, (_, i) => `Member${i}`);
+  await render(<StopDetails stop={{ ...visited, checkedInBy: names }} canChange={false} />);
+  expect(screen.getAllByTestId('stop-avatar', { hidden: true })).toHaveLength(5);
+  expect(screen.getByText('+5', { hidden: true })).toBeTruthy();
+  expect(screen.getByText(names.join(', '))).toBeTruthy();
+});
+
+test('5 names or fewer have no +N circle', async () => {
+  await render(<StopDetails stop={visited} canChange={false} />);
+  expect(screen.queryByText(/^\+\d/, { hidden: true })).toBeNull();
 });

@@ -15,8 +15,9 @@ export default function StopScreen() {
   const crawl = findCrawl(crawlId);
   const stop = findStop(crawlId, stopId);
   if (!crawl || !stop) return <NotFound what="Stop" />;
-  // A finished crawl is read-only: it has no current stop.
-  const canChange = crawl.stops.some((candidate) => candidate.state === 'current');
+  // A finished crawl is read-only: it has no current stop. A stop not visited yet has no check-in.
+  const canChange =
+    stop.state !== 'ahead' && crawl.stops.some((candidate) => candidate.state === 'current');
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}

@@ -347,3 +347,10 @@ test('Pick a place: pressing a venue goes back', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Pivnica Union' }));
   expect(app.getPathname()).toBe(`${base}/check-in`);
 });
+
+test('a stop nobody has visited yet has no "Change venue" or "Undo check-in"', async () => {
+  await renderApp(`${base}/stop/${NEXT_STOP_ID}`);
+  expect(screen.getByText('Not visited yet')).toBeTruthy();
+  expect(screen.queryByText('Change venue')).toBeNull();
+  expect(screen.queryByText('Undo check-in')).toBeNull();
+});
