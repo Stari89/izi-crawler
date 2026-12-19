@@ -38,3 +38,18 @@ test.each([
   await renderApp(url);
   expect(screen.getByRole('header', { name: title })).toBeTruthy();
 });
+
+test('the dev list shows its group labels', async () => {
+  await renderApp('/dev');
+  for (const group of new Set(screenList.map((s) => s.group))) {
+    expect(screen.getAllByText(group).length).toBeGreaterThan(0);
+  }
+  expect(screen.getAllByRole('link').length).toBeGreaterThanOrEqual(screenList.length);
+});
+
+test('API health without a configured URL explains how to set it', async () => {
+  await renderApp('/dev/health');
+  expect(screen.getByText('API URL not configured')).toBeTruthy();
+  expect(screen.getByText(/EXPO_PUBLIC_API_URL/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+});
