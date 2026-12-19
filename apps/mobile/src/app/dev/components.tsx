@@ -19,12 +19,14 @@ import { CrawlLists } from '@/components/CrawlLists';
 import { HomeCard } from '@/components/HomeCard';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { LinkLine } from '@/components/ui/link-line';
 import { ListRow } from '@/components/ui/list-row';
 import { Badge, LiveDot, Pill, SosPill } from '@/components/ui/pill';
 import { SheetRow } from '@/components/ui/sheet-row';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TabBar, type TabItem } from '@/components/ui/tab-bar';
 import { Text } from '@/components/ui/text';
+import { TextField } from '@/components/ui/text-field';
 
 const noop = () => {};
 
@@ -80,6 +82,13 @@ export default function ComponentsScreen() {
         <Button label="Outline disabled" variant="outline" onPress={noop} disabled />
         <Button label="Ghost" variant="ghost" onPress={noop} />
         <Button label="Ghost disabled" variant="ghost" onPress={noop} disabled />
+      </Section>
+
+      <Section title="Fields and links">
+        <TextField label="Your name" placeholder="What do we call you?" />
+        <TextField variant="code" defaultValue="K7QM2P" />
+        <LinkLine prefix="New here?" label="Create an account" onPress={noop} />
+        <LinkLine label="Not now" muted onPress={noop} />
       </Section>
 
       <Section title="Cards">
