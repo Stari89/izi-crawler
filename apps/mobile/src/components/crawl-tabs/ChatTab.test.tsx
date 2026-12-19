@@ -127,3 +127,10 @@ describe('on iOS', () => {
     expect(typeof props.keyboardVerticalOffset).toBe('number');
   });
 });
+
+test('the send button gradient is itself the round shape', async () => {
+  await render(<ChatTab crawl={crawl} mode="member" />);
+  const fill = StyleSheet.flatten(screen.getByTestId('send-button-fill').props.style);
+  expect(fill.width).toBe(38);
+  expect(fill.borderRadius).toBe(fill.width / 2);
+});

@@ -164,14 +164,10 @@ export function ChatTab({ crawl, mode }: Props) {
               placeholder="Message"
               style={styles.input}
             />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send"
-              onPress={() => {}}
-              style={styles.round}
-            >
-              <Sunset style={StyleSheet.absoluteFill} />
-              <ArrowUp size={18} strokeWidth={2.4} color={colors.white} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Send" onPress={() => {}}>
+              <Sunset testID="send-button-fill" style={[styles.round, styles.sendFill]}>
+                <ArrowUp size={18} strokeWidth={2.4} color={colors.white} />
+              </Sunset>
             </Pressable>
           </View>
         ) : (
@@ -271,8 +267,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: withAlpha(colors.white, 0.32),
   },
+  sendFill: { borderColor: withAlpha(colors.white, 0.32) },
   roundPlain: { backgroundColor: colors.card, borderColor: colors.border },
   input: {
     flex: 1,
