@@ -1,7 +1,6 @@
 import { Link, type Href } from 'expo-router';
 import { Compass } from 'lucide-react-native';
 import { Pressable, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
@@ -9,8 +8,7 @@ import { colors, fonts } from '@/theme/tokens';
 // backHref is where the link goes (it leaves nothing behind); null shows no link (the observer has nowhere to go back to).
 export function NotFound({ what, backHref = '/crawls' }: { what: string; backHref?: Href | null }) {
   return (
-    <SafeAreaView
-      edges={['top']}
+    <View
       style={{
         flex: 1,
         backgroundColor: colors.background,
@@ -63,6 +61,6 @@ export function NotFound({ what, backHref = '/crawls' }: { what: string; backHre
           </Pressable>
         </Link>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
