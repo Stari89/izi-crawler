@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet, Text } from 'react-native';
 import { anglePoints } from '@/theme/gradient';
-import { Sunset } from './sunset';
+import { SosFill, Sunset } from './sunset';
 
 const mockGradient = jest.fn();
 jest.mock('expo-linear-gradient', () => ({
@@ -59,4 +59,16 @@ test('passes per-corner radii through, never below 0', async () => {
   );
   expect(gradientStyle()).toMatchObject({ borderTopLeftRadius: 14, borderBottomRightRadius: 0 });
   expect(gradientStyle().borderTopRightRadius).toBeUndefined();
+});
+
+test('SosFill draws the SOS gradient behind its children', async () => {
+  await render(
+    <SosFill testID="s">
+      <Text>Help</Text>
+    </SosFill>,
+  );
+  const props = mockGradient.mock.lastCall![0];
+  expect(props.colors).toEqual(['#FF4A3D', '#E5173F', '#C2125C']);
+  expect(props.locations).toEqual([0, 0.55, 1]);
+  expect(screen.getByText('Help')).toBeTruthy();
 });
