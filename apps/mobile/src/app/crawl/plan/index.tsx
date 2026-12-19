@@ -1,55 +1,100 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Button, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { Calendar, Clock, Plus, Route as RouteIcon, X } from 'lucide-react-native';
+import { Pressable, View } from 'react-native';
 
+import { CardRows } from '@/components/CardRows';
+import { FormScreen } from '@/components/FormScreen';
+import { ActionRow } from '@/components/SettingsRows';
 import { findRoute, PLANNED_CRAWL_ID } from '@/sample';
-import { GradientText } from '@/components/ui/gradient-text';
+import { Button } from '@/components/ui/button';
+import { GradientCard } from '@/components/ui/card';
+import { GradientIcon } from '@/components/ui/gradient-icon';
 import { Text } from '@/components/ui/text';
+import { TextField } from '@/components/ui/text-field';
 import { colors, fonts } from '@/theme/tokens';
+
+const fieldLabel = { fontFamily: fonts.bodySemibold, fontSize: 12.5, color: colors.mutedForeground };
 
 export default function PlanScreen() {
   const { routeId } = useLocalSearchParams<{ routeId?: string }>();
   const route = findRoute(routeId);
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <FormScreen pinBottom>
       <Stack.Screen options={{ title: 'Plan a crawl' }} />
-      <Text style={styles.label}>Name</Text>
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        placeholder="Name"
-        style={styles.input}
-      />
-      <Text style={styles.label}>When</Text>
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        placeholder="Date"
-        style={styles.input}
-      />
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        placeholder="Time"
-        style={styles.input}
-      />
-      <Text style={styles.label}>Route</Text>
-      {route && (
+      <TextField label="Name" placeholder="Name" />
+      <View style={{ gap: 6 }}>
+        <Text style={fieldLabel}>When</Text>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <TextField
+              placeholder="Date"
+              accessibilityLabel="Date"
+              leading={<Calendar size={18} color={colors.mutedForeground} />}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <TextField
+              placeholder="Time"
+              accessibilityLabel="Time"
+              leading={<Clock size={18} color={colors.mutedForeground} />}
+            />
+          </View>
+        </View>
+      </View>
+      <Text style={fieldLabel}>Route</Text>
+      {route ? (
+        <GradientCard>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <GradientIcon icon={RouteIcon} size={18} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}>
+                {route.name}
+              </Text>
+              <Text variant="muted" style={{ fontSize: 12.5 }}>
+                {route.stops.length === 1 ? '1 stop' : `${route.stops.length} stops`}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove route"
+              onPress={() => router.setParams({ routeId: '' })}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 11,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.cardRaised,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            >
+              <X size={18} color={colors.mutedForeground} />
+            </Pressable>
+          </View>
+        </GradientCard>
+      ) : (
         <>
-          <Text>{route.name}</Text>
-          <Text>{`${route.stops.length} stops`}</Text>
+          <CardRows>
+            <ActionRow
+              title="Choose a saved route"
+              icon={<GradientIcon icon={RouteIcon} size={18} />}
+              onPress={() => router.push('/crawl/plan/choose-route')}
+            />
+            <ActionRow
+              title="Build one here"
+              icon={<GradientIcon icon={Plus} size={18} />}
+              onPress={() => router.push('/pick-place')}
+            />
+          </CardRows>
+          <Text variant="muted" style={{ fontSize: 12.5 }}>
+            No route yet. A crawl can go without one.
+          </Text>
         </>
       )}
+      <View style={{ flex: 1 }} />
       <Button
-        title="Choose a saved route"
-        onPress={() => router.push('/crawl/plan/choose-route')}
-      />
-      <Button title="Build one here" onPress={() => router.push('/pick-place')} />
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel="No route"
-        onPress={() => router.setParams({ routeId: '' })}
-      >
-        <GradientText style={styles.link}>No route</GradientText>
-      </Pressable>
-      <Button
-        title="Save"
+        label="Save"
         onPress={() =>
           router.replace({
             pathname: '/crawl/[crawlId]/planned',
@@ -57,13 +102,6 @@ export default function PlanScreen() {
           })
         }
       />
-    </ScrollView>
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  label: { fontFamily: fonts.bodySemibold },
-  input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
-  link: { fontFamily: fonts.bodySemibold, fontSize: 14 },
-});

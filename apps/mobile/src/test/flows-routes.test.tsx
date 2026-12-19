@@ -116,7 +116,7 @@ test('Plan → Build one here → /pick-place', async () => {
 
 test('Plan → save → Planned crawl → gear → planned settings', async () => {
   const app = await renderApp('/crawl/plan');
-  expect(screen.getByText('No route')).toBeTruthy();
+  expect(screen.getByText('No route yet. A crawl can go without one.')).toBeTruthy();
   await fireEvent.press(screen.getByText('Save'));
   expect(app.getPathname()).toBe(planned);
   expect(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.nextLine)).toBeTruthy();
@@ -124,6 +124,15 @@ test('Plan → save → Planned crawl → gear → planned settings', async () =
   expect(app.getPathname()).toBe(`${planned}/settings`);
   expect(screen.getByText('Save as a route')).toBeTruthy();
   expect(screen.getByText('Delete')).toBeTruthy();
+});
+
+test('Plan with a route: only the card shows, and Remove route brings the choices back', async () => {
+  await renderApp(`/crawl/plan?routeId=${MY_ROUTE_ID}`);
+  expect(screen.getByText(myRoute.name)).toBeTruthy();
+  expect(screen.queryByText('Choose a saved route')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Remove route' }));
+  expect(screen.getByText('Choose a saved route')).toBeTruthy();
+  expect(screen.queryByText(myRoute.name)).toBeNull();
 });
 
 test('Plan: back from the saved crawl does not return to Plan', async () => {
