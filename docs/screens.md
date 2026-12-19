@@ -45,7 +45,7 @@ Observer link ── Observer view ── Montage
   - on the day of a planned crawl: that crawl, with "Open", and "Start the crawl" for the admin;
   - otherwise: "Start a crawl", in one tap.
 - The card's text in each state:
-  - active: the label "Live now" with a live dot, the crawl name, a line with the stop, the venue and the crew size, and "Back to crawl";
+  - active: the label "Live now" with a live dot, the crawl name, the crawl's crew line (for example "Crew is at Lajbah"), and "Back to crawl";
   - today: the label "Today · <time>", the crawl name, a line with the stops and the crew, then "Start the crawl" and "Open" for the admin, or "Open" alone for a member;
   - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
 - A group of crawls with no rows loses its heading: "Planned" and "Past" show only when they hold a crawl. With neither, one line says "Planned and past crawls will show up here."
@@ -119,12 +119,13 @@ A route is a reusable list of stops with a name. It has no date and no members.
 One screen with four tabs and a "Check in" button, in a bottom bar like the one on Home.
 
 ### Shared parts
-- **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab.
+- **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab. The name stays on one line. An observer sees the name and an "observing" pill, with no back arrow and no SOS.
 - **Bottom bar:** Map, Stops, "Check in", Chat (with the unread count), Crew. The places are on the left, the people on the right, and "Check in" is in the middle, on every tab.
 - **Crew strip** (Map and Chat): where the crew is, for how long, and the next stop with its distance, for example "Crew is at Lajbah, 35 min, next: Kavarna Rog, 400 m". Tapping it opens the Stops tab.
 - While an SOS is open, a red banner sits on top for every member.
 
 ### Map tab
+- The map fills the screen, with the crew strip floating over its top.
 - Members who share their location.
 - With a route: the route line, split into done and still ahead, and the stops as numbered pins.
 - Without a route: the check-ins so far, joined by a line.
