@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Crawl, Stop } from '@/sample';
 
 import { openStop } from './stop-link';
+import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -41,8 +42,8 @@ export function StopsTab({ crawl, mode }: Props) {
             <Text>{stopLine(stop)}</Text>
           </Pressable>
           {stop.state === 'ahead' && (
-            <Pressable accessibilityRole="button" onPress={() => {}}>
-              <Text style={styles.link}>Directions</Text>
+            <Pressable accessibilityRole="link" accessibilityLabel="Directions" onPress={() => {}}>
+              <GradientText style={styles.link}>Directions</GradientText>
             </Pressable>
           )}
           {member && stop.id === nextId && (
@@ -84,6 +85,6 @@ const styles = StyleSheet.create({
   },
   current: { borderWidth: 2, borderColor: colors.orange },
   rowText: { flex: 1, gap: 2 },
-  link: { textDecorationLine: 'underline' },
+  link: { fontFamily: fonts.bodySemibold, fontSize: 14 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 8, alignSelf: 'flex-start' },
 });

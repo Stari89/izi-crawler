@@ -24,9 +24,9 @@ const BLOBS: Blob[] = [
   {
     key: 'orange',
     color: colors.orange,
-    opacity: 0.55,
-    x: 0.28,
-    y: 0.34,
+    opacity: 0.62,
+    x: 0.2,
+    y: 0.28,
     dx: 70,
     dy: 50,
     scaleFrom: 1,
@@ -36,7 +36,7 @@ const BLOBS: Blob[] = [
   {
     key: 'pink',
     color: colors.pink,
-    opacity: 0.5,
+    opacity: 0.4,
     x: 0.55,
     y: 0.3,
     dx: -60,

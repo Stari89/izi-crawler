@@ -13,7 +13,7 @@ export function NotFound({ what, backHref = '/crawls' }: { what: string; backHre
       <Text>{what} not found</Text>
       {backHref !== null && (
         <Link href={backHref} dismissTo asChild>
-          <Pressable accessibilityRole="link">
+          <Pressable accessibilityRole="link" accessibilityLabel="Back to Crawls">
             <GradientText style={{ fontFamily: fonts.body, fontSize: 16 }}>
               Back to Crawls
             </GradientText>

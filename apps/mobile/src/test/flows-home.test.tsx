@@ -104,8 +104,13 @@ test('Crawls links: profile', async () => {
 
 test('the Profile screen links to the dev list', async () => {
   const app = await renderApp('/profile');
-  await fireEvent.press(screen.getByText('Dev'));
+  await fireEvent.press(screen.getByRole('link', { name: 'Dev' }));
   expect(app.getPathname()).toBe('/dev');
+});
+
+test('the dev list links are found by role and name', async () => {
+  await renderApp('/dev');
+  expect(screen.getByRole('link', { name: 'Who are you?' })).toBeTruthy();
 });
 
 test('Crawls link: Back to crawl opens the active crawl', async () => {

@@ -14,3 +14,15 @@ test('the mask text gets the style font family and size', async () => {
   );
   expect(screen.getByText('Go')).toHaveStyle({ fontFamily: fonts.bodySemibold, fontSize: 14 });
 });
+
+test('the container is the one accessible match, labelled with the text', async () => {
+  await render(<GradientText>Create an account</GradientText>);
+  const matches = screen.getAllByLabelText('Create an account');
+  expect(matches).toHaveLength(1);
+  expect(matches[0].props.accessibilityRole).toBe('text');
+});
+
+test('accessible={false} leaves the container unlabelled', async () => {
+  await render(<GradientText accessible={false}>Go</GradientText>);
+  expect(screen.queryByLabelText('Go')).toBeNull();
+});

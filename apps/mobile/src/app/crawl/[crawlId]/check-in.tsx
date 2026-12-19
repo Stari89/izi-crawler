@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { findCrawl, nearbyVenues } from '@/sample';
+import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -40,9 +41,10 @@ export default function CheckInScreen() {
       })}
       <Pressable
         accessibilityRole="link"
+        accessibilityLabel="Somewhere else"
         onPress={() => router.push({ pathname: '/pick-place', params: { crawlId: crawl.id } })}
       >
-        <Text style={styles.link}>Somewhere else</Text>
+        <GradientText style={styles.link}>Somewhere else</GradientText>
       </Pressable>
       <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.button}>
         <Text style={styles.buttonText}>Check in</Text>
@@ -56,7 +58,7 @@ const styles = StyleSheet.create({
   heading: { fontFamily: fonts.bodySemibold },
   row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
   selected: { borderWidth: 3, borderColor: colors.orange },
-  link: { textDecorationLine: 'underline', paddingVertical: 8 },
+  link: { fontFamily: fonts.bodySemibold, fontSize: 14, paddingVertical: 8 },
   button: {
     borderWidth: 1,
     borderColor: colors.border,

@@ -21,7 +21,11 @@ export default function ProfileScreen() {
       <Button title="Sign out" onPress={resetToWelcome} />
       <Button title="Delete account" onPress={() => {}} />
       <Link href="/dev" asChild>
-        <Pressable accessibilityRole="link" style={{ alignSelf: 'flex-start' }}>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Dev"
+          style={{ alignSelf: 'flex-start' }}
+        >
           <GradientText style={{ fontFamily: fonts.body, fontSize: 16 }}>Dev</GradientText>
         </Pressable>
       </Link>

@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { ACTIVE_CRAWL_ID, findCrawl } from '@/sample';
+import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -16,15 +17,17 @@ export default function PlannedCrawlScreen() {
       <Stack.Screen options={{ title: crawl.name }} />
       <View style={styles.actions}>
         <Pressable
-          accessibilityRole="button"
+          accessibilityRole="link"
+          accessibilityLabel="Invite"
           onPress={() =>
             router.push({ pathname: '/crawl/[crawlId]/invite', params: { crawlId: crawl.id } })
           }
         >
-          <Text style={styles.link}>Invite</Text>
+          <GradientText style={styles.link}>Invite</GradientText>
         </Pressable>
         <Pressable
-          accessibilityRole="button"
+          accessibilityRole="link"
+          accessibilityLabel="Settings"
           onPress={() =>
             router.push({
               pathname: '/crawl/[crawlId]/planned/settings',
@@ -32,7 +35,7 @@ export default function PlannedCrawlScreen() {
             })
           }
         >
-          <Text style={styles.link}>Settings</Text>
+          <GradientText style={styles.link}>Settings</GradientText>
         </Pressable>
       </View>
       <Text>{crawl.nextLine}</Text>
@@ -62,7 +65,7 @@ export default function PlannedCrawlScreen() {
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 16 },
-  link: { textDecorationLine: 'underline' },
+  link: { fontFamily: fonts.bodySemibold, fontSize: 14 },
   label: { fontFamily: fonts.bodySemibold },
   row: { borderWidth: 1, borderColor: colors.border, padding: 12 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },

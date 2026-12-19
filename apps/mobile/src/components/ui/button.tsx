@@ -46,7 +46,7 @@ function Button({
         )
       ) : null}
       {variant === 'ghost' ? (
-        <GradientText className="font-body-semibold text-base" style={labelStyle}>
+        <GradientText accessible={false} style={labelStyle}>
           {label}
         </GradientText>
       ) : (

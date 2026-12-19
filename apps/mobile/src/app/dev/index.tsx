@@ -19,7 +19,7 @@ export default function AllScreensScreen() {
             .filter((s) => s.group === group)
             .map((s) => (
               <Link key={`${s.path}#${s.variant ?? ''}`} href={s.href} asChild>
-                <Pressable accessibilityRole="link">
+                <Pressable accessibilityRole="link" accessibilityLabel={s.title}>
                   <GradientText style={{ fontFamily: fonts.body, fontSize: 16 }}>
                     {s.title}
                   </GradientText>

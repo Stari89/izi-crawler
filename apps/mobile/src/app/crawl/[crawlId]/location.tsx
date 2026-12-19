@@ -43,7 +43,9 @@ export default function LocationScreen() {
         Let your crew find you
       </Text>
       <Card>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <View
+          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+        >
           <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}>Share my location</Text>
           <Switch
             accessibilityLabel="Share my location"

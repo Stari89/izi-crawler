@@ -60,7 +60,7 @@ function LinkLine({ prefix, label, onPress, muted = false }: LinkLineProps) {
               {prefix}
             </Text>
           ) : null}
-          <GradientText style={{ fontFamily: fonts.bodySemibold, fontSize: 14 }}>
+          <GradientText accessible={false} style={{ fontFamily: fonts.bodySemibold, fontSize: 14 }}>
             {label}
           </GradientText>
         </View>

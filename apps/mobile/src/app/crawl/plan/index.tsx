@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Button, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 
 import { findRoute, PLANNED_CRAWL_ID } from '@/sample';
+import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -40,8 +41,12 @@ export default function PlanScreen() {
         onPress={() => router.push('/crawl/plan/choose-route')}
       />
       <Button title="Build one here" onPress={() => router.push('/pick-place')} />
-      <Pressable accessibilityRole="button" onPress={() => router.setParams({ routeId: '' })}>
-        <Text style={styles.link}>No route</Text>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel="No route"
+        onPress={() => router.setParams({ routeId: '' })}
+      >
+        <GradientText style={styles.link}>No route</GradientText>
       </Pressable>
       <Button
         title="Save"
@@ -60,5 +65,5 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   label: { fontFamily: fonts.bodySemibold },
   input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
-  link: { textDecorationLine: 'underline' },
+  link: { fontFamily: fonts.bodySemibold, fontSize: 14 },
 });

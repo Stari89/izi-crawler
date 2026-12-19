@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { observersLocationLine, type Crawl } from '@/sample';
 import { Switch } from '@/components/ui/switch';
+import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -43,10 +44,11 @@ export function CrewTab({ crawl, mode }: Props) {
         <Text style={styles.bold}>{`Members (${crawl.members.length})`}</Text>
         {member && (
           <Pressable
-            accessibilityRole="button"
+            accessibilityRole="link"
+            accessibilityLabel="Invite"
             onPress={() => router.push({ pathname: '/crawl/[crawlId]/invite', params })}
           >
-            <Text style={styles.link}>Invite</Text>
+            <GradientText style={styles.link}>Invite</GradientText>
           </Pressable>
         )}
       </View>
@@ -102,6 +104,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1, gap: 2 },
   bold: { fontFamily: fonts.bodySemibold },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  link: { textDecorationLine: 'underline' },
+  link: { fontFamily: fonts.bodySemibold, fontSize: 14 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 8 },
 });
