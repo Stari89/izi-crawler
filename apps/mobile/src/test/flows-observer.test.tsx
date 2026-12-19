@@ -60,7 +60,7 @@ test('a stop opens under /observe and has no "Change venue" or "Undo check-in"',
   const app = await renderApp(`${base}/stops`);
   await fireEvent.press(screen.getByText('Lajbah'));
   expect(app.getPathname()).toBe(`${base}/stop/${CURRENT_STOP_ID}`);
-  expect(screen.getByText('Checked in')).toBeTruthy();
+  expect(screen.getByText(/Checked in \u00b7 \d/)).toBeTruthy();
   expect(screen.queryByText('Change venue')).toBeNull();
   expect(screen.queryByText('Undo check-in')).toBeNull();
 });

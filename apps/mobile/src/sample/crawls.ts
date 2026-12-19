@@ -64,6 +64,7 @@ const fridayStops: Stop[] = [
     arrivedAt: '20:25',
     duration: '35 min',
     checkedInBy: ['Damjan', 'Ana', 'Luka'],
+    madeBy: 'Damjan',
     photoCount: 1,
   },
   {
@@ -72,6 +73,7 @@ const fridayStops: Stop[] = [
     state: 'current',
     arrivedAt: '21:40',
     checkedInBy: ['Ana', 'Damjan'],
+    madeBy: 'Ana',
     photoCount: 14,
   },
   { id: NEXT_STOP_ID, name: 'Kavarna Rog', state: 'ahead', distance: '400 m' },

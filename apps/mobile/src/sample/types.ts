@@ -16,6 +16,8 @@ export type Stop = {
   arrivedAt?: string;
   duration?: string;
   checkedInBy?: string[];
+  // The member who made the check-in.
+  madeBy?: string;
   photoCount?: number;
   distance?: string;
 };
