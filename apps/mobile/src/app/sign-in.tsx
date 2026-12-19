@@ -1,50 +1,59 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Button, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Button } from '@/components/ui/button';
+import { Divider } from '@/components/ui/divider';
+import { LinkLine } from '@/components/ui/link-line';
+import { TextField } from '@/components/ui/text-field';
 import { resetToHome } from '@/navigation/go-home';
-import { Text } from '@/components/ui/text';
 import { colors } from '@/theme/tokens';
 
 export default function SignInScreen() {
   // "Create an account" on Welcome opens this screen with mode=create.
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   const [creating, setCreating] = useState(mode === 'create');
+  const insets = useSafeAreaInsets();
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <Stack.Screen options={{ title: creating ? 'Create an account' : 'Sign in' }} />
-      <Button title="Continue with Google" onPress={resetToHome} />
-      <Button title="Continue with Apple" onPress={resetToHome} />
-      <Text>or</Text>
-      {creating && (
-        <TextInput
-          placeholderTextColor={colors.mutedForeground}
-          placeholder="Name"
-          style={styles.field}
-        />
-      )}
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        placeholder="Email"
-        autoCapitalize="none"
-        style={styles.field}
-      />
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        placeholder="Password"
-        secureTextEntry
-        style={styles.field}
-      />
-      <Button title={creating ? 'Create account' : 'Sign in'} onPress={resetToHome} />
-      {!creating && <Text>Forgot password?</Text>}
-      <Pressable onPress={() => setCreating(!creating)}>
-        <Text>{creating ? 'I already have one' : 'Create an account'}</Text>
-      </Pressable>
-    </ScrollView>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingHorizontal: 18,
+          paddingTop: 12,
+          paddingBottom: 22 + insets.bottom,
+          gap: 12,
+        }}
+      >
+        <Button label="Continue with Google" variant="outline" onPress={resetToHome} />
+        <Button label="Continue with Apple" variant="outline" onPress={resetToHome} />
+        <Divider label="or" />
+        {creating && <TextField placeholder="Name" />}
+        <TextField placeholder="Email" autoCapitalize="none" keyboardType="email-address" />
+        <TextField placeholder="Password" secureTextEntry />
+        <Button label={creating ? 'Create account' : 'Sign in'} onPress={resetToHome} />
+        {!creating && <LinkLine muted label="Forgot password?" onPress={() => {}} />}
+        <View style={{ flex: 1 }} />
+        {creating ? (
+          <LinkLine
+            prefix="Have an account?"
+            label="Sign in"
+            onPress={() => setCreating(false)}
+          />
+        ) : (
+          <LinkLine
+            prefix="New here?"
+            label="Create an account"
+            onPress={() => setCreating(true)}
+          />
+        )}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 24, gap: 12 },
-  field: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
-});

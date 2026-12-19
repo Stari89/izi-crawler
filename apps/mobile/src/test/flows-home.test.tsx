@@ -18,8 +18,16 @@ test('Create an account on Welcome opens Sign in with the name field, and the to
   await fireEvent.press(screen.getByText('Create an account'));
   expect(app.getPathname()).toBe('/sign-in');
   expect(screen.getByPlaceholderText('Name')).toBeTruthy();
-  await fireEvent.press(screen.getByText('I already have one'));
+  await fireEvent.press(screen.getByRole('link', { name: 'Sign in' }));
   expect(screen.queryByPlaceholderText('Name')).toBeNull();
+});
+
+test('Sign in shows Forgot password, Create account does not', async () => {
+  await renderApp('/');
+  await fireEvent.press(screen.getByText('Sign in'));
+  expect(screen.getByText('Forgot password?')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('link', { name: 'Create an account' }));
+  expect(screen.queryByText('Forgot password?')).toBeNull();
 });
 
 test('Sign in on Welcome opens Sign in without the name field', async () => {

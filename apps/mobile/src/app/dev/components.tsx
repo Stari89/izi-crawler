@@ -19,6 +19,7 @@ import { CrawlLists } from '@/components/CrawlLists';
 import { HomeCard } from '@/components/HomeCard';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Divider } from '@/components/ui/divider';
 import { LinkLine } from '@/components/ui/link-line';
 import { ListRow } from '@/components/ui/list-row';
 import { Badge, LiveDot, Pill, SosPill } from '@/components/ui/pill';
@@ -87,6 +88,7 @@ export default function ComponentsScreen() {
       <Section title="Fields and links">
         <TextField label="Your name" placeholder="What do we call you?" />
         <TextField variant="code" defaultValue="K7QM2P" />
+        <Divider label="or" />
         <LinkLine prefix="New here?" label="Create an account" onPress={noop} />
         <LinkLine label="Not now" muted onPress={noop} />
       </Section>
