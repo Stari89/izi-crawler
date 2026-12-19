@@ -6,7 +6,7 @@ import { NotFound } from '@/components/NotFound';
 import { resetToHome } from '@/navigation/go-home';
 import { findCrawl } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 function ToggleRow({ label, note, on }: { label: string; note?: string; on: boolean }) {
   const [value, setValue] = useState(on);
@@ -69,7 +69,7 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 8 },
-  label: { fontWeight: '600', marginTop: 8 },
+  label: { fontFamily: fonts.bodySemibold, marginTop: 8 },
   input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
   row: {
     flexDirection: 'row',
@@ -81,5 +81,5 @@ const styles = StyleSheet.create({
   },
   flex: { flex: 1 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
-  danger: { color: colors.pink, fontWeight: '700' },
+  danger: { color: colors.pink, fontFamily: fonts.bodyBold },
 });

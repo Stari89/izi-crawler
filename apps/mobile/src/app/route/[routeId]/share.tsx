@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { NotFound } from '@/components/NotFound';
 import { findRoute, type SavedRoute } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 const choices: { value: SavedRoute['visibility']; label: string }[] = [
   { value: 'only-me', label: 'Only me' },
@@ -49,7 +49,7 @@ export default function ShareRouteScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  label: { fontWeight: '600' },
+  label: { fontFamily: fonts.bodySemibold },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',

@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { screenList } from '@/dev/screen-list';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 const groups = [...new Set(screenList.map((s) => s.group))];
 
@@ -30,5 +30,5 @@ export default function AllScreensScreen() {
 const styles = StyleSheet.create({
   container: { padding: 24, gap: 8 },
   section: { gap: 8 },
-  group: { fontSize: 18, fontWeight: '600', marginTop: 12 },
+  group: { fontSize: 18, fontFamily: fonts.bodySemibold, marginTop: 12 },
 });

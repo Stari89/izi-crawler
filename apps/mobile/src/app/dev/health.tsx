@@ -6,6 +6,7 @@ import { Button, ScrollView, StyleSheet } from 'react-native';
 import { resolveApiUrl } from '@/api/api-url';
 import { fetchHealth, type HealthResult } from '@/api/health';
 import { Text } from '@/components/ui/text';
+import { fonts } from '@/theme/tokens';
 
 const apiUrl = resolveApiUrl(
   process.env.EXPO_PUBLIC_API_URL,
@@ -72,5 +73,5 @@ export default function HealthScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 24, gap: 12 },
-  title: { fontSize: 22, fontWeight: '600' },
+  title: { fontSize: 22, fontFamily: fonts.bodySemibold },
 });

@@ -42,6 +42,7 @@ describe('dark frame', () => {
       const hasColor = source.includes('borderColor') || source.includes('border-border');
       expect(`${file} has borderWidth without a border colour: ${!hasColor}`).toMatch(/: false$/);
     }
+    expect(`${file} uses fontWeight: ${/fontWeight/.test(source)}`).toMatch(/: false$/);
     expect(`${file} has a hard-coded colour: ${/#[0-9a-fA-F]{3,8}\b/.test(source)}`).toMatch(
       /: false$/,
     );

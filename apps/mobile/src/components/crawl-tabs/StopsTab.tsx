@@ -5,7 +5,7 @@ import type { Crawl, Stop } from '@/sample';
 
 import { openStop } from './stop-link';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
@@ -73,7 +73,7 @@ export function StopsTab({ crawl, mode }: Props) {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 8 },
-  heading: { fontWeight: '600' },
+  heading: { fontFamily: fonts.bodySemibold },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

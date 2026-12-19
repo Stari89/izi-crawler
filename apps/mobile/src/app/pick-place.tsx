@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { nearbyVenues } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 // Opened for a crawl (crawlId) or a route (routeId). It ignores both: choosing only goes back.
 export default function PickPlaceScreen() {
@@ -45,6 +45,6 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
   row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
-  label: { fontWeight: '600' },
+  label: { fontFamily: fonts.bodySemibold },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

@@ -5,7 +5,7 @@ import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { findRoute } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 function Action({ label, onPress }: { label: string; onPress: () => void }) {
   return (
@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
     padding: 8,
     fontSize: 18,
   },
-  label: { fontWeight: '600' },
+  label: { fontFamily: fonts.bodySemibold },
   row: {
     flexDirection: 'row',
     gap: 12,

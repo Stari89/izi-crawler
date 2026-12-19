@@ -17,6 +17,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderStyle: 'dashed',
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },

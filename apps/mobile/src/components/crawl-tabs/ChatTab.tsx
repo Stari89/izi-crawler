@@ -5,7 +5,7 @@ import type { ChatLine, Crawl } from '@/sample';
 
 import { openStop, openStopsTab } from './stop-link';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   lines: { padding: 16, gap: 8 },
   log: { color: colors.mutedForeground },
-  author: { fontWeight: '600' },
+  author: { fontFamily: fonts.bodySemibold },
   message: { gap: 2 },
   photo: {
     height: 80,

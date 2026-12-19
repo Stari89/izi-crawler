@@ -5,7 +5,7 @@ import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { ACTIVE_CRAWL_ID, findCrawl } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function PlannedCrawlScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -63,7 +63,7 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 16 },
   link: { textDecorationLine: 'underline' },
-  label: { fontWeight: '600' },
+  label: { fontFamily: fonts.bodySemibold },
   row: { borderWidth: 1, borderColor: colors.border, padding: 12 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

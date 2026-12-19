@@ -3,7 +3,7 @@ import { Button, Pressable, ScrollView, StyleSheet, TextInput } from 'react-nati
 
 import { findRoute, PLANNED_CRAWL_ID } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function PlanScreen() {
   const { routeId } = useLocalSearchParams<{ routeId?: string }>();
@@ -58,7 +58,7 @@ export default function PlanScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  label: { fontWeight: '600' },
+  label: { fontFamily: fonts.bodySemibold },
   input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
   link: { textDecorationLine: 'underline' },
 });

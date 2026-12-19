@@ -4,7 +4,7 @@ import { Button, Pressable, ScrollView, StyleSheet, TextInput } from 'react-nati
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 // The guest form. A signed-in user would see only a "Join" button.
 export default function WhoScreen() {
@@ -37,8 +37,8 @@ export default function WhoScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  title: { fontSize: 22, fontWeight: '600' },
-  label: { fontWeight: '600' },
+  title: { fontSize: 22, fontFamily: fonts.bodySemibold },
+  label: { fontFamily: fonts.bodySemibold },
   field: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
   link: { textDecorationLine: 'underline' },
 });

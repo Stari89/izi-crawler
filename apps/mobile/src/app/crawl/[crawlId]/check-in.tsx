@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet } from 'react-native';
 import { NotFound } from '@/components/NotFound';
 import { findCrawl, nearbyVenues } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function CheckInScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -53,7 +53,7 @@ export default function CheckInScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 8 },
-  heading: { fontWeight: '600' },
+  heading: { fontFamily: fonts.bodySemibold },
   row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
   selected: { borderWidth: 3, borderColor: colors.border },
   link: { textDecorationLine: 'underline', paddingVertical: 8 },
@@ -64,5 +64,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 16,
   },
-  buttonText: { fontWeight: '700' },
+  buttonText: { fontFamily: fonts.bodyBold },
 });

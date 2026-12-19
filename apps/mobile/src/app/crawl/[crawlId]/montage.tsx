@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function MontageScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -84,10 +84,10 @@ const styles = StyleSheet.create({
   segment: { flex: 1, height: 4, backgroundColor: colors.border },
   segmentDone: { backgroundColor: colors.foreground },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  name: { fontSize: 18, fontWeight: '600' },
+  name: { fontSize: 18, fontFamily: fonts.bodySemibold },
   close: { paddingHorizontal: 12 },
   card: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
-  title: { fontSize: 28, fontWeight: '700', textAlign: 'center' },
+  title: { fontSize: 28, fontFamily: fonts.bodyBold, textAlign: 'center' },
   actions: { gap: 8 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

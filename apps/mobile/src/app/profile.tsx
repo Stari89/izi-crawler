@@ -4,7 +4,7 @@ import { Button, ScrollView, StyleSheet } from 'react-native';
 import { resetToWelcome } from '@/navigation/go-home';
 import { me } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function ProfileScreen() {
   return (
@@ -28,6 +28,6 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 24, gap: 12 },
-  title: { fontSize: 22, fontWeight: '600' },
-  group: { fontSize: 18, fontWeight: '600', marginTop: 12 },
+  title: { fontSize: 22, fontFamily: fonts.bodySemibold },
+  group: { fontSize: 18, fontFamily: fonts.bodySemibold, marginTop: 12 },
 });

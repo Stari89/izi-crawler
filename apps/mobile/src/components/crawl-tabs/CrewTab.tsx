@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { observersLocationLine, type Crawl } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   flex: { flex: 1, gap: 2 },
-  bold: { fontWeight: '600' },
+  bold: { fontFamily: fonts.bodySemibold },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   link: { textDecorationLine: 'underline' },
   button: { borderWidth: 1, borderColor: colors.border, padding: 8 },

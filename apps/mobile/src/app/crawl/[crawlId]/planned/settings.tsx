@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function PlannedSettingsScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -33,7 +33,7 @@ export default function PlannedSettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  label: { fontWeight: '600' },
+  label: { fontFamily: fonts.bodySemibold },
   input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

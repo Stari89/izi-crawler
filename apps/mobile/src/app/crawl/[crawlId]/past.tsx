@@ -5,7 +5,7 @@ import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function PastCrawlScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -58,7 +58,7 @@ export default function PastCrawlScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  label: { fontWeight: '600' },
+  label: { fontFamily: fonts.bodySemibold },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
   row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
 });

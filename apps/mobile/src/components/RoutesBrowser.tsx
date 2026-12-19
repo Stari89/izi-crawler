@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { routes, type SavedRoute } from '@/sample';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 type SubTab = 'Nearby' | 'Mine' | 'Shared';
 const subTabs: SubTab[] = ['Nearby', 'Mine', 'Shared'];
@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: 8 },
   tab: { flex: 1, borderWidth: 1, borderColor: colors.border, padding: 10, alignItems: 'center' },
   tabOn: { borderWidth: 3, borderColor: colors.border },
-  label: { fontWeight: '600' },
+  label: { fontFamily: fonts.bodySemibold },
   row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/ui/text';
+import { colors, fonts } from '@/theme/tokens';
 
 type HomeHeaderProps = { title: string; initial: string; onProfilePress: () => void };
 
@@ -19,7 +20,12 @@ export function HomeHeader({ title, initial, onProfilePress }: HomeHeaderProps) 
           className="bg-card-raised border-border items-center justify-center border"
           style={{ width: 32, height: 32, borderRadius: 16 }}
         >
-          <Text variant="label">{initial}</Text>
+          <Text
+            className="text-foreground"
+            style={{ fontFamily: fonts.bodySemibold, fontSize: 12, color: colors.foreground }}
+          >
+            {initial}
+          </Text>
         </Pressable>
       </View>
     </SafeAreaView>
