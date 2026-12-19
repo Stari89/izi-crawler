@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: 12,
   },
-  current: { borderWidth: 2, borderColor: colors.border },
+  current: { borderWidth: 2, borderColor: colors.orange },
   rowText: { flex: 1, gap: 2 },
   link: { textDecorationLine: 'underline' },
   button: { borderWidth: 1, borderColor: colors.border, padding: 8, alignSelf: 'flex-start' },

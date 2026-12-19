@@ -23,7 +23,7 @@ function Name({ children }: { children: string }) {
 // Member: back to Crawls, the name and the SOS pill. Observer: the name and "observing".
 export function CrawlTitleRow({ crawl, mode }: Props) {
   return (
-    <SafeAreaView edges={['top']} className="bg-background">
+    <SafeAreaView edges={['top']} style={{ backgroundColor: colors.background }}>
       <View
         style={{
           flexDirection: 'row',

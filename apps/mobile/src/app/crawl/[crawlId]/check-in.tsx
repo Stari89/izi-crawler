@@ -55,7 +55,7 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 8 },
   heading: { fontFamily: fonts.bodySemibold },
   row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
-  selected: { borderWidth: 3, borderColor: colors.border },
+  selected: { borderWidth: 3, borderColor: colors.orange },
   link: { textDecorationLine: 'underline', paddingVertical: 8 },
   button: {
     borderWidth: 1,

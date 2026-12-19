@@ -38,7 +38,7 @@ Observer link ── Observer view ── Montage
 
 ### Home
 - A bottom bar with three items: the Crawls tab, a plus button in the middle, and the Routes tab.
-- The profile is an icon in the top right corner of both tabs.
+- The profile is an avatar with the user's initial in the top right corner of both tabs.
 - **Crawls tab:** one big card, then the planned crawls and the past crawls.
 - The card changes with the user's situation:
   - in an active crawl: that crawl, with "Back to crawl";

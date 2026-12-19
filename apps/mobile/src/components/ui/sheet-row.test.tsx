@@ -25,6 +25,7 @@ test('shows the title and subtitle and presses', async () => {
   const onPress = jest.fn();
   await render(row({ onPress }));
   const button = screen.getByRole('button', { name: 'Plan a crawl' });
+  expect(button.props.accessibilityHint).toBe('Pick a date and a route');
   expect(screen.getByText('Plan a crawl')).toBeTruthy();
   expect(screen.getByText('Pick a date and a route')).toBeTruthy();
   await fireEvent.press(button);

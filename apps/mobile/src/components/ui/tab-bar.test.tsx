@@ -60,6 +60,10 @@ test('badge 0 shows nothing, badge 3 shows 3', async () => {
   );
   expect(screen.queryByText('0')).toBeNull();
   expect(screen.getByText('3')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: 'Chat' }).props.accessibilityValue).toEqual({
+    text: '3 unread',
+  });
+  expect(screen.getByRole('tab', { name: 'Map' }).props.accessibilityValue?.text).toBeUndefined();
 });
 
 test('an icon centre button renders without label text', async () => {

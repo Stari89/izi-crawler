@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: 12,
   },
-  selected: { borderWidth: 3, borderColor: colors.border },
+  selected: { borderWidth: 3, borderColor: colors.orange },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   flex: { flex: 1 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },

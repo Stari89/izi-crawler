@@ -32,6 +32,7 @@ function TabButton({
       accessibilityRole="tab"
       accessibilityLabel={tab.label}
       accessibilityState={{ selected: active }}
+      accessibilityValue={tab.badge ? { text: `${tab.badge} unread` } : undefined}
       onPress={onPress}
       style={{ flex: 1, alignItems: 'center', gap: 4 }}
     >
@@ -76,7 +77,7 @@ function CenterButton({ center }: { center: TabBarCenter }) {
         }}
       >
         {Icon ? (
-          <Icon size={24} strokeWidth={2} color="#FFFFFF" />
+          <Icon size={24} strokeWidth={2} color={colors.white} />
         ) : (
           <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14, color: colors.white }}>
             {center.label}

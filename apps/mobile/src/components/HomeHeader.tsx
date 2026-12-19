@@ -8,7 +8,7 @@ type HomeHeaderProps = { title: string; initial: string; onProfilePress: () => v
 
 export function HomeHeader({ title, initial, onProfilePress }: HomeHeaderProps) {
   return (
-    <SafeAreaView edges={['top']} className="bg-background">
+    <SafeAreaView edges={['top']} style={{ backgroundColor: colors.background }}>
       <View className="flex-row items-center justify-between px-5 pb-3 pt-2">
         <Text variant="display" role="heading">
           {title}

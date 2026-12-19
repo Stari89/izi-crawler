@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   tabs: { flexDirection: 'row', gap: 8 },
   tab: { flex: 1, borderWidth: 1, borderColor: colors.border, padding: 10, alignItems: 'center' },
-  tabOn: { borderWidth: 3, borderColor: colors.border },
+  tabOn: { borderWidth: 3, borderColor: colors.orange },
   label: { fontFamily: fonts.bodySemibold },
   row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
   button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },

@@ -71,6 +71,7 @@ function SheetRow({
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={title}
+      accessibilityHint={subtitle}
       onPress={onPress}
       style={{ borderRadius: 16 }}
     >

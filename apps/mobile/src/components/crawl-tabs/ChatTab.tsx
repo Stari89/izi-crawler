@@ -84,7 +84,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   field: {
-    color: colors.foreground,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
