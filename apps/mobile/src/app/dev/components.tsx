@@ -3,10 +3,11 @@ import {
   Beer,
   CalendarClock,
   ListOrdered,
+  Footprints,
   Map,
+  MapPinCheck,
   MessageCircle,
   Play,
-  Plus,
   QrCode,
   Route,
   Users,
@@ -149,13 +150,13 @@ export default function ComponentsScreen() {
           tabs={homeTabs}
           activeKey={homeKey}
           onTabPress={setHomeKey}
-          center={{ label: 'New', icon: Plus, onPress: noop }}
+          center={{ label: 'Crawl!', icon: Footprints, onPress: noop }}
         />
         <TabBar
           tabs={crawlTabs}
           activeKey={crawlKey}
           onTabPress={setCrawlKey}
-          center={{ label: 'Check in', onPress: noop, wide: true }}
+          center={{ label: 'Check in', icon: MapPinCheck, onPress: noop }}
         />
         <TabBar tabs={observerTabs} activeKey={observerKey} onTabPress={setObserverKey} />
       </Section>

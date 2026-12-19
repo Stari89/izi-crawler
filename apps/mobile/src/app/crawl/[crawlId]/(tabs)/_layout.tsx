@@ -1,5 +1,5 @@
 import { router, Tabs, useLocalSearchParams } from 'expo-router';
-import { ListOrdered, Map, MessageCircle, Users } from 'lucide-react-native';
+import { ListOrdered, Map, MapPinCheck, MessageCircle, Users } from 'lucide-react-native';
 
 import { CrawlProvider } from '@/components/crawl-tabs/crawl-context';
 import { CrawlTitleRow } from '@/components/CrawlTitleRow';
@@ -28,7 +28,7 @@ export default function CrawlTabsLayout() {
             badges={{ chat: crawl.unreadCount ?? 0 }}
             center={{
               label: 'Check in',
-              wide: true,
+              icon: MapPinCheck,
               onPress: () =>
                 router.push({
                   pathname: '/crawl/[crawlId]/check-in',

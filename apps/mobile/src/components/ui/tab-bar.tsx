@@ -1,13 +1,17 @@
-import { colors, fonts } from '@/theme/tokens';
+import { colors, fonts, sunset } from '@/theme/tokens';
 import type { LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Badge } from './pill';
+import { Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Sunset } from './sunset';
 
 type TabItem = { key: string; label: string; icon: LucideIcon; badge?: number };
 
-type TabBarCenter = { label: string; icon?: LucideIcon; onPress: () => void; wide?: boolean };
+type TabBarCenter = { label: string; icon: LucideIcon; onPress: () => void };
+
+// How far the middle circle rises above the bar's top edge.
+const RISE = 20;
+const ICON = 22;
 
 type TabBarProps = {
   tabs: TabItem[];
@@ -16,6 +20,49 @@ type TabBarProps = {
   center?: TabBarCenter;
   bottomInset?: number;
 };
+
+// Draws a Lucide icon with the sunset gradient as its stroke: the icon is a react-native-svg
+// component, so a gradient defined as its child can be used as the stroke paint.
+function GradientIcon({ icon: Icon }: { icon: LucideIcon }) {
+  const id = `tab-gradient-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return (
+    <Icon size={ICON} strokeWidth={1.75} color={`url(#${id})`}>
+      <Defs>
+        <LinearGradient id={id} gradientUnits="userSpaceOnUse" x1="2" y1="4" x2="22" y2="20">
+          {sunset.colors.map((color, i) => (
+            <Stop key={color} offset={sunset.locations[i]} stopColor={color} />
+          ))}
+        </LinearGradient>
+      </Defs>
+    </Icon>
+  );
+}
+
+function TabBadge({ count }: { count: number }) {
+  return (
+    <View
+      style={{
+        position: 'absolute',
+        top: -8,
+        right: -12,
+        minWidth: 16,
+        height: 16,
+        paddingHorizontal: 4,
+        borderRadius: 8,
+        backgroundColor: colors.pink,
+        borderWidth: 2,
+        borderColor: colors.tabBar,
+        boxSizing: 'content-box',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text style={{ fontFamily: fonts.bodyBold, fontSize: 9.5, color: colors.white }}>
+        {count > 99 ? '99+' : String(count)}
+      </Text>
+    </View>
+  );
+}
 
 function TabButton({
   tab,
@@ -36,8 +83,15 @@ function TabButton({
       onPress={onPress}
       style={{ flex: 1, alignItems: 'center', gap: 4 }}
     >
-      <Icon size={22} strokeWidth={1.75} color={active ? colors.orange : colors.mutedForeground} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 20 }}>
+      <View style={{ width: ICON, height: ICON }}>
+        {active ? (
+          <GradientIcon icon={Icon} />
+        ) : (
+          <Icon size={ICON} strokeWidth={1.75} color={colors.mutedForeground} />
+        )}
+        {tab.badge ? <TabBadge count={tab.badge} /> : null}
+      </View>
+      <View style={{ alignItems: 'center', justifyContent: 'center', height: 20 }}>
         <Text
           style={{
             fontFamily: fonts.bodySemibold,
@@ -47,12 +101,6 @@ function TabButton({
         >
           {tab.label}
         </Text>
-        {tab.badge !== undefined ? <Badge count={tab.badge} /> : null}
-      </View>
-      <View style={{ height: 3 }}>
-        {active ? (
-          <Sunset testID="tab-active-mark" style={{ width: 18, height: 3, borderRadius: 2 }} />
-        ) : null}
       </View>
     </Pressable>
   );
@@ -65,25 +113,28 @@ function CenterButton({ center }: { center: TabBarCenter }) {
       accessibilityRole="button"
       accessibilityLabel={center.label}
       onPress={center.onPress}
-      style={{ marginHorizontal: 6 }}
+      style={{ flex: 1, alignItems: 'center', gap: 2 }}
     >
       <Sunset
         style={{
-          width: center.wide ? 92 : 64,
-          height: 48,
-          borderRadius: 16,
+          width: 46,
+          height: 46,
+          marginTop: -(RISE + 10),
+          borderRadius: 27,
+          borderWidth: 4,
+          borderColor: colors.tabBar,
+          boxSizing: 'content-box',
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        {Icon ? (
-          <Icon size={24} strokeWidth={2} color={colors.white} />
-        ) : (
-          <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14, color: colors.white }}>
-            {center.label}
-          </Text>
-        )}
+        <Icon size={24} strokeWidth={2.2} color={colors.white} />
       </Sunset>
+      <View style={{ alignItems: 'center', justifyContent: 'center', height: 20 }}>
+        <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 11, color: colors.foreground }}>
+          {center.label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -98,18 +149,34 @@ function TabBar({ tabs, activeKey, onTabPress, center, bottomInset = 0 }: TabBar
       onPress={() => onTabPress(tab.key)}
     />
   );
+  const rise = center ? RISE : 0;
+  // The outer view is taller than the bar by the rise and pulled up by the same amount, so the
+  // part of the circle above the bar's edge is inside its bounds and Android delivers touches
+  // there. box-none lets touches in the empty part fall through to the screen below.
   return (
     <View
+      pointerEvents="box-none"
       style={{
         flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.tabBar,
-        borderTopWidth: 1,
-        borderTopColor: colors.border,
-        paddingTop: 10,
+        alignItems: 'flex-start',
+        marginTop: -rise,
+        paddingTop: rise + 10,
         paddingBottom: Math.max(bottomInset, 22),
       }}
     >
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: rise,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: colors.tabBar,
+          borderTopWidth: 1,
+          borderTopColor: colors.border,
+        }}
+      />
       {tabs.slice(0, split).map(renderTab)}
       {center ? <CenterButton center={center} /> : null}
       {tabs.slice(split).map(renderTab)}

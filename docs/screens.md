@@ -11,7 +11,7 @@ Welcome ── Sign in / Create account ── Home
    │                                    │
    └── Join a crawl ── Who are you? ── Location ──┐
                                                   ▼
-Home (Crawls tab │ plus button │ Routes tab, profile in the corner)
+Home (Crawls tab │ "Crawl!" button │ Routes tab, profile in the corner)
    │
    ├── Start a crawl ─────────────────────── Active crawl
    │                                          ├─ Map tab
@@ -37,7 +37,7 @@ Observer link ── Observer view ── Montage
 - After signing in, the user lands on Home.
 
 ### Home
-- A bottom bar with three items: the Crawls tab, a plus button in the middle, and the Routes tab.
+- A bottom bar with three items: the Crawls tab, a round gradient button labelled "Crawl!" in the middle, and the Routes tab.
 - The profile is an avatar with the user's initial in the top right corner of both tabs.
 - **Crawls tab:** one big card, then the planned crawls and the past crawls.
 - The card changes with the user's situation:
@@ -49,7 +49,7 @@ Observer link ── Observer view ── Montage
   - today: the label "Today · <time>", the crawl name, a line with the stops and the crew, then "Start the crawl" and "Open" for the admin, or "Open" alone for a member;
   - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
 - A group of crawls with no rows loses its heading: "Planned" and "Past" show only when they hold a crawl. With neither, one line says "Planned and past crawls will show up here."
-- **Plus button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl".
+- **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl".
 - **Routes tab:** see Routes.
 - While the user is in an active crawl, the app opens straight to it.
 - A guest sees the same Home. Starting, planning and the Routes tab ask for an account.
@@ -116,7 +116,7 @@ A route is a reusable list of stops with a name. It has no date and no members.
 
 ## The active crawl
 
-One screen with four tabs and a "Check in" button, in a bottom bar like the one on Home.
+One screen with four tabs and a "Check in" button, in a bottom bar like the one on Home (a round gradient button, labelled "Check in").
 
 ### Shared parts
 - **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab. The name stays on one line. An observer sees the name and an "observing" pill, with no back arrow and no SOS.

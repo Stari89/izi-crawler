@@ -60,7 +60,7 @@ test('the Home bar switches tabs and the plus opens the sheet', async () => {
   await fireEvent.press(screen.getByRole('tab', { name: 'Routes' }));
   expect(app.getPathname()).toBe('/routes');
   expect(screen.getByRole('heading', { name: 'Routes' })).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: '+' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
   expect(app.getPathname()).toBe('/new');
   expect(screen.getByTestId('sheet-handle')).toBeTruthy();
   for (const title of ['Start a crawl', 'Plan a crawl', 'Join a crawl'])
@@ -69,7 +69,7 @@ test('the Home bar switches tabs and the plus opens the sheet', async () => {
 
 test('choosing from the plus sheet replaces it', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByRole('button', { name: '+' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
   await fireEvent.press(screen.getByText('Plan a crawl'));
   expect(app.getPathname()).toBe('/crawl/plan');
 });

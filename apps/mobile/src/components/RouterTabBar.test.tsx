@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { MessageCircle, Map } from 'lucide-react-native';
+import { MessageCircle, Map, MapPinCheck } from 'lucide-react-native';
 
 import { RouterTabBar, type BottomTabBarProps } from './RouterTabBar';
 
@@ -60,7 +60,7 @@ test('a prevented tabPress stops the navigation', async () => {
   expect(navigateToTab).not.toHaveBeenCalled();
 });
 
-test('a badge count shows next to the label', async () => {
+test('a badge count shows on the tab', async () => {
   await render(setup({ badges: { chat: 3 } }).ui);
   expect(screen.getByText('3')).toBeTruthy();
 });
@@ -77,7 +77,8 @@ test('a zero or missing badge shows nothing', async () => {
 
 test('the centre button calls its onPress', async () => {
   const onPress = jest.fn();
-  await render(setup({ center: { label: 'Check in', onPress, wide: true } }).ui);
+  await render(setup({ center: { label: 'Check in', icon: MapPinCheck, onPress } }).ui);
+  expect(screen.getByText('Check in')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Check in' }));
   expect(onPress).toHaveBeenCalled();
 });

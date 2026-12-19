@@ -66,7 +66,7 @@ test('Plan → Choose a saved route → pick one → back on Plan, and the picke
 
 test('Plan opened from the plus sheet: after picking a route, back leaves Plan, not the picker', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByRole('button', { name: '+' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
   await fireEvent.press(screen.getByText('Plan a crawl'));
   await fireEvent.press(screen.getByText('Choose a saved route'));
   await fireEvent.press(screen.getByText('Mine'));
@@ -103,7 +103,7 @@ test('Plan → save → Planned crawl → gear → planned settings', async () =
 
 test('Plan: back from the saved crawl does not return to Plan', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByRole('button', { name: '+' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
   await fireEvent.press(screen.getByText('Plan a crawl'));
   await fireEvent.press(screen.getByText('Save'));
   await testRouter.back();

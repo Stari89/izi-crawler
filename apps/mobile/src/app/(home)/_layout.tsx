@@ -1,5 +1,5 @@
 import { router, Tabs } from 'expo-router';
-import { Beer, Plus, Route } from 'lucide-react-native';
+import { Beer, Footprints, Route } from 'lucide-react-native';
 
 import { HomeHeader } from '@/components/HomeHeader';
 import { RouterTabBar } from '@/components/RouterTabBar';
@@ -25,7 +25,7 @@ export default function HomeLayout() {
         <RouterTabBar
           {...props}
           icons={icons}
-          center={{ label: '+', icon: Plus, onPress: () => router.push('/new') }}
+          center={{ label: 'Crawl!', icon: Footprints, onPress: () => router.push('/new') }}
         />
       )}
     >

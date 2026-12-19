@@ -22,7 +22,7 @@ test('Welcome → Join → Who are you? → Location → Map, with only Home beh
 
 test('plus sheet → Start a crawl → Location → Map', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByRole('button', { name: '+' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
   await fireEvent.press(screen.getByText('Start a crawl'));
   expect(app.getPathname()).toBe(`${base}/location`);
   await fireEvent.press(screen.getByText('Continue'));
@@ -33,7 +33,7 @@ test('plus sheet → Start a crawl → Location → Map', async () => {
 
 test('plus sheet → Join a crawl → /join', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByRole('button', { name: '+' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
   await fireEvent.press(screen.getByText('Join a crawl'));
   expect(app.getPathname()).toBe('/join');
 });

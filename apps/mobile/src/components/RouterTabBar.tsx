@@ -10,7 +10,7 @@ export type BottomTabBarProps = Parameters<TabBarCallback>[0];
 type RouterTabBarProps = BottomTabBarProps & {
   icons: Record<string, LucideIcon>;
   badges?: Record<string, number>;
-  center?: { label: string; icon?: LucideIcon; onPress: () => void; wide?: boolean };
+  center?: { label: string; icon: LucideIcon; onPress: () => void };
 };
 
 // Adapts Expo Router's tabBar props to the styled TabBar.
