@@ -32,7 +32,7 @@ test('the Stops tab has no Check in and no Add a stop', async () => {
 
 test('the Chat tab replaces the message field with a line', async () => {
   await render(<ChatTab crawl={crawl} mode="observer" />);
-  expect(screen.getByText('Only members can write.')).toBeTruthy();
+  expect(screen.getByText("Observers can't write in this crawl.")).toBeTruthy();
   expect(screen.queryByPlaceholderText('Message')).toBeNull();
 });
 
