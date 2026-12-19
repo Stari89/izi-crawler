@@ -557,12 +557,13 @@ const screens = {
 
   'checkin': { name: 'Check in', notes: [
     'The nearest venue is preselected. With a route, the next stop comes first when it is nearby.',
-    'It moves the whole crew: the strip changes and the chat gets a log line.',
+    'It moves the whole crew: the strip changes and the chat gets a log line. The screen says so.',
     'If you are at the crew\'s current stop and not checked in there, the bar button reads "I\'m here too". One tap adds you, with no screen in between.',
     'No check-out, and no photos here.',
   ], html: `
     <div class="bar"><span data-back>&times;</span><span>Check in</span><span></span></div>
     <div class="lbl">Where is the crew?</div>
+    <div class="hint">Checking in moves the whole crew.</div>
     <div class="item sel"><span>Kavarna Rog<small>20 m away &middot; next on the route</small></span></div>
     <div class="item"><span>Pivnica Union<small>90 m away</small></span></div>
     <div class="item"><span>Lajbah<small>400 m away &middot; current stop</small></span></div>
@@ -573,27 +574,31 @@ const screens = {
   'pick-place': { name: 'Pick a place', notes: [
     'Used for "Somewhere else" at check-in and for adding a stop to a route.',
     'Until the venue data source is chosen, only "Not listed?" works, plus places the crawl already used.',
+    'The pin goes where you are standing.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Pick a place</span><span></span></div>
     <div class="field">Search venues</div>
+    <div class="lbl">Nearby</div>
     <div class="item" data-back><span>Search result<small>from the venue data source</small></span></div>
     <div class="item" data-back><span>Search result</span></div>
     <div class="grow"></div>
     <div class="lbl">Not listed?</div>
     <div class="field">Name of the place</div>
     <div class="box" style="height: 110px;">Small map<br>pin at my location</div>
+    <div class="hint">The pin goes where you are standing.</div>
     <div class="btn" data-back>Use this place</div>` },
 
   'stop': { name: 'Stop', notes: [
     'One visit by the crawl to a venue.',
-    'The member who checked the crew in, and the admin, can change the venue or undo the check-in.',
+    'The member who checked the crew in, and the admin, can change the venue or undo the check-in. A stop not visited yet has neither.',
+    'It names the member who made the check-in.',
     'The photos are the ones sent in the chat during the stop.',
   ], html: `
     <div class="bar"><span data-back>&larr; Pivnica Union</span><span></span></div>
-    <div class="hint">Stop 1 &middot; arrived 20:25 &middot; 35 min</div>
+    <div class="hint">Stop 1 &middot; Arrived 20:25 &middot; Stayed 35 min</div>
     <div class="box" style="height: 110px;">Small map</div>
     <div class="lbl">Checked in</div>
-    <div class="item"><span>Damjan, Ana, Luka</span></div>
+    <div class="item"><span>Damjan, Ana, Luka<small>Checked in by Damjan</small></span></div>
     <div class="row fill"><div class="btn small">Change venue</div><div class="btn small">Undo check-in</div></div>
     <div class="lbl">Photos</div>
     <div class="row fill">
@@ -625,10 +630,11 @@ const screens = {
     <div class="item"><span>Write in the chat<small>needs "Chat" above</small></span><span class="tog">OFF</span></div>
     <div class="lbl">Me</div>
     <div class="item"><span>Mute notifications</span><span class="tog">OFF</span></div>
-    <div class="btn" data-go="routes-mine">Save as a route</div>
     <div class="grow"></div>
     <div class="link" data-go="observer">See it as an observer</div>
     <div class="link" data-go="settings-member">See it as another member</div>
+    <div class="lbl">The crawl</div>
+    <div class="btn" data-go="routes-mine">Save as a route</div>
     <div class="btn" data-go="home">Leave the crawl</div>
     <div class="btn danger" data-go="montage">End the crawl</div>` },
 
