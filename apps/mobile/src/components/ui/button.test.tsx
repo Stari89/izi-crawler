@@ -83,3 +83,21 @@ test('ghost has no border', async () => {
   const style = StyleSheet.flatten(screen.getByTestId('button-content').props.style);
   expect(style.borderWidth).toBeUndefined();
 });
+
+test('the small size has the smaller metrics', async () => {
+  await render(<Button label="Go" size="sm" variant="outline" onPress={() => {}} />);
+  expect(screen.getByTestId('button-content')).toHaveStyle({
+    minHeight: 34,
+    paddingHorizontal: 13,
+    borderRadius: 11,
+  });
+  expect(screen.getByText('Go')).toHaveStyle({ fontSize: 13 });
+});
+
+test('an icon-only button is found by its accessibility label and has no label text', async () => {
+  const onPress = jest.fn();
+  await render(<Button label="" accessibilityLabel="Send" icon={Plus} onPress={onPress} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+  expect(onPress).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(screen.toJSON())).not.toContain('"Text"');
+});

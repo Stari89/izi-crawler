@@ -25,16 +25,35 @@ const observerKinds: ObserverKind[] = [
 ];
 
 const fridayMembers: Member[] = [
-  { id: 'friday-damjan', name: 'Damjan', status: 'admin · with the crew', sharesLocation: true },
+  {
+    id: 'friday-damjan',
+    name: 'Damjan',
+    status: 'with the crew',
+    tags: [{ label: 'admin' }],
+    sharesLocation: true,
+  },
   { id: 'friday-ana', name: 'Ana', status: 'with the crew', sharesLocation: true },
   {
     id: 'friday-luka',
     name: 'Luka',
-    status: '600 m away · battery 8%',
+    status: '600 m away',
+    tags: [{ label: 'battery 8%', tone: 'warn' }],
     sharesLocation: true,
   },
-  { id: 'friday-maja', name: 'Maja', status: 'guest · not sharing', sharesLocation: false },
-  { id: 'friday-nik', name: 'Nik', status: 'heading home since 23:50', sharesLocation: true },
+  {
+    id: 'friday-maja',
+    name: 'Maja',
+    status: 'not sharing',
+    tags: [{ label: 'guest' }],
+    sharesLocation: false,
+  },
+  {
+    id: 'friday-nik',
+    name: 'Nik',
+    status: 'heading home since 23:50',
+    away: true,
+    sharesLocation: true,
+  },
 ];
 
 const fridayStops: Stop[] = [
@@ -174,10 +193,22 @@ export const crawls: Crawl[] = [
     admin: 'Damjan',
     joinCode: 'B4RT9X',
     members: [
-      { id: 'birthday-damjan', name: 'Damjan', status: 'admin', sharesLocation: false },
+      {
+        id: 'birthday-damjan',
+        name: 'Damjan',
+        status: 'joined',
+        tags: [{ label: 'admin' }],
+        sharesLocation: false,
+      },
       { id: 'birthday-ana', name: 'Ana', status: 'joined', sharesLocation: false },
       { id: 'birthday-luka', name: 'Luka', status: 'joined', sharesLocation: false },
-      { id: 'birthday-maja', name: 'Maja', status: 'guest', sharesLocation: false },
+      {
+        id: 'birthday-maja',
+        name: 'Maja',
+        status: 'joined',
+        tags: [{ label: 'guest' }],
+        sharesLocation: false,
+      },
     ],
     stops: [
       { id: 'birthday-pivnica-union', name: 'Pivnica Union', state: 'ahead' },
@@ -201,7 +232,13 @@ export const crawls: Crawl[] = [
     admin: 'Damjan',
     joinCode: 'L5ST4F',
     members: [
-      { id: 'last-damjan', name: 'Damjan', status: 'admin', sharesLocation: false },
+      {
+        id: 'last-damjan',
+        name: 'Damjan',
+        status: 'home safe 01:30',
+        tags: [{ label: 'admin' }],
+        sharesLocation: false,
+      },
       { id: 'last-ana', name: 'Ana', status: 'home safe 01:10', sharesLocation: false },
       { id: 'last-luka', name: 'Luka', status: 'home safe 00:50', sharesLocation: false },
     ],

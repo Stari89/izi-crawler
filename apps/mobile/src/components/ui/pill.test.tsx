@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { colors } from '@/theme/tokens';
 import { Badge, LiveDot, Pill, SosPill } from './pill';
 
 test('Badge with 0 renders nothing', async () => {
@@ -45,4 +46,14 @@ test('Badge and SOS use Inter 700 without a faked fontWeight', async () => {
     expect(t).toHaveStyle({ fontFamily: 'Inter_700Bold' });
     expect(t).not.toHaveStyle({ fontWeight: 'bold' });
   }
+});
+
+test('the warn pill uses the orange text colour', async () => {
+  await render(<Pill label="battery 8%" tone="warn" />);
+  expect(screen.getByText('battery 8%')).toHaveStyle({ color: colors.orange });
+});
+
+test('the default pill keeps the muted label', async () => {
+  await render(<Pill label="admin" />);
+  expect(screen.getByText('admin')).not.toHaveStyle({ color: colors.orange });
 });

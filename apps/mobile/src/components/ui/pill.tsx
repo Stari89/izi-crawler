@@ -4,13 +4,22 @@ import * as React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Text as AppText } from './text';
 
-function Pill({ label }: { label: string }) {
+function Pill({ label, tone = 'default' }: { label: string; tone?: 'default' | 'warn' }) {
+  const warn = tone === 'warn';
   return (
     <View
       className="bg-card-raised border-border self-start border px-3 py-1"
-      style={{ borderRadius: 999 }}
+      style={[
+        { borderRadius: 999 },
+        warn && {
+          borderColor: withAlpha(colors.orange, 0.35),
+          backgroundColor: withAlpha(colors.orange, 0.08),
+        },
+      ]}
     >
-      <AppText variant="label">{label}</AppText>
+      <AppText variant="label" style={warn ? { color: colors.orange } : undefined}>
+        {label}
+      </AppText>
     </View>
   );
 }

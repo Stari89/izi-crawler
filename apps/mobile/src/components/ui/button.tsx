@@ -15,6 +15,9 @@ type ButtonProps = {
   disabled?: boolean;
   icon?: LucideIcon;
   testID?: string;
+  size?: 'md' | 'sm';
+  // Names an icon-only button (label ''); defaults to the label.
+  accessibilityLabel?: string;
 };
 
 function Button({
@@ -24,19 +27,25 @@ function Button({
   disabled = false,
   icon: Icon,
   testID,
+  size = 'md',
+  accessibilityLabel,
 }: ButtonProps) {
+  const small = size === 'sm';
+  const radius = small ? 11 : 14;
   const textColor = variant === 'primary' ? colors.white : colors.foreground;
-  const labelStyle = { fontFamily: fonts.bodySemibold, fontSize: 16 };
+  const labelStyle = { fontFamily: fonts.bodySemibold, fontSize: small ? 13 : 16 };
   const content = (
     <View
       testID="button-content"
       className={cn(
-        'min-h-12 flex-row items-center justify-center gap-2 px-5',
+        'flex-row items-center justify-center gap-2',
+        small ? 'min-h-[34px] px-[13px]' : 'min-h-12 px-5',
         variant !== 'ghost' && 'border',
         variant === 'outline' && 'border-border',
       )}
       style={{
-        borderRadius: 14,
+        borderRadius: radius,
+        ...(small ? { minHeight: 34, paddingHorizontal: 13 } : null),
         ...(variant !== 'ghost'
           ? {
               borderWidth: 1,
@@ -48,12 +57,12 @@ function Button({
     >
       {Icon ? (
         variant === 'ghost' ? (
-          <GradientIcon icon={Icon} size={18} />
+          <GradientIcon icon={Icon} size={small ? 16 : 18} />
         ) : (
-          <Icon size={18} color={textColor} />
+          <Icon size={small ? 16 : 18} color={textColor} />
         )
       ) : null}
-      {variant === 'ghost' ? (
+      {label === '' ? null : variant === 'ghost' ? (
         <GradientText accessible={false} style={labelStyle}>
           {label}
         </GradientText>
@@ -75,13 +84,17 @@ function Button({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={disabled ? undefined : onPress}
-      style={{ opacity: disabled ? 0.4 : 1, borderRadius: 14 }}
+      style={{ opacity: disabled ? 0.4 : 1, borderRadius: radius }}
     >
-      {variant === 'primary' ? <Sunset style={{ borderRadius: 14 }}>{content}</Sunset> : content}
+      {variant === 'primary' ? (
+        <Sunset style={{ borderRadius: radius }}>{content}</Sunset>
+      ) : (
+        content
+      )}
     </Pressable>
   );
 }

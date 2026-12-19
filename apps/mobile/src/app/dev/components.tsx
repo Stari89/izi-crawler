@@ -10,6 +10,7 @@ import {
   Play,
   QrCode,
   Route,
+  Send,
   Users,
 } from 'lucide-react-native';
 import * as React from 'react';
@@ -17,6 +18,7 @@ import { ScrollView, View } from 'react-native';
 
 import { CrawlLists } from '@/components/CrawlLists';
 import { HomeCard } from '@/components/HomeCard';
+import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Divider } from '@/components/ui/divider';
@@ -88,6 +90,12 @@ export default function ComponentsScreen() {
         <Button label="Outline disabled" variant="outline" onPress={noop} disabled />
         <Button label="Ghost" variant="ghost" onPress={noop} />
         <Button label="Ghost disabled" variant="ghost" onPress={noop} disabled />
+        <View className="flex-row flex-wrap items-center gap-3">
+          <Button label="Small primary" size="sm" onPress={noop} />
+          <Button label="Small outline" size="sm" variant="outline" onPress={noop} />
+          <Button label="Small ghost" size="sm" variant="ghost" onPress={noop} />
+          <Button label="" accessibilityLabel="Send" icon={Send} onPress={noop} />
+        </View>
       </Section>
 
       <Section title="Fields and links">
@@ -174,9 +182,18 @@ export default function ComponentsScreen() {
         />
       </Section>
 
+      <Section title="Avatars">
+        <View className="flex-row items-center gap-3">
+          <Avatar name="damjan" />
+          <Avatar name="Ana" size="sm" />
+          <Avatar name="Nik" dimmed />
+        </View>
+      </Section>
+
       <Section title="Pills">
         <View className="flex-row flex-wrap items-center gap-3">
           <Pill label="Pill" />
+          <Pill label="battery 8%" tone="warn" />
           <Badge count={3} />
           <Badge count={150} />
           <SosPill onPress={noop} />

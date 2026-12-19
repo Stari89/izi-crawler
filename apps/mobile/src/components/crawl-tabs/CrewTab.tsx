@@ -56,7 +56,9 @@ export function CrewTab({ crawl, mode }: Props) {
         <View key={person.id} style={styles.box}>
           <View style={styles.flex}>
             <Text>{person.name}</Text>
-            <Text>{person.status}</Text>
+            <Text>
+              {[...(person.tags ?? []).map((tag) => tag.label), person.status].join(' · ')}
+            </Text>
           </View>
           {member && person.sharesLocation && (
             <Pressable
