@@ -18,6 +18,8 @@ type ButtonProps = {
   size?: 'md' | 'sm';
   // Names an icon-only button (label ''); defaults to the label.
   accessibilityLabel?: string;
+  // Draws the icon with the sunset gradient (the ghost variant always does).
+  gradientIcon?: boolean;
 };
 
 function Button({
@@ -29,6 +31,7 @@ function Button({
   testID,
   size = 'md',
   accessibilityLabel,
+  gradientIcon = false,
 }: ButtonProps) {
   const small = size === 'sm';
   const radius = small ? 11 : 14;
@@ -56,7 +59,7 @@ function Button({
       }}
     >
       {Icon ? (
-        variant === 'ghost' ? (
+        variant === 'ghost' || gradientIcon ? (
           <GradientIcon icon={Icon} size={small ? 16 : 18} />
         ) : (
           <Icon size={small ? 16 : 18} color={textColor} />

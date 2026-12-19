@@ -41,5 +41,6 @@ test('the Crew tab has no Invite, heading home, settings or location toggle', as
   expect(screen.queryByText('Invite')).toBeNull();
   expect(screen.queryByText("I'm heading home")).toBeNull();
   expect(screen.queryByText('Crawl settings')).toBeNull();
+  expect(screen.queryByLabelText('Crawl settings')).toBeNull();
   expect(screen.queryByText('Share my location')).toBeNull();
 });

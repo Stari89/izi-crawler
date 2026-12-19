@@ -92,11 +92,16 @@ test('Chat: a check-in line opens that stop', async () => {
 test.each([
   ['Invite', 'invite'],
   ["I'm heading home", 'heading-home'],
-  ['Crawl settings', 'settings'],
 ])('Crew → %s', async (label, path) => {
   const app = await renderApp(`${base}/crew`);
   await fireEvent.press(screen.getByText(label));
   expect(app.getPathname()).toBe(`${base}/${path}`);
+});
+
+test('Crew → the gear opens Crawl settings', async () => {
+  const app = await renderApp(`${base}/crew`);
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl settings' }));
+  expect(app.getPathname()).toBe(`${base}/settings`);
 });
 
 test('Crew: a member who shares a location can be shown on the Map tab', async () => {
@@ -113,7 +118,7 @@ test("Heading home: I'm heading home returns to the Crew tab", async () => {
 
 test('Crew → Settings → End the crawl → Montage → last card → Past crawl', async () => {
   const app = await renderApp(`${base}/crew`);
-  await fireEvent.press(screen.getByText('Crawl settings'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl settings' }));
   await fireEvent.press(screen.getByText('End the crawl'));
   expect(app.getPathname()).toBe(`${base}/montage`);
   const cards = findCrawl(ACTIVE_CRAWL_ID)?.montage ?? [];
@@ -218,7 +223,7 @@ test('End the crawl → montage → Close lands on Past, and back never returns 
   const app = await renderApp('/crawls');
   await fireEvent.press(screen.getByText('Back to crawl'));
   await fireEvent.press(tab('Crew'));
-  await fireEvent.press(screen.getByText('Crawl settings'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl settings' }));
   await fireEvent.press(screen.getByText('End the crawl'));
   expect(app.getPathname()).toBe(`${base}/montage`);
   await fireEvent.press(button('Close'));
@@ -231,7 +236,7 @@ test('Leave the crawl goes to Crawls with nothing behind it', async () => {
   const app = await renderApp('/crawls');
   await fireEvent.press(screen.getByText('Back to crawl'));
   await fireEvent.press(tab('Crew'));
-  await fireEvent.press(screen.getByText('Crawl settings'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl settings' }));
   await fireEvent.press(screen.getByText('Leave the crawl'));
   expect(app.getPathname()).toBe('/crawls');
   expect(testRouter.canGoBack()).toBe(false);
@@ -290,7 +295,7 @@ test('Location: the "Share my location" switch moves', async () => {
 
 test('Crew: the observers line follows the sample permissions', async () => {
   await renderApp(`${base}/crew`);
-  expect(screen.getByText("crew only · Observers can't see locations right now.")).toBeTruthy();
+  expect(screen.getByText("Crew only. Observers can't see locations right now.")).toBeTruthy();
 });
 
 // A tab reached through the bar has no crawlId of its own: its content must still show.

@@ -152,7 +152,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - **Me:** the location sharing toggle, with the line on what observers see.
 - **Members:** one status line each: with the crew, how far away, not sharing, or gone home. A button shows the member on the Map tab. "Invite" sits next to the heading.
 - The distance and the battery level show only for members who share their location. Both are built together with live location.
-- **Bottom:** "I'm heading home" and "Crawl settings".
+- **Bottom:** "I'm heading home" and a gear button (labelled "Crawl settings") that opens Crawl settings.
 
 ### Heading home
 - "I'm heading home" tells the crew the member left for home. The member stays in the crawl and can still read the chat. It is not "Leave the crawl".

@@ -23,6 +23,7 @@ test.each(tabs)('the %s tab has nothing that changes the crawl', async (name) =>
     'Share my location',
   ]) {
     expect(screen.queryByText(label)).toBeNull();
+    expect(screen.queryByLabelText(label)).toBeNull();
   }
   expect(screen.getByText('observing')).toBeTruthy();
   expect(screen.getByText(crawl.name)).toBeTruthy();
@@ -46,7 +47,7 @@ test('the Crew tab has no distance from the observer and no Directions', async (
   expect(screen.getByText(crawl.crewLine)).toBeTruthy();
   expect(screen.queryByText(crawl.fromYouLine!)).toBeNull();
   expect(screen.queryByText('Directions')).toBeNull();
-  expect(screen.getByText(`Members (${crawl.members.length})`)).toBeTruthy();
+  expect(screen.getByText(`Members · ${crawl.members.length}`)).toBeTruthy();
 });
 
 test("the chat shows \"Observers can't write in this crawl.\"", async () => {
