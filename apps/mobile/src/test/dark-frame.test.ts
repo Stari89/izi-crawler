@@ -3,13 +3,6 @@ import path from 'node:path';
 
 const srcDir = path.join(__dirname, '..');
 
-// Files that later tasks of the restyle rewrite; each task removes its files from this list.
-const pending = [
-  'components/CrawlTitleRow.tsx',
-  'components/CrewStrip.tsx',
-  'components/crawl-tabs/MapTab.tsx',
-];
-
 function collect(dir: string): string[] {
   const out: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -24,9 +17,10 @@ function collect(dir: string): string[] {
   return out;
 }
 
-const files = [...collect(path.join(srcDir, 'app')), ...collect(path.join(srcDir, 'components'))]
-  .map((f) => path.relative(srcDir, f).split(path.sep).join('/'))
-  .filter((f) => !pending.includes(f));
+const files = [
+  ...collect(path.join(srcDir, 'app')),
+  ...collect(path.join(srcDir, 'components')),
+].map((f) => path.relative(srcDir, f).split(path.sep).join('/'));
 
 describe('dark frame', () => {
   it.each(files)('%s is readable on dark', (file) => {

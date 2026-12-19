@@ -1,53 +1,66 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronLeft } from 'lucide-react-native';
+import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Pill, SosPill } from '@/components/ui/pill';
+import { Text } from '@/components/ui/text';
 import type { Crawl } from '@/sample';
+import { colors } from '@/theme/tokens';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
+function Name({ children }: { children: string }) {
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text variant="title" numberOfLines={1}>
+        {children}
+      </Text>
+    </View>
+  );
+}
+
 // Member: back to Crawls, the name and the SOS pill. Observer: the name and "observing".
 export function CrawlTitleRow({ crawl, mode }: Props) {
-  if (mode === 'observer') {
-    return (
-      <SafeAreaView edges={['top']}>
-        <View style={styles.row}>
-          <Text style={styles.name}>{crawl.name}</Text>
-          <Text>observing</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
   return (
-    <SafeAreaView edges={['top']}>
-      <View style={styles.row}>
-        <Pressable accessibilityRole="button" onPress={() => router.dismissTo('/crawls')}>
-          <Text style={styles.name}>← {crawl.name}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="SOS"
-          onPress={() =>
-            router.push({ pathname: '/crawl/[crawlId]/sos', params: { crawlId: crawl.id } })
-          }
-          style={styles.sos}
-        >
-          <Text style={styles.sosText}>SOS</Text>
-        </Pressable>
+    <SafeAreaView edges={['top']} className="bg-background">
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          paddingHorizontal: 12,
+          paddingTop: 6,
+          paddingBottom: 12,
+        }}
+      >
+        {mode === 'member' ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              onPress={() => router.dismissTo('/crawls')}
+              style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}
+            >
+              <ChevronLeft size={24} color={colors.foreground} />
+            </Pressable>
+            <Name>{crawl.name}</Name>
+            <View style={{ flexShrink: 0 }}>
+              <SosPill
+                onPress={() =>
+                  router.push({ pathname: '/crawl/[crawlId]/sos', params: { crawlId: crawl.id } })
+                }
+              />
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={{ width: 6 }} />
+            <Name>{crawl.name}</Name>
+            <Pill label="observing" />
+          </>
+        )}
       </View>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  name: { fontSize: 18, fontWeight: '600' },
-  sos: { backgroundColor: '#c00', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 4 },
-  sosText: { color: '#fff', fontWeight: '700' },
-});

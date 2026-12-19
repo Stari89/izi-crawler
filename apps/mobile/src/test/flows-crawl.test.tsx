@@ -41,7 +41,7 @@ test('Check in opens from the bar, and "Somewhere else" opens Pick a place', asy
 
 test('the back button lands on Crawls with nothing behind the crawl', async () => {
   const app = await renderApp(map);
-  await fireEvent.press(screen.getByText(/← Friday night/));
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
   expect(app.getPathname()).toBe('/crawls');
 });
 
