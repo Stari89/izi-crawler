@@ -62,6 +62,9 @@ test('the Home bar switches tabs and the plus opens the sheet', async () => {
   expect(screen.getByRole('heading', { name: 'Routes' })).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: '+' }));
   expect(app.getPathname()).toBe('/new');
+  expect(screen.getByTestId('sheet-handle')).toBeTruthy();
+  for (const title of ['Start a crawl', 'Plan a crawl', 'Join a crawl'])
+    expect(screen.getByText(title)).toBeTruthy();
 });
 
 test('choosing from the plus sheet replaces it', async () => {

@@ -55,8 +55,8 @@ export default function RootLayout() {
           name="new"
           options={{
             presentation: 'formSheet',
-            sheetAllowedDetents: [0.4],
-            sheetGrabberVisible: true,
+            sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: false,
             sheetCornerRadius: 24,
             contentStyle: { backgroundColor: colors.card },
             headerShown: false,
