@@ -1,5 +1,5 @@
 import { Link, router, Stack } from 'expo-router';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
@@ -15,12 +15,9 @@ export default function WelcomeScreen() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <Stack.Screen options={{ headerShown: false }} />
       <WelcomeGlow />
-      <Link href="/dev" style={{ position: 'absolute', top: insets.top + 8, right: 18 }}>
-        <Text variant="label">Dev</Text>
-      </Link>
-      <View
-        style={{
-          flex: 1,
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
           justifyContent: 'flex-end',
           paddingHorizontal: 18,
           paddingBottom: 22 + insets.bottom,
@@ -51,13 +48,18 @@ export default function WelcomeScreen() {
         </View>
         <Button label="Join a crawl" onPress={() => router.push('/join')} />
         <Button label="Sign in" variant="outline" onPress={() => router.push('/sign-in')} />
-        <LinkLine
-          prefix="New here?"
-          label="Create an account"
-          onPress={() => router.push({ pathname: '/sign-in', params: { mode: 'create' } })}
-        />
-        <LinkLine muted label="Continue without an account" onPress={resetToHome} />
-      </View>
+        <View>
+          <LinkLine
+            prefix="New here?"
+            label="Create an account"
+            onPress={() => router.push({ pathname: '/sign-in', params: { mode: 'create' } })}
+          />
+          <LinkLine muted label="Continue without an account" onPress={resetToHome} />
+        </View>
+      </ScrollView>
+      <Link href="/dev" style={{ position: 'absolute', top: insets.top + 8, right: 18 }}>
+        <Text variant="label">Dev</Text>
+      </Link>
     </View>
   );
 }

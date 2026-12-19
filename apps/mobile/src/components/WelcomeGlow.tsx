@@ -132,10 +132,15 @@ function WelcomeGlow() {
       });
     };
 
-    AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
-      if (active && !reduced) startAll();
-    });
+    // The event wins over the pending promise: once it has fired, its value is the latest.
+    let heardEvent = false;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((reduced) => {
+        if (active && !heardEvent && !reduced) startAll();
+      })
+      .catch(() => {});
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (reduced) => {
+      heardEvent = true;
       if (reduced) stopAll();
       else startAll();
     });

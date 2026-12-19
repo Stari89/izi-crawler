@@ -45,6 +45,7 @@ test('Continue without an account opens Home with nothing behind it', async () =
 
 test('Welcome shows the name and the tagline', async () => {
   await renderApp('/');
+  expect(screen.getByText(/Izi\s*Crawler/)).toBeTruthy();
   expect(screen.getByText('One night, many bars, nobody lost.')).toBeTruthy();
   expect(screen.getByTestId('welcome-glow')).toBeTruthy();
 });
