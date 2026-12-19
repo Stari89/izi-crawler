@@ -29,7 +29,7 @@ export function CrawlTitleRow({ crawl, mode }: Props) {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          paddingHorizontal: 12,
+          paddingHorizontal: 20,
           paddingTop: 6,
           paddingBottom: 12,
         }}
@@ -40,7 +40,13 @@ export function CrawlTitleRow({ crawl, mode }: Props) {
               accessibilityRole="button"
               accessibilityLabel="Back"
               onPress={() => router.dismissTo('/crawls')}
-              style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}
+              style={{
+                width: 36,
+                height: 36,
+                marginLeft: -8,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
             >
               <ChevronLeft size={24} color={colors.foreground} />
             </Pressable>
@@ -55,7 +61,6 @@ export function CrawlTitleRow({ crawl, mode }: Props) {
           </>
         ) : (
           <>
-            <View style={{ width: 6 }} />
             <Name>{crawl.name}</Name>
             <Pill label="observing" />
           </>

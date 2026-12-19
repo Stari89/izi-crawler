@@ -22,5 +22,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   fixed: { height: 160 },
-  fill: { flex: 1 },
+  fill: { flex: 1, borderWidth: 0, borderRadius: 0 },
 });
