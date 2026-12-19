@@ -64,7 +64,7 @@ test('SOS receiver: On my way becomes Mark as resolved', async () => {
 
 test('Stops → a stop → Stop screen', async () => {
   const app = await renderApp(`${base}/stops`);
-  await fireEvent.press(screen.getByText(/2\. Lajbah/));
+  await fireEvent.press(screen.getByText('Lajbah'));
   expect(app.getPathname()).toBe(`${base}/stop/${CURRENT_STOP_ID}`);
   expect(screen.getByText('Change venue')).toBeTruthy();
   expect(screen.getByText('Undo check-in')).toBeTruthy();

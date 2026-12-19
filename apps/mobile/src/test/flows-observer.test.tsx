@@ -57,7 +57,7 @@ test('the chat shows "Only members can write."', async () => {
 
 test('a stop opens under /observe and has no "Change venue" or "Undo check-in"', async () => {
   const app = await renderApp(`${base}/stops`);
-  await fireEvent.press(screen.getByText(/2\. Lajbah/));
+  await fireEvent.press(screen.getByText('Lajbah'));
   expect(app.getPathname()).toBe(`${base}/stop/${CURRENT_STOP_ID}`);
   expect(screen.getByText('Checked in')).toBeTruthy();
   expect(screen.queryByText('Change venue')).toBeNull();
