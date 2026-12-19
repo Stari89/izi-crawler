@@ -34,13 +34,15 @@ export function SosHoldButton({ onSend }: { onSend: () => void }) {
     progress.setValue(0);
   };
 
+  React.useEffect(() => () => progress.stopAnimation(), [progress]);
+
   const offset = progress.interpolate({ inputRange: [0, 1], outputRange: [CIRCUMFERENCE, 0] });
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Hold to send SOS"
-      accessibilityHint="Hold for 2 seconds"
+      accessibilityHint="Double-tap and hold for 2 seconds"
       delayLongPress={HOLD_MS}
       onPressIn={start}
       onPressOut={stop}

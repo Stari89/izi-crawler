@@ -123,7 +123,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab. The name stays on one line. An observer sees the name and an "observing" pill, with no back arrow and no SOS.
 - **Bottom bar:** Map, Stops, "Check in", Chat (with the unread count), Crew. The places are on the left, the people on the right, and "Check in" is in the middle, on every tab.
 - **Crew strip** (Map and Chat): where the crew is, for how long, and the next stop with its distance, for example "Crew is at Lajbah, 35 min, next: Kavarna Rog, 400 m". Tapping it opens the Stops tab.
-- **SOS banner:** while someone else's SOS is open, a red bar sits under the header on every screen that has one, with the sender and the distance. A tap opens the SOS receiver screen. The sender sees no banner, because their only screen is "SOS sent". Dev has a "Sample SOS" switch (Off, Theirs, Mine) to show it.
+- **SOS banner:** while someone else's SOS is open, a red bar sits under the header on every screen that has one (for members; observers get none), with the sender and the distance. A tap opens the SOS receiver screen. The sender sees no banner, because their only screen is "SOS sent". Dev has a "Sample SOS" switch (Off, Theirs, Mine) to show it.
 
 ### Map tab
 - The map fills the screen, with the crew strip floating over its top.
@@ -219,7 +219,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 
 - **Writing in the chat:** a separate switch for the admin, off by default, which needs the chat kind. The observer enters a name before the first message. Their messages are marked "observer" and are text only. With the switch off, the field is replaced by the line "Observers can't write in this crawl."
 - The crew strip ("Crew is at Lajbah") needs check-ins.
-- An open SOS shows as a banner, with the sender's location, when SOS events are allowed.
+- An open SOS shows as a banner, with the sender's location, when SOS events are allowed. The sample crawl has SOS events off, so the app shows observers no banner yet.
 - With everything hidden: the crawl name and "The crew isn't sharing anything right now."
 - Before a planned crawl starts: the name, the date and the route, if allowed.
 - After the crawl ends: a short summary and "Watch the montage".

@@ -1,4 +1,4 @@
-import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
+import { act, fireEvent, screen, testRouter } from 'expo-router/testing-library';
 
 import {
   ACTIVE_CRAWL_ID,
@@ -13,7 +13,7 @@ import { renderApp } from './render-app';
 
 afterEach(resetSampleSos);
 
-const banner = { name: 'Luka needs help' };
+const banner = { name: 'Luka needs help, 350 m away' };
 const id = ACTIVE_CRAWL_ID;
 
 describe('theirs', () => {
@@ -73,6 +73,17 @@ test('"I\'m fine, end SOS" frees the app', async () => {
   expect(getSampleSos()).toEqual({ kind: 'off' });
   expect(app.getPathname()).toBe(`/crawl/${id}/map`);
   await testRouter.navigate('/crawls');
+  expect(app.getPathname()).toBe('/crawls');
+});
+
+test('ending an SOS reached by the lock leaves the map with a way back', async () => {
+  const app = await renderApp('/crawls');
+  await act(() => setSampleSos({ kind: 'mine', crawlId: id }));
+  expect(app.getPathname()).toBe(`/crawl/${id}/sos/sent`);
+  await fireEvent.press(screen.getByText("I'm fine, end SOS"));
+  expect(app.getPathname()).toBe(`/crawl/${id}/map`);
+  expect(testRouter.canGoBack()).toBe(true);
+  await testRouter.back();
   expect(app.getPathname()).toBe('/crawls');
 });
 

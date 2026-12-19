@@ -115,7 +115,14 @@ export default function SosSentScreen() {
         onPress={() => {
           // Free the app first, or the lock would send the user straight back here.
           resetSampleSos();
-          router.dismissTo({ pathname: '/crawl/[crawlId]/map', params: { crawlId: crawl.id } });
+          const map = { pathname: '/crawl/[crawlId]/map', params: { crawlId: crawl.id } } as const;
+          if (router.canGoBack()) {
+            router.dismissTo(map);
+          } else {
+            // The lock replaced the stack, so nothing is under this screen: rebuild it.
+            router.replace('/crawls');
+            router.push(map);
+          }
         }}
       />
       <Button label="Call 112" icon={Phone} variant="outline" onPress={() => {}} />

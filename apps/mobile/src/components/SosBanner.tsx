@@ -15,7 +15,9 @@ export function SosBannerView({ sender, distanceLine, onPress }: ViewProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${sender} needs help`}
+      accessibilityLabel={`${sender} needs help, ${distanceLine}`}
+      accessibilityHint="Opens the SOS"
+      style={{ marginBottom: 8 }}
       onPress={onPress}
       disabled={!onPress}
     >
@@ -30,9 +32,9 @@ export function SosBannerView({ sender, distanceLine, onPress }: ViewProps) {
       >
         <View
           style={{
-            width: 14,
-            height: 14,
-            borderRadius: 7,
+            width: 19,
+            height: 19,
+            borderRadius: 9.5,
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: withAlpha(colors.white, 0.25),
@@ -64,7 +66,15 @@ export function SosBannerView({ sender, distanceLine, onPress }: ViewProps) {
 function ActiveBanner({ crawlId }: { crawlId: string }) {
   const pathname = usePathname();
   const sos = findCrawl(crawlId)?.sos;
-  if (!sos || pathname.endsWith('/sos/respond') || pathname.startsWith('/observe')) return null;
+  if (
+    !sos ||
+    pathname.endsWith('/sos/respond') ||
+    pathname.endsWith('/sos/sent') ||
+    pathname.endsWith('/sos') ||
+    pathname.startsWith('/observe')
+  ) {
+    return null;
+  }
   return (
     <SosBannerView
       sender={sos.sender}

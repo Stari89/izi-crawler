@@ -24,3 +24,11 @@ test('the ring is there', async () => {
   await render(<SosHoldButton onSend={() => {}} />);
   expect(screen.getByTestId('sos-hold-ring')).toBeTruthy();
 });
+
+test('letting go early puts the ring back to empty', async () => {
+  await render(<SosHoldButton onSend={() => {}} />);
+  const idle = JSON.stringify(screen.toJSON());
+  await fireEvent(screen.getByText('Hold to send SOS'), 'pressIn');
+  await fireEvent(screen.getByText('Keep holding…'), 'pressOut');
+  expect(JSON.stringify(screen.toJSON())).toBe(idle);
+});
