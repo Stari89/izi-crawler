@@ -123,7 +123,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab. The name stays on one line. An observer sees the name and an "observing" pill, with no back arrow and no SOS.
 - **Bottom bar:** Map, Stops, "Check in", Chat (with the unread count), Crew. The places are on the left, the people on the right, and "Check in" is in the middle, on every tab.
 - **Crew strip** (Map and Chat): where the crew is, for how long, and the next stop with its distance, for example "Crew is at Lajbah, 35 min, next: Kavarna Rog, 400 m". Tapping it opens the Stops tab.
-- While an SOS is open, a red banner sits on top for every member.
+- **SOS banner:** while someone else's SOS is open, a red bar sits under the header on every screen that has one, with the sender and the distance. A tap opens the SOS receiver screen. The sender sees no banner, because their only screen is "SOS sent". Dev has a "Sample SOS" switch (Off, Theirs, Mine) to show it.
 
 ### Map tab
 - The map fills the screen, with the crew strip floating over its top.
@@ -189,15 +189,17 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ## SOS
 
 ### SOS (sender)
-- A hold-to-send button (about 2 seconds) and "Call 112", which opens the dialer.
+- A round red hold-to-send button in the middle. A white ring runs round it for the 2 seconds it takes, and letting go early empties it and sends nothing.
+- At the bottom: "For a real emergency, call. The app does not replace 112." and "Call 112", which opens the dialer.
 
 ### SOS sent (sender)
-- A map, the list of who is on their way, "I'm fine, end SOS" and "Call 112". It stays on screen until the SOS is resolved.
+- A red status card ("Your SOS is on"), a map with the sender's red pin, the list of who is on their way, "I'm fine, end SOS" and "Call 112".
+- Until the SOS ends this is the only screen the sender can reach: there is no back arrow or swipe, and every other route leads back here. "I'm fine, end SOS" frees the app.
 
 ### SOS (receiver)
 - Opened from the push notification or the red banner.
-- The sender's live location, when it was sent and how far away, who is on their way, "On my way" and "Open in maps".
-- After "On my way", the button becomes "Mark as resolved".
+- A red card on the gradient names who needs help and says when it was sent and how far away, over a map with the sender's red pin. Then who is on their way, "On my way" and "Open in maps".
+- After "On my way", the user joins the list and the button becomes "Mark as resolved", which ends the SOS.
 
 ## Observers
 

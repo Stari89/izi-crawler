@@ -656,24 +656,25 @@ const screens = {
     <div class="btn" data-go="home">Leave the crawl</div>` },
 
   'sos': { name: 'SOS (sender)', notes: [
-    'Holding the button for about 2 seconds sends it.',
+    'The round button sends after about 2 seconds; a white ring runs round it while held, and letting go early resets it.',
     '"Call 112" opens the phone\'s dialer.',
   ], html: `
     <div class="bar"><span data-back>&times;</span><span>SOS</span><span></span></div>
     <div class="title">Need your crew?</div>
     <div class="hint">Everyone on the crawl is notified and sees your location until this is resolved.</div>
     <div class="grow"></div>
-    <div class="btn sosfill big" data-go="sos-sent">Hold to send SOS</div>
+    <div class="btn sosfill big" style="border-radius:50%;width:150px;height:150px;align-self:center;padding:0" data-go="sos-sent">Hold to send SOS</div>
     <div class="grow"></div>
     <div class="btn sos">Call 112</div>
     <div class="hint">For a real emergency, call. The app does not replace 112.</div>` },
 
   'sos-sent': { name: 'SOS sent (sender)', notes: [
-    'Stays on screen until the SOS is resolved.',
-    'Every member sees a red banner on the crawl while an SOS is open.',
+    'Stays on screen until the SOS is resolved: it is the only screen the sender can reach.',
+    'Every other member sees a red banner under the header on every screen while an SOS is open; a tap opens the receiver screen.',
   ], html: `
     <div class="bar"><span></span><span>SOS sent</span><span></span></div>
-    <div class="box grow">Map<br>me &middot; members who share location</div>
+    <div class="item"><span>Your SOS is on<small>The crew sees where you are until you end it.</small></span></div>
+    <div class="box grow">Map<br>me (red pin) &middot; members who share location</div>
     <div class="lbl">On their way</div>
     <div class="item"><span>Ana<small>responded 1 min ago</small></span></div>
     <div class="item"><span>Waiting for the others&hellip;</span></div>
@@ -686,9 +687,9 @@ const screens = {
     'After "On my way", the button becomes "Mark as resolved".',
     'Notifications repeat until someone taps "On my way".',
   ], html: `
-    <div class="banner">Luka needs help</div>
-    <div class="bar plain"><span data-back>&larr;</span><span>Sent 2 min ago &middot; 350 m away</span><span></span></div>
-    <div class="box grow">Map<br>Luka's live location &middot; me</div>
+    <div class="bar plain"><span data-back>&larr;</span><span>SOS</span><span></span></div>
+    <div class="banner">Luka needs help<small>Sent 2 min ago &middot; 350 m away</small></div>
+    <div class="box grow">Map<br>Luka's live location (red pin) &middot; me</div>
     <div class="lbl">On their way</div>
     <div class="item"><span>Ana</span></div>
     <div class="btn primary big" data-go="crawl-map">On my way</div>
