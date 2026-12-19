@@ -127,9 +127,12 @@ test('Crew → Settings → End the crawl → Montage → last card → Past cra
   expect(app.getPathname()).toBe(`${base}/montage`);
   const cards = findCrawl(ACTIVE_CRAWL_ID)?.montage ?? [];
   expect(screen.getByText(cards[0]!.title)).toBeTruthy();
+  expect(screen.getByText(`1 of ${cards.length}`)).toBeTruthy();
+  expect(screen.getByText('Tap for the next card')).toBeTruthy();
   for (let i = 1; i < cards.length; i++) {
     await fireEvent.press(screen.getByLabelText('Next card'));
   }
+  expect(screen.queryByText('Tap for the next card')).toBeNull();
   expect(screen.getByText('Share the montage')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Previous card'));
   expect(screen.queryByText('Share the montage')).toBeNull();
@@ -146,7 +149,8 @@ test('Crew → Settings → End the crawl → Montage → last card → Past cra
 test('Past crawl: a stop opens Stop', async () => {
   const app = await renderApp(`/crawl/${PAST_CRAWL_ID}/past`);
   const stops = findCrawl(PAST_CRAWL_ID)?.stops ?? [];
-  await fireEvent.press(screen.getByText(new RegExp(`2\\. ${stops[1]!.name}`)));
+  expect(screen.getByText('Ended')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: new RegExp(`^${stops[1]!.name}`) }));
   expect(app.getPathname()).toBe(`/crawl/${PAST_CRAWL_ID}/stop/${stops[1]!.id}`);
   expect(screen.queryByText('Change venue')).toBeNull();
   expect(screen.queryByText('Undo check-in')).toBeNull();
