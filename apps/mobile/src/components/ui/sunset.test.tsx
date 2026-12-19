@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { anglePoints } from '@/theme/gradient';
 import { Sunset } from './sunset';
 
@@ -37,4 +37,26 @@ test('draws the sunset gradient behind its children once measured', async () => 
 test('clips the gradient to the view by default', async () => {
   await render(<Sunset testID="s" />);
   expect(screen.getByTestId('s')).toHaveStyle({ overflow: 'hidden' });
+});
+
+function gradientStyle() {
+  return StyleSheet.flatten(mockGradient.mock.lastCall![0].style);
+}
+
+test('gives the gradient the radius minus the border width', async () => {
+  await render(<Sunset style={{ width: 38, height: 38, borderRadius: 19, borderWidth: 1 }} />);
+  expect(gradientStyle().borderRadius).toBe(18);
+});
+
+test('gives the gradient no radius when the view has none', async () => {
+  await render(<Sunset style={{ width: 38, height: 38 }} />);
+  expect(gradientStyle().borderRadius).toBeUndefined();
+});
+
+test('passes per-corner radii through, never below 0', async () => {
+  await render(
+    <Sunset style={{ borderTopLeftRadius: 16, borderBottomRightRadius: 0, borderWidth: 2 }} />,
+  );
+  expect(gradientStyle()).toMatchObject({ borderTopLeftRadius: 14, borderBottomRightRadius: 0 });
+  expect(gradientStyle().borderTopRightRadius).toBeUndefined();
 });
