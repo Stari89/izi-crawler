@@ -36,6 +36,7 @@ export default function InviteScreen() {
             fontSize: 26,
             letterSpacing: 6,
             textAlign: 'center',
+            paddingLeft: 6,
             marginTop: 14,
             marginBottom: 14,
           }}
@@ -44,7 +45,9 @@ export default function InviteScreen() {
         </Text>
         <Button label="Share join link" onPress={() => {}} />
       </Card>
-      <Text variant="label">Only follow along</Text>
+      <Text variant="label" style={{ marginTop: 8 }}>
+        Only follow along
+      </Text>
       <Card>
         <Text variant="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
           {`Observers see: ${crawl.observerKinds

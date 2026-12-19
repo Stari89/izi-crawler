@@ -10,7 +10,10 @@ import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
 import { resetToHome } from '@/navigation/go-home';
 import { findCrawl, observersLocationLine } from '@/sample';
+import { withAlpha } from '@/theme/color';
 import { colors, fonts } from '@/theme/tokens';
+
+const offTrack = withAlpha(colors.foreground, 0.18);
 
 export default function LocationScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -47,9 +50,9 @@ export default function LocationScreen() {
             accessibilityLabel="Share my location"
             value={sharing}
             onValueChange={setSharing}
-            trackColor={{ false: colors.cardRaised, true: colors.orange }}
-            thumbColor={colors.white}
-            ios_backgroundColor={colors.cardRaised}
+            trackColor={{ false: offTrack, true: colors.orange }}
+            thumbColor={sharing ? colors.white : colors.mutedForeground}
+            ios_backgroundColor={offTrack}
           />
         </View>
         <Text variant="muted" style={{ fontSize: 12.5, marginTop: 8 }}>

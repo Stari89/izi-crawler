@@ -95,3 +95,10 @@ test('Invite shows the code, the QR code and both share buttons, and no Close', 
   expect(screen.getByRole('button', { name: 'Share observer link' })).toBeTruthy();
   expect(screen.queryByText('Close')).toBeNull();
 });
+
+test('Location has no header title and keeps the "Before you go" label', async () => {
+  await renderApp(`${base}/location`);
+  expect(screen.getByText('Before you go')).toBeTruthy();
+  expect(screen.queryByRole('header', { name: 'Before you go' })).toBeNull();
+  expect(screen.getByText('Let your crew find you')).toBeTruthy();
+});
