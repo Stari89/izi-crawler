@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Map, ListOrdered, MapPinCheck, MessageCircle, Users } from 'lucide-react-native';
 import { colors } from '@/theme/tokens';
-import { TabBar, type TabItem } from './tab-bar';
+import { StyleSheet, type ViewStyle } from 'react-native';
+import { BAR_TOP_PADDING, RISE, TabBar, type TabItem } from './tab-bar';
 
 const tabs: TabItem[] = [
   { key: 'map', label: 'Map', icon: Map },
@@ -122,4 +123,21 @@ test('every tab label row has the same fixed height, with or without a badge', a
     .getAllByRole('tab')
     .map((tab) => tab.children[1] as unknown as { props: { style: { height: number } } });
   expect(heights.every((h) => h.props.style.height === 20)).toBe(true);
+});
+
+test('the centre Pressable, not the circle, carries the negative top margin (Android touch bounds)', async () => {
+  await render(
+    <TabBar
+      tabs={tabs.slice(0, 2)}
+      activeKey="map"
+      onTabPress={jest.fn()}
+      center={{ label: 'Crawl!', icon: Map, onPress: jest.fn() }}
+    />,
+  );
+  const button = screen.getByRole('button', { name: 'Crawl!' });
+  const circle = button.children[0] as unknown as { props: { style: ViewStyle } };
+  const buttonStyle = StyleSheet.flatten(button.props.style);
+  const circleStyle = StyleSheet.flatten(circle.props.style);
+  expect(buttonStyle.marginTop).toBe(-(RISE + BAR_TOP_PADDING));
+  expect(circleStyle?.marginTop ?? 0).toBeGreaterThanOrEqual(0);
 });

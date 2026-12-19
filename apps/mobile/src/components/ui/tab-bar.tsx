@@ -11,7 +11,12 @@ type TabBarCenter = { label: string; icon: LucideIcon; onPress: () => void };
 
 // How far the middle circle rises above the bar's top edge.
 const RISE = 20;
+// Space between the bar's top edge and its icons.
+const BAR_TOP_PADDING = 10;
 const ICON = 22;
+// The gradient's line across the 24 px icon box, and where the badge sits on the icon.
+const GRADIENT = { x1: '2', y1: '4', x2: '22', y2: '20' };
+const BADGE_OFFSET = { top: -8, right: -12 };
 
 type TabBarProps = {
   tabs: TabItem[];
@@ -28,7 +33,7 @@ function GradientIcon({ icon: Icon }: { icon: LucideIcon }) {
   return (
     <Icon size={ICON} strokeWidth={1.75} color={`url(#${id})`}>
       <Defs>
-        <LinearGradient id={id} gradientUnits="userSpaceOnUse" x1="2" y1="4" x2="22" y2="20">
+        <LinearGradient id={id} gradientUnits="userSpaceOnUse" {...GRADIENT}>
           {sunset.colors.map((color, i) => (
             <Stop key={color} offset={sunset.locations[i]} stopColor={color} />
           ))}
@@ -43,8 +48,7 @@ function TabBadge({ count }: { count: number }) {
     <View
       style={{
         position: 'absolute',
-        top: -8,
-        right: -12,
+        ...BADGE_OFFSET,
         minWidth: 16,
         height: 16,
         paddingHorizontal: 4,
@@ -113,13 +117,13 @@ function CenterButton({ center }: { center: TabBarCenter }) {
       accessibilityRole="button"
       accessibilityLabel={center.label}
       onPress={center.onPress}
-      style={{ flex: 1, alignItems: 'center', gap: 2 }}
+      // The frame of the Pressable holds the whole circle: Android only delivers touches inside it.
+      style={{ flex: 1, alignItems: 'center', gap: 2, marginTop: -(RISE + BAR_TOP_PADDING) }}
     >
       <Sunset
         style={{
           width: 46,
           height: 46,
-          marginTop: -(RISE + 10),
           borderRadius: 27,
           borderWidth: 4,
           borderColor: colors.tabBar,
@@ -160,7 +164,7 @@ function TabBar({ tabs, activeKey, onTabPress, center, bottomInset = 0 }: TabBar
         flexDirection: 'row',
         alignItems: 'flex-start',
         marginTop: -rise,
-        paddingTop: rise + 10,
+        paddingTop: rise + BAR_TOP_PADDING,
         paddingBottom: Math.max(bottomInset, 22),
       }}
     >
@@ -184,5 +188,5 @@ function TabBar({ tabs, activeKey, onTabPress, center, bottomInset = 0 }: TabBar
   );
 }
 
-export { TabBar };
+export { TabBar, RISE, BAR_TOP_PADDING };
 export type { TabItem, TabBarProps };
