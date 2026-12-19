@@ -72,6 +72,7 @@ const fridayStops: Stop[] = [
     name: 'Lajbah',
     state: 'current',
     arrivedAt: '21:40',
+    duration: '35 min',
     checkedInBy: ['Ana', 'Damjan'],
     madeBy: 'Ana',
     photoCount: 14,

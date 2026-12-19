@@ -564,9 +564,9 @@ const screens = {
     <div class="bar"><span data-back>&times;</span><span>Check in</span><span></span></div>
     <div class="lbl">Where is the crew?</div>
     <div class="hint">Checking in moves the whole crew.</div>
-    <div class="item sel"><span>Kavarna Rog<small>20 m away &middot; next on the route</small></span></div>
-    <div class="item"><span>Pivnica Union<small>90 m away</small></span></div>
-    <div class="item"><span>Lajbah<small>400 m away &middot; current stop</small></span></div>
+    <div class="item sel"><span>Kavarna Rog<small>20 m &middot; next on the route</small></span></div>
+    <div class="item"><span>Pivnica Union<small>90 m</small></span></div>
+    <div class="item"><span>Lajbah<small>400 m &middot; current stop</small></span></div>
     <div class="link" data-go="pick-place">Somewhere else</div>
     <div class="grow"></div>
     <div class="btn primary big" data-go="crawl-chat">Check in</div>` },
@@ -574,7 +574,6 @@ const screens = {
   'pick-place': { name: 'Pick a place', notes: [
     'Used for "Somewhere else" at check-in and for adding a stop to a route.',
     'Until the venue data source is chosen, only "Not listed?" works, plus places the crawl already used.',
-    'The pin goes where you are standing.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Pick a place</span><span></span></div>
     <div class="field">Search venues</div>

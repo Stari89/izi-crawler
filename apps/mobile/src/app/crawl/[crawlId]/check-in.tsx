@@ -43,7 +43,7 @@ export default function CheckInScreen() {
           <Pressable
             key={venue.id}
             accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
+            accessibilityState={{ selected: on, checked: on }}
             onPress={() => setSelected(venue.id)}
             style={{
               flexDirection: 'row',

@@ -144,6 +144,7 @@ test('Past crawl: a stop opens Stop', async () => {
   const stops = findCrawl(PAST_CRAWL_ID)?.stops ?? [];
   await fireEvent.press(screen.getByText(new RegExp(`2\\. ${stops[1]!.name}`)));
   expect(app.getPathname()).toBe(`/crawl/${PAST_CRAWL_ID}/stop/${stops[1]!.id}`);
+  expect(screen.queryByText('Change venue')).toBeNull();
   expect(screen.queryByText('Undo check-in')).toBeNull();
 });
 

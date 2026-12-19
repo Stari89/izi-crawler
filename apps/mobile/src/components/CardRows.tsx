@@ -10,7 +10,7 @@ export function CardRows({ children, testID }: { children?: React.ReactNode; tes
   return (
     <Card testID={testID} className="py-0">
       {rows.map((row, i) => (
-        <React.Fragment key={i}>
+        <React.Fragment key={(row as React.ReactElement).key ?? i}>
           {i > 0 ? (
             <View
               testID="card-rows-divider"

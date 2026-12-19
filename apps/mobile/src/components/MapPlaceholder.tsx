@@ -19,6 +19,7 @@ export function MapPlaceholder({
     return (
       <View
         accessible
+        accessibilityRole="image"
         accessibilityLabel={label}
         style={[styles.box, styles.pinned, fill ? styles.fill : { height: height ?? 160 }]}
       >

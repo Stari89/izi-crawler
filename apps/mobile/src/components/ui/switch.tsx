@@ -13,11 +13,18 @@ type SwitchProps = {
   value: boolean;
   onValueChange: (next: boolean) => void;
   accessibilityLabel: string;
+  accessibilityHint?: string;
   disabled?: boolean;
 };
 
 // Our own toggle, so it looks the same on Android and iOS.
-function Switch({ value, onValueChange, accessibilityLabel, disabled = false }: SwitchProps) {
+function Switch({
+  value,
+  onValueChange,
+  accessibilityLabel,
+  accessibilityHint,
+  disabled = false,
+}: SwitchProps) {
   const [x] = React.useState(() => new Animated.Value(value ? TRAVEL : 0));
   React.useEffect(() => {
     Animated.timing(x, {
@@ -32,6 +39,7 @@ function Switch({ value, onValueChange, accessibilityLabel, disabled = false }: 
     <Pressable
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
       hitSlop={8}

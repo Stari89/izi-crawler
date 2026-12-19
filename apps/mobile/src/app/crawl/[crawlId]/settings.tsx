@@ -26,7 +26,7 @@ function ToggleRow({ label, note, on }: { label: string; note?: string; on: bool
           </Text>
         ) : null}
       </View>
-      <Switch accessibilityLabel={label} value={value} onValueChange={setValue} />
+      <Switch accessibilityLabel={label} accessibilityHint={note} value={value} onValueChange={setValue} />
     </View>
   );
 }
