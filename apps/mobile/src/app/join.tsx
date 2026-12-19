@@ -1,43 +1,42 @@
 import { router, Stack } from 'expo-router';
-import { Button, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MapPlaceholder } from '@/components/MapPlaceholder';
+import { ScannerFrame } from '@/components/ScannerFrame';
+import { Button } from '@/components/ui/button';
+import { Divider } from '@/components/ui/divider';
+import { TextField } from '@/components/ui/text-field';
 import { ACTIVE_CRAWL_ID, findCrawl } from '@/sample';
-import { Text } from '@/components/ui/text';
 import { colors } from '@/theme/tokens';
 
 export default function JoinScreen() {
   const crawl = findCrawl(ACTIVE_CRAWL_ID)!;
+  const insets = useSafeAreaInsets();
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <Stack.Screen options={{ title: 'Join a crawl' }} />
-      <MapPlaceholder label="QR scanner" />
-      <Text>or type the code</Text>
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        defaultValue={crawl.joinCode}
-        autoCapitalize="characters"
-        style={styles.field}
-      />
-      <Button
-        title="Join"
-        onPress={() =>
-          router.push({ pathname: '/crawl/[crawlId]/who', params: { crawlId: crawl.id } })
-        }
-      />
-    </ScrollView>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          paddingHorizontal: 18,
+          paddingTop: 12,
+          paddingBottom: 22 + insets.bottom,
+          gap: 12,
+        }}
+      >
+        <ScannerFrame />
+        <Divider label="or type the code" />
+        <TextField variant="code" defaultValue={crawl.joinCode} accessibilityLabel="Join code" />
+        <Button
+          label="Join"
+          onPress={() =>
+            router.push({ pathname: '/crawl/[crawlId]/who', params: { crawlId: crawl.id } })
+          }
+        />
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  field: {
-    color: colors.foreground,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 8,
-    fontSize: 24,
-    textAlign: 'center',
-    letterSpacing: 4,
-  },
-});

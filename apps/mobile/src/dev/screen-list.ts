@@ -15,6 +15,8 @@ export type ScreenEntry = {
   href: Href;
   // The route pattern without groups, for example /crawl/[crawlId]/stop/[stopId].
   path: string;
+  // Set on a second entry for the same path.
+  variant?: string;
 };
 
 export const screenList: ScreenEntry[] = [
@@ -26,6 +28,16 @@ export const screenList: ScreenEntry[] = [
     title: 'Who are you?',
     href: { pathname: '/crawl/[crawlId]/who', params: { crawlId: ACTIVE_CRAWL_ID } },
     path: '/crawl/[crawlId]/who',
+  },
+  {
+    group: 'Join and start',
+    title: 'Who are you? (signed in)',
+    href: {
+      pathname: '/crawl/[crawlId]/who',
+      params: { crawlId: ACTIVE_CRAWL_ID, signedIn: '1' },
+    },
+    path: '/crawl/[crawlId]/who',
+    variant: 'signed in',
   },
   {
     group: 'Join and start',

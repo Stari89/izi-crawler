@@ -53,3 +53,19 @@ test('/crawl/nope/location shows not found', async () => {
   await renderApp('/crawl/nope/location');
   expect(screen.getByText('Crawl not found')).toBeTruthy();
 });
+
+test('a signed-in user sees only Join', async () => {
+  const app = await renderApp(`${base}/who?signedIn=1`);
+  expect(screen.getByText('Join')).toBeTruthy();
+  expect(screen.queryByText('Join as guest')).toBeNull();
+  expect(screen.queryByLabelText('Your name')).toBeNull();
+  expect(screen.queryByText('Sign in instead')).toBeNull();
+  await fireEvent.press(screen.getByText('Join'));
+  expect(app.getPathname()).toBe(`${base}/location`);
+});
+
+test('Join shows the scanner and the code', async () => {
+  await renderApp('/join');
+  expect(screen.getByLabelText('QR scanner')).toBeTruthy();
+  expect(screen.getByLabelText('Join code')).toBeTruthy();
+});
