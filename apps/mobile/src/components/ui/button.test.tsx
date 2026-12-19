@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Plus } from 'lucide-react-native';
+import { colors } from '@/theme/tokens';
 import { Button } from './button';
 
 jest.mock('./sunset', () => {
@@ -37,9 +38,12 @@ test('outline does not render a Sunset', async () => {
   expect(screen.queryByTestId('sunset')).toBeNull();
 });
 
-test('ghost does not render a Sunset', async () => {
+test('ghost does not put a Sunset behind the button (only inside its gradient label)', async () => {
   await render(<Button label="Go" variant="ghost" onPress={() => {}} icon={Plus} />);
-  expect(screen.queryByTestId('sunset')).toBeNull();
+  const content = screen.getByTestId('button-content');
+  for (const sunset of screen.queryAllByTestId('sunset')) {
+    expect(sunset).not.toContainElement(content);
+  }
 });
 
 test('outline text is the foreground colour, primary text is white', async () => {
@@ -48,4 +52,21 @@ test('outline text is the foreground colour, primary text is white', async () =>
   await screen.unmount();
   await render(<Button label="Pri" onPress={() => {}} />);
   expect(screen.getByText('Pri')).toHaveStyle({ color: '#FFFFFF' });
+});
+
+test('primary and outline draw the same 1 px border', async () => {
+  const border = { borderWidth: 1, borderColor: colors.border };
+  await render(<Button label="Pri" onPress={() => {}} />);
+  expect(screen.getByTestId('button-content')).toHaveStyle(border);
+  await screen.unmount();
+  await render(<Button label="Out" variant="outline" onPress={() => {}} />);
+  expect(screen.getByTestId('button-content')).toHaveStyle(border);
+});
+
+test('the ghost label is gradient text and the button is still found by its label', async () => {
+  await render(<Button label="Ghost" variant="ghost" onPress={() => {}} icon={Plus} />);
+  expect(screen.getByText('Ghost')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Ghost' })).toBeTruthy();
+  expect(screen.getByText('Ghost')).not.toHaveStyle({ color: colors.orange });
+  expect(screen.getAllByText('Ghost', { includeHiddenElements: true })).toHaveLength(2);
 });

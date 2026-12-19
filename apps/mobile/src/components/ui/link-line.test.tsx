@@ -15,9 +15,10 @@ test('renders the prefix and exposes a link role', async () => {
   expect(screen.getByRole('link', { name: 'Create an account' })).toBeTruthy();
 });
 
-test('the label is orange, or muted with muted', async () => {
+test('the label is gradient text, or muted with muted', async () => {
   await render(<LinkLine label="Go" onPress={() => {}} />);
-  expect(screen.getByText('Go')).toHaveStyle({ color: colors.orange });
+  expect(screen.getByText('Go')).not.toHaveStyle({ color: colors.orange });
+  expect(screen.getAllByText('Go', { includeHiddenElements: true })).toHaveLength(2);
   await screen.unmount();
   await render(<LinkLine label="Go" muted onPress={() => {}} />);
   expect(screen.getByText('Go')).toHaveStyle({ color: colors.mutedForeground });

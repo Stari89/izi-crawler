@@ -1,8 +1,8 @@
-import { colors, fonts, sunset } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 import type { LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Defs, LinearGradient, Stop } from 'react-native-svg';
+import { GradientIcon } from './gradient-icon';
 import { Sunset } from './sunset';
 
 type TabItem = { key: string; label: string; icon: LucideIcon; badge?: number };
@@ -14,8 +14,7 @@ const RISE = 20;
 // Space between the bar's top edge and its icons.
 const BAR_TOP_PADDING = 10;
 const ICON = 22;
-// The gradient's line across the 24 px icon box, and where the badge sits on the icon.
-const GRADIENT = { x1: '2', y1: '4', x2: '22', y2: '20' };
+// Where the badge sits on the icon.
 const BADGE_OFFSET = { top: -8, right: -12 };
 
 type TabBarProps = {
@@ -25,23 +24,6 @@ type TabBarProps = {
   center?: TabBarCenter;
   bottomInset?: number;
 };
-
-// Draws a Lucide icon with the sunset gradient as its stroke: the icon is a react-native-svg
-// component, so a gradient defined as its child can be used as the stroke paint.
-function GradientIcon({ icon: Icon }: { icon: LucideIcon }) {
-  const id = `tab-gradient-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  return (
-    <Icon size={ICON} strokeWidth={1.75} color={`url(#${id})`}>
-      <Defs>
-        <LinearGradient id={id} gradientUnits="userSpaceOnUse" {...GRADIENT}>
-          {sunset.colors.map((color, i) => (
-            <Stop key={color} offset={sunset.locations[i]} stopColor={color} />
-          ))}
-        </LinearGradient>
-      </Defs>
-    </Icon>
-  );
-}
 
 function TabBadge({ count }: { count: number }) {
   return (
@@ -89,7 +71,7 @@ function TabButton({
     >
       <View style={{ width: ICON, height: ICON }}>
         {active ? (
-          <GradientIcon icon={Icon} />
+          <GradientIcon icon={Icon} size={ICON} strokeWidth={1.75} />
         ) : (
           <Icon size={ICON} strokeWidth={1.75} color={colors.mutedForeground} />
         )}

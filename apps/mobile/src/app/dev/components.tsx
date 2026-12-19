@@ -20,14 +20,18 @@ import { HomeCard } from '@/components/HomeCard';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Divider } from '@/components/ui/divider';
+import { GradientIcon } from '@/components/ui/gradient-icon';
+import { GradientText } from '@/components/ui/gradient-text';
 import { LinkLine } from '@/components/ui/link-line';
 import { ListRow } from '@/components/ui/list-row';
 import { Badge, LiveDot, Pill, SosPill } from '@/components/ui/pill';
 import { SheetRow } from '@/components/ui/sheet-row';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { TabBar, type TabItem } from '@/components/ui/tab-bar';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
+import { fonts } from '@/theme/tokens';
 
 const noop = () => {};
 
@@ -62,6 +66,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function ComponentsScreen() {
   const [homeKey, setHomeKey] = React.useState('crawls');
   const [crawlKey, setCrawlKey] = React.useState('map');
+  const [switchOn, setSwitchOn] = React.useState(true);
   const [observerKey, setObserverKey] = React.useState('map');
 
   return (
@@ -122,6 +127,29 @@ export default function ComponentsScreen() {
 
       <Section title="Crawl lists">
         <CrawlLists planned={[]} past={[]} onOpenPlanned={noop} onOpenPast={noop} />
+      </Section>
+
+      <Section title="Gradient text and icons">
+        <GradientText style={{ fontFamily: fonts.bodySemibold, fontSize: 16 }}>
+          Gradient text
+        </GradientText>
+        <View className="flex-row items-center gap-3">
+          <GradientIcon icon={Beer} size={24} />
+          <GradientIcon icon={Map} size={24} strokeWidth={1.75} />
+          <GradientIcon icon={Users} size={24} />
+        </View>
+      </Section>
+
+      <Section title="Switch">
+        <View className="flex-row items-center gap-4">
+          <Switch value={switchOn} onValueChange={setSwitchOn} accessibilityLabel="Demo switch" />
+          <Switch
+            value={!switchOn}
+            onValueChange={(v) => setSwitchOn(!v)}
+            accessibilityLabel="Demo switch, inverted"
+          />
+          <Switch value onValueChange={noop} accessibilityLabel="On, disabled" disabled />
+        </View>
       </Section>
 
       <Section title="Sheet rows">
