@@ -119,7 +119,7 @@ test('Plan → save → Planned crawl → gear → planned settings', async () =
   expect(screen.getByText('No route yet. A crawl can go without one.')).toBeTruthy();
   await fireEvent.press(screen.getByText('Save'));
   expect(app.getPathname()).toBe(planned);
-  expect(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.nextLine)).toBeTruthy();
+  expect(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.when)).toBeTruthy();
   expect(screen.getByText('4 members')).toBeTruthy();
   // The native stack also mounts headerRight in its (hidden) native header, so Jest finds two.
   await fireEvent.press(screen.getAllByRole('button', { name: 'Settings' })[0]);
@@ -180,4 +180,10 @@ test('/crawl/nope/planned shows not found', async () => {
 test('/crawl/nope/planned/settings shows not found', async () => {
   await renderApp('/crawl/nope/planned/settings');
   expect(screen.getByText('Crawl not found')).toBeTruthy();
+});
+
+test('a crawl with no routeFrom shows a plain Route label on the planned screen', async () => {
+  await renderApp(`/crawl/${ACTIVE_CRAWL_ID}/planned`);
+  expect(findCrawl(ACTIVE_CRAWL_ID)!.routeFrom).toBeUndefined();
+  expect(screen.getByText('Route')).toBeTruthy();
 });

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Circle, Defs, LinearGradient, Polyline, Stop, Svg, Text as SvgText } from 'react-native-svg';
+import { Defs, LinearGradient, Polyline, Stop, Svg } from 'react-native-svg';
 
 import { Text } from '@/components/ui/text';
 import { colors, fonts, sunset } from '@/theme/tokens';
@@ -15,6 +15,7 @@ const PIN_POINTS: [number, number][] = [
   [78, 52],
   [88, 22],
 ];
+const PIN_SIZE = 26;
 const LINES: [number, number][][] = [
   [[8, 80], [28, 55], [45, 62], [70, 30], [92, 24]],
   [[10, 25], [35, 40], [55, 70], [90, 78]],
@@ -64,22 +65,42 @@ function RouteDrawing({ pins, lines }: { pins: number; lines: boolean }) {
           strokeLinejoin="round"
         />
       ) : null}
-      {points.map(([x, y], i) => (
-        <React.Fragment key={i}>
-          <Circle cx={x} cy={y} r={4.2} fill={`url(#${id})`} />
-          <SvgText
-            x={x}
-            y={y + 1.8}
-            fontSize={5}
-            fontFamily={fonts.bodyBold}
-            fill={colors.white}
-            textAnchor="middle"
-          >
-            {i + 1}
-          </SvgText>
-        </React.Fragment>
-      ))}
     </Svg>
+  );
+}
+
+function RoutePins({ pins }: { pins: number }) {
+  const points = PIN_POINTS.slice(0, Math.min(pins, PIN_POINTS.length));
+  return (
+    <>
+      {points.map(([x, y], i) => (
+        <View
+          key={i}
+          testID={`map-pin-${i + 1}`}
+          style={{
+            position: 'absolute',
+            left: `${x}%`,
+            top: `${y}%`,
+            width: PIN_SIZE,
+            height: PIN_SIZE,
+            marginLeft: -PIN_SIZE / 2,
+            marginTop: -PIN_SIZE / 2,
+            borderRadius: PIN_SIZE / 2,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.cardRaised,
+            borderWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <Text
+            style={{ fontFamily: fonts.bodyBold, fontSize: 11.5, color: colors.mutedForeground }}
+          >
+            {String(i + 1)}
+          </Text>
+        </View>
+      ))}
+    </>
   );
 }
 
@@ -112,6 +133,7 @@ export function MapPlaceholder({
         ]}
       >
         <RouteDrawing pins={routePins ?? 0} lines={routeLines} />
+        <RoutePins pins={routePins ?? 0} />
       </View>
     );
   }

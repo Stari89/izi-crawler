@@ -41,7 +41,9 @@ export default function PlanScreen() {
           </View>
         </View>
       </View>
-      <Text style={fieldLabel}>Route</Text>
+      <Text variant="label" style={{ marginTop: 6 }}>
+        Route
+      </Text>
       {route ? (
         <GradientCard>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -57,6 +59,7 @@ export default function PlanScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Remove route"
+              hitSlop={6}
               onPress={() => router.setParams({ routeId: '' })}
               style={{
                 width: 34,

@@ -39,7 +39,12 @@ export default function RouteScreen() {
               }}
             >
               {/* Dragging comes with the feature; the grip does nothing yet. */}
-              <View accessibilityRole="button" accessibilityLabel={`Reorder ${stop.name}`}>
+              <View
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={`Reorder ${stop.name}`}
+                accessibilityState={{ disabled: true }}
+              >
                 <GripVertical size={18} color={colors.mutedForeground} />
               </View>
               <View
@@ -73,6 +78,7 @@ export default function RouteScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${stop.name}`}
+                hitSlop={6}
                 onPress={() => {}}
                 style={{
                   width: 34,

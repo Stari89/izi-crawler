@@ -42,7 +42,6 @@ export default function ShareRouteScreen() {
       <CardRows>
         <ToggleRow
           label="People with the link can edit the stops"
-          on={editable}
           value={editable}
           onValueChange={setEditable}
         />

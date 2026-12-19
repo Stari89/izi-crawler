@@ -23,3 +23,11 @@ test('a plain ActionRow has no chevron', async () => {
   await render(<ActionRow plain title="End the crawl" icon={null} onPress={() => {}} />);
   expect(screen.queryByTestId('action-row-chevron', { includeHiddenElements: true })).toBeNull();
 });
+
+test('a controlled ToggleRow shows its value and calls onValueChange', async () => {
+  const onValueChange = jest.fn();
+  await render(<ToggleRow label="Edit" value={false} onValueChange={onValueChange} />);
+  await fireEvent.press(screen.getByRole('switch', { name: 'Edit' }));
+  expect(onValueChange).toHaveBeenCalledWith(true);
+  expect(screen.getByRole('switch', { name: 'Edit' }).props.accessibilityState.checked).toBe(false);
+});

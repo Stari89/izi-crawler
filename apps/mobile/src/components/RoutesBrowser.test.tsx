@@ -25,4 +25,11 @@ test('Shared shows Siska tour', async () => {
 test('MapPlaceholder draws route pins and keeps its label', async () => {
   await render(<MapPlaceholder label="Map of the route" routePins={4} />);
   expect(screen.getByRole('image', { name: 'Map of the route' })).toBeTruthy();
+  for (const n of [1, 2, 3, 4]) expect(screen.getByTestId(`map-pin-${n}`)).toBeTruthy();
+  expect(screen.queryByTestId('map-pin-5')).toBeNull();
+});
+
+test('MapPlaceholder with no pins and no lines draws no pins', async () => {
+  await render(<MapPlaceholder label="Empty map" routePins={0} />);
+  expect(screen.queryByTestId('map-pin-1')).toBeNull();
 });

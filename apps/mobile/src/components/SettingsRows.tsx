@@ -10,25 +10,25 @@ import { colors, fonts } from '@/theme/tokens';
 export function ToggleRow({
   label,
   note,
-  on,
+  on = false,
   value: controlled,
   onValueChange,
 }: {
   label: string;
   note?: string;
-  on: boolean;
+  on?: boolean;
   value?: boolean;
   onValueChange?: (value: boolean) => void;
 }) {
   const [own, setOwn] = useState(on);
   const value = controlled ?? own;
   const setValue = (next: boolean) => {
-    setOwn(next);
+    if (controlled === undefined) setOwn(next);
     onValueChange?.(next);
   };
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 14.5 }}>{label}</Text>
         {note ? (
           <Text variant="muted" style={{ fontSize: 12.5 }}>

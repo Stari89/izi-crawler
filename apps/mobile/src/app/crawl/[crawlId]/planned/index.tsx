@@ -29,6 +29,7 @@ export default function PlannedCrawlScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Settings"
+              hitSlop={6}
               onPress={() =>
                 router.push({
                   pathname: '/crawl/[crawlId]/planned/settings',
@@ -53,9 +54,7 @@ export default function PlannedCrawlScreen() {
       />
       <GradientCard>
         <View style={{ gap: 10 }}>
-          <Text variant="muted" style={{ fontSize: 12.5 }}>
-            Planned
-          </Text>
+          <Text variant="label">Planned</Text>
           <Text style={{ fontFamily: fonts.display, fontSize: 19 }}>{crawl.when}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <View style={{ flexDirection: 'row' }}>
@@ -83,9 +82,6 @@ export default function PlannedCrawlScreen() {
           </View>
         </View>
       </GradientCard>
-      <Text variant="muted" style={{ fontSize: 12.5 }}>
-        {crawl.nextLine}
-      </Text>
       <MapPlaceholder label="Map of the route" height={140} routePins={crawl.stops.length} />
       <Text variant="label">{crawl.routeFrom ? `Route · from "${crawl.routeFrom}"` : 'Route'}</Text>
       {crawl.stops.length > 0 && (

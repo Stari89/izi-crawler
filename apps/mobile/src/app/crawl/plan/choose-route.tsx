@@ -26,6 +26,7 @@ export default function ChooseRouteScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
+          hitSlop={6}
           onPress={() => router.back()}
           style={{
             width: 34,
