@@ -22,3 +22,15 @@ test('the link is found by role and name', async () => {
   await renderRouter({ index: () => <NotFound what="Crawl" />, crawls: () => null });
   expect(screen.getByRole('link', { name: 'Back to Crawls' })).toBeTruthy();
 });
+
+test('the message is a header and the help line shows', async () => {
+  await renderRouter({ index: () => <NotFound what="Crawl" />, crawls: () => null });
+  expect(screen.getByRole('header', { name: 'Crawl not found' })).toBeTruthy();
+  expect(screen.getByText('It may have ended, or the link is wrong.')).toBeTruthy();
+});
+
+test('backHref null shows the message and the help line but no link', async () => {
+  await renderRouter({ index: () => <NotFound what="Crawl" backHref={null} /> });
+  expect(screen.getByText('It may have ended, or the link is wrong.')).toBeTruthy();
+  expect(screen.queryByRole('link')).toBeNull();
+});

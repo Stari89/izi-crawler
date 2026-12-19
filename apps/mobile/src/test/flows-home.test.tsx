@@ -108,6 +108,15 @@ test('the Profile screen links to the dev list', async () => {
   expect(app.getPathname()).toBe('/dev');
 });
 
+test('the Profile screen shows the sign-in methods and the name hint', async () => {
+  await renderApp('/profile');
+  expect(screen.getByText('Sign-in methods')).toBeTruthy();
+  expect(screen.getByText('Linked')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Link Google' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Link Apple' })).toBeTruthy();
+  expect(screen.getByText('The name your crew sees.')).toBeTruthy();
+});
+
 test('the dev list links are found by role and name', async () => {
   await renderApp('/dev');
   expect(screen.getByRole('link', { name: 'Who are you?' })).toBeTruthy();
