@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
+import { Divider } from '@/components/ui/divider';
 import { LinkLine } from '@/components/ui/link-line';
 import { Text } from '@/components/ui/text';
 import { WelcomeGlow } from '@/components/WelcomeGlow';
@@ -55,6 +56,9 @@ export default function WelcomeScreen() {
             label="Create an account"
             onPress={() => router.push({ pathname: '/sign-in', params: { mode: 'create' } })}
           />
+          <View style={{ marginVertical: 4 }}>
+            <Divider label="or" />
+          </View>
           <LinkLine muted label="Continue without an account" onPress={resetToHome} />
         </View>
       </ScrollView>

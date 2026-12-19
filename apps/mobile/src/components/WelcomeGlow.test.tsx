@@ -90,6 +90,6 @@ test('a rejected reduce-motion check does not throw', async () => {
   expect(Animated.loop).not.toHaveBeenCalled();
 });
 
-test('the blobs drift over 9, 11 and 13 seconds', () => {
-  expect(BLOBS.map((blob) => blob.duration)).toEqual([9000, 11000, 13000]);
+test('the blobs drift over 7, 9 and 11 seconds', () => {
+  expect(BLOBS.map((blob) => blob.duration)).toEqual([7000, 9000, 11000]);
 });

@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { observersLocationLine, type Crawl } from '@/sample';
+import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 

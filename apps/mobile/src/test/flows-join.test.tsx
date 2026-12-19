@@ -82,10 +82,10 @@ test('the dev list shows both Who are you? entries without a key error', async (
 
 test('Location: the switch starts off and turns on', async () => {
   await renderApp(`${base}/location`);
-  const sw = screen.getByLabelText('Share my location');
-  expect(sw.props.value).toBe(false);
-  await fireEvent(sw, 'valueChange', true);
-  expect(screen.getByLabelText('Share my location').props.value).toBe(true);
+  const name = 'Share my location';
+  expect(screen.getByRole('switch', { name })).not.toBeChecked();
+  await fireEvent.press(screen.getByRole('switch', { name }));
+  expect(screen.getByRole('switch', { name })).toBeChecked();
 });
 
 test('Invite shows the code, the QR code and both share buttons, and no Close', async () => {

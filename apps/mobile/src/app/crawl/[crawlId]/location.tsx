@@ -1,19 +1,18 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { MapPin } from 'lucide-react-native';
 import { useState } from 'react';
-import { ScrollView, Switch, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { NotFound } from '@/components/NotFound';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { GradientIcon } from '@/components/ui/gradient-icon';
+import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { resetToHome } from '@/navigation/go-home';
 import { findCrawl, observersLocationLine } from '@/sample';
-import { withAlpha } from '@/theme/color';
 import { colors, fonts } from '@/theme/tokens';
-
-const offTrack = withAlpha(colors.foreground, 0.18);
 
 export default function LocationScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -50,9 +49,6 @@ export default function LocationScreen() {
             accessibilityLabel="Share my location"
             value={sharing}
             onValueChange={setSharing}
-            trackColor={{ false: offTrack, true: colors.orange }}
-            thumbColor={sharing ? colors.white : colors.mutedForeground}
-            ios_backgroundColor={offTrack}
           />
         </View>
         <Text variant="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
@@ -83,7 +79,7 @@ export default function LocationScreen() {
               justifyContent: 'center',
             }}
           >
-            <MapPin size={18} color={colors.orange} />
+            <GradientIcon icon={MapPin} size={18} />
           </View>
           <View style={{ flex: 1, gap: 3 }}>
             <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}>

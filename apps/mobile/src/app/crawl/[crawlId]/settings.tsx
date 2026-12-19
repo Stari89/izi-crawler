@@ -1,10 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { resetToHome } from '@/navigation/go-home';
 import { findCrawl } from '@/sample';
+import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 

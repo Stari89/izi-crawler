@@ -25,44 +25,44 @@ const BLOBS: Blob[] = [
     key: 'orange',
     color: colors.orange,
     opacity: 0.55,
-    x: 0.3,
-    y: 0.4,
-    dx: 18,
-    dy: 12,
+    x: 0.28,
+    y: 0.34,
+    dx: 70,
+    dy: 50,
     scaleFrom: 1,
-    scaleTo: 1.12,
-    duration: 9000,
+    scaleTo: 1.25,
+    duration: 7000,
   },
   {
     key: 'pink',
     color: colors.pink,
     opacity: 0.5,
-    x: 0.6,
-    y: 0.36,
-    dx: -14,
-    dy: 16,
+    x: 0.55,
+    y: 0.3,
+    dx: -60,
+    dy: 60,
     scaleFrom: 1,
-    scaleTo: 1.08,
-    duration: 11000,
+    scaleTo: 1.2,
+    duration: 9000,
   },
   {
     key: 'violet',
     color: colors.violet,
     opacity: 0.45,
-    x: 0.78,
-    y: 0.58,
-    dx: -16,
-    dy: -10,
-    scaleFrom: 1.05,
-    scaleTo: 0.95,
-    duration: 13000,
+    x: 0.8,
+    y: 0.5,
+    dx: -80,
+    dy: -40,
+    scaleFrom: 1.1,
+    scaleTo: 0.85,
+    duration: 11000,
   },
 ];
 
 // The glow covers this share of the screen's height.
-const HEIGHT_SHARE = 0.6;
+const HEIGHT_SHARE = 0.68;
 // A blob's radius, as a share of the screen's width.
-const RADIUS_SHARE = 0.45;
+const RADIUS_SHARE = 0.8;
 
 function GlowBlob({ blob, progress }: { blob: Blob; progress: Animated.Value }) {
   const { width, height } = useWindowDimensions();
@@ -156,7 +156,17 @@ function WelcomeGlow() {
     <View
       testID="welcome-glow"
       pointerEvents="none"
-      style={{ position: 'absolute', top: 0, left: 0, right: 0, height: `${HEIGHT_SHARE * 100}%` }}
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        height: `${HEIGHT_SHARE * 100}%`,
+        // Not clipped: the big blobs fade out past this area's bottom edge, and a clip there
+        // would leave a visible line. The screen itself clips them at its sides; the glow
+        // sits outside the ScrollView, so nothing scrolls sideways.
+        overflow: 'visible',
+      }}
     >
       {BLOBS.map((blob, i) => (
         <GlowBlob key={blob.key} blob={blob} progress={progress[i]} />

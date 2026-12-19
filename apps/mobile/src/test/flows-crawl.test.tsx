@@ -267,25 +267,25 @@ test.each([
   ['Me', 'Mute notifications'],
 ])('Crawl settings: the "%s" switch %s moves', async (_group, label) => {
   await renderApp(`${base}/settings`);
-  const row = screen.getByLabelText(label);
-  const before = row.props.value;
-  await fireEvent(row, 'valueChange', !before);
-  expect(screen.getByLabelText(label).props.value).toBe(!before);
+  const before = screen.getByRole('switch', { name: label }).props.accessibilityState.checked;
+  await fireEvent.press(screen.getByRole('switch', { name: label }));
+  expect(screen.getByRole('switch', { name: label }).props.accessibilityState.checked).toBe(
+    !before,
+  );
 });
 
 test('Crew: the "Share my location" switch moves', async () => {
   await renderApp(`${base}/crew`);
-  const toggle = screen.getByLabelText('Share my location');
-  const before = toggle.props.value;
-  await fireEvent(toggle, 'valueChange', !before);
-  expect(screen.getByLabelText('Share my location').props.value).toBe(!before);
+  const name = 'Share my location';
+  const before = screen.getByRole('switch', { name }).props.accessibilityState.checked;
+  await fireEvent.press(screen.getByRole('switch', { name }));
+  expect(screen.getByRole('switch', { name }).props.accessibilityState.checked).toBe(!before);
 });
 
 test('Location: the "Share my location" switch moves', async () => {
   await renderApp(`${base}/location`);
-  const toggle = screen.getByLabelText('Share my location');
-  await fireEvent(toggle, 'valueChange', true);
-  expect(screen.getByLabelText('Share my location').props.value).toBe(true);
+  await fireEvent.press(screen.getByRole('switch', { name: 'Share my location' }));
+  expect(screen.getByRole('switch', { name: 'Share my location' })).toBeChecked();
 });
 
 test('Crew: the observers line follows the sample permissions', async () => {

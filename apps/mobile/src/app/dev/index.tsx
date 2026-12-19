@@ -1,9 +1,10 @@
 import { Link, Stack } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { screenList } from '@/dev/screen-list';
+import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
-import { colors, fonts } from '@/theme/tokens';
+import { fonts } from '@/theme/tokens';
 
 const groups = [...new Set(screenList.map((s) => s.group))];
 
@@ -17,12 +18,12 @@ export default function AllScreensScreen() {
           {screenList
             .filter((s) => s.group === group)
             .map((s) => (
-              <Link
-                key={`${s.path}#${s.variant ?? ''}`}
-                href={s.href}
-                style={{ color: colors.orange }}
-              >
-                {s.title}
+              <Link key={`${s.path}#${s.variant ?? ''}`} href={s.href} asChild>
+                <Pressable accessibilityRole="link">
+                  <GradientText style={{ fontFamily: fonts.body, fontSize: 16 }}>
+                    {s.title}
+                  </GradientText>
+                </Pressable>
               </Link>
             ))}
         </View>
