@@ -30,6 +30,7 @@ Observer link ── Observer view ── Montage
 ### Welcome (not signed in)
 - "Join a crawl" is the main button. It needs no account.
 - "Sign in" and "Create an account" sit below it.
+- "Continue without an account" opens Home as a guest.
 
 ### Sign in / Create account
 - Continue with Google, continue with Apple, or email and password. "Forgot password?" is here.

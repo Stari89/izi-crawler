@@ -36,6 +36,19 @@ test('the Welcome screen links to the dev list', async () => {
   expect(app.getPathname()).toBe('/dev');
 });
 
+test('Continue without an account opens Home with nothing behind it', async () => {
+  const app = await renderApp('/');
+  await fireEvent.press(screen.getByText('Continue without an account'));
+  expect(app.getPathname()).toBe('/crawls');
+  expect(testRouter.canGoBack()).toBe(false);
+});
+
+test('Welcome shows the name and the tagline', async () => {
+  await renderApp('/');
+  expect(screen.getByText('One night, many bars, nobody lost.')).toBeTruthy();
+  expect(screen.getByTestId('welcome-glow')).toBeTruthy();
+});
+
 test('Sign out goes to Welcome with nothing behind it', async () => {
   const app = await renderApp('/crawls');
   await fireEvent.press(screen.getByLabelText('Profile'));
