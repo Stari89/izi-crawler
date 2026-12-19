@@ -28,7 +28,7 @@ export function StopDetails({ stop, canChange }: { stop: Stop; canChange: boolea
   const shown = Math.min(photoCount, MAX_PHOTOS_SHOWN);
   const crew = stop.checkedInBy ?? [];
   const [gridWidth, setGridWidth] = useState(0);
-  const tileSize = (gridWidth - 2 * PHOTO_GAP) / 3;
+  const tileSize = Math.floor((gridWidth - 2 * PHOTO_GAP) / 3);
   const onGridLayout = (e: LayoutChangeEvent) => setGridWidth(e.nativeEvent.layout.width);
   const extra = crew.length - MAX_AVATARS;
   return (

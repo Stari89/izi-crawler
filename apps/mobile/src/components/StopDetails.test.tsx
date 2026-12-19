@@ -1,3 +1,4 @@
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { Stop } from '@/sample';
@@ -77,7 +78,7 @@ test('photo tiles are squares, three to a row, and wait for the grid to be measu
     nativeEvent: { layout: { width: 300, height: 0 } },
   });
   const tile = screen.getAllByTestId('stop-photo')[0]!;
-  expect(tile).toHaveStyle({ width: (300 - 16) / 3, height: (300 - 16) / 3 });
+  expect(tile).toHaveStyle({ width: 94, height: 94 });
 });
 
 test('more than 5 names show 5 avatars and a +N circle, and all the names', async () => {
@@ -91,4 +92,16 @@ test('more than 5 names show 5 avatars and a +N circle, and all the names', asyn
 test('5 names or fewer have no +N circle', async () => {
   await render(<StopDetails stop={visited} canChange={false} />);
   expect(screen.queryByText(/^\+\d/, { hidden: true })).toBeNull();
+});
+
+test('a fractional grid width still fits three tiles per row', async () => {
+  await render(<StopDetails stop={visited} canChange={false} />);
+  await fireEvent(screen.getByTestId('stop-photo-grid'), 'layout', {
+    nativeEvent: { layout: { width: 374.67, height: 0 } },
+  });
+  const tile = screen.getAllByTestId('stop-photo')[0]!;
+  const { width, height } = StyleSheet.flatten(tile.props.style);
+  expect(Number.isInteger(width)).toBe(true);
+  expect(height).toBe(width);
+  expect(3 * width + 2 * 8).toBeLessThanOrEqual(374.67);
 });
