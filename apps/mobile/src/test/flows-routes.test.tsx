@@ -79,7 +79,7 @@ test('Plan opened from the plus sheet: after picking a route, back leaves Plan, 
 test('the route picker closes without choosing', async () => {
   const app = await renderApp('/crawl/plan');
   await fireEvent.press(screen.getByText('Choose a saved route'));
-  await fireEvent.press(screen.getByText('Close'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
   expect(app.getPathname()).toBe('/crawl/plan');
 });
 

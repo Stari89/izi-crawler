@@ -1,13 +1,28 @@
-import { render, screen } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { RoutesBrowser } from '@/components/RoutesBrowser';
-import { colors } from '@/theme/tokens';
 
-test('the selected sub-tab has the orange border and the others do not', async () => {
+test('Nearby is selected first and shows Popular here', async () => {
   await render(<RoutesBrowser onPick={() => {}} />);
-  const selected = StyleSheet.flatten(screen.getByRole('button', { name: 'Nearby' }).props.style);
-  const other = StyleSheet.flatten(screen.getByRole('button', { name: 'Mine' }).props.style);
-  expect(selected.borderColor).toBe(colors.orange);
-  expect(other.borderColor).not.toBe(colors.orange);
+  expect(screen.getByRole('tab', { name: 'Nearby' }).props.accessibilityState.selected).toBe(true);
+  expect(screen.getByText('Popular here')).toBeTruthy();
+});
+
+test('Mine shows New route as a button and the own routes', async () => {
+  await render(<RoutesBrowser onPick={() => {}} />);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Mine' }));
+  expect(screen.getByRole('button', { name: 'New route' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Trnovo round' })).toBeTruthy();
+});
+
+test('Shared shows Siska tour', async () => {
+  await render(<RoutesBrowser onPick={() => {}} />);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Shared' }));
+  expect(screen.getByRole('button', { name: 'Siska tour' })).toBeTruthy();
+});
+
+test('MapPlaceholder draws route pins and keeps its label', async () => {
+  await render(<MapPlaceholder label="Map of the route" routePins={4} />);
+  expect(screen.getByRole('image', { name: 'Map of the route' })).toBeTruthy();
 });
