@@ -51,7 +51,7 @@ export default function PickPlaceScreen() {
       <Text variant="label" style={{ marginTop: 6 }}>
         Not listed?
       </Text>
-      <TextField placeholder="Name of the place" />
+      <TextField placeholder="Name of the place" accessibilityLabel="Name of the place" />
       <MapPlaceholder label="Map: the pin at my location" marker={<MapPinMarker />} height={120} />
       <Text variant="muted" style={{ fontSize: 12.5, marginTop: -4 }}>
         The pin goes where you are standing.

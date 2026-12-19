@@ -25,7 +25,9 @@ export default function CheckInScreen() {
   return (
     <FormScreen pinBottom>
       <Stack.Screen options={{ title: 'Check in' }} />
-      <Text style={{ fontFamily: fonts.display, fontSize: 19 }}>Where is the crew?</Text>
+      <Text accessibilityRole="header" style={{ fontFamily: fonts.display, fontSize: 19 }}>
+        Where is the crew?
+      </Text>
       <Text variant="muted" style={{ marginTop: -4 }}>
         Checking in moves the whole crew.
       </Text>

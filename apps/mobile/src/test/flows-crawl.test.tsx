@@ -1,4 +1,4 @@
-import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
+import { fireEvent, screen, testRouter, within } from 'expo-router/testing-library';
 
 import {
   ACTIVE_CRAWL_ID,
@@ -326,8 +326,10 @@ test('Check in: the first venue is selected and pressing another moves the selec
 
 test('Check in: the next stop and the current stop are marked', async () => {
   await renderApp(`${base}/check-in`);
-  expect(screen.getByText('next on the route')).toBeTruthy();
-  expect(screen.getByText('current stop')).toBeTruthy();
+  const rog = within(screen.getByRole('radio', { name: /Kavarna Rog/ }));
+  const lajbah = within(screen.getByRole('radio', { name: /Lajbah/ }));
+  expect(rog.getByText('next on the route')).toBeTruthy();
+  expect(lajbah.getByText('current stop')).toBeTruthy();
 });
 
 test('Pick a place: pressing a venue goes back', async () => {
