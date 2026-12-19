@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
-import { ACTIVE_CRAWL_ID, PLANNED_CRAWL_ID, findCrawl } from '@/sample';
+import { ACTIVE_CRAWL_ID, PAST_CRAWL_ID, PLANNED_CRAWL_ID, findCrawl } from '@/sample';
 
 import { CrawlIntroCard } from './CrawlIntroCard';
 
@@ -29,6 +29,19 @@ test('a planned crawl shows Planned with its date and no live dot', async () => 
   const crawl = findCrawl(PLANNED_CRAWL_ID)!;
   await render(<CrawlIntroCard crawl={crawl} />);
   expect(screen.getByText(`Planned · ${crawl.when}`)).toBeTruthy();
+  expect(screen.queryByTestId('live-dot')).toBeNull();
+});
+
+test('a long name is cut at two lines', async () => {
+  const crawl = { ...findCrawl(ACTIVE_CRAWL_ID)!, name: 'x'.repeat(200) };
+  await render(<CrawlIntroCard crawl={crawl} />);
+  expect(screen.getByText(crawl.name).props.numberOfLines).toBe(2);
+});
+
+test('an ended crawl shows Ended and no live dot', async () => {
+  const crawl = findCrawl(PAST_CRAWL_ID)!;
+  await render(<CrawlIntroCard crawl={crawl} />);
+  expect(screen.getByText('Ended')).toBeTruthy();
   expect(screen.queryByTestId('live-dot')).toBeNull();
 });
 

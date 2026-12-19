@@ -57,6 +57,7 @@ test('/crawl/nope/location shows not found', async () => {
 test('a signed-in user sees only Join', async () => {
   const app = await renderApp(`${base}/who?signedIn=1`);
   expect(screen.getByText('Join')).toBeTruthy();
+  expect(JSON.stringify(screen.toJSON())).toContain('"title":"Join the crawl"');
   expect(screen.queryByText('Join as guest')).toBeNull();
   expect(screen.queryByLabelText('Your name')).toBeNull();
   expect(screen.queryByText('Sign in instead')).toBeNull();
@@ -99,6 +100,6 @@ test('Invite shows the code, the QR code and both share buttons, and no Close', 
 test('Location has no header title and keeps the "Before you go" label', async () => {
   await renderApp(`${base}/location`);
   expect(screen.getByText('Before you go')).toBeTruthy();
-  expect(screen.queryByRole('header', { name: 'Before you go' })).toBeNull();
+  expect(JSON.stringify(screen.toJSON())).not.toContain('"title":"Before you go"');
   expect(screen.getByText('Let your crew find you')).toBeTruthy();
 });

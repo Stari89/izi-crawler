@@ -20,6 +20,7 @@ export default function WelcomeScreen() {
           flexGrow: 1,
           justifyContent: 'flex-end',
           paddingHorizontal: 18,
+          paddingTop: insets.top + 40,
           paddingBottom: 22 + insets.bottom,
           gap: 12,
         }}
