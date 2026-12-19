@@ -10,6 +10,7 @@ import {
   Play,
   QrCode,
   Route,
+  Search,
   Send,
   Users,
 } from 'lucide-react-native';
@@ -33,7 +34,7 @@ import { Switch } from '@/components/ui/switch';
 import { TabBar, type TabItem } from '@/components/ui/tab-bar';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
-import { fonts } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 const noop = () => {};
 
@@ -107,6 +108,10 @@ export default function ComponentsScreen() {
 
       <Section title="Fields and links">
         <TextField label="Your name" placeholder="What do we call you?" />
+        <TextField
+          placeholder="Search venues"
+          leading={<Search size={18} color={colors.mutedForeground} />}
+        />
         <TextField variant="code" defaultValue="K7QM2P" />
         <Divider label="or" />
         <LinkLine prefix="New here?" label="Create an account" onPress={noop} />

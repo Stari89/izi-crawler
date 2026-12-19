@@ -312,3 +312,28 @@ test.each([
   await fireEvent.press(tab('Crew'));
   expect(screen.getByText("I'm heading home")).toBeTruthy();
 });
+
+test('Check in: the first venue is selected and pressing another moves the selection', async () => {
+  await renderApp(`${base}/check-in`);
+  const rog = screen.getByRole('radio', { name: /Kavarna Rog/ });
+  const union = screen.getByRole('radio', { name: /Pivnica Union/ });
+  expect(rog).toBeSelected();
+  expect(union).not.toBeSelected();
+  await fireEvent.press(union);
+  expect(screen.getByRole('radio', { name: /Pivnica Union/ })).toBeSelected();
+  expect(screen.getByRole('radio', { name: /Kavarna Rog/ })).not.toBeSelected();
+});
+
+test('Check in: the next stop and the current stop are marked', async () => {
+  await renderApp(`${base}/check-in`);
+  expect(screen.getByText('next on the route')).toBeTruthy();
+  expect(screen.getByText('current stop')).toBeTruthy();
+});
+
+test('Pick a place: pressing a venue goes back', async () => {
+  const app = await renderApp(`${base}/check-in`);
+  await fireEvent.press(screen.getByText('Somewhere else'));
+  expect(app.getPathname()).toBe('/pick-place');
+  await fireEvent.press(screen.getByRole('button', { name: 'Pivnica Union' }));
+  expect(app.getPathname()).toBe(`${base}/check-in`);
+});

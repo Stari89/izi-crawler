@@ -5,11 +5,14 @@ import { Text, TextInput, View, type TextInputProps } from 'react-native';
 type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColor'> & {
   label?: string;
   variant?: 'default' | 'code';
+  // Drawn inside the field, on the left.
+  leading?: React.ReactNode;
 };
 
 function TextField({
   label,
   variant = 'default',
+  leading,
   onFocus,
   onBlur,
   accessibilityLabel,
@@ -28,34 +31,42 @@ function TextField({
           {label}
         </Text>
       ) : null}
-      <TextInput
-        {...rest}
-        accessibilityLabel={accessibilityLabel ?? label}
-        autoCapitalize={isCode ? 'characters' : rest.autoCapitalize}
-        autoCorrect={isCode ? false : rest.autoCorrect}
-        placeholderTextColor={colors.mutedForeground}
-        onFocus={(e) => {
-          setFocused(true);
-          onFocus?.(e);
-        }}
-        onBlur={(e) => {
-          setFocused(false);
-          onBlur?.(e);
-        }}
-        className="bg-card border"
-        style={{
-          backgroundColor: colors.card,
-          borderWidth: 1,
-          borderColor: focused ? colors.orange : colors.border,
-          borderRadius: 14,
-          paddingVertical: 13,
-          paddingHorizontal: 14,
-          color: colors.foreground,
-          fontFamily: isCode ? fonts.label : fonts.body,
-          fontSize: isCode ? 26 : 15,
-          ...(isCode ? { letterSpacing: 6, textAlign: 'center' as const } : null),
-        }}
-      />
+      <View style={{ justifyContent: 'center' }}>
+        {leading ? (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 14, zIndex: 1 }}>
+            {leading}
+          </View>
+        ) : null}
+        <TextInput
+          {...rest}
+          accessibilityLabel={accessibilityLabel ?? label}
+          autoCapitalize={isCode ? 'characters' : rest.autoCapitalize}
+          autoCorrect={isCode ? false : rest.autoCorrect}
+          placeholderTextColor={colors.mutedForeground}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
+          className="bg-card border"
+          style={{
+            backgroundColor: colors.card,
+            borderWidth: 1,
+            borderColor: focused ? colors.orange : colors.border,
+            borderRadius: 14,
+            paddingVertical: 13,
+            paddingLeft: leading ? 42 : 14,
+            paddingRight: 14,
+            color: colors.foreground,
+            fontFamily: isCode ? fonts.label : fonts.body,
+            fontSize: isCode ? 26 : 15,
+            ...(isCode ? { letterSpacing: 6, textAlign: 'center' as const } : null),
+          }}
+        />
+      </View>
     </View>
   );
 }

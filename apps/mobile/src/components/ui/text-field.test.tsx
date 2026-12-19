@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
 import { colors, fonts } from '@/theme/tokens';
 import { TextField } from './text-field';
 
@@ -46,4 +47,9 @@ test("the caller's accessibilityLabel wins over the label", async () => {
   await render(<TextField label="Your name" accessibilityLabel="Full name" />);
   expect(screen.getByLabelText('Full name')).toBeTruthy();
   expect(screen.queryByLabelText('Your name')).toBeNull();
+});
+
+test('draws the leading element inside the field', async () => {
+  await render(<TextField placeholder="Search" leading={<Text>lead</Text>} />);
+  expect(screen.getByText('lead')).toBeTruthy();
 });
