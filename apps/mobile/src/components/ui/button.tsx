@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { withAlpha } from '@/theme/color';
 import { colors, fonts } from '@/theme/tokens';
 import type { LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
@@ -31,11 +32,18 @@ function Button({
       testID="button-content"
       className={cn(
         'min-h-12 flex-row items-center justify-center gap-2 px-5',
-        variant !== 'ghost' && 'border-border border',
+        variant !== 'ghost' && 'border',
+        variant === 'outline' && 'border-border',
       )}
       style={{
         borderRadius: 14,
-        ...(variant !== 'ghost' ? { borderWidth: 1, borderColor: colors.border } : null),
+        ...(variant !== 'ghost'
+          ? {
+              borderWidth: 1,
+              // The gradient needs a light rim to show; the outline keeps the quiet border.
+              borderColor: variant === 'primary' ? withAlpha(colors.white, 0.32) : colors.border,
+            }
+          : null),
       }}
     >
       {Icon ? (

@@ -26,35 +26,35 @@ const BLOBS: Blob[] = [
     color: colors.orange,
     opacity: 0.62,
     x: 0.2,
-    y: 0.28,
-    dx: 70,
-    dy: 50,
+    y: 0.3,
+    dx: 50,
+    dy: 36,
     scaleFrom: 1,
-    scaleTo: 1.25,
+    scaleTo: 1.18,
     duration: 7000,
   },
   {
     key: 'pink',
     color: colors.pink,
-    opacity: 0.4,
-    x: 0.55,
-    y: 0.3,
-    dx: -60,
-    dy: 60,
+    opacity: 0.52,
+    x: 0.6,
+    y: 0.24,
+    dx: -44,
+    dy: 44,
     scaleFrom: 1,
-    scaleTo: 1.2,
+    scaleTo: 1.15,
     duration: 9000,
   },
   {
     key: 'violet',
     color: colors.violet,
-    opacity: 0.45,
-    x: 0.8,
-    y: 0.5,
-    dx: -80,
-    dy: -40,
-    scaleFrom: 1.1,
-    scaleTo: 0.85,
+    opacity: 0.5,
+    x: 0.84,
+    y: 0.58,
+    dx: -56,
+    dy: -30,
+    scaleFrom: 1.08,
+    scaleTo: 0.9,
     duration: 11000,
   },
 ];
@@ -62,7 +62,7 @@ const BLOBS: Blob[] = [
 // The glow covers this share of the screen's height.
 const HEIGHT_SHARE = 0.68;
 // A blob's radius, as a share of the screen's width.
-const RADIUS_SHARE = 0.8;
+const RADIUS_SHARE = 0.6;
 
 function GlowBlob({ blob, progress }: { blob: Blob; progress: Animated.Value }) {
   const { width, height } = useWindowDimensions();
@@ -93,6 +93,7 @@ function GlowBlob({ blob, progress }: { blob: Blob; progress: Animated.Value }) 
         <Defs>
           <RadialGradient id={id} cx="50" cy="50" rx="50" ry="50" gradientUnits="userSpaceOnUse">
             <Stop offset="0" stopColor={blob.color} stopOpacity={blob.opacity} />
+            <Stop offset="0.45" stopColor={blob.color} stopOpacity={blob.opacity * 0.4} />
             <Stop offset="1" stopColor={blob.color} stopOpacity={0} />
           </RadialGradient>
         </Defs>

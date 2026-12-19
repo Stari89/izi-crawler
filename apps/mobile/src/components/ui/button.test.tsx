@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Plus } from 'lucide-react-native';
 import { StyleSheet } from 'react-native';
+import { withAlpha } from '@/theme/color';
 import { colors } from '@/theme/tokens';
 import { Button } from './button';
 
@@ -55,13 +56,18 @@ test('outline text is the foreground colour, primary text is white', async () =>
   expect(screen.getByText('Pri')).toHaveStyle({ color: '#FFFFFF' });
 });
 
-test('primary and outline draw the same 1 px border', async () => {
-  const border = { borderWidth: 1, borderColor: colors.border };
+test('primary has a light 1 px rim and outline the quiet border', async () => {
   await render(<Button label="Pri" onPress={() => {}} />);
-  expect(screen.getByTestId('button-content')).toHaveStyle(border);
+  expect(screen.getByTestId('button-content')).toHaveStyle({
+    borderWidth: 1,
+    borderColor: withAlpha(colors.white, 0.32),
+  });
   await screen.unmount();
   await render(<Button label="Out" variant="outline" onPress={() => {}} />);
-  expect(screen.getByTestId('button-content')).toHaveStyle(border);
+  expect(screen.getByTestId('button-content')).toHaveStyle({
+    borderWidth: 1,
+    borderColor: colors.border,
+  });
 });
 
 test('the ghost label is gradient text and the button is still found by its label', async () => {
