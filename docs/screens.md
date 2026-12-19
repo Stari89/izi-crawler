@@ -90,14 +90,14 @@ A route is a reusable list of stops with a name. It has no date and no members.
 
 ### Route
 - The route on a map and the ordered list of stops.
-- The author can add, remove and reorder stops, and rename, share or delete the route.
+- The author can add, remove and reorder stops, and rename, share or delete the route. Stops are reordered by dragging a handle and removed with a bin button.
 - People who opened an editable link can add, remove and reorder stops. They can't rename, share or delete it.
 - Everyone else sees it read-only, with "Save a copy to my routes".
 - "Use for a crawl" opens Plan a crawl with the route filled in.
 - Someone else's public route shows the author's name and the times used, and has "Report this route". The author's name leads nowhere: there are no profiles.
 
 ### Share a route
-- Visibility, one choice: only me, people with the link, or everyone (public).
+- Visibility, one choice: only me, people with the link, or everyone (public). The chosen option has the gradient border.
 - A separate switch: "People with the link can edit the stops".
 - "Share link". The link opens in the app only and needs an account.
 - Setting it back to "only me" makes the link stop working and removes the route from the others' lists.
@@ -106,14 +106,14 @@ A route is a reusable list of stops with a name. It has no date and no members.
 
 ### Plan a crawl
 - Name, date and time, and the route. Only the date is required.
-- Route: "Choose a saved route", "Build one here" or "No route".
+- Route: "Choose a saved route" or "Build one here". A chosen route shows as a card with a remove button. With nothing chosen, the crawl has no route.
 - The crawl gets its own copy of the route. Later changes to the saved route don't reach the crawl, and changes in the crawl don't reach the saved route.
 
 ### Planned crawl
 - Opened from "Planned" on Home, by the admin and by members who joined.
-- Shows the date, the route on a map and in a list, the member count and "Invite".
+- Shows one card with the date, the member count and "Invite", then the route on a map and in a list.
 - The admin has "Start the crawl". Nothing starts or notifies on its own at the planned time.
-- The settings hold the date and the route, "Save as a route" and "Delete".
+- The settings open from a gear in the header. They hold the name, the date, the route, the observer permissions (the same as the active crawl's), "Save as a route" and "Delete". "Delete" has no colour.
 
 ## The active crawl
 
@@ -163,7 +163,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 
 ### Check in
 - Opened with the middle button of the bottom bar. A member can also check in from the Stops tab (the next stop) and from the map (a venue or a stop pin).
-- A list of nearby venues with the nearest preselected. On a crawl with a route, the next stop comes first when it is nearby.
+- A list of nearby venues with the nearest preselected (the selected venue has the gradient border). On a crawl with a route, the next stop comes first when it is nearby.
 - "Check in" moves the whole crew: the strip changes to the new stop and the chat gets a log line. The screen says so: "Checking in moves the whole crew."
 - **"I'm here too":** when a member is at the crew's current stop and hasn't checked in there, the bar button reads "I'm here too". One tap adds them to the stop, with no screen in between and no second stop. This is also how the Crew tab knows that a member who doesn't share their location is with the crew.
 - The member who made a check-in, and the admin, can change its venue or undo it. This is done from the Stop screen.
@@ -181,7 +181,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - "Change venue" and "Undo check-in", for the member who made the check-in and for the admin. A stop that was not visited yet has neither.
 
 ### Crawl settings
-- **Admin:** the name, one toggle per kind of data observers can see (route, check-ins, photos, chat, members, live locations, SOS events), the switch "Observers can write in the chat", the "Me" group with "Mute notifications", and a group "The crawl" with the three actions "Save as a route", "Leave the crawl" and "End the crawl".
+- **Admin:** the name, one collapsible "Observer permissions" row, closed at first, with a summary line. Opened, it shows "Can see" (one toggle per kind of data: route, check-ins, photos, chat, members, live locations, SOS events) and "Can do" (the switch "Observers can write in the chat"). Then the "Me" group with "Mute notifications", and a group "The crawl" with the three actions "Save as a route", "Leave the crawl" and "End the crawl". The actions have no colour.
 - **Other members:** the same screen read-only, with the "Me" group and "Leave the crawl".
 - A toggle takes effect for observers at once.
 - "End the crawl" asks for confirmation, ends the crawl for everyone and opens the montage.

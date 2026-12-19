@@ -382,21 +382,22 @@ const screens = {
 
   'route': { name: 'Route (mine or editable)', notes: [
     'The author can add, remove and reorder stops, and rename, share or delete the route.',
+    'A stop is moved by dragging its handle and removed with its bin button.',
     'With an editable link, others can change the stops only.',
     '"Use for a crawl" opens Plan a crawl with this route filled in.',
   ], html: `
     <div class="bar"><span data-back>&larr; Trnovo round</span><span data-go="route-share"><u>Share</u></span></div>
     <div class="box" style="height: 130px;">Map of the route</div>
     <div class="lbl">Stops</div>
-    <div class="item"><span>1. Pivnica Union</span><span>&#8801;</span></div>
-    <div class="item"><span>2. Lajbah</span><span>&#8801;</span></div>
-    <div class="item"><span>3. Kavarna Rog</span><span>&#8801;</span></div>
+    <div class="item"><span>1. Pivnica Union</span><span>&#8801; &nbsp; bin</span></div>
+    <div class="item"><span>2. Lajbah</span><span>&#8801; &nbsp; bin</span></div>
+    <div class="item"><span>3. Kavarna Rog</span><span>&#8801; &nbsp; bin</span></div>
     <div class="btn" data-go="pick-place">+ Add a stop</div>
     <div class="grow"></div>
     <div class="btn primary" data-go="plan">Use for a crawl</div>` },
 
   'route-share': { name: 'Share a route', notes: [
-    'One choice of three levels.',
+    'One choice of three levels. The chosen one has the gradient border.',
     '"Can edit" applies to people who opened the link.',
     'The link opens in the app only and needs an account.',
     'Back to "Only me": the link stops working and the route leaves the others\' lists.',
@@ -430,6 +431,7 @@ const screens = {
 
   'plan': { name: 'Plan a crawl', notes: [
     'Only the date is required.',
+    'A chosen route shows as a card with a remove button. With nothing chosen, the crawl has no route.',
     'The crawl gets its own copy of the route.',
     '"Build one here" gives the same stop list as on a route, inside the crawl.',
   ], html: `
@@ -441,16 +443,15 @@ const screens = {
     <div class="lbl">Route</div>
     <div class="btn" data-go="routes-nearby">Choose a saved route</div>
     <div class="btn" data-go="pick-place">Build one here</div>
-    <div class="link" data-go="planned">No route</div>
     <div class="grow"></div>` },
 
   'planned': { name: 'Planned crawl', notes: [
     'Members who joined see it too, without the start button.',
     'The admin starts it by hand. Nothing happens on its own at the planned time.',
-    'Settings hold the date, the route, "Save as a route" and "Delete".',
+    'Settings open from the gear in the header. They hold the name, the date, the route, the observer permissions, "Save as a route" and "Delete".',
   ], html: `
-    <div class="bar"><span data-go="home">&larr; Birthday crawl</span><span><u data-go="invite">Invite</u> &nbsp; <span data-go="settings">&#9881;</span></span></div>
-    <div class="hint">Sat 19 Dec, 20:00 &middot; in 8 days &middot; 4 members</div>
+    <div class="bar"><span data-go="home">&larr; Birthday crawl</span><span data-go="settings">&#9881;</span></div>
+    <div class="item"><span>Sat 19 Dec, 20:00<small>4 members</small></span><span data-go="invite"><u>Invite</u></span></div>
     <div class="box" style="height: 130px;">Map of the route</div>
     <div class="lbl">Route &middot; from "Old town classic"</div>
     <div class="item"><span>1. Pivnica Union</span></div>
@@ -612,12 +613,14 @@ const screens = {
     '"Members" is who is on the crawl, and who is heading home or home safe.',
     '"Write in the chat" is off unless the admin turns it on. Turning it off stops observers writing at once.',
     '"End the crawl" asks for confirmation, ends it for everyone and opens the montage.',
+    'The observer permissions are one collapsible row, closed at first, with a summary line. A planned crawl has the same row in its settings.',
     'Open: the default toggles, removing a member, handing over the admin role.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Crawl settings</span><span></span></div>
     <div class="lbl">Name</div>
     <div class="field">Friday night</div>
-    <div class="lbl">Observers can see</div>
+    <div class="item"><span>Observer permissions<small>Can see 4 of 7 &middot; can't write in the chat</small></span><span>&#9662;</span></div>
+    <div class="lbl">Can see</div>
     <div class="item"><span>Route</span><span class="tog">ON</span></div>
     <div class="item"><span>Check-ins</span><span class="tog">ON</span></div>
     <div class="item"><span>Photos</span><span class="tog">ON</span></div>
@@ -625,7 +628,7 @@ const screens = {
     <div class="item"><span>Members</span><span class="tog">ON</span></div>
     <div class="item"><span>Live locations</span><span class="tog">OFF</span></div>
     <div class="item"><span>SOS events</span><span class="tog">OFF</span></div>
-    <div class="lbl">Observers can do</div>
+    <div class="lbl">Can do</div>
     <div class="item"><span>Write in the chat<small>needs "Chat" above</small></span><span class="tog">OFF</span></div>
     <div class="lbl">Me</div>
     <div class="item"><span>Mute notifications</span><span class="tog">OFF</span></div>
@@ -635,7 +638,7 @@ const screens = {
     <div class="lbl">The crawl</div>
     <div class="btn" data-go="routes-mine">Save as a route</div>
     <div class="btn" data-go="home">Leave the crawl</div>
-    <div class="btn danger" data-go="montage">End the crawl</div>` },
+    <div class="btn" data-go="montage">End the crawl</div>` },
 
   'settings-member': { name: 'Crawl settings (member)', notes: [
     'The same screen, read-only.',
@@ -650,7 +653,7 @@ const screens = {
     <div class="lbl">Me</div>
     <div class="item"><span>Mute notifications</span><span class="tog">OFF</span></div>
     <div class="grow"></div>
-    <div class="btn danger" data-go="home">Leave the crawl</div>` },
+    <div class="btn" data-go="home">Leave the crawl</div>` },
 
   'sos': { name: 'SOS (sender)', notes: [
     'Holding the button for about 2 seconds sends it.',

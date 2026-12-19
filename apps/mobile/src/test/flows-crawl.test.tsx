@@ -5,6 +5,7 @@ import {
   CURRENT_STOP_ID,
   findCrawl,
   NEXT_STOP_ID,
+  nearbyVenues,
   PAST_CRAWL_ID,
   PLANNED_CRAWL_ID,
 } from '@/sample';
@@ -268,11 +269,13 @@ test('SOS sent has no link to the receiver screen', async () => {
 });
 
 test.each([
-  ['Observers can see', 'Route'],
-  ['Observers can do', 'Write in the chat'],
+  ['Can see', 'Route'],
+  ['Can do', 'Write in the chat'],
   ['Me', 'Mute notifications'],
-])('Crawl settings: the "%s" switch %s moves', async (_group, label) => {
+])('Crawl settings: the "%s" switch %s moves', async (group, label) => {
   await renderApp(`${base}/settings`);
+  if (group !== 'Me')
+    await fireEvent.press(screen.getByRole('button', { name: 'Observer permissions' }));
   const before = screen.getByRole('switch', { name: label }).props.accessibilityState.checked;
   await fireEvent.press(screen.getByRole('switch', { name: label }));
   expect(screen.getByRole('switch', { name: label }).props.accessibilityState.checked).toBe(
@@ -331,6 +334,16 @@ test('Check in: the first venue is selected and pressing another moves the selec
   await fireEvent.press(union);
   expect(screen.getByRole('radio', { name: /Pivnica Union/ })).toBeSelected();
   expect(screen.getByRole('radio', { name: /Kavarna Rog/ })).not.toBeSelected();
+});
+
+test('Check in: a venue row is read with its note and its distance', async () => {
+  await renderApp(`${base}/check-in`);
+  const venue = nearbyVenues.find((v) => v.name === nextStop.name)!;
+  const radio = screen.getByRole('radio', { name: new RegExp(venue.name) });
+  const name: string = radio.props.accessibilityLabel;
+  expect(name).toContain(venue.name);
+  expect(name).toContain('next on the route');
+  expect(name).toContain(venue.distance);
 });
 
 test('Check in: the next stop and the current stop are marked', async () => {

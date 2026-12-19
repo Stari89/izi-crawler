@@ -46,6 +46,31 @@ test('Route → Share a route; Route → Use for a crawl → /crawl/plan', async
   expect(screen.getByText(myRoute.name)).toBeTruthy();
 });
 
+test('Route: stops have a remove button and no move buttons', async () => {
+  await renderApp(`/route/${MY_ROUTE_ID}`);
+  expect(screen.getByRole('button', { name: `Remove ${myRoute.stops[0]!.name}` })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Move up' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Move down' })).toBeNull();
+});
+
+test('Share a route: the saved visibility is selected, and pressing another option selects it', async () => {
+  await renderApp(`/route/${MY_ROUTE_ID}/share`);
+  expect(
+    screen.getByRole('radio', { name: 'People with the link' }).props.accessibilityState,
+  ).toMatchObject({
+    selected: true,
+  });
+  await fireEvent.press(screen.getByRole('radio', { name: 'Only me' }));
+  expect(screen.getByRole('radio', { name: 'Only me' }).props.accessibilityState).toMatchObject({
+    selected: true,
+  });
+  expect(
+    screen.getByRole('radio', { name: 'People with the link' }).props.accessibilityState,
+  ).toMatchObject({
+    selected: false,
+  });
+});
+
 test('Route → Add a stop → /pick-place', async () => {
   const app = await renderApp(`/route/${MY_ROUTE_ID}`);
   await fireEvent.press(screen.getByText('Add a stop'));
@@ -79,7 +104,7 @@ test('Plan opened from the plus sheet: after picking a route, back leaves Plan, 
 test('the route picker closes without choosing', async () => {
   const app = await renderApp('/crawl/plan');
   await fireEvent.press(screen.getByText('Choose a saved route'));
-  await fireEvent.press(screen.getByText('Close'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
   expect(app.getPathname()).toBe('/crawl/plan');
 });
 
@@ -91,14 +116,26 @@ test('Plan → Build one here → /pick-place', async () => {
 
 test('Plan → save → Planned crawl → gear → planned settings', async () => {
   const app = await renderApp('/crawl/plan');
-  expect(screen.getByText('No route')).toBeTruthy();
+  expect(screen.getByText('No route yet. A crawl can go without one.')).toBeTruthy();
   await fireEvent.press(screen.getByText('Save'));
   expect(app.getPathname()).toBe(planned);
-  expect(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.nextLine)).toBeTruthy();
-  await fireEvent.press(screen.getByText('Settings'));
+  expect(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.when)).toBeTruthy();
+  expect(screen.getByText('4 members')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Settings' }));
   expect(app.getPathname()).toBe(`${planned}/settings`);
+  await fireEvent.press(screen.getByRole('button', { name: 'Observer permissions' }));
+  expect(screen.getByRole('switch', { name: 'Route' })).toBeTruthy();
   expect(screen.getByText('Save as a route')).toBeTruthy();
   expect(screen.getByText('Delete')).toBeTruthy();
+});
+
+test('Plan with a route: only the card shows, and Remove route brings the choices back', async () => {
+  await renderApp(`/crawl/plan?routeId=${MY_ROUTE_ID}`);
+  expect(screen.getByText(myRoute.name)).toBeTruthy();
+  expect(screen.queryByText('Choose a saved route')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Remove route' }));
+  expect(screen.getByText('Choose a saved route')).toBeTruthy();
+  expect(screen.queryByText(myRoute.name)).toBeNull();
 });
 
 test('Plan: back from the saved crawl does not return to Plan', async () => {
@@ -142,4 +179,10 @@ test('/crawl/nope/planned shows not found', async () => {
 test('/crawl/nope/planned/settings shows not found', async () => {
   await renderApp('/crawl/nope/planned/settings');
   expect(screen.getByText('Crawl not found')).toBeTruthy();
+});
+
+test('a crawl with no routeFrom shows a plain Route label on the planned screen', async () => {
+  await renderApp(`/crawl/${ACTIVE_CRAWL_ID}/planned`);
+  expect(findCrawl(ACTIVE_CRAWL_ID)!.routeFrom).toBeUndefined();
+  expect(screen.getByText('Route')).toBeTruthy();
 });

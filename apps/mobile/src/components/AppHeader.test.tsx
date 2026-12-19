@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { Text } from '@/components/ui/text';
+
 import { AppHeader } from './AppHeader';
 
 const metrics = {
@@ -9,13 +11,19 @@ const metrics = {
   insets: { top: 24, left: 0, right: 0, bottom: 0 },
 };
 
-function renderHeader(props: { title?: string; canGoBack: boolean; onBack?: () => void }) {
+function renderHeader(props: {
+  title?: string;
+  canGoBack: boolean;
+  onBack?: () => void;
+  right?: React.ReactNode;
+}) {
   return render(
     <SafeAreaProvider initialMetrics={metrics}>
       <AppHeader
         title={props.title ?? 'Profile'}
         canGoBack={props.canGoBack}
         onBack={props.onBack ?? (() => {})}
+        right={props.right}
       />
     </SafeAreaProvider>,
   );
@@ -41,4 +49,9 @@ test('no Back when the screen cannot go back', async () => {
 test('a long title stays on one line', async () => {
   await renderHeader({ title: 'A very long crawl name', canGoBack: true });
   expect(screen.getByRole('header').props.numberOfLines).toBe(1);
+});
+
+test('right renders after the title', async () => {
+  await renderHeader({ canGoBack: false, right: <Text>R</Text> });
+  expect(screen.getByText('R')).toBeTruthy();
 });
