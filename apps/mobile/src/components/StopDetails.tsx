@@ -1,6 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { Stop } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors, fonts } from '@/theme/tokens';
 
 const MAX_PHOTOS_SHOWN = 6;
 
@@ -44,13 +46,14 @@ export function StopDetails({ stop, canChange }: { stop: Stop; canChange: boolea
 
 const styles = StyleSheet.create({
   container: { gap: 8 },
-  label: { fontWeight: '600', marginTop: 8 },
+  label: { fontFamily: fonts.bodySemibold, marginTop: 8 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  button: { borderWidth: 1, padding: 8 },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 8 },
   photo: {
     width: 80,
     height: 80,
     borderWidth: 1,
+    borderColor: colors.border,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',

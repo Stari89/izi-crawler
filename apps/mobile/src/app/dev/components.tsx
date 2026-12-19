@@ -1,12 +1,27 @@
 import { Stack } from 'expo-router';
-import { Beer, ListOrdered, Map, MessageCircle, Plus, Route, Users } from 'lucide-react-native';
+import {
+  Beer,
+  CalendarClock,
+  ListOrdered,
+  Footprints,
+  Map,
+  MapPinCheck,
+  MessageCircle,
+  Play,
+  QrCode,
+  Route,
+  Users,
+} from 'lucide-react-native';
 import * as React from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { CrawlLists } from '@/components/CrawlLists';
+import { HomeCard } from '@/components/HomeCard';
 import { Button } from '@/components/ui/button';
-import { Card, GradientCard } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { ListRow } from '@/components/ui/list-row';
 import { Badge, LiveDot, Pill, SosPill } from '@/components/ui/pill';
+import { SheetRow } from '@/components/ui/sheet-row';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TabBar, type TabItem } from '@/components/ui/tab-bar';
 import { Text } from '@/components/ui/text';
@@ -68,20 +83,56 @@ export default function ComponentsScreen() {
       </Section>
 
       <Section title="Cards">
-        <GradientCard className="gap-2">
-          <View className="flex-row items-center gap-2">
-            <LiveDot />
-            <Text variant="label">Live now</Text>
-          </View>
-          <Text variant="display">Friday in Ljubljana</Text>
-          <Text variant="muted">Stop 3 of 6 · Lajbah · 7 people</Text>
-          <Button label="Back to crawl" onPress={noop} />
-        </GradientCard>
         <Card>
           <Text variant="body">A plain card</Text>
         </Card>
         <ListRow title="Saturday pub run" subtitle="6 stops" onPress={noop} />
         <ListRow title="Old town classics" onPress={noop} />
+      </Section>
+
+      <Section title="Home card">
+        <HomeCard
+          state="active"
+          name="Friday in Ljubljana"
+          line="Stop 3 of 6 · Lajbah · 7 people"
+          onBack={noop}
+        />
+        <HomeCard
+          state="today"
+          name="Saturday pub run"
+          time="20:00"
+          line="6 stops · 5 people"
+          isAdmin
+          onStart={noop}
+          onOpen={noop}
+        />
+        <HomeCard state="idle" onStart={noop} />
+      </Section>
+
+      <Section title="Crawl lists">
+        <CrawlLists planned={[]} past={[]} onOpenPlanned={noop} onOpenPast={noop} />
+      </Section>
+
+      <Section title="Sheet rows">
+        <SheetRow
+          primary
+          icon={Play}
+          title="Start a crawl"
+          subtitle="Right now, one tap"
+          onPress={noop}
+        />
+        <SheetRow
+          icon={CalendarClock}
+          title="Plan a crawl"
+          subtitle="Pick a date and a route"
+          onPress={noop}
+        />
+        <SheetRow
+          icon={QrCode}
+          title="Join a crawl"
+          subtitle="Scan a QR code or type a code"
+          onPress={noop}
+        />
       </Section>
 
       <Section title="Pills">
@@ -99,13 +150,13 @@ export default function ComponentsScreen() {
           tabs={homeTabs}
           activeKey={homeKey}
           onTabPress={setHomeKey}
-          center={{ label: 'New', icon: Plus, onPress: noop }}
+          center={{ label: 'Crawl!', icon: Footprints, onPress: noop }}
         />
         <TabBar
           tabs={crawlTabs}
           activeKey={crawlKey}
           onTabPress={setCrawlKey}
-          center={{ label: 'Check in', onPress: noop, wide: true }}
+          center={{ label: 'Check in', icon: MapPinCheck, onPress: noop }}
         />
         <TabBar tabs={observerTabs} activeKey={observerKey} onTabPress={setObserverKey} />
       </Section>

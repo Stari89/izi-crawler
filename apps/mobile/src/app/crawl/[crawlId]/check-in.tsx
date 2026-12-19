@@ -1,9 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { findCrawl, nearbyVenues } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function CheckInScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -51,10 +53,16 @@ export default function CheckInScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 8 },
-  heading: { fontWeight: '600' },
-  row: { borderWidth: 1, padding: 12, gap: 2 },
-  selected: { borderWidth: 3 },
+  heading: { fontFamily: fonts.bodySemibold },
+  row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
+  selected: { borderWidth: 3, borderColor: colors.orange },
   link: { textDecorationLine: 'underline', paddingVertical: 8 },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center', marginTop: 16 },
-  buttonText: { fontWeight: '700' },
+  button: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 16,
+    alignItems: 'center',
+    marginTop: 16,
+  },
+  buttonText: { fontFamily: fonts.bodyBold },
 });

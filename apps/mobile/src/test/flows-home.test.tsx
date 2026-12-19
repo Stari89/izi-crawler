@@ -38,7 +38,7 @@ test('the Welcome screen links to the dev list', async () => {
 
 test('Sign out goes to Welcome with nothing behind it', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText('Profile'));
+  await fireEvent.press(screen.getByLabelText('Profile'));
   await fireEvent.press(screen.getByText('Sign out'));
   expect(app.getPathname()).toBe('/');
   expect(testRouter.canGoBack()).toBe(false);
@@ -60,20 +60,23 @@ test('the Home bar switches tabs and the plus opens the sheet', async () => {
   await fireEvent.press(screen.getByRole('tab', { name: 'Routes' }));
   expect(app.getPathname()).toBe('/routes');
   expect(screen.getByRole('heading', { name: 'Routes' })).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: '+' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
   expect(app.getPathname()).toBe('/new');
+  expect(screen.getByTestId('sheet-handle')).toBeTruthy();
+  for (const title of ['Start a crawl', 'Plan a crawl', 'Join a crawl'])
+    expect(screen.getByText(title)).toBeTruthy();
 });
 
 test('choosing from the plus sheet replaces it', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText('+'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
   await fireEvent.press(screen.getByText('Plan a crawl'));
   expect(app.getPathname()).toBe('/crawl/plan');
 });
 
 test('Crawls links: profile', async () => {
   const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText('Profile'));
+  await fireEvent.press(screen.getByLabelText('Profile'));
   expect(app.getPathname()).toBe('/profile');
 });
 

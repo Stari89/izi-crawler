@@ -1,0 +1,43 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const srcDir = path.join(__dirname, '..');
+
+function collect(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (full === path.join(srcDir, 'components', 'ui')) continue;
+      out.push(...collect(full));
+    } else if (entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const files = [
+  ...collect(path.join(srcDir, 'app')),
+  ...collect(path.join(srcDir, 'components')),
+].map((f) => path.relative(srcDir, f).split(path.sep).join('/'));
+
+describe('dark frame', () => {
+  it.each(files)('%s is readable on dark', (file) => {
+    const source = fs.readFileSync(path.join(srcDir, file), 'utf8');
+    const rnImport = /import\s*\{([^}]*)\}\s*from\s*'react-native'/g;
+    for (const match of source.matchAll(rnImport)) {
+      expect(`${file} imports Text from react-native: ${/\bText\b/.test(match[1])}`).toMatch(
+        /: false$/,
+      );
+    }
+    if (/border(Top|Bottom|Left|Right)?Width/.test(source)) {
+      const hasColor = source.includes('borderColor') || source.includes('border-border');
+      expect(`${file} has borderWidth without a border colour: ${!hasColor}`).toMatch(/: false$/);
+    }
+    expect(`${file} uses fontWeight: ${/fontWeight/.test(source)}`).toMatch(/: false$/);
+    expect(`${file} has a hard-coded colour: ${/#[0-9a-fA-F]{3,8}\b/.test(source)}`).toMatch(
+      /: false$/,
+    );
+  });
+});

@@ -1,0 +1,89 @@
+import { colors, fonts } from '@/theme/tokens';
+import { withAlpha } from '@/theme/color';
+import type { LucideIcon } from 'lucide-react-native';
+import * as React from 'react';
+import { Pressable, View } from 'react-native';
+import { Sunset } from './sunset';
+import { Text } from './text';
+
+type SheetRowProps = {
+  icon: LucideIcon;
+  title: string;
+  subtitle: string;
+  onPress: () => void;
+  primary?: boolean;
+  testID?: string;
+};
+
+function SheetRow({
+  icon: Icon,
+  title,
+  subtitle,
+  onPress,
+  primary = false,
+  testID,
+}: SheetRowProps) {
+  const content = (
+    <View
+      className="flex-row items-center gap-3"
+      style={{ paddingHorizontal: 14, paddingVertical: 13 }}
+    >
+      <View
+        className={primary ? undefined : 'bg-background border-border border'}
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: 11,
+          alignItems: 'center',
+          justifyContent: 'center',
+          ...(primary ? { backgroundColor: withAlpha(colors.white, 0.18) } : null),
+        }}
+      >
+        <Icon size={18} color={primary ? colors.white : colors.orange} />
+      </View>
+      <View className="flex-1">
+        <Text
+          variant="body"
+          style={{
+            fontFamily: fonts.bodySemibold,
+            fontSize: 14.5,
+            color: primary ? colors.white : colors.foreground,
+          }}
+        >
+          {title}
+        </Text>
+        <Text
+          variant="muted"
+          style={{
+            fontSize: 12.5,
+            marginTop: 2,
+            color: primary ? withAlpha(colors.white, 0.85) : colors.mutedForeground,
+          }}
+        >
+          {subtitle}
+        </Text>
+      </View>
+    </View>
+  );
+
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityHint={subtitle}
+      onPress={onPress}
+      style={{ borderRadius: 16 }}
+    >
+      {primary ? (
+        <Sunset style={{ borderRadius: 16 }}>{content}</Sunset>
+      ) : (
+        <View className="bg-card-raised border-border border" style={{ borderRadius: 16 }}>
+          {content}
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+export { SheetRow };

@@ -1,25 +1,31 @@
 import { router, Tabs } from 'expo-router';
-import { Pressable, Text } from 'react-native';
+import { Beer, Footprints, Route } from 'lucide-react-native';
 
-import { TabBarWithMiddleButton } from '@/components/TabBarWithMiddleButton';
+import { HomeHeader } from '@/components/HomeHeader';
+import { RouterTabBar } from '@/components/RouterTabBar';
+import { me } from '@/sample';
+import { colors } from '@/theme/tokens';
 
-function ProfileButton() {
-  return (
-    <Pressable onPress={() => router.push('/profile')} style={{ padding: 12 }}>
-      <Text>Profile</Text>
-    </Pressable>
-  );
-}
+const icons = { crawls: Beer, routes: Route };
 
 export default function HomeLayout() {
   return (
     <Tabs
-      screenOptions={{ headerRight: () => <ProfileButton /> }}
+      screenOptions={{
+        header: ({ options }) => (
+          <HomeHeader
+            title={options.title ?? ''}
+            initial={me.name[0]}
+            onProfilePress={() => router.push('/profile')}
+          />
+        ),
+        sceneStyle: { backgroundColor: colors.background },
+      }}
       tabBar={(props) => (
-        <TabBarWithMiddleButton
+        <RouterTabBar
           {...props}
-          middleLabel="+"
-          onMiddlePress={() => router.push('/new')}
+          icons={icons}
+          center={{ label: 'Crawl!', icon: Footprints, onPress: () => router.push('/new') }}
         />
       )}
     >

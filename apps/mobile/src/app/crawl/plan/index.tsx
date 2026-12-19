@@ -1,7 +1,9 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Button, Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { Button, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 
 import { findRoute, PLANNED_CRAWL_ID } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function PlanScreen() {
   const { routeId } = useLocalSearchParams<{ routeId?: string }>();
@@ -10,10 +12,22 @@ export default function PlanScreen() {
     <ScrollView contentContainerStyle={styles.container}>
       <Stack.Screen options={{ title: 'Plan a crawl' }} />
       <Text style={styles.label}>Name</Text>
-      <TextInput placeholder="Name" style={styles.input} />
+      <TextInput
+        placeholderTextColor={colors.mutedForeground}
+        placeholder="Name"
+        style={styles.input}
+      />
       <Text style={styles.label}>When</Text>
-      <TextInput placeholder="Date" style={styles.input} />
-      <TextInput placeholder="Time" style={styles.input} />
+      <TextInput
+        placeholderTextColor={colors.mutedForeground}
+        placeholder="Date"
+        style={styles.input}
+      />
+      <TextInput
+        placeholderTextColor={colors.mutedForeground}
+        placeholder="Time"
+        style={styles.input}
+      />
       <Text style={styles.label}>Route</Text>
       {route && (
         <>
@@ -44,7 +58,7 @@ export default function PlanScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  label: { fontWeight: '600' },
-  input: { borderWidth: 1, padding: 8 },
+  label: { fontFamily: fonts.bodySemibold },
+  input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
   link: { textDecorationLine: 'underline' },
 });

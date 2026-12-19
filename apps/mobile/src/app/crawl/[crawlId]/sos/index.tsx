@@ -1,8 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors, fonts } from '@/theme/tokens';
 
 export default function SosScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -33,8 +35,8 @@ export default function SosScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 16 },
-  title: { fontSize: 22, fontWeight: '600' },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
-  hold: { backgroundColor: '#c00', paddingVertical: 48 },
-  holdText: { color: '#fff', fontWeight: '700' },
+  title: { fontSize: 22, fontFamily: fonts.bodySemibold },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
+  hold: { backgroundColor: colors.sos, paddingVertical: 48 },
+  holdText: { color: colors.white, fontFamily: fonts.bodyBold },
 });

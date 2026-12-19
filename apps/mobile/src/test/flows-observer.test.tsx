@@ -9,8 +9,7 @@ const tabs = ['map', 'stops', 'chat', 'crew'] as const;
 
 const crawl = findCrawl(ACTIVE_CRAWL_ID)!;
 
-// The default tab bar labels its buttons like "Stops, tab, 2 of 4".
-const tabButton = (label: string) => screen.getByLabelText(label);
+const tabButton = (name: string) => screen.getByRole('tab', { name });
 
 test.each(tabs)('the %s tab has nothing that changes the crawl', async (name) => {
   await renderApp(`${base}/${name}`);
@@ -32,13 +31,13 @@ test.each(tabs)('the %s tab has nothing that changes the crawl', async (name) =>
 test('the observer bar has the four tabs and no middle button', async () => {
   const app = await renderApp(`${base}/map`);
   expect(screen.queryByRole('button', { name: 'Check in' })).toBeNull();
-  await fireEvent.press(tabButton('Stops, tab, 2 of 4'));
+  await fireEvent.press(tabButton('Stops'));
   expect(app.getPathname()).toBe(`${base}/stops`);
-  await fireEvent.press(tabButton('Chat • 3, tab, 3 of 4'));
+  await fireEvent.press(tabButton('Chat'));
   expect(app.getPathname()).toBe(`${base}/chat`);
-  await fireEvent.press(tabButton('Crew, tab, 4 of 4'));
+  await fireEvent.press(tabButton('Crew'));
   expect(app.getPathname()).toBe(`${base}/crew`);
-  await fireEvent.press(tabButton('Map, tab, 1 of 4'));
+  await fireEvent.press(tabButton('Map'));
   expect(app.getPathname()).toBe(`${base}/map`);
 });
 
@@ -83,10 +82,11 @@ test.each(['map', 'chat'] as const)(
 test.each(tabs)('no press on the %s tab leads under /crawl', async (name) => {
   const url = `${base}/${name}`;
   await renderApp(url);
-  const count = screen.getAllByRole('button').length;
+  const pressables = () => [...screen.queryAllByRole('button'), ...screen.getAllByRole('tab')];
+  const count = pressables().length;
   for (let index = 0; index < count; index++) {
     const app = await renderApp(url);
-    await fireEvent.press(screen.getAllByRole('button')[index]!);
+    await fireEvent.press(pressables()[index]!);
     expect(app.getPathname().startsWith('/observe/')).toBe(true);
   }
 });
@@ -111,10 +111,10 @@ test('an unknown stop under /observe shows not found, with no way into the membe
 // A tab reached through the bar has no crawlId of its own: its content must still show.
 test('each observer bar tab shows its content', async () => {
   await renderApp(`${base}/map`);
-  await fireEvent.press(tabButton('Stops, tab, 2 of 4'));
+  await fireEvent.press(tabButton('Stops'));
   expect(screen.getByText(new RegExp(crawl.stops[0].name))).toBeTruthy();
-  await fireEvent.press(tabButton('Chat • 3, tab, 3 of 4'));
+  await fireEvent.press(tabButton('Chat'));
   expect(screen.getByText('Only members can write.')).toBeTruthy();
-  await fireEvent.press(tabButton('Crew, tab, 4 of 4'));
+  await fireEvent.press(tabButton('Crew'));
   expect(screen.getByText(new RegExp(crawl.members[1].name))).toBeTruthy();
 });

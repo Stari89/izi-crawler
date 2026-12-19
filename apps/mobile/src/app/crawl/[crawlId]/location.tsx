@@ -1,10 +1,12 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Button, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Button, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { resetToHome } from '@/navigation/go-home';
 import { findCrawl, observersLocationLine } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { fonts } from '@/theme/tokens';
 
 export default function LocationScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -40,7 +42,7 @@ export default function LocationScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  title: { fontSize: 22, fontWeight: '600' },
-  label: { fontWeight: '600' },
+  title: { fontSize: 22, fontFamily: fonts.bodySemibold },
+  label: { fontFamily: fonts.bodySemibold },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 });

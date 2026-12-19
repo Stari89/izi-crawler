@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet } from 'react-native';
+import { View } from 'react-native';
 
 import { CrewStrip } from '@/components/CrewStrip';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
@@ -10,19 +10,18 @@ type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
 export function MapTab({ crawl, mode }: Props) {
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <CrewStrip crawl={crawl} onPress={() => openStopsTab(mode, crawl.id)} />
+    <View style={{ flex: 1 }}>
       <MapPlaceholder
+        fill
         label={
           mode === 'member'
             ? 'Map: members who share location, the route, the stops'
             : 'Map: the route and the stops'
         }
       />
-    </ScrollView>
+      <View style={{ position: 'absolute', top: 4, left: 12, right: 12 }}>
+        <CrewStrip crawl={crawl} onPress={() => openStopsTab(mode, crawl.id)} />
+      </View>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-});

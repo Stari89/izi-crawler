@@ -1,9 +1,11 @@
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Crawl, Stop } from '@/sample';
 
 import { openStop } from './stop-link';
+import { Text } from '@/components/ui/text';
+import { colors, fonts } from '@/theme/tokens';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 
@@ -71,10 +73,17 @@ export function StopsTab({ crawl, mode }: Props) {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 8 },
-  heading: { fontWeight: '600' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 12 },
-  current: { borderWidth: 2 },
+  heading: { fontFamily: fonts.bodySemibold },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
+  },
+  current: { borderWidth: 2, borderColor: colors.orange },
   rowText: { flex: 1, gap: 2 },
   link: { textDecorationLine: 'underline' },
-  button: { borderWidth: 1, padding: 8, alignSelf: 'flex-start' },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 8, alignSelf: 'flex-start' },
 });

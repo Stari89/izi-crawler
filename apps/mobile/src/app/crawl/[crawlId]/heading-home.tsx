@@ -1,9 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
+import { Text } from '@/components/ui/text';
+import { colors } from '@/theme/tokens';
 
 export default function HeadingHomeScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -39,7 +41,14 @@ export default function HeadingHomeScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, padding: 12 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
+  },
   flex: { flex: 1 },
-  button: { borderWidth: 1, padding: 16, alignItems: 'center' },
+  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
 });

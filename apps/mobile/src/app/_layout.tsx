@@ -10,8 +10,9 @@ import { Unbounded_500Medium, Unbounded_700Bold } from '@expo-google-fonts/unbou
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { fonts } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -34,18 +35,38 @@ export default function RootLayout() {
   if (!fontsDone) return null;
 
   return (
-    <Stack screenOptions={{ title: 'Izi Crawler' }}>
-      <Stack.Screen name="(home)" options={{ headerShown: false }} />
-      <Stack.Screen name="crawl/[crawlId]/(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="observe/[crawlId]/(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="new"
-        options={{ presentation: 'formSheet', sheetAllowedDetents: [0.4], headerShown: false }}
-      />
-      <Stack.Screen
-        name="crawl/plan/choose-route"
-        options={{ presentation: 'modal', headerShown: false }}
-      />
-    </Stack>
+    <>
+      <StatusBar style="light" />
+      <Stack
+        screenOptions={{
+          title: 'Izi Crawler',
+          headerStyle: { backgroundColor: colors.background },
+          headerTintColor: colors.foreground,
+          headerTitleStyle: { fontFamily: fonts.display, fontSize: 16 },
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: 'minimal',
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
+        <Stack.Screen name="(home)" options={{ headerShown: false }} />
+        <Stack.Screen name="crawl/[crawlId]/(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="observe/[crawlId]/(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="new"
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: false,
+            sheetCornerRadius: 24,
+            contentStyle: { backgroundColor: colors.card },
+            headerShown: false,
+          }}
+        />
+        <Stack.Screen
+          name="crawl/plan/choose-route"
+          options={{ presentation: 'modal', headerShown: false }}
+        />
+      </Stack>
+    </>
   );
 }

@@ -23,7 +23,7 @@ test('the crawl bar switches between the four tabs', async () => {
   const app = await renderApp(map);
   await fireEvent.press(tab('Stops'));
   expect(app.getPathname()).toBe(`${base}/stops`);
-  await fireEvent.press(tab('Chat • 3'));
+  await fireEvent.press(tab('Chat'));
   expect(app.getPathname()).toBe(`${base}/chat`);
   await fireEvent.press(tab('Crew'));
   expect(app.getPathname()).toBe(`${base}/crew`);
@@ -41,7 +41,7 @@ test('Check in opens from the bar, and "Somewhere else" opens Pick a place', asy
 
 test('the back button lands on Crawls with nothing behind the crawl', async () => {
   const app = await renderApp(map);
-  await fireEvent.press(screen.getByText(/← Friday night/));
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
   expect(app.getPathname()).toBe('/crawls');
 });
 
@@ -302,7 +302,7 @@ test.each([
   if (firstPress) await fireEvent.press(screen.getByText(firstPress));
   await fireEvent.press(tab('Stops'));
   expect(screen.getByText('Add a stop')).toBeTruthy();
-  await fireEvent.press(tab('Chat • 3'));
+  await fireEvent.press(tab('Chat'));
   expect(screen.getByText(findCrawl(ACTIVE_CRAWL_ID)!.chat[0].text)).toBeTruthy();
   await fireEvent.press(tab('Crew'));
   expect(screen.getByText("I'm heading home")).toBeTruthy();

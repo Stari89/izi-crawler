@@ -1,10 +1,14 @@
 import { router, Tabs, useLocalSearchParams } from 'expo-router';
+import { ListOrdered, Map, MapPinCheck, MessageCircle, Users } from 'lucide-react-native';
 
 import { CrawlProvider } from '@/components/crawl-tabs/crawl-context';
 import { CrawlTitleRow } from '@/components/CrawlTitleRow';
 import { NotFound } from '@/components/NotFound';
-import { TabBarWithMiddleButton } from '@/components/TabBarWithMiddleButton';
+import { RouterTabBar } from '@/components/RouterTabBar';
 import { findCrawl } from '@/sample';
+import { colors } from '@/theme/tokens';
+
+const icons = { map: Map, stops: ListOrdered, chat: MessageCircle, crew: Users };
 
 export default function CrawlTabsLayout() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -13,23 +17,30 @@ export default function CrawlTabsLayout() {
   return (
     <CrawlProvider crawl={crawl}>
       <Tabs
-        screenOptions={{ header: () => <CrawlTitleRow crawl={crawl} mode="member" /> }}
+        screenOptions={{
+          header: () => <CrawlTitleRow crawl={crawl} mode="member" />,
+          sceneStyle: { backgroundColor: colors.background },
+        }}
         tabBar={(props) => (
-          <TabBarWithMiddleButton
+          <RouterTabBar
             {...props}
-            middleLabel="Check in"
-            onMiddlePress={() =>
-              router.push({ pathname: '/crawl/[crawlId]/check-in', params: { crawlId: crawl.id } })
-            }
+            icons={icons}
+            badges={{ chat: crawl.unreadCount ?? 0 }}
+            center={{
+              label: 'Check in',
+              icon: MapPinCheck,
+              onPress: () =>
+                router.push({
+                  pathname: '/crawl/[crawlId]/check-in',
+                  params: { crawlId: crawl.id },
+                }),
+            }}
           />
         )}
       >
         <Tabs.Screen name="map" options={{ title: 'Map' }} />
         <Tabs.Screen name="stops" options={{ title: 'Stops' }} />
-        <Tabs.Screen
-          name="chat"
-          options={{ title: crawl.unreadCount ? `Chat • ${crawl.unreadCount}` : 'Chat' }}
-        />
+        <Tabs.Screen name="chat" options={{ title: 'Chat' }} />
         <Tabs.Screen name="crew" options={{ title: 'Crew' }} />
       </Tabs>
     </CrawlProvider>
