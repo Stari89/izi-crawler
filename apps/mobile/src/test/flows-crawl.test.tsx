@@ -184,20 +184,20 @@ test.each([
   expect(screen.getByText(/not found/i)).toBeTruthy();
 });
 
-test('Invite: Close from the Crew tab lands on the Crew tab', async () => {
+test('Invite: back from the Crew tab lands on the Crew tab', async () => {
   const app = await renderApp(`${base}/crew`);
   await fireEvent.press(screen.getByText('Invite'));
   expect(app.getPathname()).toBe(`${base}/invite`);
-  await fireEvent.press(button('Close'));
+  await testRouter.back();
   expect(app.getPathname()).toBe(`${base}/crew`);
 });
 
-test('Invite: Close from a planned crawl lands on the planned crawl, with Crawls behind it', async () => {
+test('Invite: back from a planned crawl lands on the planned crawl, with Crawls behind it', async () => {
   const app = await renderApp('/crawls');
   await fireEvent.press(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.name));
   await fireEvent.press(screen.getByText('Invite'));
   expect(app.getPathname()).toBe(`/crawl/${PLANNED_CRAWL_ID}/invite`);
-  await fireEvent.press(button('Close'));
+  await testRouter.back();
   expect(app.getPathname()).toBe(`/crawl/${PLANNED_CRAWL_ID}/planned`);
   await testRouter.back('/crawls');
   expect(testRouter.canGoBack()).toBe(false);

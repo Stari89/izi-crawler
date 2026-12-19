@@ -1,6 +1,6 @@
 import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
 
-import { ACTIVE_CRAWL_ID } from '@/sample';
+import { ACTIVE_CRAWL_ID, findCrawl } from '@/sample';
 
 import { renderApp } from './render-app';
 
@@ -77,4 +77,21 @@ test('the dev list shows both Who are you? entries without a key error', async (
   expect(screen.getByText('Who are you? (signed in)')).toBeTruthy();
   expect(spy).not.toHaveBeenCalled();
   spy.mockRestore();
+});
+
+test('Location: the switch starts off and turns on', async () => {
+  await renderApp(`${base}/location`);
+  const sw = screen.getByLabelText('Share my location');
+  expect(sw.props.value).toBe(false);
+  await fireEvent(sw, 'valueChange', true);
+  expect(screen.getByLabelText('Share my location').props.value).toBe(true);
+});
+
+test('Invite shows the code, the QR code and both share buttons, and no Close', async () => {
+  await renderApp(`${base}/invite`);
+  expect(screen.getByLabelText('QR code')).toBeTruthy();
+  expect(screen.getByText(findCrawl(ACTIVE_CRAWL_ID)!.joinCode)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Share join link' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Share observer link' })).toBeTruthy();
+  expect(screen.queryByText('Close')).toBeNull();
 });
