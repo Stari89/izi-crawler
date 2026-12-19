@@ -30,10 +30,12 @@ import { ListRow } from '@/components/ui/list-row';
 import { Badge, LiveDot, Pill, SosPill } from '@/components/ui/pill';
 import { SheetRow } from '@/components/ui/sheet-row';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SosFill } from '@/components/ui/sunset';
 import { Switch } from '@/components/ui/switch';
 import { TabBar, type TabItem } from '@/components/ui/tab-bar';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
+import { SosBannerView } from '@/components/SosBanner';
 import { colors, fonts } from '@/theme/tokens';
 
 const noop = () => {};
@@ -211,6 +213,20 @@ export default function ComponentsScreen() {
           <SosPill onPress={noop} />
           <LiveDot />
         </View>
+      </Section>
+
+      <Section title="SOS red">
+        <SosFill
+          style={{ borderRadius: 16, height: 64, justifyContent: 'center', alignItems: 'center' }}
+        >
+          <Text variant="label" style={{ color: colors.white }}>
+            SOS red
+          </Text>
+        </SosFill>
+      </Section>
+
+      <Section title="SOS banner">
+        <SosBannerView sender="Luka" distanceLine="350 m away" />
       </Section>
 
       <Section title="Tab bars">

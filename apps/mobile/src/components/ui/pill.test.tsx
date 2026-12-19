@@ -2,6 +2,16 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { colors } from '@/theme/tokens';
 import { Badge, LiveDot, Pill, SosPill } from './pill';
 
+const mockGradient = jest.fn();
+jest.mock('expo-linear-gradient', () => ({
+  LinearGradient: (props: object) => {
+    mockGradient(props);
+    return null;
+  },
+}));
+
+beforeEach(() => mockGradient.mockClear());
+
 test('Badge with 0 renders nothing', async () => {
   await render(<Badge count={0} />);
   expect(screen.queryByText('0')).toBeNull();
@@ -56,4 +66,9 @@ test('the warn pill uses the orange text colour', async () => {
 test('the default pill keeps the muted label', async () => {
   await render(<Pill label="admin" />);
   expect(screen.getByText('admin')).not.toHaveStyle({ color: colors.orange });
+});
+
+test('SosPill is drawn on the SOS gradient', async () => {
+  await render(<SosPill onPress={() => {}} />);
+  expect(mockGradient.mock.lastCall![0].colors).toEqual(['#FF4A3D', '#E5173F', '#C2125C']);
 });

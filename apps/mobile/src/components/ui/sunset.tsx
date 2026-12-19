@@ -9,7 +9,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { anglePoints } from '@/theme/gradient';
-import { sunset } from '@/theme/tokens';
+import { sosGradient, sunset } from '@/theme/tokens';
 
 const CORNERS = [
   'borderRadius',
@@ -32,9 +32,18 @@ function innerRadius(style: StyleProp<ViewStyle>): ViewStyle {
   return out as ViewStyle;
 }
 
-function Sunset({ children, onLayout, style, ...props }: ViewProps & { className?: string }) {
+type GradientSpec = typeof sunset | typeof sosGradient;
+type FillProps = ViewProps & { className?: string };
+
+function GradientFill({
+  gradient,
+  children,
+  onLayout,
+  style,
+  ...props
+}: FillProps & { gradient: GradientSpec }) {
   const [size, setSize] = React.useState({ width: 0, height: 0 });
-  const { start, end } = anglePoints(sunset.angle, size.width, size.height);
+  const { start, end } = anglePoints(gradient.angle, size.width, size.height);
   const inner = innerRadius(style);
 
   const handleLayout = (e: LayoutChangeEvent) => {
@@ -46,8 +55,8 @@ function Sunset({ children, onLayout, style, ...props }: ViewProps & { className
   return (
     <View {...props} style={[styles.clip, style]} onLayout={handleLayout}>
       <LinearGradient
-        colors={sunset.colors}
-        locations={sunset.locations}
+        colors={gradient.colors}
+        locations={gradient.locations}
         start={start}
         end={end}
         style={[StyleSheet.absoluteFill, inner]}
@@ -57,6 +66,14 @@ function Sunset({ children, onLayout, style, ...props }: ViewProps & { className
   );
 }
 
+function Sunset(props: FillProps) {
+  return <GradientFill gradient={sunset} {...props} />;
+}
+
+function SosFill(props: FillProps) {
+  return <GradientFill gradient={sosGradient} {...props} />;
+}
+
 const styles = StyleSheet.create({ clip: { overflow: 'hidden' } });
 
-export { Sunset };
+export { SosFill, Sunset };

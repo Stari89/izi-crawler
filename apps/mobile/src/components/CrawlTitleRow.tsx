@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/BackButton';
+import { SosBanner } from '@/components/SosBanner';
 import { Pill, SosPill } from '@/components/ui/pill';
 import { Text } from '@/components/ui/text';
 import type { Crawl } from '@/sample';
@@ -53,6 +54,7 @@ export function CrawlTitleRow({ crawl, mode }: Props) {
           </>
         )}
       </View>
+      {mode === 'member' ? <SosBanner /> : null}
     </SafeAreaView>
   );
 }

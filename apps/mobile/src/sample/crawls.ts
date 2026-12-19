@@ -186,7 +186,12 @@ export const crawls: Crawl[] = [
     nextLine: '35 min · next: Kavarna Rog, 400 m',
     fromYouLine: '250 m from you · 3 min walk',
     unreadCount: 3,
-    sos: { sentLine: 'Sent 2 min ago · 350 m away', responderLine: 'responded 1 min ago' },
+    sos: {
+      sender: 'Luka',
+      distanceLine: '350 m away',
+      sentLine: 'Sent 2 min ago · 350 m away',
+      responderLine: 'responded 1 min ago',
+    },
   },
   {
     id: PLANNED_CRAWL_ID,

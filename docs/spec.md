@@ -217,7 +217,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - React Native Reusables' setup on Uniwind (Tailwind classes, `cn`, `components.json` for later `add`s). The components in `apps/mobile/src/components/ui/` are hand-written and ours to change.
 - Colours and fonts are tokens, in `apps/mobile/global.css` and `apps/mobile/src/theme/tokens.ts`. Fonts: Unbounded for titles, Inter for text, JetBrains Mono for small labels.
 - The sunset gradient (orange, pink, violet) is an accent only: primary button, centre tab button, the border of one card per screen.
-- The SOS red is reserved for SOS. Destructive actions use pink.
+- The SOS red is a gradient (`#FF4A3D` to `#E5173F` to `#C2125C`, 120 degrees); the flat `#E5173F` is for map pins, thin outlines and dots. Both are reserved for SOS. Destructive actions are plain text with a muted icon.
 
 ## Investigations (later)
 

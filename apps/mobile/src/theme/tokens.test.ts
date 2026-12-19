@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { colors } from './tokens';
+import { colors, sosGradient } from './tokens';
 
 const css = fs.readFileSync(path.join(__dirname, '..', '..', 'global.css'), 'utf8');
 const kebab = (k: string) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
@@ -20,11 +20,19 @@ test('the exact agreed values', () => {
     orange: '#FF8A4C',
     pink: '#FF4FA3',
     violet: '#9B5CFF',
-    sos: '#E8172C',
+    sos: '#E5173F',
+    sosStart: '#FF4A3D',
+    sosEnd: '#C2125C',
     skeleton: '#221833',
     ownBubble: '#2A1530',
     tabBar: '#0F0919',
     white: '#FFFFFF',
     border: 'rgba(255, 255, 255, 0.09)',
   });
+});
+
+test('the SOS gradient runs start, flat red, end at 120 degrees', () => {
+  expect(sosGradient.colors).toEqual(['#FF4A3D', '#E5173F', '#C2125C']);
+  expect(sosGradient.locations).toEqual([0, 0.55, 1]);
+  expect(sosGradient.angle).toBe(120);
 });

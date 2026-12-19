@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { Defs, LinearGradient, Polyline, Stop, Svg } from 'react-native-svg';
 
 import { Text } from '@/components/ui/text';
+import { withAlpha } from '@/theme/color';
 import { colors, fonts, sunset } from '@/theme/tokens';
 
 // Fixed pin positions on a 100 x 100 map, joined in order.
@@ -17,8 +18,19 @@ const PIN_POINTS: [number, number][] = [
 ];
 const PIN_SIZE = 26;
 const LINES: [number, number][][] = [
-  [[8, 80], [28, 55], [45, 62], [70, 30], [92, 24]],
-  [[10, 25], [35, 40], [55, 70], [90, 78]],
+  [
+    [8, 80],
+    [28, 55],
+    [45, 62],
+    [70, 30],
+    [92, 24],
+  ],
+  [
+    [10, 25],
+    [35, 40],
+    [55, 70],
+    [90, 78],
+  ],
 ];
 
 function RouteDrawing({ pins, lines }: { pins: number; lines: boolean }) {
@@ -104,6 +116,54 @@ function RoutePins({ pins }: { pins: number }) {
   );
 }
 
+const SOS_PIN_SIZE = 30;
+
+// The sender's pin: a red disc with the initial and two halos, drawn as views like the route pins.
+function SosPin({ initial }: { initial: string }) {
+  const ring = (out: number, alpha: number) => ({
+    position: 'absolute' as const,
+    left: -out,
+    top: -out,
+    width: SOS_PIN_SIZE + out * 2,
+    height: SOS_PIN_SIZE + out * 2,
+    borderRadius: SOS_PIN_SIZE / 2 + out,
+    backgroundColor: withAlpha(colors.sos, alpha),
+  });
+  return (
+    <View
+      testID="map-sos-pin"
+      style={{
+        position: 'absolute',
+        left: '46%',
+        top: '42%',
+        width: SOS_PIN_SIZE,
+        height: SOS_PIN_SIZE,
+        marginLeft: -SOS_PIN_SIZE / 2,
+        marginTop: -SOS_PIN_SIZE / 2,
+      }}
+    >
+      <View style={ring(18, 0.1)} />
+      <View style={ring(8, 0.22)} />
+      <View
+        style={{
+          width: SOS_PIN_SIZE,
+          height: SOS_PIN_SIZE,
+          borderRadius: SOS_PIN_SIZE / 2,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: colors.sos,
+          borderWidth: 2,
+          borderColor: colors.white,
+        }}
+      >
+        <Text style={{ fontFamily: fonts.bodyBold, fontSize: 12, color: colors.white }}>
+          {initial}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 export function MapPlaceholder({
   label,
   fill = false,
@@ -111,6 +171,7 @@ export function MapPlaceholder({
   height,
   routePins,
   routeLines = false,
+  sosPin,
 }: {
   label: string;
   fill?: boolean;
@@ -118,6 +179,8 @@ export function MapPlaceholder({
   height?: number;
   routePins?: number;
   routeLines?: boolean;
+  // The initial of the person whose SOS is open: draws their red pin.
+  sosPin?: string;
 }) {
   if (routePins !== undefined || routeLines) {
     return (
@@ -134,6 +197,18 @@ export function MapPlaceholder({
       >
         <RouteDrawing pins={routePins ?? 0} lines={routeLines} />
         <RoutePins pins={routePins ?? 0} />
+      </View>
+    );
+  }
+  if (sosPin) {
+    return (
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={label}
+        style={[styles.box, styles.pinned, fill ? styles.fill : { height: height ?? 160 }]}
+      >
+        <SosPin initial={sosPin} />
       </View>
     );
   }

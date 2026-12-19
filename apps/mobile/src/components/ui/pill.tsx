@@ -2,6 +2,7 @@ import { withAlpha } from '@/theme/color';
 import { colors, fonts } from '@/theme/tokens';
 import * as React from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { SosFill } from './sunset';
 import { Text as AppText } from './text';
 
 function Pill({ label, tone = 'default' }: { label: string; tone?: 'default' | 'warn' }) {
@@ -48,15 +49,16 @@ function SosPill({ onPress }: { onPress: () => void }) {
       accessibilityLabel="SOS"
       onPress={onPress}
       hitSlop={10}
-      className="bg-sos px-3.5 py-1.5"
       style={{ borderRadius: 999 }}
     >
-      <Text
-        className="font-body-bold text-sm text-white"
-        style={{ fontFamily: fonts.bodyBold, color: colors.white, fontSize: 14 }}
-      >
-        SOS
-      </Text>
+      <SosFill className="px-3.5 py-1.5" style={{ borderRadius: 999 }}>
+        <Text
+          className="font-body-bold text-sm text-white"
+          style={{ fontFamily: fonts.bodyBold, color: colors.white, fontSize: 14 }}
+        >
+          SOS
+        </Text>
+      </SosFill>
     </Pressable>
   );
 }

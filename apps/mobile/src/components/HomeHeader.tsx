@@ -1,6 +1,7 @@
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SosBanner } from '@/components/SosBanner';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -28,6 +29,7 @@ export function HomeHeader({ title, initial, onProfilePress }: HomeHeaderProps) 
           </Text>
         </Pressable>
       </View>
+      <SosBanner />
     </SafeAreaView>
   );
 }

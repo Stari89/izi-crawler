@@ -8,9 +8,12 @@ import {
   nearbyVenues,
   PAST_CRAWL_ID,
   PLANNED_CRAWL_ID,
+  resetSampleSos,
 } from '@/sample';
 
 import { renderApp } from './render-app';
+
+afterEach(resetSampleSos);
 
 const base = `/crawl/${ACTIVE_CRAWL_ID}`;
 const map = `${base}/map`;
