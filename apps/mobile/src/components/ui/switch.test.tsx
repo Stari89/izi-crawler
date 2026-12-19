@@ -45,3 +45,11 @@ test('a disabled switch calls nothing', async () => {
   expect(onValueChange).not.toHaveBeenCalled();
   expect(sw.props.accessibilityState).toMatchObject({ checked: false, disabled: true });
 });
+
+test('the thumb is the same element before and after a toggle', async () => {
+  const props = { onValueChange: () => {}, accessibilityLabel: 'Loc' };
+  const { rerender } = await render(<Switch value={false} {...props} />);
+  const before = screen.getByTestId('switch-thumb');
+  await rerender(<Switch value {...props} />);
+  expect(screen.getByTestId('switch-thumb')).toBe(before);
+});

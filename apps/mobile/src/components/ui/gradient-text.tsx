@@ -12,6 +12,8 @@ const Masked = MaskedView as unknown as React.ComponentType<
 // invisible copy of the same text gives the element its size. Only the mask is exposed to
 // screen readers.
 function GradientText({ children, style, ...props }: TextProps & { children: string }) {
+  // The sizing copy gets only what affects layout; handlers and ids stay on the mask.
+  const { numberOfLines, ellipsizeMode, allowFontScaling, adjustsFontSizeToFit } = props;
   return (
     <Masked
       maskElement={
@@ -22,7 +24,10 @@ function GradientText({ children, style, ...props }: TextProps & { children: str
     >
       <Sunset>
         <Text
-          {...props}
+          numberOfLines={numberOfLines}
+          ellipsizeMode={ellipsizeMode}
+          allowFontScaling={allowFontScaling}
+          adjustsFontSizeToFit={adjustsFontSizeToFit}
           style={[style, { opacity: 0 }]}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"

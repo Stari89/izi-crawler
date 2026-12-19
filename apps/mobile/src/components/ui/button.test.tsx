@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Plus } from 'lucide-react-native';
+import { StyleSheet } from 'react-native';
 import { colors } from '@/theme/tokens';
 import { Button } from './button';
 
@@ -69,4 +70,10 @@ test('the ghost label is gradient text and the button is still found by its labe
   expect(screen.getByRole('button', { name: 'Ghost' })).toBeTruthy();
   expect(screen.getByText('Ghost')).not.toHaveStyle({ color: colors.orange });
   expect(screen.getAllByText('Ghost', { includeHiddenElements: true })).toHaveLength(2);
+});
+
+test('ghost has no border', async () => {
+  await render(<Button label="Ghost" variant="ghost" onPress={() => {}} />);
+  const style = StyleSheet.flatten(screen.getByTestId('button-content').props.style);
+  expect(style.borderWidth).toBeUndefined();
 });

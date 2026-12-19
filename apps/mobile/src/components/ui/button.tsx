@@ -29,8 +29,14 @@ function Button({
   const content = (
     <View
       testID="button-content"
-      className="border-border min-h-12 flex-row items-center justify-center gap-2 border px-5"
-      style={{ borderRadius: 14, borderWidth: 1, borderColor: colors.border }}
+      className={cn(
+        'min-h-12 flex-row items-center justify-center gap-2 px-5',
+        variant !== 'ghost' && 'border-border border',
+      )}
+      style={{
+        borderRadius: 14,
+        ...(variant !== 'ghost' ? { borderWidth: 1, borderColor: colors.border } : null),
+      }}
     >
       {Icon ? (
         variant === 'ghost' ? (

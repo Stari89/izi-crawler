@@ -1,7 +1,7 @@
 import { withAlpha } from '@/theme/color';
 import { colors } from '@/theme/tokens';
 import * as React from 'react';
-import { Animated, Pressable, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { Sunset } from './sunset';
 
 const TRACK = { width: 46, height: 28, radius: 14 };
@@ -27,21 +27,7 @@ function Switch({ value, onValueChange, accessibilityLabel, disabled = false }: 
     }).start();
   }, [value, x]);
 
-  const thumb = (
-    <Animated.View
-      style={{
-        position: 'absolute',
-        top: INSET,
-        left: INSET,
-        width: THUMB,
-        height: THUMB,
-        borderRadius: THUMB / 2,
-        backgroundColor: value ? colors.white : colors.mutedForeground,
-        transform: [{ translateX: x }],
-      }}
-    />
-  );
-
+  // One tree for both states, so the thumb never remounts and its slide is not interrupted.
   return (
     <Pressable
       accessibilityRole="switch"
@@ -52,22 +38,30 @@ function Switch({ value, onValueChange, accessibilityLabel, disabled = false }: 
       onPress={disabled ? undefined : () => onValueChange(!value)}
       style={{ opacity: disabled ? 0.4 : 1 }}
     >
-      {value ? (
-        <Sunset style={{ width: TRACK.width, height: TRACK.height, borderRadius: TRACK.radius }}>
-          {thumb}
-        </Sunset>
-      ) : (
-        <View
+      <View
+        style={{
+          width: TRACK.width,
+          height: TRACK.height,
+          borderRadius: TRACK.radius,
+          overflow: 'hidden',
+          backgroundColor: withAlpha(colors.foreground, 0.18),
+        }}
+      >
+        {value ? <Sunset style={StyleSheet.absoluteFill} /> : null}
+        <Animated.View
+          testID="switch-thumb"
           style={{
-            width: TRACK.width,
-            height: TRACK.height,
-            borderRadius: TRACK.radius,
-            backgroundColor: withAlpha(colors.foreground, 0.18),
+            position: 'absolute',
+            top: INSET,
+            left: INSET,
+            width: THUMB,
+            height: THUMB,
+            borderRadius: THUMB / 2,
+            backgroundColor: value ? colors.white : colors.mutedForeground,
+            transform: [{ translateX: x }],
           }}
-        >
-          {thumb}
-        </View>
-      )}
+        />
+      </View>
     </Pressable>
   );
 }
