@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { Pill, SosPill } from '@/components/ui/pill';
 import { Text } from '@/components/ui/text';
 import type { Crawl } from '@/sample';
@@ -36,20 +36,7 @@ export function CrawlTitleRow({ crawl, mode }: Props) {
       >
         {mode === 'member' ? (
           <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              onPress={() => router.dismissTo('/crawls')}
-              style={{
-                width: 36,
-                height: 36,
-                marginLeft: -8,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <ChevronLeft size={24} color={colors.foreground} />
-            </Pressable>
+            <BackButton onPress={() => router.dismissTo('/crawls')} />
             <Name>{crawl.name}</Name>
             <View style={{ flexShrink: 0 }}>
               <SosPill

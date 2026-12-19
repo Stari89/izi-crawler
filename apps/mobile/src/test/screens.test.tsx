@@ -29,7 +29,6 @@ test.each(screenList)('$title renders at $path', async ({ href }) => {
   expect(screen.toJSON()).not.toBeNull();
 });
 
-// The native header's title is a prop of the header config, so it shows in the rendered tree.
 test.each([
   ['/sign-in', 'Sign in'],
   ['/profile', 'Profile'],
@@ -37,5 +36,5 @@ test.each([
   ['/dev/health', 'API health'],
 ])('%s has the header title "%s"', async (url, title) => {
   await renderApp(url);
-  expect(JSON.stringify(screen.toJSON())).toContain(`"title":"${title}"`);
+  expect(screen.getByRole('header', { name: title })).toBeTruthy();
 });
