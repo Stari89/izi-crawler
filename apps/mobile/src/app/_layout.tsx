@@ -46,6 +46,10 @@ export default function RootLayout() {
               title={options.title ?? ''}
               canGoBack={Boolean(back) && options.headerBackVisible !== false}
               onBack={navigation.goBack}
+              right={options.headerRight?.({
+                canGoBack: Boolean(back),
+                tintColor: colors.foreground,
+              })}
             />
           ),
           contentStyle: { backgroundColor: colors.background },

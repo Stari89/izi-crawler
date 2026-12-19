@@ -5,14 +5,13 @@ import { Pressable, View } from 'react-native';
 
 import { FormScreen } from '@/components/FormScreen';
 import { NotFound } from '@/components/NotFound';
+import { OptionRow } from '@/components/OptionRow';
 import { findCrawl, nearbyVenues } from '@/sample';
 import { Button } from '@/components/ui/button';
 import { GradientIcon } from '@/components/ui/gradient-icon';
 import { GradientText } from '@/components/ui/gradient-text';
 import { Pill } from '@/components/ui/pill';
-import { Sunset } from '@/components/ui/sunset';
 import { Text } from '@/components/ui/text';
-import { withAlpha } from '@/theme/color';
 import { colors, fonts } from '@/theme/tokens';
 
 export default function CheckInScreen() {
@@ -40,55 +39,21 @@ export default function CheckInScreen() {
               : undefined;
         const on = selected === venue.id;
         return (
-          <Pressable
+          <OptionRow
             key={venue.id}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: on, checked: on }}
+            selected={on}
             onPress={() => setSelected(venue.id)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              padding: 14,
-              borderRadius: 16,
-              borderWidth: 1,
-              borderColor: on ? colors.orange : colors.border,
-              backgroundColor: on ? withAlpha(colors.orange, 0.06) : colors.card,
-            }}
-          >
-            {on ? (
-              <Sunset
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 11,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+            title={venue.name}
+            trailing={
+              <Text
+                style={{ fontFamily: fonts.label, fontSize: 11, color: colors.mutedForeground }}
               >
-                <Check size={14} color={colors.white} strokeWidth={3} />
-              </Sunset>
-            ) : (
-              <View
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 11,
-                  borderWidth: 1.5,
-                  borderColor: colors.mutedForeground,
-                }}
-              />
-            )}
-            <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-              <Text numberOfLines={1} style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}>
-                {venue.name}
+                {venue.distance}
               </Text>
-              {note ? <Pill label={note} /> : null}
-            </View>
-            <Text style={{ fontFamily: fonts.label, fontSize: 11, color: colors.mutedForeground }}>
-              {venue.distance}
-            </Text>
-          </Pressable>
+            }
+          >
+            {note ? <Pill label={note} /> : null}
+          </OptionRow>
         );
       })}
       <Pressable

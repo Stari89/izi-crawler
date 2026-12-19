@@ -268,11 +268,13 @@ test('SOS sent has no link to the receiver screen', async () => {
 });
 
 test.each([
-  ['Observers can see', 'Route'],
-  ['Observers can do', 'Write in the chat'],
+  ['Can see', 'Route'],
+  ['Can do', 'Write in the chat'],
   ['Me', 'Mute notifications'],
-])('Crawl settings: the "%s" switch %s moves', async (_group, label) => {
+])('Crawl settings: the "%s" switch %s moves', async (group, label) => {
   await renderApp(`${base}/settings`);
+  if (group !== 'Me')
+    await fireEvent.press(screen.getByRole('button', { name: 'Observer permissions' }));
   const before = screen.getByRole('switch', { name: label }).props.accessibilityState.checked;
   await fireEvent.press(screen.getByRole('switch', { name: label }));
   expect(screen.getByRole('switch', { name: label }).props.accessibilityState.checked).toBe(
