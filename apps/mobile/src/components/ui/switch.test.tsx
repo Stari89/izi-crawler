@@ -53,3 +53,15 @@ test('the thumb is the same element before and after a toggle', async () => {
   await rerender(<Switch value {...props} />);
   expect(screen.getByTestId('switch-thumb')).toBe(before);
 });
+
+test('passes the accessibility hint on', async () => {
+  await render(
+    <Switch
+      value
+      onValueChange={() => {}}
+      accessibilityLabel="Write"
+      accessibilityHint="Needs Chat"
+    />,
+  );
+  expect(screen.getByRole('switch', { name: 'Write' }).props.accessibilityHint).toBe('Needs Chat');
+});

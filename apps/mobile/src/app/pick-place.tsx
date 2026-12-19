@@ -1,50 +1,63 @@
 import { router, Stack } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { MapPin, Search } from 'lucide-react-native';
+import { Pressable, View } from 'react-native';
 
+import { CardRows } from '@/components/CardRows';
+import { FormScreen } from '@/components/FormScreen';
+import { MapPinMarker } from '@/components/MapPinMarker';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { nearbyVenues } from '@/sample';
+import { Button } from '@/components/ui/button';
+import { GradientIcon } from '@/components/ui/gradient-icon';
 import { Text } from '@/components/ui/text';
+import { TextField } from '@/components/ui/text-field';
 import { colors, fonts } from '@/theme/tokens';
 
 // Opened for a crawl (crawlId) or a route (routeId). It ignores both: choosing only goes back.
 export default function PickPlaceScreen() {
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <FormScreen pinBottom>
       <Stack.Screen options={{ title: 'Pick a place' }} />
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
+      <TextField
         placeholder="Search venues"
-        style={styles.input}
+        accessibilityLabel="Search venues"
+        leading={<Search size={18} color={colors.mutedForeground} />}
       />
-      {nearbyVenues.map((venue) => (
-        <Pressable
-          key={venue.id}
-          accessibilityRole="button"
-          onPress={() => router.back()}
-          style={styles.row}
-        >
-          <Text>{venue.name}</Text>
-          <Text>{`${venue.distance} away`}</Text>
-        </Pressable>
-      ))}
-      <Text style={styles.label}>Not listed?</Text>
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        placeholder="Name of the place"
-        style={styles.input}
-      />
-      <MapPlaceholder label="Small map: pin at my location" />
-      <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.button}>
-        <Text>Use this place</Text>
-      </Pressable>
-    </ScrollView>
+      <Text variant="label" style={{ marginTop: 6 }}>
+        Nearby
+      </Text>
+      <CardRows>
+        {nearbyVenues.map((venue) => (
+          <Pressable
+            key={venue.id}
+            accessibilityRole="button"
+            accessibilityLabel={venue.name}
+            onPress={() => router.back()}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 }}
+          >
+            <GradientIcon icon={MapPin} size={18} />
+            <Text
+              numberOfLines={1}
+              style={{ flex: 1, fontFamily: fonts.bodySemibold, fontSize: 14.5 }}
+            >
+              {venue.name}
+            </Text>
+            <Text style={{ fontFamily: fonts.label, fontSize: 11, color: colors.mutedForeground }}>
+              {venue.distance}
+            </Text>
+          </Pressable>
+        ))}
+      </CardRows>
+      <Text variant="label" style={{ marginTop: 6 }}>
+        Not listed?
+      </Text>
+      <TextField placeholder="Name of the place" accessibilityLabel="Name of the place" />
+      <MapPlaceholder label="Map: the pin at my location" marker={<MapPinMarker />} height={120} />
+      <Text variant="muted" style={{ fontSize: 12.5, marginTop: -4 }}>
+        The pin goes where you are standing.
+      </Text>
+      <View style={{ flex: 1 }} />
+      <Button label="Use this place" variant="outline" onPress={() => router.back()} />
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  input: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
-  row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
-  label: { fontFamily: fonts.bodySemibold },
-  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
-});

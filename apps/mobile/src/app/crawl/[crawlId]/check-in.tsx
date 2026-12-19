@@ -1,11 +1,18 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Check, MapPin } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Pressable, View } from 'react-native';
 
+import { FormScreen } from '@/components/FormScreen';
 import { NotFound } from '@/components/NotFound';
 import { findCrawl, nearbyVenues } from '@/sample';
+import { Button } from '@/components/ui/button';
+import { GradientIcon } from '@/components/ui/gradient-icon';
 import { GradientText } from '@/components/ui/gradient-text';
+import { Pill } from '@/components/ui/pill';
+import { Sunset } from '@/components/ui/sunset';
 import { Text } from '@/components/ui/text';
+import { withAlpha } from '@/theme/color';
 import { colors, fonts } from '@/theme/tokens';
 
 export default function CheckInScreen() {
@@ -16,26 +23,71 @@ export default function CheckInScreen() {
   const current = crawl.stops.find((stop) => stop.state === 'current')?.name;
   const next = crawl.stops.find((stop) => stop.state === 'ahead')?.name;
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <FormScreen pinBottom>
       <Stack.Screen options={{ title: 'Check in' }} />
-      <Text style={styles.heading}>Where is the crew?</Text>
+      <Text accessibilityRole="header" style={{ fontFamily: fonts.display, fontSize: 19 }}>
+        Where is the crew?
+      </Text>
+      <Text variant="muted" style={{ marginTop: -4 }}>
+        Checking in moves the whole crew.
+      </Text>
       {nearbyVenues.map((venue) => {
         const note =
           venue.name === next
-            ? ' · next on the route'
+            ? 'next on the route'
             : venue.name === current
-              ? ' · current stop'
-              : '';
+              ? 'current stop'
+              : undefined;
+        const on = selected === venue.id;
         return (
           <Pressable
             key={venue.id}
             accessibilityRole="radio"
-            accessibilityState={{ selected: selected === venue.id }}
+            accessibilityState={{ selected: on, checked: on }}
             onPress={() => setSelected(venue.id)}
-            style={[styles.row, selected === venue.id && styles.selected]}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              padding: 14,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: on ? colors.orange : colors.border,
+              backgroundColor: on ? withAlpha(colors.orange, 0.06) : colors.card,
+            }}
           >
-            <Text>{venue.name}</Text>
-            <Text>{`${venue.distance} away${note}`}</Text>
+            {on ? (
+              <Sunset
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Check size={14} color={colors.white} strokeWidth={3} />
+              </Sunset>
+            ) : (
+              <View
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  borderWidth: 1.5,
+                  borderColor: colors.mutedForeground,
+                }}
+              />
+            )}
+            <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+              <Text numberOfLines={1} style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}>
+                {venue.name}
+              </Text>
+              {note ? <Pill label={note} /> : null}
+            </View>
+            <Text style={{ fontFamily: fonts.label, fontSize: 11, color: colors.mutedForeground }}>
+              {venue.distance}
+            </Text>
           </Pressable>
         );
       })}
@@ -43,28 +95,15 @@ export default function CheckInScreen() {
         accessibilityRole="link"
         accessibilityLabel="Somewhere else"
         onPress={() => router.push({ pathname: '/pick-place', params: { crawlId: crawl.id } })}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
       >
-        <GradientText style={styles.link}>Somewhere else</GradientText>
+        <GradientIcon icon={MapPin} size={16} />
+        <GradientText accessible={false} style={{ fontFamily: fonts.bodySemibold, fontSize: 14 }}>
+          Somewhere else
+        </GradientText>
       </Pressable>
-      <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.button}>
-        <Text style={styles.buttonText}>Check in</Text>
-      </Pressable>
-    </ScrollView>
+      <View style={{ flex: 1 }} />
+      <Button label="Check in" icon={Check} onPress={() => router.back()} />
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 8 },
-  heading: { fontFamily: fonts.bodySemibold },
-  row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
-  selected: { borderWidth: 3, borderColor: colors.orange },
-  link: { fontFamily: fonts.bodySemibold, fontSize: 14, paddingVertical: 8 },
-  button: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  buttonText: { fontFamily: fonts.bodyBold },
-});

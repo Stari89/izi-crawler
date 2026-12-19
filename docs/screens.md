@@ -164,7 +164,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ### Check in
 - Opened with the middle button of the bottom bar. A member can also check in from the Stops tab (the next stop) and from the map (a venue or a stop pin).
 - A list of nearby venues with the nearest preselected. On a crawl with a route, the next stop comes first when it is nearby.
-- "Check in" moves the whole crew: the strip changes to the new stop and the chat gets a log line.
+- "Check in" moves the whole crew: the strip changes to the new stop and the chat gets a log line. The screen says so: "Checking in moves the whole crew."
 - **"I'm here too":** when a member is at the crew's current stop and hasn't checked in there, the bar button reads "I'm here too". One tap adds them to the stop, with no screen in between and no second stop. This is also how the Crew tab knows that a member who doesn't share their location is with the crew.
 - The member who made a check-in, and the admin, can change its venue or undo it. This is done from the Stop screen.
 - Later: a "Check in" action outside the app, on Android's ongoing notification and on the app icon.
@@ -172,17 +172,17 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - No photos on this screen.
 
 ### Pick a place ("Somewhere else")
-- Search the venue data source, or enter a name with a pin at the user's location.
+- Search the venue data source, pick from the "Nearby" list, or use "Not listed?": enter a name, with a pin at the user's location. The screen says "The pin goes where you are standing."
 - The same picker adds stops to a route.
 - Until the venue data source is chosen, only self-entered places and places the crawl already used are offered.
 
 ### Stop
-- Opened from the Stops tab. Shows the arrival time, the duration, who checked in, and the photos sent during the stop.
-- "Change venue" and "Undo check-in", for the member who made the check-in and for the admin.
+- Opened from the Stops tab. Shows "Arrived", "Stayed" ("So far" on the current stop), who checked in, and the photos sent during the stop (at most six tiles). It names the member who made the check-in.
+- "Change venue" and "Undo check-in", for the member who made the check-in and for the admin. A stop that was not visited yet has neither.
 
 ### Crawl settings
-- **Admin:** the name, one toggle per kind of data observers can see (route, check-ins, photos, chat, members, live locations, SOS events), the switch "Observers can write in the chat", "Save as a route", "End the crawl" and "Leave the crawl".
-- **Other members:** the same screen read-only, with "Leave the crawl".
+- **Admin:** the name, one toggle per kind of data observers can see (route, check-ins, photos, chat, members, live locations, SOS events), the switch "Observers can write in the chat", the "Me" group with "Mute notifications", and a group "The crawl" with the three actions "Save as a route", "Leave the crawl" and "End the crawl".
+- **Other members:** the same screen read-only, with the "Me" group and "Leave the crawl".
 - A toggle takes effect for observers at once.
 - "End the crawl" asks for confirmation, ends the crawl for everyone and opens the montage.
 

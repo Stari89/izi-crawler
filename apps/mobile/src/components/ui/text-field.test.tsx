@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { colors, fonts } from '@/theme/tokens';
+import { Text } from 'react-native';
+import { fonts } from '@/theme/tokens';
 import { TextField } from './text-field';
 
 test('renders the label and the placeholder', async () => {
@@ -8,14 +9,22 @@ test('renders the label and the placeholder', async () => {
   expect(screen.getByPlaceholderText('Type here')).toBeTruthy();
 });
 
-test('the border turns orange on focus and returns on blur', async () => {
+test('the sunset focus ring shows on focus and goes on blur', async () => {
   await render(<TextField placeholder="Type here" />);
   const input = screen.getByPlaceholderText('Type here');
-  expect(input).toHaveStyle({ borderColor: colors.border });
+  expect(screen.queryByTestId('text-field-focus-ring')).toBeNull();
   await fireEvent(input, 'focus');
-  expect(screen.getByPlaceholderText('Type here')).toHaveStyle({ borderColor: colors.orange });
+  expect(screen.getByTestId('text-field-focus-ring')).toBeTruthy();
   await fireEvent(input, 'blur');
-  expect(screen.getByPlaceholderText('Type here')).toHaveStyle({ borderColor: colors.border });
+  expect(screen.queryByTestId('text-field-focus-ring')).toBeNull();
+});
+
+test('the focus ring works on the code variant and the input stays mounted', async () => {
+  await render(<TextField placeholder="Code" variant="code" />);
+  const input = screen.getByPlaceholderText('Code');
+  await fireEvent(input, 'focus');
+  expect(screen.getByTestId('text-field-focus-ring')).toBeTruthy();
+  expect(screen.getByPlaceholderText('Code')).toBe(input);
 });
 
 test("the caller's onFocus and onBlur are called", async () => {
@@ -46,4 +55,9 @@ test("the caller's accessibilityLabel wins over the label", async () => {
   await render(<TextField label="Your name" accessibilityLabel="Full name" />);
   expect(screen.getByLabelText('Full name')).toBeTruthy();
   expect(screen.queryByLabelText('Your name')).toBeNull();
+});
+
+test('draws the leading element inside the field', async () => {
+  await render(<TextField placeholder="Search" leading={<Text>lead</Text>} />);
+  expect(screen.getByText('lead')).toBeTruthy();
 });

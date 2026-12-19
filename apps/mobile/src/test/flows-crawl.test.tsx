@@ -1,4 +1,4 @@
-import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
+import { fireEvent, screen, testRouter, within } from 'expo-router/testing-library';
 
 import {
   ACTIVE_CRAWL_ID,
@@ -144,6 +144,7 @@ test('Past crawl: a stop opens Stop', async () => {
   const stops = findCrawl(PAST_CRAWL_ID)?.stops ?? [];
   await fireEvent.press(screen.getByText(new RegExp(`2\\. ${stops[1]!.name}`)));
   expect(app.getPathname()).toBe(`/crawl/${PAST_CRAWL_ID}/stop/${stops[1]!.id}`);
+  expect(screen.queryByText('Change venue')).toBeNull();
   expect(screen.queryByText('Undo check-in')).toBeNull();
 });
 
@@ -279,6 +280,14 @@ test.each([
   );
 });
 
+test('Crawl settings: the actions are buttons and the name field holds the crawl name', async () => {
+  await renderApp(`${base}/settings`);
+  expect(screen.getByRole('button', { name: 'Save as a route' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Leave the crawl' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'End the crawl' })).toBeTruthy();
+  expect(screen.getByLabelText('Name').props.defaultValue).toBe(findCrawl(ACTIVE_CRAWL_ID)!.name);
+});
+
 test('Crew: the "Share my location" switch moves', async () => {
   await renderApp(`${base}/crew`);
   const name = 'Share my location';
@@ -311,4 +320,38 @@ test.each([
   expect(screen.getByText(findCrawl(ACTIVE_CRAWL_ID)!.chat[0].text)).toBeTruthy();
   await fireEvent.press(tab('Crew'));
   expect(screen.getByText("I'm heading home")).toBeTruthy();
+});
+
+test('Check in: the first venue is selected and pressing another moves the selection', async () => {
+  await renderApp(`${base}/check-in`);
+  const rog = screen.getByRole('radio', { name: /Kavarna Rog/ });
+  const union = screen.getByRole('radio', { name: /Pivnica Union/ });
+  expect(rog).toBeSelected();
+  expect(union).not.toBeSelected();
+  await fireEvent.press(union);
+  expect(screen.getByRole('radio', { name: /Pivnica Union/ })).toBeSelected();
+  expect(screen.getByRole('radio', { name: /Kavarna Rog/ })).not.toBeSelected();
+});
+
+test('Check in: the next stop and the current stop are marked', async () => {
+  await renderApp(`${base}/check-in`);
+  const rog = within(screen.getByRole('radio', { name: /Kavarna Rog/ }));
+  const lajbah = within(screen.getByRole('radio', { name: /Lajbah/ }));
+  expect(rog.getByText('next on the route')).toBeTruthy();
+  expect(lajbah.getByText('current stop')).toBeTruthy();
+});
+
+test('Pick a place: pressing a venue goes back', async () => {
+  const app = await renderApp(`${base}/check-in`);
+  await fireEvent.press(screen.getByText('Somewhere else'));
+  expect(app.getPathname()).toBe('/pick-place');
+  await fireEvent.press(screen.getByRole('button', { name: 'Pivnica Union' }));
+  expect(app.getPathname()).toBe(`${base}/check-in`);
+});
+
+test('a stop nobody has visited yet has no "Change venue" or "Undo check-in"', async () => {
+  await renderApp(`${base}/stop/${NEXT_STOP_ID}`);
+  expect(screen.getByText('Not visited yet')).toBeTruthy();
+  expect(screen.queryByText('Change venue')).toBeNull();
+  expect(screen.queryByText('Undo check-in')).toBeNull();
 });
