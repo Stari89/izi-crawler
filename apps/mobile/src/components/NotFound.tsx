@@ -1,9 +1,10 @@
 import { Link, type Href } from 'expo-router';
-import { StyleSheet } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { fonts } from '@/theme/tokens';
 
 // backHref is where the link goes (it leaves nothing behind); null shows no link (the observer has nowhere to go back to).
 export function NotFound({ what, backHref = '/crawls' }: { what: string; backHref?: Href | null }) {
@@ -11,8 +12,12 @@ export function NotFound({ what, backHref = '/crawls' }: { what: string; backHre
     <SafeAreaView edges={['top']} style={styles.container}>
       <Text>{what} not found</Text>
       {backHref !== null && (
-        <Link href={backHref} dismissTo style={{ color: colors.orange }}>
-          Back to Crawls
+        <Link href={backHref} dismissTo asChild>
+          <Pressable accessibilityRole="link" accessibilityLabel="Back to Crawls">
+            <GradientText style={{ fontFamily: fonts.body, fontSize: 16 }}>
+              Back to Crawls
+            </GradientText>
+          </Pressable>
         </Link>
       )}
     </SafeAreaView>

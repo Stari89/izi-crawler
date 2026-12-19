@@ -18,8 +18,16 @@ test('Create an account on Welcome opens Sign in with the name field, and the to
   await fireEvent.press(screen.getByText('Create an account'));
   expect(app.getPathname()).toBe('/sign-in');
   expect(screen.getByPlaceholderText('Name')).toBeTruthy();
-  await fireEvent.press(screen.getByText('I already have one'));
+  await fireEvent.press(screen.getByRole('link', { name: 'Sign in' }));
   expect(screen.queryByPlaceholderText('Name')).toBeNull();
+});
+
+test('Sign in shows Forgot password, Create account does not', async () => {
+  await renderApp('/');
+  await fireEvent.press(screen.getByText('Sign in'));
+  expect(screen.getByText('Forgot password?')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('link', { name: 'Create an account' }));
+  expect(screen.queryByText('Forgot password?')).toBeNull();
 });
 
 test('Sign in on Welcome opens Sign in without the name field', async () => {
@@ -34,6 +42,20 @@ test('the Welcome screen links to the dev list', async () => {
   const app = await renderApp('/');
   await fireEvent.press(screen.getByText('Dev'));
   expect(app.getPathname()).toBe('/dev');
+});
+
+test('Continue without an account opens Home with nothing behind it', async () => {
+  const app = await renderApp('/');
+  await fireEvent.press(screen.getByText('Continue without an account'));
+  expect(app.getPathname()).toBe('/crawls');
+  expect(testRouter.canGoBack()).toBe(false);
+});
+
+test('Welcome shows the name and the tagline', async () => {
+  await renderApp('/');
+  expect(screen.getByText(/Izi\s*Crawler/)).toBeTruthy();
+  expect(screen.getByText('One night, many bars, nobody lost.')).toBeTruthy();
+  expect(screen.getByTestId('welcome-glow')).toBeTruthy();
 });
 
 test('Sign out goes to Welcome with nothing behind it', async () => {
@@ -82,8 +104,13 @@ test('Crawls links: profile', async () => {
 
 test('the Profile screen links to the dev list', async () => {
   const app = await renderApp('/profile');
-  await fireEvent.press(screen.getByText('Dev'));
+  await fireEvent.press(screen.getByRole('link', { name: 'Dev' }));
   expect(app.getPathname()).toBe('/dev');
+});
+
+test('the dev list links are found by role and name', async () => {
+  await renderApp('/dev');
+  expect(screen.getByRole('link', { name: 'Who are you?' })).toBeTruthy();
 });
 
 test('Crawls link: Back to crawl opens the active crawl', async () => {

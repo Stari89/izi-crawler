@@ -1,44 +1,49 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Button, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 
+import { CrawlIntroCard } from '@/components/CrawlIntroCard';
+import { FormScreen } from '@/components/FormScreen';
 import { NotFound } from '@/components/NotFound';
-import { findCrawl } from '@/sample';
+import { Button } from '@/components/ui/button';
+import { LinkLine } from '@/components/ui/link-line';
 import { Text } from '@/components/ui/text';
-import { colors, fonts } from '@/theme/tokens';
+import { TextField } from '@/components/ui/text-field';
+import { findCrawl, me } from '@/sample';
 
-// The guest form. A signed-in user would see only a "Join" button.
+// The guest form. The search param signedIn=1 stands in for the session until sign-in is built:
+// a signed-in user sees only a "Join" button.
 export default function WhoScreen() {
-  const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
+  const { crawlId, signedIn } = useLocalSearchParams<{ crawlId: string; signedIn?: string }>();
   const crawl = findCrawl(crawlId);
   if (!crawl) return <NotFound what="Crawl" />;
+  const isSignedIn = signedIn === '1';
+  const toLocation = () =>
+    router.push({ pathname: '/crawl/[crawlId]/location', params: { crawlId: crawl.id } });
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Stack.Screen options={{ title: 'Who are you?' }} />
-      <Text style={styles.title}>{crawl.name}</Text>
-      <Text>{`Started by ${crawl.admin} · ${crawl.members.length} members · ${crawl.status}`}</Text>
-      <Text style={styles.label}>Your name</Text>
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        placeholder="Name the crew will see"
-        style={styles.field}
-      />
-      <Button
-        title="Join as guest"
-        onPress={() =>
-          router.push({ pathname: '/crawl/[crawlId]/location', params: { crawlId: crawl.id } })
-        }
-      />
-      <Pressable accessibilityRole="link" onPress={() => router.push('/sign-in')}>
-        <Text style={styles.link}>Sign in instead</Text>
-      </Pressable>
-    </ScrollView>
+    <>
+      <Stack.Screen options={{ title: isSignedIn ? 'Join the crawl' : 'Who are you?' }} />
+      <FormScreen>
+        {isSignedIn ? (
+          <>
+            <CrawlIntroCard crawl={crawl}>
+              <Button label="Join" onPress={toLocation} />
+            </CrawlIntroCard>
+            <Text variant="muted" style={{ textAlign: 'center' }}>
+              {`You'll join as ${me.name}.`}
+            </Text>
+          </>
+        ) : (
+          <>
+            <CrawlIntroCard crawl={crawl} />
+            <TextField label="Your name" placeholder="Name the crew will see" />
+            <Button label="Join as guest" onPress={toLocation} />
+            <LinkLine
+              prefix="Have an account?"
+              label="Sign in instead"
+              onPress={() => router.push('/sign-in')}
+            />
+          </>
+        )}
+      </FormScreen>
+    </>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  title: { fontSize: 22, fontFamily: fonts.bodySemibold },
-  label: { fontFamily: fonts.bodySemibold },
-  field: { color: colors.foreground, borderWidth: 1, borderColor: colors.border, padding: 8 },
-  link: { textDecorationLine: 'underline' },
-});

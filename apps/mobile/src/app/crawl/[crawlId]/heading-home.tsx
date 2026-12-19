@@ -1,9 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
+import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { colors } from '@/theme/tokens';
 
@@ -23,7 +24,11 @@ export default function HeadingHomeScreen() {
           <Text>Share my location on the way</Text>
           <Text>{'stops when you tap "Home safe"'}</Text>
         </View>
-        <Switch value={share} onValueChange={setShare} />
+        <Switch
+          accessibilityLabel="Share my location on the way"
+          value={share}
+          onValueChange={setShare}
+        />
       </View>
       <Pressable
         accessibilityRole="button"

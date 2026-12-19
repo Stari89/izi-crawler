@@ -17,3 +17,8 @@ test('backHref null shows no link', async () => {
   expect(screen.getByText('Crawl not found')).toBeTruthy();
   expect(screen.queryByText('Back to Crawls')).toBeNull();
 });
+
+test('the link is found by role and name', async () => {
+  await renderRouter({ index: () => <NotFound what="Crawl" />, crawls: () => null });
+  expect(screen.getByRole('link', { name: 'Back to Crawls' })).toBeTruthy();
+});

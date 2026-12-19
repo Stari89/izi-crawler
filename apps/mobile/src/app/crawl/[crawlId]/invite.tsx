@@ -1,46 +1,62 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
-import { findCrawl } from '@/sample';
+import { QrPlaceholder } from '@/components/QrPlaceholder';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
+import { findCrawl } from '@/sample';
 import { colors, fonts } from '@/theme/tokens';
 
 export default function InviteScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
+  const insets = useSafeAreaInsets();
   const crawl = findCrawl(crawlId);
   if (!crawl) return <NotFound what="Crawl" />;
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={{
+        paddingHorizontal: 18,
+        paddingTop: 12,
+        paddingBottom: 22 + insets.bottom,
+        gap: 12,
+      }}
+    >
       <Stack.Screen options={{ title: 'Invite' }} />
-      <Text style={styles.label}>Join the crawl</Text>
-      <MapPlaceholder label="QR code" />
-      <Text style={styles.code}>{crawl.joinCode}</Text>
-      <Pressable accessibilityRole="button" onPress={() => {}} style={styles.button}>
-        <Text>Share join link</Text>
-      </Pressable>
-      <Text style={styles.label}>Only follow along</Text>
-      <Pressable accessibilityRole="button" onPress={() => {}} style={styles.button}>
-        <Text>Share observer link</Text>
-      </Pressable>
-      <Text>
-        {`Observers see: ${crawl.observerKinds
-          .filter((kind) => kind.on)
-          .map((kind) => kind.label.toLowerCase())
-          .join(', ')}`}
+      <Text variant="label">Join the crawl</Text>
+      <Card>
+        <QrPlaceholder />
+        <Text
+          selectable
+          style={{
+            fontFamily: fonts.label,
+            fontSize: 26,
+            letterSpacing: 6,
+            textAlign: 'center',
+            paddingLeft: 6,
+            marginTop: 14,
+            marginBottom: 14,
+          }}
+        >
+          {crawl.joinCode}
+        </Text>
+        <Button label="Share join link" onPress={() => {}} />
+      </Card>
+      <Text variant="label" style={{ marginTop: 8 }}>
+        Only follow along
       </Text>
-      <Pressable accessibilityRole="button" onPress={() => router.back()}>
-        <Text style={styles.link}>Close</Text>
-      </Pressable>
+      <Card>
+        <Text variant="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
+          {`Observers see: ${crawl.observerKinds
+            .filter((kind) => kind.on)
+            .map((kind) => kind.label.toLowerCase())
+            .join(', ')}`}
+        </Text>
+        <Button variant="outline" label="Share observer link" onPress={() => {}} />
+      </Card>
     </ScrollView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  label: { fontFamily: fonts.bodySemibold },
-  code: { fontSize: 28, fontFamily: fonts.bodyBold, letterSpacing: 4, textAlign: 'center' },
-  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
-  link: { textDecorationLine: 'underline' },
-});

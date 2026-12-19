@@ -1,9 +1,10 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { NotFound } from '@/components/NotFound';
 import { findRoute, type SavedRoute } from '@/sample';
+import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -38,7 +39,11 @@ export default function ShareRouteScreen() {
       <Text style={styles.label}>With the link</Text>
       <View style={styles.switchRow}>
         <Text style={styles.flex}>People with the link can edit the stops</Text>
-        <Switch value={editable} onValueChange={setEditable} />
+        <Switch
+          accessibilityLabel="People with the link can edit the stops"
+          value={editable}
+          onValueChange={setEditable}
+        />
       </View>
       <Pressable accessibilityRole="button" onPress={() => {}} style={styles.button}>
         <Text>Share link</Text>

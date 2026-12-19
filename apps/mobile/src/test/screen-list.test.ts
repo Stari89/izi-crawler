@@ -34,6 +34,6 @@ test('the screen list covers every route file', () => {
 });
 
 test('screen list paths are unique', () => {
-  const paths = screenList.map((s) => s.path);
+  const paths = screenList.filter((s) => !s.variant).map((s) => s.path);
   expect(new Set(paths).size).toBe(paths.length);
 });

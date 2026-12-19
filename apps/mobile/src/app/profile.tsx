@@ -1,10 +1,11 @@
 import { Link, Stack } from 'expo-router';
-import { Button, ScrollView, StyleSheet } from 'react-native';
+import { Button, Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { resetToWelcome } from '@/navigation/go-home';
 import { me } from '@/sample';
+import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
-import { colors, fonts } from '@/theme/tokens';
+import { fonts } from '@/theme/tokens';
 
 export default function ProfileScreen() {
   return (
@@ -19,8 +20,14 @@ export default function ProfileScreen() {
       <Text>Apple</Text>
       <Button title="Sign out" onPress={resetToWelcome} />
       <Button title="Delete account" onPress={() => {}} />
-      <Link href="/dev" style={{ color: colors.orange }}>
-        Dev
+      <Link href="/dev" asChild>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Dev"
+          style={{ alignSelf: 'flex-start' }}
+        >
+          <GradientText style={{ fontFamily: fonts.body, fontSize: 16 }}>Dev</GradientText>
+        </Pressable>
       </Link>
     </ScrollView>
   );

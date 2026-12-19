@@ -30,6 +30,9 @@ describe('dark frame', () => {
       expect(`${file} imports Text from react-native: ${/\bText\b/.test(match[1])}`).toMatch(
         /: false$/,
       );
+      expect(`${file} imports Switch from react-native: ${/\bSwitch\b/.test(match[1])}`).toMatch(
+        /: false$/,
+      );
     }
     if (/border(Top|Bottom|Left|Right)?Width/.test(source)) {
       const hasColor = source.includes('borderColor') || source.includes('border-border');

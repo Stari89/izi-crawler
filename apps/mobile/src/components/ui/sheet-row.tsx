@@ -3,6 +3,7 @@ import { withAlpha } from '@/theme/color';
 import type { LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
+import { GradientIcon } from './gradient-icon';
 import { Sunset } from './sunset';
 import { Text } from './text';
 
@@ -39,7 +40,7 @@ function SheetRow({
           ...(primary ? { backgroundColor: withAlpha(colors.white, 0.18) } : null),
         }}
       >
-        <Icon size={18} color={primary ? colors.white : colors.orange} />
+        {primary ? <Icon size={18} color={colors.white} /> : <GradientIcon icon={Icon} size={18} />}
       </View>
       <View className="flex-1">
         <Text

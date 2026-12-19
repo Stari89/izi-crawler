@@ -12,6 +12,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { AppHeader } from '@/components/AppHeader';
 import { colors, fonts } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -40,11 +41,13 @@ export default function RootLayout() {
       <Stack
         screenOptions={{
           title: 'Izi Crawler',
-          headerStyle: { backgroundColor: colors.background },
-          headerTintColor: colors.foreground,
-          headerTitleStyle: { fontFamily: fonts.display, fontSize: 16 },
-          headerShadowVisible: false,
-          headerBackButtonDisplayMode: 'minimal',
+          header: ({ options, navigation, back }) => (
+            <AppHeader
+              title={options.title ?? ''}
+              canGoBack={Boolean(back) && options.headerBackVisible !== false}
+              onBack={navigation.goBack}
+            />
+          ),
           contentStyle: { backgroundColor: colors.background },
         }}
       >

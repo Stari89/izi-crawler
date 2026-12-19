@@ -30,6 +30,7 @@ Observer link ── Observer view ── Montage
 ### Welcome (not signed in)
 - "Join a crawl" is the main button. It needs no account.
 - "Sign in" and "Create an account" sit below it.
+- "Continue without an account" opens Home as a guest.
 
 ### Sign in / Create account
 - Continue with Google, continue with Apple, or email and password. "Forgot password?" is here.
@@ -61,7 +62,7 @@ Observer link ── Observer view ── Montage
 - An invite link skips this screen.
 
 ### Who are you?
-- Shows the crawl first: its name, who started it, the member count and its status.
+- Shows the crawl first: its name, who started it and the member count. The status is the label on the crawl card ("Live now", or "Planned" with the date).
 - A guest enters a name and taps "Join as guest". "Sign in instead" is below.
 - A signed-in user sees only a "Join" button.
 
