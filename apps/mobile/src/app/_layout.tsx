@@ -53,7 +53,14 @@ export default function RootLayout() {
         <Stack.Screen name="observe/[crawlId]/(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="new"
-          options={{ presentation: 'formSheet', sheetAllowedDetents: [0.4], headerShown: false }}
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: [0.4],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 24,
+            contentStyle: { backgroundColor: colors.card },
+            headerShown: false,
+          }}
         />
         <Stack.Screen
           name="crawl/plan/choose-route"
