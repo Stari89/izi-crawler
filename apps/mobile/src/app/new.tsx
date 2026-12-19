@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { CalendarClock, Play, QrCode } from 'lucide-react-native';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SheetRow } from '@/components/ui/sheet-row';
@@ -11,10 +11,16 @@ import { colors } from '@/theme/tokens';
 // Each choice replaces the sheet.
 export default function NewScreen() {
   const insets = useSafeAreaInsets();
+  // iOS's fitToContents sheet already pads for the home indicator.
   return (
     <View
       className="bg-card"
-      style={{ gap: 10, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 28 + insets.bottom }}
+      style={{
+        gap: 10,
+        paddingHorizontal: 18,
+        paddingTop: 10,
+        paddingBottom: Platform.OS === 'ios' ? 12 : 28 + insets.bottom,
+      }}
     >
       <View
         testID="sheet-handle"
