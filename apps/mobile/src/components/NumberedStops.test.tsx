@@ -9,10 +9,17 @@ const stops = [
 
 test('renders the names in order with their numbers', async () => {
   await render(<NumberedStops stops={stops} />);
-  expect(screen.getByText('1')).toBeTruthy();
-  expect(screen.getByText('2')).toBeTruthy();
-  expect(screen.getByText('Lajbah')).toBeTruthy();
-  expect(screen.getByText('Kavarna Rog')).toBeTruthy();
+  const texts = screen
+    .getAllByText(/^(1|2|Lajbah|Kavarna Rog)$/)
+    .map((node) => node.props.children);
+  expect(texts).toEqual(['1', 'Lajbah', '2', 'Kavarna Rog']);
+});
+
+test('a stop with no detail is a button named with just its name, no separator', async () => {
+  await render(<NumberedStops stops={[{ id: 'x', name: 'Bare stop' }]} onPress={jest.fn()} />);
+  const button = screen.getByRole('button', { name: 'Bare stop' });
+  expect(button.props.accessibilityLabel).toBe('Bare stop');
+  expect(button.props.accessibilityLabel).not.toContain('·');
 });
 
 test('renders the detail line', async () => {

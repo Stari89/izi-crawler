@@ -67,12 +67,15 @@ export default function MontageScreen() {
             style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
             pointerEvents="box-none"
           >
-            <Text variant="label" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-              {crawl.name}
-            </Text>
+            <View style={{ flex: 1, minWidth: 0 }} pointerEvents="none">
+              <Text variant="label" numberOfLines={1}>
+                {crawl.name}
+              </Text>
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close"
+              hitSlop={8}
               onPress={() =>
                 router.dismissTo({
                   pathname: '/crawl/[crawlId]/past',
