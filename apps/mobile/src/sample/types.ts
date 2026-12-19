@@ -56,7 +56,7 @@ export type Crawl = {
   // What observers can see, one entry per kind of data.
   observerKinds: ObserverKind[];
   // The open SOS, if any.
-  sos?: { sentLine: string; responderLine: string };
+  sos?: { sender: string; distanceLine: string; sentLine: string; responderLine: string };
 };
 
 export type SavedRoute = {

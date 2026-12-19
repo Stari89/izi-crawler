@@ -13,6 +13,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppHeader } from '@/components/AppHeader';
+import { SosLock } from '@/components/SosLock';
 import { headerRightNode } from '@/components/header-right';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -72,6 +73,7 @@ export default function RootLayout() {
           options={{ presentation: 'modal', headerShown: false }}
         />
       </Stack>
+      <SosLock />
     </>
   );
 }

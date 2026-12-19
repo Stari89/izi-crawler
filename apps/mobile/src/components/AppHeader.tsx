@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/BackButton';
+import { SosBanner } from '@/components/SosBanner';
 import { Text } from '@/components/ui/text';
 import { colors } from '@/theme/tokens';
 
@@ -30,6 +31,7 @@ export function AppHeader({ title, canGoBack, onBack, right }: Props) {
         </View>
         {right}
       </View>
+      <SosBanner />
     </View>
   );
 }

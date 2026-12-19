@@ -35,6 +35,7 @@ import { Switch } from '@/components/ui/switch';
 import { TabBar, type TabItem } from '@/components/ui/tab-bar';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
+import { SosBannerView } from '@/components/SosBanner';
 import { colors, fonts } from '@/theme/tokens';
 
 const noop = () => {};
@@ -222,6 +223,10 @@ export default function ComponentsScreen() {
             SOS red
           </Text>
         </SosFill>
+      </Section>
+
+      <Section title="SOS banner">
+        <SosBannerView sender="Luka" distanceLine="350 m away" />
       </Section>
 
       <Section title="Tab bars">
