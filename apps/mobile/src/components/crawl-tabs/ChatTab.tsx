@@ -48,13 +48,19 @@ function LogLine({ line, onStop }: { line: ChatLine; onStop: (stopId: string) =>
 function ChatRow({ line, onStop }: { line: ChatLine; onStop: (stopId: string) => void }) {
   if (line.kind === 'log') return <LogLine line={line} onStop={onStop} />;
   const author = line.author ?? '';
-  if (author === me.name && line.kind === 'message') {
+  if (author === me.name) {
     return (
       <View style={[styles.msg, styles.msgMe]}>
-        <View style={[styles.bubble, styles.bubbleMe]}>
-          <Sunset style={[StyleSheet.absoluteFill, { opacity: 0.22 }]} />
-          <Text style={styles.body}>{line.text}</Text>
-        </View>
+        {line.kind === 'photo' ? (
+          <View style={styles.photo}>
+            <Text style={styles.photoText}>{line.text}</Text>
+          </View>
+        ) : (
+          <View style={[styles.bubble, styles.bubbleMe]}>
+            <Sunset style={[StyleSheet.absoluteFill, { opacity: 0.22 }]} />
+            <Text style={styles.body}>{line.text}</Text>
+          </View>
+        )}
       </View>
     );
   }
@@ -120,7 +126,7 @@ export function ChatTab({ crawl, mode }: Props) {
             onPress={() => {}}
             style={styles.round}
           >
-            <Sunset style={[StyleSheet.absoluteFill, styles.sendFill]} />
+            <Sunset style={StyleSheet.absoluteFill} />
             <ArrowUp size={18} strokeWidth={2.4} color={colors.white} />
           </Pressable>
         </View>
@@ -138,7 +144,7 @@ const styles = StyleSheet.create({
   strip: { paddingHorizontal: 16 },
   scroll: { flex: 1 },
   lines: { flexGrow: 1, justifyContent: 'flex-end', gap: 9, paddingHorizontal: 16, paddingVertical: 10 },
-  log: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6 },
+  log: { alignSelf: 'center', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6 },
   logTap: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -147,7 +153,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: 999,
   },
-  logText: { fontFamily: fonts.body, fontSize: 11.5, color: colors.mutedForeground },
+  logText: { flexShrink: 1, fontFamily: fonts.body, fontSize: 11.5, color: colors.mutedForeground },
   msg: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, maxWidth: '84%' },
   msgMe: { alignSelf: 'flex-end' },
   bubble: {
@@ -206,7 +212,6 @@ const styles = StyleSheet.create({
     borderColor: withAlpha(colors.white, 0.32),
   },
   roundPlain: { backgroundColor: colors.card, borderColor: colors.border },
-  sendFill: { opacity: 1 },
   input: {
     flex: 1,
     backgroundColor: colors.card,

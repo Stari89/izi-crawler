@@ -60,3 +60,34 @@ test("observers get none of them, and the line \"Observers can't write in this c
   expect(screen.getByText("Observers can't write in this crawl.")).toBeTruthy();
   expect(screen.queryByText('Only members can write.')).toBeNull();
 });
+
+test('a long check-in line can shrink and wrap inside the pill', async () => {
+  const long = 'Ana checked the crew in at a bar with a very long name that goes on and on · 21:40';
+  const withLong = {
+    ...crawl,
+    chat: [{ id: 'x', kind: 'log' as const, text: long, stopId: CURRENT_STOP_ID }],
+  };
+  await render(<ChatTab crawl={withLong} mode="member" />);
+  const text = StyleSheet.flatten(screen.getByText(long).props.style);
+  expect(text.flexShrink).toBe(1);
+  const pill = StyleSheet.flatten(screen.getByRole('button', { name: long }).props.style);
+  expect(pill.maxWidth).toBe('100%');
+});
+
+test("the user's own photo is right-aligned, with no avatar", async () => {
+  const mine = {
+    ...crawl,
+    chat: [{ id: 'p', kind: 'photo' as const, author: 'Damjan', text: 'photo by Damjan' }],
+  };
+  await render(<ChatTab crawl={mine} mode="member" />);
+  const text = screen.getByText('photo by Damjan');
+  expect(text).toBeTruthy();
+  expect(screen.queryByText('D', { includeHiddenElements: true })).toBeNull();
+  let node = text.parent;
+  let align;
+  while (node && !align) {
+    align = StyleSheet.flatten(node.props.style)?.alignSelf;
+    node = node.parent;
+  }
+  expect(align).toBe('flex-end');
+});
