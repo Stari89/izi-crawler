@@ -69,3 +69,12 @@ test('Join shows the scanner and the code', async () => {
   expect(screen.getByLabelText('QR scanner')).toBeTruthy();
   expect(screen.getByLabelText('Join code')).toBeTruthy();
 });
+
+test('the dev list shows both Who are you? entries without a key error', async () => {
+  const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+  await renderApp('/dev');
+  expect(screen.getByText('Who are you?')).toBeTruthy();
+  expect(screen.getByText('Who are you? (signed in)')).toBeTruthy();
+  expect(spy).not.toHaveBeenCalled();
+  spy.mockRestore();
+});

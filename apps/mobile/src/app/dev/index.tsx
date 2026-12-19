@@ -17,7 +17,7 @@ export default function AllScreensScreen() {
           {screenList
             .filter((s) => s.group === group)
             .map((s) => (
-              <Link key={s.path} href={s.href} style={{ color: colors.orange }}>
+              <Link key={s.path + (s.variant ?? '')} href={s.href} style={{ color: colors.orange }}>
                 {s.title}
               </Link>
             ))}
