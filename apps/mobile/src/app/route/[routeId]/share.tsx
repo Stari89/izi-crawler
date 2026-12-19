@@ -1,12 +1,16 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
+import { Share } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
+import { CardRows } from '@/components/CardRows';
+import { FormScreen } from '@/components/FormScreen';
 import { NotFound } from '@/components/NotFound';
+import { OptionRow } from '@/components/OptionRow';
+import { ToggleRow } from '@/components/SettingsRows';
 import { findRoute, type SavedRoute } from '@/sample';
-import { Switch } from '@/components/ui/switch';
+import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { colors, fonts } from '@/theme/tokens';
 
 const choices: { value: SavedRoute['visibility']; label: string }[] = [
   { value: 'only-me', label: 'Only me' },
@@ -21,49 +25,30 @@ export default function ShareRouteScreen() {
   const [editable, setEditable] = useState(route?.linkEditable ?? false);
   if (!route) return <NotFound what="Route" />;
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <FormScreen pinBottom>
       <Stack.Screen options={{ title: 'Share a route' }} />
-      <Text style={styles.label}>Who can see it</Text>
+      <Text variant="label">Who can see it</Text>
       {choices.map((choice) => (
-        <Pressable
+        <OptionRow
           key={choice.value}
-          accessibilityRole="radio"
-          accessibilityState={{ selected: visibility === choice.value }}
+          selected={visibility === choice.value}
           onPress={() => setVisibility(choice.value)}
-          style={[styles.row, visibility === choice.value && styles.selected]}
-        >
-          <Text>{choice.label}</Text>
-          {visibility === choice.value && <Text>✓</Text>}
-        </Pressable>
+          title={choice.label}
+        />
       ))}
-      <Text style={styles.label}>With the link</Text>
-      <View style={styles.switchRow}>
-        <Text style={styles.flex}>People with the link can edit the stops</Text>
-        <Switch
-          accessibilityLabel="People with the link can edit the stops"
+      <Text variant="label" style={{ marginTop: 6 }}>
+        With the link
+      </Text>
+      <CardRows>
+        <ToggleRow
+          label="People with the link can edit the stops"
+          on={editable}
           value={editable}
           onValueChange={setEditable}
         />
-      </View>
-      <Pressable accessibilityRole="button" onPress={() => {}} style={styles.button}>
-        <Text>Share link</Text>
-      </Pressable>
-    </ScrollView>
+      </CardRows>
+      <View style={{ flex: 1 }} />
+      <Button label="Share link" icon={Share} onPress={() => {}} />
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  label: { fontFamily: fonts.bodySemibold },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
-  },
-  selected: { borderWidth: 3, borderColor: colors.orange },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  flex: { flex: 1 },
-  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
-});

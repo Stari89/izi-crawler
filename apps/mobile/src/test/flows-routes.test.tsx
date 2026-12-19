@@ -46,6 +46,31 @@ test('Route → Share a route; Route → Use for a crawl → /crawl/plan', async
   expect(screen.getByText(myRoute.name)).toBeTruthy();
 });
 
+test('Route: stops have a remove button and no move buttons', async () => {
+  await renderApp(`/route/${MY_ROUTE_ID}`);
+  expect(screen.getByRole('button', { name: `Remove ${myRoute.stops[0]!.name}` })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Move up' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Move down' })).toBeNull();
+});
+
+test('Share a route: the saved visibility is selected, and pressing another option selects it', async () => {
+  await renderApp(`/route/${MY_ROUTE_ID}/share`);
+  expect(
+    screen.getByRole('radio', { name: 'People with the link' }).props.accessibilityState,
+  ).toMatchObject({
+    selected: true,
+  });
+  await fireEvent.press(screen.getByRole('radio', { name: 'Only me' }));
+  expect(screen.getByRole('radio', { name: 'Only me' }).props.accessibilityState).toMatchObject({
+    selected: true,
+  });
+  expect(
+    screen.getByRole('radio', { name: 'People with the link' }).props.accessibilityState,
+  ).toMatchObject({
+    selected: false,
+  });
+});
+
 test('Route → Add a stop → /pick-place', async () => {
   const app = await renderApp(`/route/${MY_ROUTE_ID}`);
   await fireEvent.press(screen.getByText('Add a stop'));

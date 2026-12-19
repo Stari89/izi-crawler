@@ -6,8 +6,26 @@ import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 
-export function ToggleRow({ label, note, on }: { label: string; note?: string; on: boolean }) {
-  const [value, setValue] = useState(on);
+// Keeps its own state, unless the caller passes `value` and `onValueChange` to control it.
+export function ToggleRow({
+  label,
+  note,
+  on,
+  value: controlled,
+  onValueChange,
+}: {
+  label: string;
+  note?: string;
+  on: boolean;
+  value?: boolean;
+  onValueChange?: (value: boolean) => void;
+}) {
+  const [own, setOwn] = useState(on);
+  const value = controlled ?? own;
+  const setValue = (next: boolean) => {
+    setOwn(next);
+    onValueChange?.(next);
+  };
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}>
       <View style={{ flex: 1 }}>

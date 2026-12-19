@@ -1,87 +1,128 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Footprints, GripVertical, Plus, Share, Trash2 } from 'lucide-react-native';
+import { Pressable, View } from 'react-native';
 
+import { CardRows } from '@/components/CardRows';
+import { FormScreen } from '@/components/FormScreen';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
+import { ActionRow } from '@/components/SettingsRows';
 import { findRoute } from '@/sample';
+import { Button } from '@/components/ui/button';
+import { GradientIcon } from '@/components/ui/gradient-icon';
+import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
+import { TextField } from '@/components/ui/text-field';
 import { colors, fonts } from '@/theme/tokens';
 
-function Action({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.button}>
-      <Text>{label}</Text>
-    </Pressable>
-  );
-}
-
-// The editable variant. The stop buttons do nothing: the skeleton keeps no state.
+// The editable variant. Reordering and removing do nothing: the skeleton keeps no state.
 export default function RouteScreen() {
   const { routeId } = useLocalSearchParams<{ routeId: string }>();
   const route = findRoute(routeId);
   if (!route) return <NotFound what="Route" />;
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <FormScreen pinBottom>
       <Stack.Screen options={{ title: route.name }} />
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        defaultValue={route.name}
-        accessibilityLabel="Route name"
-        style={styles.input}
-      />
-      <MapPlaceholder label="Map of the route" />
-      <Text style={styles.label}>Stops</Text>
-      {route.stops.map((stop, index) => (
-        <View key={stop.id} style={styles.row}>
-          <Text style={styles.flex}>{`${index + 1}. ${stop.name}`}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Move up" onPress={() => {}}>
-            <Text>Up</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Move down" onPress={() => {}}>
-            <Text>Down</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Remove" onPress={() => {}}>
-            <Text>Remove</Text>
-          </Pressable>
-        </View>
-      ))}
-      <Action
-        label="Add a stop"
+      <TextField label="Name" defaultValue={route.name} accessibilityLabel="Route name" />
+      <MapPlaceholder label="Map of the route" height={140} routePins={route.stops.length} />
+      <Text variant="label">{`Stops · ${route.stops.length}`}</Text>
+      {route.stops.length > 0 ? (
+        <CardRows>
+          {route.stops.map((stop, index) => (
+            <View
+              key={stop.id}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                paddingVertical: 10,
+              }}
+            >
+              {/* Dragging comes with the feature; the grip does nothing yet. */}
+              <View accessibilityRole="button" accessibilityLabel={`Reorder ${stop.name}`}>
+                <GripVertical size={18} color={colors.mutedForeground} />
+              </View>
+              <View
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 13,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: colors.cardRaised,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                }}
+              >
+                <Text
+                  style={{
+                    fontFamily: fonts.bodyBold,
+                    fontSize: 11.5,
+                    color: colors.mutedForeground,
+                  }}
+                >
+                  {index + 1}
+                </Text>
+              </View>
+              <Text
+                numberOfLines={1}
+                style={{ flex: 1, minWidth: 0, fontFamily: fonts.bodyMedium, fontSize: 14.5 }}
+              >
+                {stop.name}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${stop.name}`}
+                onPress={() => {}}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 11,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: colors.cardRaised,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                }}
+              >
+                <Trash2 size={18} color={colors.mutedForeground} />
+              </Pressable>
+            </View>
+          ))}
+        </CardRows>
+      ) : null}
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel="Add a stop"
         onPress={() => router.push({ pathname: '/pick-place', params: { routeId: route.id } })}
-      />
-      <Action
-        label="Share"
-        onPress={() =>
-          router.push({ pathname: '/route/[routeId]/share', params: { routeId: route.id } })
-        }
-      />
-      <Action label="Delete" onPress={() => {}} />
-      <Action
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
+      >
+        <GradientIcon icon={Plus} size={16} />
+        <GradientText accessible={false} style={{ fontFamily: fonts.bodySemibold, fontSize: 14 }}>
+          Add a stop
+        </GradientText>
+      </Pressable>
+      <CardRows>
+        <ActionRow
+          title="Share"
+          icon={<GradientIcon icon={Share} size={18} />}
+          onPress={() =>
+            router.push({ pathname: '/route/[routeId]/share', params: { routeId: route.id } })
+          }
+        />
+        <ActionRow
+          plain
+          title="Delete"
+          icon={<Trash2 size={18} color={colors.mutedForeground} />}
+          onPress={() => {}}
+        />
+      </CardRows>
+      <View style={{ flex: 1 }} />
+      <Button
         label="Use for a crawl"
+        icon={Footprints}
         onPress={() => router.push({ pathname: '/crawl/plan', params: { routeId: route.id } })}
       />
-    </ScrollView>
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  input: {
-    color: colors.foreground,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 8,
-    fontSize: 18,
-  },
-  label: { fontFamily: fonts.bodySemibold },
-  row: {
-    flexDirection: 'row',
-    gap: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
-  },
-  flex: { flex: 1 },
-  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
-});
