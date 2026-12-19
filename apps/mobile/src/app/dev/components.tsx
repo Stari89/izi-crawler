@@ -87,6 +87,13 @@ export default function ComponentsScreen() {
         <Button label="Primary" onPress={noop} />
         <Button label="Primary disabled" onPress={noop} disabled />
         <Button label="Outline" variant="outline" onPress={noop} />
+        <Button
+          label="Outline, gradient icon"
+          variant="outline"
+          icon={Send}
+          gradientIcon
+          onPress={noop}
+        />
         <Button label="Outline disabled" variant="outline" onPress={noop} disabled />
         <Button label="Ghost" variant="ghost" onPress={noop} />
         <Button label="Ghost disabled" variant="ghost" onPress={noop} disabled />

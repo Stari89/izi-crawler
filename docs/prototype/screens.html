@@ -60,6 +60,8 @@
   .item.sel { border: 2px solid var(--text); }
   .item small, .strip small { color: var(--muted); display: block; font-size: 11.5px; }
   .item small.warn { color: var(--warn); }
+  .tag { display: inline-block; border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; margin-left: 6px; font-size: 10.5px; color: var(--muted); font-weight: 400; }
+  .tag.warn { color: var(--warn); }
   .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-top: 4px; }
   .link { text-decoration: underline; text-align: center; }
   .tabs { display: flex; gap: 6px; align-items: center; border-bottom: 1px solid var(--line); }
@@ -528,12 +530,12 @@ const screens = {
     <div class="item"><span>Share my location<small>crew only &middot; observers can't see it</small></span><span class="tog">OFF</span></div>
     <div class="row" style="justify-content: space-between;"><span class="lbl">Members (5)</span><u data-go="invite">Invite</u></div>
     <div class="item"><span>Ana<small>with the crew</small></span><span data-go="crawl-map">&#9678;</span></div>
-    <div class="item"><span>Luka<small class="warn">600 m away &middot; battery 8%</small></span><span data-go="crawl-map">&#9678;</span></div>
-    <div class="item"><span>Maja<small>guest &middot; not sharing</small></span></div>
+    <div class="item"><span>Luka<span class="tag warn">battery 8%</span><small>600 m away</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="item"><span>Maja<span class="tag">guest</span><small>not sharing</small></span></div>
     <div class="item"><span>Nik<small>heading home since 23:50</small></span><span data-go="crawl-map">&#9678;</span></div>
     <div class="row fill">
       <span class="btn small" data-go="heading-home">I'm heading home</span>
-      <span class="btn small" data-go="settings">&#9881; Crawl settings</span>
+      <span class="btn small" data-go="settings" title="Crawl settings" aria-label="Crawl settings">&#9881;</span>
     </div>
     <div class="grow"></div>
     ${crawlBar('crew')}` },
@@ -742,10 +744,10 @@ const screens = {
     ${observerTop}
     ${observerStrip}
     <div class="lbl">Members (5)</div>
-    <div class="item"><span>Damjan<small>admin &middot; with the crew</small></span></div>
+    <div class="item"><span>Damjan<span class="tag">admin</span><small>with the crew</small></span></div>
     <div class="item"><span>Ana<small>with the crew</small></span><span data-go="observer">&#9678;</span></div>
-    <div class="item"><span>Luka<small class="warn">600 m away &middot; battery 8%</small></span><span data-go="observer">&#9678;</span></div>
-    <div class="item"><span>Maja<small>guest</small></span></div>
+    <div class="item"><span>Luka<span class="tag warn">battery 8%</span><small>600 m away</small></span><span data-go="observer">&#9678;</span></div>
+    <div class="item"><span>Maja<span class="tag">guest</span></span></div>
     <div class="item"><span>Nik<small>home safe 00:20</small></span></div>
     <div class="grow"></div>
     ${observerBar('crew')}` },

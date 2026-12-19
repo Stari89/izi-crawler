@@ -101,3 +101,12 @@ test('an icon-only button is found by its accessibility label and has no label t
   expect(onPress).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(screen.toJSON())).not.toContain('"Text"');
 });
+
+test('gradientIcon draws the icon with the gradient, otherwise it is plain', async () => {
+  const { rerender } = await render(
+    <Button label="Go" variant="outline" icon={Plus} gradientIcon onPress={() => {}} />,
+  );
+  expect(JSON.stringify(screen.toJSON())).toContain('url(#icon-gradient');
+  await rerender(<Button label="Go" variant="outline" icon={Plus} onPress={() => {}} />);
+  expect(JSON.stringify(screen.toJSON())).not.toContain('url(#icon-gradient');
+});

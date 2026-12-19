@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 import { RISE } from '@/components/ui/tab-bar';
 import { ACTIVE_CRAWL_ID, CURRENT_STOP_ID, findCrawl } from '@/sample';
@@ -8,6 +8,19 @@ import { ACTIVE_CRAWL_ID, CURRENT_STOP_ID, findCrawl } from '@/sample';
 import { ChatTab } from './ChatTab';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
+
+const keyboardViewProps: Record<string, unknown>[] = [];
+jest.mock('react-native/Libraries/Components/Keyboard/KeyboardAvoidingView', () => {
+  const React = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: (props: { children?: React.ReactNode }) => {
+      keyboardViewProps.push(props);
+      return React.createElement(View, null, props.children);
+    },
+  };
+});
 
 const crawl = findCrawl(ACTIVE_CRAWL_ID)!;
 
@@ -52,7 +65,7 @@ test('members get the photo button, the message field and Send, lifted above the
   expect(style.paddingBottom).toBe(RISE + 8);
 });
 
-test("observers get none of them, and the line \"Observers can't write in this crawl.\"", async () => {
+test('observers get none of them, and the line "Observers can\'t write in this crawl."', async () => {
   await render(<ChatTab crawl={crawl} mode="observer" />);
   expect(screen.queryByLabelText('Add a photo')).toBeNull();
   expect(screen.queryByPlaceholderText('Message')).toBeNull();
@@ -62,7 +75,7 @@ test("observers get none of them, and the line \"Observers can't write in this c
 });
 
 test('a long check-in line can shrink and wrap inside the pill', async () => {
-  const long = 'Ana checked the crew in at a bar with a very long name that goes on and on · 21:40';
+  const long = 'Ana checked the crew in at a bar with a very long name that goes on and on Â· 21:40';
   const withLong = {
     ...crawl,
     chat: [{ id: 'x', kind: 'log' as const, text: long, stopId: CURRENT_STOP_ID }],
@@ -90,4 +103,27 @@ test("the user's own photo is right-aligned, with no avatar", async () => {
     node = node.parent;
   }
   expect(align).toBe('flex-end');
+});
+
+test("in observer mode the user's name is just another author, on the left", async () => {
+  await render(<ChatTab crawl={crawl} mode="observer" />);
+  expect(screen.getByText('Damjan')).toBeTruthy();
+  expect(screen.getByText('D', { includeHiddenElements: true })).toBeTruthy();
+});
+
+describe('on iOS', () => {
+  const original = Platform.OS;
+  beforeAll(() => {
+    Platform.OS = 'ios';
+  });
+  afterAll(() => {
+    Platform.OS = original;
+  });
+
+  test('the keyboard view pads and gets a vertical offset', async () => {
+    await render(<ChatTab crawl={crawl} mode="member" />);
+    const props = keyboardViewProps.at(-1)!;
+    expect(props.behavior).toBe('padding');
+    expect(typeof props.keyboardVerticalOffset).toBe('number');
+  });
 });

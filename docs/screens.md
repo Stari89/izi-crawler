@@ -150,7 +150,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ### Crew tab
 - **Strip:** where the crew is measured from the user ("250 m from you, 3 min walk"), with "Directions".
 - **Me:** the location sharing toggle, with the line on what observers see.
-- **Members:** one status line each: with the crew, how far away, not sharing, or gone home. A button shows the member on the Map tab. "Invite" sits next to the heading.
+- **Members:** one status line each: with the crew, how far away, not sharing, or gone home. Admin, guest and low battery show as small labels next to the name. A button shows the member on the Map tab. "Invite" sits next to the heading.
 - The distance and the battery level show only for members who share their location. Both are built together with live location.
 - **Bottom:** "I'm heading home" and a gear button (labelled "Crawl settings") that opens Crawl settings.
 

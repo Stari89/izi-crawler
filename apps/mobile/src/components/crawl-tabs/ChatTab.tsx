@@ -1,5 +1,8 @@
 import { ArrowUp, Image as ImageIcon, MapPin } from 'lucide-react-native';
+import * as React from 'react';
 import {
+  type HostInstance,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -45,10 +48,20 @@ function LogLine({ line, onStop }: { line: ChatLine; onStop: (stopId: string) =>
   );
 }
 
-function ChatRow({ line, onStop }: { line: ChatLine; onStop: (stopId: string) => void }) {
+function ChatRow({
+  line,
+  mode,
+  onStop,
+}: {
+  line: ChatLine;
+  mode: Props['mode'];
+  onStop: (stopId: string) => void;
+}) {
   if (line.kind === 'log') return <LogLine line={line} onStop={onStop} />;
   const author = line.author ?? '';
-  if (author === me.name) {
+  // Only a member is "me": an observer who opens the link is not that user.
+  const mine = mode === 'member' && author === me.name;
+  if (mine) {
     return (
       <View style={[styles.msg, styles.msgMe]}>
         {line.kind === 'photo' ? (
@@ -88,54 +101,86 @@ function ChatRow({ line, onStop }: { line: ChatLine; onStop: (stopId: string) =>
 
 export function ChatTab({ crawl, mode }: Props) {
   const member = mode === 'member';
+  const ios = Platform.OS === 'ios';
+  const [offset, setOffset] = React.useState(0);
+  const [keyboardOpen, setKeyboardOpen] = React.useState(false);
+  const ref = React.useRef<HostInstance>(null);
+
+  // iOS only. The keyboard view pads itself by the keyboard's overlap, measured from its parent,
+  // so the offset is how far its top is from the window's top (safe area and title row).
+  const measure = () => {
+    ref.current?.measureInWindow((_x, windowY) => {
+      if (Number.isFinite(windowY)) setOffset(Math.max(0, windowY));
+    });
+  };
+
+  // While the keyboard is up the round button is behind it, so the composer needs no extra room.
+  React.useEffect(() => {
+    if (!ios) return;
+    const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [ios]);
+
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <View style={styles.strip}>
-        <CrewStrip crawl={crawl} onPress={() => openStopsTab(mode, crawl.id)} />
-      </View>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.lines}>
-        {crawl.chat.map((line) => (
-          <ChatRow
-            key={line.id}
-            line={line}
-            onStop={(stopId) => openStop(mode, crawl.id, stopId)}
-          />
-        ))}
-      </ScrollView>
-      {member ? (
-        <View testID="composer" style={[styles.composer, { paddingBottom: RISE + 8 }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Add a photo"
-            onPress={() => {}}
-            style={[styles.round, styles.roundPlain]}
-          >
-            <GradientIcon icon={ImageIcon} size={18} />
-          </Pressable>
-          <TextInput
-            placeholderTextColor={colors.mutedForeground}
-            placeholder="Message"
-            style={styles.input}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            onPress={() => {}}
-            style={styles.round}
-          >
-            <Sunset style={StyleSheet.absoluteFill} />
-            <ArrowUp size={18} strokeWidth={2.4} color={colors.white} />
-          </Pressable>
+    <View ref={ref} style={styles.container} onLayout={ios ? measure : undefined}>
+      <KeyboardAvoidingView
+        testID="chat-keyboard-view"
+        style={styles.container}
+        behavior={ios ? 'padding' : undefined}
+        keyboardVerticalOffset={ios ? offset : undefined}
+      >
+        <View style={styles.strip}>
+          <CrewStrip crawl={crawl} onPress={() => openStopsTab(mode, crawl.id)} />
         </View>
-      ) : (
-        <View style={styles.readonly}>
-          <Text style={styles.readonlyText}>Observers can't write in this crawl.</Text>
-        </View>
-      )}
-    </KeyboardAvoidingView>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.lines}>
+          {crawl.chat.map((line) => (
+            <ChatRow
+              key={line.id}
+              line={line}
+              mode={mode}
+              onStop={(stopId) => openStop(mode, crawl.id, stopId)}
+            />
+          ))}
+        </ScrollView>
+        {member ? (
+          <View
+            testID="composer"
+            style={[styles.composer, { paddingBottom: keyboardOpen ? 8 : RISE + 8 }]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add a photo"
+              onPress={() => {}}
+              style={[styles.round, styles.roundPlain]}
+            >
+              <GradientIcon icon={ImageIcon} size={18} />
+            </Pressable>
+            <TextInput
+              placeholderTextColor={colors.mutedForeground}
+              placeholder="Message"
+              style={styles.input}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+              onPress={() => {}}
+              style={styles.round}
+            >
+              <Sunset style={StyleSheet.absoluteFill} />
+              <ArrowUp size={18} strokeWidth={2.4} color={colors.white} />
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.readonly}>
+            <Text style={styles.readonlyText}>Observers can't write in this crawl.</Text>
+          </View>
+        )}
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -143,8 +188,20 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   strip: { paddingHorizontal: 16 },
   scroll: { flex: 1 },
-  lines: { flexGrow: 1, justifyContent: 'flex-end', gap: 9, paddingHorizontal: 16, paddingVertical: 10 },
-  log: { alignSelf: 'center', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6 },
+  lines: {
+    flexGrow: 1,
+    justifyContent: 'flex-end',
+    gap: 9,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  log: {
+    alignSelf: 'center',
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   logTap: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -179,7 +236,12 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 5,
   },
   who: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
-  name: { fontFamily: fonts.bodySemibold, fontSize: 11.5, color: colors.mutedForeground, flexShrink: 1 },
+  name: {
+    fontFamily: fonts.bodySemibold,
+    fontSize: 11.5,
+    color: colors.mutedForeground,
+    flexShrink: 1,
+  },
   body: { fontFamily: fonts.body, fontSize: 14, lineHeight: 19 },
   photo: {
     width: 170,
