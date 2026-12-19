@@ -279,6 +279,14 @@ test.each([
   );
 });
 
+test('Crawl settings: the actions are buttons and the name field holds the crawl name', async () => {
+  await renderApp(`${base}/settings`);
+  expect(screen.getByRole('button', { name: 'Save as a route' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Leave the crawl' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'End the crawl' })).toBeTruthy();
+  expect(screen.getByLabelText('Name').props.defaultValue).toBe(findCrawl(ACTIVE_CRAWL_ID)!.name);
+});
+
 test('Crew: the "Share my location" switch moves', async () => {
   await renderApp(`${base}/crew`);
   const name = 'Share my location';
