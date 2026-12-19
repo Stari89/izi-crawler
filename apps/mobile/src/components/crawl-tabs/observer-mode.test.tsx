@@ -32,7 +32,7 @@ test('the Stops tab has no Check in and no Add a stop', async () => {
 
 test('the Chat tab replaces the message field with a line', async () => {
   await render(<ChatTab crawl={crawl} mode="observer" />);
-  expect(screen.getByText('Only members can write.')).toBeTruthy();
+  expect(screen.getByText("Observers can't write in this crawl.")).toBeTruthy();
   expect(screen.queryByPlaceholderText('Message')).toBeNull();
 });
 
@@ -41,5 +41,6 @@ test('the Crew tab has no Invite, heading home, settings or location toggle', as
   expect(screen.queryByText('Invite')).toBeNull();
   expect(screen.queryByText("I'm heading home")).toBeNull();
   expect(screen.queryByText('Crawl settings')).toBeNull();
+  expect(screen.queryByLabelText('Crawl settings')).toBeNull();
   expect(screen.queryByText('Share my location')).toBeNull();
 });

@@ -77,3 +77,11 @@ test('the observers line follows the "Live locations" permission', () => {
   };
   expect(observersLocationLine(sees)).toBe('Observers can see locations.');
 });
+
+test('no member status carries a tag (admin, guest, battery)', () => {
+  for (const crawl of crawls) {
+    for (const member of crawl.members) {
+      expect(member.status).not.toMatch(/admin|guest|battery/);
+    }
+  }
+});

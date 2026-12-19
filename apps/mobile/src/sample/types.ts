@@ -1,4 +1,13 @@
-export type Member = { id: string; name: string; status: string; sharesLocation: boolean };
+export type Member = {
+  id: string;
+  name: string;
+  status: string;
+  sharesLocation: boolean;
+  // Small labels next to the name (admin, guest, battery); never part of status.
+  tags?: { label: string; tone?: 'warn' }[];
+  // Heading home or otherwise away from the crew.
+  away?: boolean;
+};
 
 export type Stop = {
   id: string;

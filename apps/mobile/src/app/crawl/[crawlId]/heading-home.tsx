@@ -1,12 +1,15 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
+import { FormScreen } from '@/components/FormScreen';
 import { NotFound } from '@/components/NotFound';
 import { findCrawl } from '@/sample';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
-import { colors } from '@/theme/tokens';
+import { fonts } from '@/theme/tokens';
 
 export default function HeadingHomeScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
@@ -14,46 +17,38 @@ export default function HeadingHomeScreen() {
   const [share, setShare] = useState(true);
   if (!crawl) return <NotFound what="Crawl" />;
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <FormScreen pinBottom>
       <Stack.Screen options={{ title: 'Heading home' }} />
-      <Text>
+      <Text variant="muted" style={{ fontSize: 14 }}>
         The crew sees that you left for home. You stay in the crawl and can still read the chat.
       </Text>
-      <View style={styles.row}>
-        <View style={styles.flex}>
-          <Text>Share my location on the way</Text>
-          <Text>{'stops when you tap "Home safe"'}</Text>
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}>
+              Share my location on the way
+            </Text>
+            <Text variant="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+              {'Stops when you tap "Home safe".'}
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabel="Share my location on the way"
+            value={share}
+            onValueChange={setShare}
+          />
         </View>
-        <Switch
-          accessibilityLabel="Share my location on the way"
-          value={share}
-          onValueChange={setShare}
-        />
-      </View>
-      <Pressable
-        accessibilityRole="button"
+      </Card>
+      <View style={{ flex: 1 }} />
+      <Text variant="muted" style={{ fontSize: 12.5, textAlign: 'center' }}>
+        Afterwards, the button becomes "Home safe".
+      </Text>
+      <Button
+        label="I'm heading home"
         onPress={() =>
           router.dismissTo({ pathname: '/crawl/[crawlId]/crew', params: { crawlId: crawl.id } })
         }
-        style={styles.button}
-      >
-        <Text>I'm heading home</Text>
-      </Pressable>
-      <Text>Afterwards, the button becomes "Home safe".</Text>
-    </ScrollView>
+      />
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
-  },
-  flex: { flex: 1 },
-  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
-});

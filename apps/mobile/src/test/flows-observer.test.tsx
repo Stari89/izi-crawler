@@ -23,6 +23,7 @@ test.each(tabs)('the %s tab has nothing that changes the crawl', async (name) =>
     'Share my location',
   ]) {
     expect(screen.queryByText(label)).toBeNull();
+    expect(screen.queryByLabelText(label)).toBeNull();
   }
   expect(screen.getByText('observing')).toBeTruthy();
   expect(screen.getByText(crawl.name)).toBeTruthy();
@@ -46,18 +47,18 @@ test('the Crew tab has no distance from the observer and no Directions', async (
   expect(screen.getByText(crawl.crewLine)).toBeTruthy();
   expect(screen.queryByText(crawl.fromYouLine!)).toBeNull();
   expect(screen.queryByText('Directions')).toBeNull();
-  expect(screen.getByText(`Members (${crawl.members.length})`)).toBeTruthy();
+  expect(screen.getByText(`Members · ${crawl.members.length}`)).toBeTruthy();
 });
 
-test('the chat shows "Only members can write."', async () => {
+test("the chat shows \"Observers can't write in this crawl.\"", async () => {
   await renderApp(`${base}/chat`);
-  expect(screen.getByText('Only members can write.')).toBeTruthy();
+  expect(screen.getByText("Observers can't write in this crawl.")).toBeTruthy();
   expect(screen.queryByPlaceholderText('Message')).toBeNull();
 });
 
 test('a stop opens under /observe and has no "Change venue" or "Undo check-in"', async () => {
   const app = await renderApp(`${base}/stops`);
-  await fireEvent.press(screen.getByText(/2\. Lajbah/));
+  await fireEvent.press(screen.getByText('Lajbah'));
   expect(app.getPathname()).toBe(`${base}/stop/${CURRENT_STOP_ID}`);
   expect(screen.getByText('Checked in')).toBeTruthy();
   expect(screen.queryByText('Change venue')).toBeNull();
@@ -114,7 +115,7 @@ test('each observer bar tab shows its content', async () => {
   await fireEvent.press(tabButton('Stops'));
   expect(screen.getByText(new RegExp(crawl.stops[0].name))).toBeTruthy();
   await fireEvent.press(tabButton('Chat'));
-  expect(screen.getByText('Only members can write.')).toBeTruthy();
+  expect(screen.getByText("Observers can't write in this crawl.")).toBeTruthy();
   await fireEvent.press(tabButton('Crew'));
   expect(screen.getByText(new RegExp(crawl.members[1].name))).toBeTruthy();
 });

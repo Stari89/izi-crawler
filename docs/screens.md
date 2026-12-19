@@ -150,9 +150,9 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ### Crew tab
 - **Strip:** where the crew is measured from the user ("250 m from you, 3 min walk"), with "Directions".
 - **Me:** the location sharing toggle, with the line on what observers see.
-- **Members:** one status line each: with the crew, how far away, not sharing, or gone home. A button shows the member on the Map tab. "Invite" sits next to the heading.
+- **Members:** one status line each: with the crew, how far away, not sharing, or gone home. Admin, guest and low battery show as small labels next to the name. A button shows the member on the Map tab. "Invite" sits next to the heading.
 - The distance and the battery level show only for members who share their location. Both are built together with live location.
-- **Bottom:** "I'm heading home" and "Crawl settings".
+- **Bottom:** "I'm heading home" and a gear button (labelled "Crawl settings") that opens Crawl settings.
 
 ### Heading home
 - "I'm heading home" tells the crew the member left for home. The member stays in the crawl and can still read the chat. It is not "Leave the crawl".
@@ -215,7 +215,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 | Chat | chat | Photos need the photos kind too. Each log line follows its own kind: check-in lines need check-ins, SOS lines need SOS events, joined and heading-home lines need members. |
 | Crew | members | Distance, position and battery need live locations too. |
 
-- **Writing in the chat:** a separate switch for the admin, off by default, which needs the chat kind. The observer enters a name before the first message. Their messages are marked "observer" and are text only. With the switch off, the field is replaced by "Only members can write."
+- **Writing in the chat:** a separate switch for the admin, off by default, which needs the chat kind. The observer enters a name before the first message. Their messages are marked "observer" and are text only. With the switch off, the field is replaced by the line "Observers can't write in this crawl."
 - The crew strip ("Crew is at Lajbah") needs check-ins.
 - An open SOS shows as a banner, with the sender's location, when SOS events are allowed.
 - With everything hidden: the crawl name and "The crew isn't sharing anything right now."
