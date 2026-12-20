@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Usage: deploy.sh <staging|beta> <image-tag>   (run from a checkout of the repo)
-# Migration-first deploy: migrate against the new image while the old API keeps running, then swap the
-# API, wait for /health, and only then record the deploy (deployed.env, status files).
+# Deploys the API and the web at one tag, migration first. In order: validate everything (both images must
+# exist for the tag); beta's pre-deploy backup; add missing .env keys; pull; migrate against the new image
+# while the old API keeps running; swap the API and wait for /health; bring up the web and wait for
+# /version.json; only then record the deploy (deployed.env, status files); host files.
 # Env: IZI_ROOT, IZI_SKIP_PULL=1 (local images), IZI_SKIP_HOST=1 (skip www/Caddy install),
 # IZI_PREDEPLOY (beta's pre-deploy backup command; default sudo -n /usr/local/sbin/izi-backup-predeploy).
-# Roll back by deploying an older tag. A failed API swap is not rolled back automatically.
+# Roll back by deploying an older tag. A failed API or web swap is not rolled back automatically.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,6 +16,7 @@ DEPLOY_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMPOSE="$SCRIPT_DIR/compose.sh"
 
 HEALTH_TIMEOUT=60
+WEB_TIMEOUT=60
 HISTORY_KEEP=50
 
 env_name="${1:-}"
@@ -40,12 +43,20 @@ case "$(uname -s)" in
     fi
     ;;
 esac
-# Only this one line is read; .env holds secrets and is never sourced or printed.
+# Only the port lines are read; .env holds secrets and is never sourced or printed.
 api_port="$(grep -E '^API_HOST_PORT=[0-9]+$' "$dir/.env" | head -n 1 | cut -d= -f2)"
 if [ -z "$api_port" ]; then
   echo "error: API_HOST_PORT is missing or invalid in $dir/.env" >&2
   exit 2
 fi
+# WEB_HOST_PORT may be missing (an .env from before the web; added below), but not malformed.
+# Not grep -q: with pipefail, an early exit could fail the first grep with SIGPIPE.
+if grep -E '^WEB_HOST_PORT=' "$dir/.env" | grep -vE '^WEB_HOST_PORT=[0-9]+$' >/dev/null; then
+  echo "error: WEB_HOST_PORT is invalid in $dir/.env" >&2
+  exit 2
+fi
+web_port="$(grep -E '^WEB_HOST_PORT=[0-9]+$' "$dir/.env" | head -n 1 | cut -d= -f2 || true)"
+web_port="${web_port:-$(env_default "$env_name" WEB_HOST_PORT)}"
 command -v jq >/dev/null 2>&1 || {
   echo "error: jq is required" >&2
   exit 2
@@ -68,6 +79,10 @@ if [ "$env_name" = "beta" ]; then
   fi
 fi
 
+# Both images must exist for the tag: one tag deploys the API and the web together.
+require_image "ghcr.io/stari89/izi-crawler-api:$tag"
+require_image "ghcr.io/stari89/izi-crawler-web:$tag"
+
 # Pre-deploy backup (beta, not the first deploy): a failure stops the deploy before any file is copied or image pulled.
 if [ "$env_name" = "beta" ]; then
   if [ -n "$predeploy_old" ]; then
@@ -82,7 +97,12 @@ if [ "$env_name" = "beta" ]; then
   fi
 fi
 
-# 2. Environment directory.
+# 2. Environment directory. Keys added since the .env was created get their defaults: after the backup, so
+# a failed backup leaves .env untouched, and before the first Compose call, which needs them.
+if ! ensure_env_keys "$env_name" "$dir/.env" WEB_HOST_PORT CORS_ORIGINS; then
+  log "could not add the missing keys to $dir/.env"
+  exit 1
+fi
 cp "$DEPLOY_DIR/compose.yml" "$dir/compose.yml"
 cp "$DEPLOY_DIR/garage/garage.toml" "$dir/garage.toml"
 mkdir -p "$dir/data/postgres" "$dir/data/garage"
@@ -91,7 +111,7 @@ mkdir -p "$dir/data/postgres" "$dir/data/garage"
 export IMAGE_TAG="$tag"
 log "deploying $env_name: $tag"
 if [ "${IZI_SKIP_PULL:-}" != "1" ]; then
-  "$COMPOSE" "$env_name" pull api migrate
+  "$COMPOSE" "$env_name" pull api migrate web
 fi
 "$COMPOSE" "$env_name" up -d --wait postgres garage
 if ! "$COMPOSE" "$env_name" run --rm -T migrate; then
@@ -115,10 +135,7 @@ while :; do
   code="$(curl -sS --max-time 5 -o "$health_file" -w '%{http_code}' "http://127.0.0.1:$api_port/health" 2>/dev/null)" || code=000
   if [ "$code" = "200" ]; then
     version="$(jq -r '.version // empty' <"$health_file" 2>/dev/null || true)"
-    case "$tag" in
-      main) [[ "$version" =~ ^sha-[0-9a-f]{7,40}$ ]] && break ;;
-      *) [ "$version" = "$tag" ] && break ;;
-    esac
+    version_matches "$tag" "$version" && break
   fi
   if [ "$SECONDS" -ge "$deadline" ]; then
     log "/health did not report the expected version within ${HEALTH_TIMEOUT}s (last HTTP $code, version '${version}')"
@@ -128,7 +145,29 @@ while :; do
 done
 log "healthy, version $version"
 
-# 5. Record the deploy; every file is written next to its target and moved into place.
+# 5. Bring up the web and wait for it. It must also report the API's version: for main, a pull that caught
+# the two images of main at different commits then fails instead of leaving them apart.
+"$COMPOSE" "$env_name" up -d --wait web || {
+  log "the new web did not become healthy"
+  exit 1
+}
+web_version=""
+deadline=$((SECONDS + WEB_TIMEOUT))
+while :; do
+  code="$(curl -sS --max-time 5 -o "$health_file" -w '%{http_code}' "http://127.0.0.1:$web_port/version.json" 2>/dev/null)" || code=000
+  if [ "$code" = "200" ]; then
+    web_version="$(jq -r '.version // empty' <"$health_file" 2>/dev/null || true)"
+    version_matches "$tag" "$web_version" && [ "$web_version" = "$version" ] && break
+  fi
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    log "/version.json did not report the expected version within ${WEB_TIMEOUT}s (last HTTP $code, version '${web_version}', API version '${version}')"
+    exit 1
+  fi
+  sleep 2
+done
+log "web healthy, version $web_version"
+
+# 6. Record the deploy; every file is written next to its target and moved into place.
 write_atomic() { # write_atomic <target> <content>; readable by Caddy
   local tmp
   tmp="$(mktemp "$(dirname "$1")/.tmp.XXXXXX")"
@@ -138,13 +177,14 @@ write_atomic() { # write_atomic <target> <content>; readable by Caddy
   mv -f "$tmp" "$1"
 }
 
-write_atomic "$dir/deployed.env" "IMAGE_TAG=$tag"
+write_atomic "$dir/deployed.env" "IMAGE_TAG=$tag
+WEB_IMAGE_TAG=$tag"
 
 status_dir="$IZI_ROOT/www/status"
 mkdir -p "$status_dir"
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-status_json="$(jq -n --arg env "$env_name" --arg version "$version" --arg at "$now" \
-  '{env: $env, version: $version, deployedAt: $at}')"
+status_json="$(jq -n --arg env "$env_name" --arg version "$version" --arg web "$web_version" --arg at "$now" \
+  '{env: $env, version: $version, webVersion: $web, deployedAt: $at}')"
 [ -n "$status_json" ] || {
   log "could not build the status JSON"
   exit 1
@@ -162,15 +202,15 @@ if [ -f "$history" ]; then
   fi
 fi
 new_history="$(printf '%s\n' "$previous" |
-  jq --arg version "$version" --arg at "$now" --argjson keep "$HISTORY_KEEP" \
-    '. + [{version: $version, deployedAt: $at}] | .[-$keep:]')" || new_history=""
+  jq --arg version "$version" --arg web "$web_version" --arg at "$now" --argjson keep "$HISTORY_KEEP" \
+    '. + [{version: $version, webVersion: $web, deployedAt: $at}] | .[-$keep:]')" || new_history=""
 if [ -n "$new_history" ]; then
   write_atomic "$history" "$new_history"
 else
   log "warning: could not update $history"
 fi
 
-# 6. Host files: static site, Caddy site file, reload.
+# 7. Host files: static site, Caddy site file, reload.
 host_step() {
   mkdir -p "$IZI_ROOT/www" "$IZI_ROOT/deploy/caddy" || return 1
   # Contents of deploy/www, dotfiles included, never status/ or apk/. No -e inside an `if`, so each

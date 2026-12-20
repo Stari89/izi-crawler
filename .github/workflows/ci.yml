@@ -204,9 +204,11 @@ jobs:
       - uses: actions/checkout@v7
       - name: Shellcheck
         run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-* deploy/host/*.sh deploy/host/test/*.sh deploy/builder/*.sh deploy/builder/test/*.sh deploy/mac/*.sh deploy/mac/test/*.sh scripts/*.sh scripts/test/*.sh
-      # The rehearsals run the real Compose stack on the runner (ports 3100 and 9100).
-      - name: Build the image the stack rehearsal needs
+      # The rehearsals run the real Compose stack on the runner (ports 3100, 9100 and 8100; beta 3200, 9200, 8200).
+      - name: Build the API image the rehearsals need
         run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-api:rehearsal .
+      - name: Build the web image the rehearsals need
+        run: docker build -f apps/mobile/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-web:rehearsal .
       - name: Rehearse the staging stack
         run: deploy/scripts/test/rehearse-stack.sh
       - name: Rehearse the deploy script
