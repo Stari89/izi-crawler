@@ -11,11 +11,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 env_name="${1:-}"
 require_env_name "$env_name"
 
-case "$env_name" in
-  staging) api_port=3100 garage_port=9100 ;;
-  beta) api_port=3200 garage_port=9200 ;;
-esac
-
 dir="$(env_dir "$env_name")"
 target="$dir/.env"
 template="${IZI_ENV_TEMPLATE:-$SCRIPT_DIR/../env.template}"
@@ -39,8 +34,7 @@ value_for() {
     DB_PASSWORD | GARAGE_ADMIN_TOKEN) openssl rand -hex 24 ;;
     S3_ACCESS_KEY) printf 'GK%s\n' "$(openssl rand -hex 12)" ;;
     S3_SECRET_KEY | GARAGE_RPC_SECRET) openssl rand -hex 32 ;;
-    API_HOST_PORT) echo "$api_port" ;;
-    GARAGE_HOST_PORT) echo "$garage_port" ;;
+    API_HOST_PORT | GARAGE_HOST_PORT | WEB_HOST_PORT | CORS_ORIGINS) env_default "$env_name" "$1" ;;
     *) echo "error: no generator for $1" >&2; return 1 ;;
   esac
 }

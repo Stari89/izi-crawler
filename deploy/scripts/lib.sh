@@ -39,3 +39,61 @@ require_staged_version() {
     exit 2
   fi
 }
+
+# env_default <env> <key>: the value a new or upgraded .env gets for a non-secret key; returns 1 for any
+# other key.
+env_default() {
+  case "$1:$2" in
+    staging:API_HOST_PORT) echo 3100 ;;
+    beta:API_HOST_PORT) echo 3200 ;;
+    staging:GARAGE_HOST_PORT) echo 9100 ;;
+    beta:GARAGE_HOST_PORT) echo 9200 ;;
+    staging:WEB_HOST_PORT) echo 8100 ;;
+    beta:WEB_HOST_PORT) echo 8200 ;;
+    staging:CORS_ORIGINS) echo https://staging.izi-crawler.dko.si ;;
+    beta:CORS_ORIGINS) echo https://beta.izi-crawler.dko.si ;;
+    *) return 1 ;;
+  esac
+}
+
+# ensure_env_keys <env> <file> <key...>: appends KEY=<env_default> for each key the file has no line for.
+# Existing lines are never changed; appending keeps the file's mode and owner. Logs key names only.
+ensure_env_keys() {
+  local env="$1" file="$2" key value
+  shift 2
+  for key in "$@"; do
+    grep -qE "^${key}=" "$file" && continue
+    value="$(env_default "$env" "$key")" || {
+      echo "error: no default for $key in $env" >&2
+      return 1
+    }
+    # A last line without its newline would be joined to the new one.
+    if [ -s "$file" ] && [ "$(tail -c 1 "$file" | wc -l)" -eq 0 ]; then
+      printf '\n' >>"$file" || return 1
+    fi
+    printf '%s=%s\n' "$key" "$value" >>"$file" || return 1
+    log "added $key to $file"
+  done
+}
+
+# require_image <ref>: exit 2 unless the image exists: locally with IZI_SKIP_PULL=1 (rehearsals), otherwise
+# in the registry (docker manifest inspect, with the caller's DOCKER_CONFIG login).
+require_image() {
+  local ref="$1"
+  if [ "${IZI_SKIP_PULL:-}" = "1" ]; then
+    docker image inspect "$ref" >/dev/null 2>&1 && return 0
+  else
+    docker manifest inspect "$ref" >/dev/null && return 0
+  fi
+  echo "error: no image $ref; a tag built before the web image cannot be deployed by these scripts" >&2
+  exit 2
+}
+
+# version_matches <tag> <version>: a deploy of main accepts any sha-<hex> version (the image reports the
+# commit it was built from); any other tag accepts only itself.
+version_matches() {
+  case "$1" in
+    main) [[ "$2" =~ ^sha-[0-9a-f]{7,40}$ ]] ;;
+    *) [ "$2" = "$1" ] ;;
+  esac
+}
