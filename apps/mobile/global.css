@@ -42,3 +42,14 @@
   --font-body-bold: Inter_700Bold;
   --font-label: JetBrainsMono_500Medium;
 }
+
+/* Plain rules like these only matter in a browser; Uniwind ignores element selectors on native. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-card-raised) transparent;
+}
+
+input,
+textarea {
+  outline: none;
+}
