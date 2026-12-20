@@ -399,3 +399,25 @@ test('Enter follows a focused link', async ({ page }) => {
   await expect(page).toHaveURL(/\/sign-in\?mode=create$/);
 });
 
+// Loaded directly, these screens have nothing beneath; their buttons go where the phone has the
+// screen they were opened from.
+test('buttons that go back work on a directly loaded page', async ({ page }) => {
+  const watcher = watchProblems(page);
+  await page.goto('/crawl/friday-night/check-in');
+  await settle(page);
+  await page.getByRole('button', { name: 'Check in', exact: true }).click();
+  await expect(page).toHaveURL(/\/crawl\/friday-night\/map$/);
+  await expect(page.getByText('Crew is at Lajbah').first()).toBeVisible();
+
+  await page.goto('/pick-place?crawlId=friday-night');
+  await settle(page);
+  await page.getByRole('button', { name: 'Use this place' }).click();
+  await expect(page).toHaveURL(/\/crawl\/friday-night\/check-in$/);
+  await expect(page.getByRole('heading', { name: 'Where is the crew?' })).toBeVisible();
+
+  await page.goto('/pick-place');
+  await settle(page);
+  await page.getByRole('button', { name: 'Kavarna Rog' }).click();
+  await expectScreen(page, /\/crawls$/, 'Crawls');
+  expect(await watcher.done()).toEqual([]);
+});

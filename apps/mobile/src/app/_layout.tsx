@@ -8,13 +8,14 @@ import {
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono';
 import { Unbounded_500Medium, Unbounded_700Bold } from '@expo-google-fonts/unbounded';
 import { useFonts } from 'expo-font';
-import { DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppHeader } from '@/components/AppHeader';
 import { SosLock } from '@/components/SosLock';
 import { headerRightNode } from '@/components/header-right';
+import { goBack } from '@/navigation/go-back';
 import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -46,11 +47,6 @@ const webTheme = {
   colors: { ...DefaultTheme.colors, background: colors.background },
 };
 
-function webBack() {
-  if (router.canGoBack()) router.back();
-  else router.replace('/crawls');
-}
-
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     [fonts.display]: Unbounded_700Bold,
@@ -79,7 +75,7 @@ export default function RootLayout() {
             // In the browser a pushed screen can be loaded or reloaded with nothing beneath it.
             // It still shows back, as the phone always has a way out, and back then goes to Crawls.
             canGoBack={(Boolean(back) || isWeb) && options.headerBackVisible !== false}
-            onBack={isWeb ? webBack : navigation.goBack}
+            onBack={isWeb ? () => goBack() : navigation.goBack}
             right={headerRightNode(options)}
           />
         ),

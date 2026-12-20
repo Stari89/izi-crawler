@@ -5,6 +5,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SheetRow } from '@/components/ui/sheet-row';
+import { goBack } from '@/navigation/go-back';
 import { ACTIVE_CRAWL_ID } from '@/sample';
 import { withAlpha } from '@/theme/color';
 import { isWeb } from '@/theme/platform';
@@ -70,7 +71,7 @@ export default function NewScreen() {
 function WebSheet({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') router.back();
+      if (event.key === 'Escape') goBack();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -80,7 +81,7 @@ function WebSheet({ children }: { children: ReactNode }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close"
-        onPress={() => router.back()}
+        onPress={() => goBack()}
         // As dark as Android's dim over the screen beneath (measured on the emulator).
         style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.background, 0.3) }]}
       />
