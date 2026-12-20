@@ -108,6 +108,23 @@ test('the Profile screen links to the dev list', async () => {
   expect(app.getPathname()).toBe('/dev');
 });
 
+test('the Profile screen shows the sign-in methods and the name hint', async () => {
+  await renderApp('/profile');
+  expect(screen.getByText('Sign-in methods')).toBeTruthy();
+  expect(screen.getByText('Linked')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Link Google' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Link Apple' })).toBeTruthy();
+  expect(screen.getByText('The name your crew sees.')).toBeTruthy();
+});
+
+test('Profile: the name field takes typed text and the account buttons render', async () => {
+  await renderApp('/profile');
+  await fireEvent.changeText(screen.getByLabelText('Name'), 'Dani');
+  expect(screen.getByLabelText('Name').props.value).toBe('Dani');
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Delete account' })).toBeTruthy();
+});
+
 test('the dev list links are found by role and name', async () => {
   await renderApp('/dev');
   expect(screen.getByRole('link', { name: 'Who are you?' })).toBeTruthy();

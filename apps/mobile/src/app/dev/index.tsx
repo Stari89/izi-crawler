@@ -1,13 +1,14 @@
 import { Link, Stack, useLocalSearchParams } from 'expo-router';
+import { ChevronRight } from 'lucide-react-native';
 import { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { CardRows } from '@/components/CardRows';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { screenList } from '@/dev/screen-list';
-import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
 import { ACTIVE_CRAWL_ID, setSampleSos, useSampleSos, type SampleSos } from '@/sample';
-import { fonts } from '@/theme/tokens';
+import { colors, fonts } from '@/theme/tokens';
 
 const sosTabs = ['Off', 'Theirs', 'Mine'] as const;
 type SosTab = (typeof sosTabs)[number];
@@ -33,7 +34,10 @@ export default function AllScreensScreen() {
   }, []);
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={styles.container}
+    >
       <Stack.Screen options={{ title: 'All screens' }} />
       <View style={styles.section}>
         <Text variant="label">Sample SOS</Text>
@@ -45,18 +49,33 @@ export default function AllScreensScreen() {
       </View>
       {groups.map((group) => (
         <View key={group} style={styles.section}>
-          <Text style={styles.group}>{group}</Text>
-          {screenList
-            .filter((s) => s.group === group)
-            .map((s) => (
-              <Link key={`${s.path}#${s.variant ?? ''}`} href={s.href} asChild>
-                <Pressable accessibilityRole="link" accessibilityLabel={s.title}>
-                  <GradientText style={{ fontFamily: fonts.body, fontSize: 16 }}>
-                    {s.title}
-                  </GradientText>
-                </Pressable>
-              </Link>
-            ))}
+          <Text variant="label">{group}</Text>
+          <CardRows>
+            {screenList
+              .filter((s) => s.group === group)
+              .map((s) => (
+                <Link key={`${s.path}#${s.variant ?? ''}`} href={s.href} asChild>
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel={s.title}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      paddingVertical: 14,
+                    }}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={{ flex: 1, minWidth: 0, fontFamily: fonts.bodyMedium, fontSize: 14.5 }}
+                    >
+                      {s.title}
+                    </Text>
+                    <ChevronRight size={18} color={colors.mutedForeground} />
+                  </Pressable>
+                </Link>
+              ))}
+          </CardRows>
         </View>
       ))}
     </ScrollView>
@@ -64,7 +83,6 @@ export default function AllScreensScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 24, gap: 8 },
-  section: { gap: 8 },
-  group: { fontSize: 18, fontFamily: fonts.bodySemibold, marginTop: 12 },
+  container: { padding: 18, gap: 10 },
+  section: { gap: 10 },
 });

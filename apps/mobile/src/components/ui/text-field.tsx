@@ -1,5 +1,6 @@
 import { Sunset } from '@/components/ui/sunset';
 import { colors, fonts } from '@/theme/tokens';
+import { isWeb } from '@/theme/platform';
 import * as React from 'react';
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
@@ -78,6 +79,8 @@ function TextField({
               fontFamily: isCode ? fonts.label : fonts.body,
               fontSize: isCode ? 26 : 15,
               ...(isCode ? { letterSpacing: 6, textAlign: 'center' as const } : null),
+              // Web only: the browser paints the absolutely positioned ring above an input that is not positioned.
+              ...(isWeb ? { position: 'relative' as const, zIndex: 1 } : null),
             }}
           />
         </View>

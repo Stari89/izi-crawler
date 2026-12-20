@@ -1,64 +1,70 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Play } from 'lucide-react-native';
+import { View } from 'react-native';
 
+import { FormScreen } from '@/components/FormScreen';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { NotFound } from '@/components/NotFound';
+import { NumberedStops } from '@/components/NumberedStops';
 import { findCrawl } from '@/sample';
+import { Button } from '@/components/ui/button';
+import { GradientCard } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
-import { colors, fonts } from '@/theme/tokens';
+import { fonts } from '@/theme/tokens';
 
 export default function PastCrawlScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
   const crawl = findCrawl(crawlId);
   if (!crawl) return <NotFound what="Crawl" />;
+  const hasStops = crawl.stops.length > 0;
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <FormScreen>
       <Stack.Screen options={{ title: crawl.name }} />
-      <Text>{crawl.nextLine}</Text>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() =>
-          router.push({ pathname: '/crawl/[crawlId]/montage', params: { crawlId: crawl.id } })
-        }
-        style={styles.button}
-      >
-        <Text>Watch the montage</Text>
-      </Pressable>
-      <MapPlaceholder label="Map of the stops" />
-      <Text style={styles.label}>Stops</Text>
-      {crawl.stops.map((stop, index) => (
-        <Pressable
-          key={stop.id}
-          accessibilityRole="button"
-          onPress={() =>
-            router.push({
-              pathname: '/crawl/[crawlId]/stop/[stopId]',
-              params: { crawlId: crawl.id, stopId: stop.id },
-            })
-          }
-          style={styles.row}
-        >
-          <Text>{`${index + 1}. ${stop.name}`}</Text>
-          <Text>
-            {[
-              stop.arrivedAt,
-              stop.duration,
-              stop.photoCount
-                ? `${stop.photoCount} ${stop.photoCount === 1 ? 'photo' : 'photos'}`
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+      <GradientCard>
+        <View style={{ gap: 10 }}>
+          <Text variant="label">Ended</Text>
+          <Text style={{ fontFamily: fonts.display, fontSize: 17 }}>{crawl.nextLine}</Text>
+          <Button
+            label="Watch the montage"
+            icon={Play}
+            onPress={() =>
+              router.push({ pathname: '/crawl/[crawlId]/montage', params: { crawlId: crawl.id } })
+            }
+          />
+        </View>
+      </GradientCard>
+      <MapPlaceholder
+        label="Map of the stops"
+        height={140}
+        routePins={hasStops ? crawl.stops.length : undefined}
+      />
+      {hasStops && (
+        <>
+          <Text variant="label">Stops</Text>
+          <NumberedStops
+            stops={crawl.stops.map((stop) => ({
+              id: stop.id,
+              name: stop.name,
+              detail:
+                [
+                  stop.arrivedAt,
+                  stop.duration,
+                  stop.photoCount
+                    ? `${stop.photoCount} ${stop.photoCount === 1 ? 'photo' : 'photos'}`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || undefined,
+            }))}
+            onPress={(stopId) =>
+              router.push({
+                pathname: '/crawl/[crawlId]/stop/[stopId]',
+                params: { crawlId: crawl.id, stopId },
+              })
+            }
+          />
+        </>
+      )}
+    </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  label: { fontFamily: fonts.bodySemibold },
-  button: { borderWidth: 1, borderColor: colors.border, padding: 16, alignItems: 'center' },
-  row: { borderWidth: 1, borderColor: colors.border, padding: 12, gap: 2 },
-});

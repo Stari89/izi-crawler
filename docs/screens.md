@@ -228,25 +228,31 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ## After the crawl
 
 ### Montage
-- Full-screen cards, one stat or highlight each. Tap right for the next, left to go back. A progress bar is on top.
+- Full-screen cards on the dark background with the Welcome glow, one stat or highlight each. Tap right for the next, left to go back. A progress bar is on top, with the crawl's name and a close button, and "1 of 3" above each card.
+- Every card but the last says "Tap for the next card".
 - The last card has "Share the montage", "Watch again" and "Save the route".
 - "Save the route" turns the stops actually visited into a route. It needs an account.
 - Members see everything. Anyone else who opens the montage link sees only the kinds observers were allowed when the crawl ended.
 
 ### Past crawl
 - Opened from "Past crawls" on Home. Read-only.
-- "Watch the montage", a map of the stops, and the stops list. A stop opens with its photos.
+- An "Ended" card with the summary and "Watch the montage", a map of the stops, and the stops as a numbered timeline (time, duration and photos under each name). A stop opens with its photos.
 
 ## Profile
 
 ### Profile (account)
-- The name the crew sees. There is no photo, bio or public page.
-- Sign-in methods (email, Google, Apple), with linking.
-- "Sign out" and "Delete account".
+- The avatar and the name field, with "The name your crew sees." There is no photo, bio or public page.
+- "Sign-in methods" (email, Google, Apple) as rows: "Linked" on a linked method, "Link" on the others.
+- An "Account" group with plain "Sign out" and "Delete account".
+- A small "Dev" link at the bottom.
 
 ### Profile (guest)
 - The name, and an offer to create an account: it keeps the guest's crawls, and allows starting crawls and saving routes.
 - This is the only place the app makes that offer.
+
+## Not found
+
+- Shown when a crawl, route or other page does not exist (or the link is wrong): a compass icon, "<What> not found", "It may have ended, or the link is wrong." and "Back to Crawls". Observers get no link.
 
 ## Loading
 

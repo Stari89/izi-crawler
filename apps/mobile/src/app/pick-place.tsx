@@ -1,4 +1,4 @@
-import { router, Stack } from 'expo-router';
+import { Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { MapPin, Search } from 'lucide-react-native';
 import { Pressable, View } from 'react-native';
 
@@ -11,10 +11,19 @@ import { Button } from '@/components/ui/button';
 import { GradientIcon } from '@/components/ui/gradient-icon';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
+import { goBack } from '@/navigation/go-back';
 import { colors, fonts } from '@/theme/tokens';
 
 // Opened for a crawl (crawlId) or a route (routeId). It ignores both: choosing only goes back.
 export default function PickPlaceScreen() {
+  const { crawlId, routeId } = useLocalSearchParams<{ crawlId?: string; routeId?: string }>();
+  // Loaded directly in the browser, the screen it was opened from is what the phone has beneath.
+  const opener: Href = crawlId
+    ? { pathname: '/crawl/[crawlId]/check-in', params: { crawlId } }
+    : routeId
+      ? { pathname: '/route/[routeId]', params: { routeId } }
+      : '/crawls';
+  const choose = () => goBack(opener);
   return (
     <FormScreen pinBottom>
       <Stack.Screen options={{ title: 'Pick a place' }} />
@@ -32,7 +41,7 @@ export default function PickPlaceScreen() {
             key={venue.id}
             accessibilityRole="button"
             accessibilityLabel={venue.name}
-            onPress={() => router.back()}
+            onPress={choose}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 }}
           >
             <GradientIcon icon={MapPin} size={18} />
@@ -57,7 +66,7 @@ export default function PickPlaceScreen() {
         The pin goes where you are standing.
       </Text>
       <View style={{ flex: 1 }} />
-      <Button label="Use this place" variant="outline" onPress={() => router.back()} />
+      <Button label="Use this place" variant="outline" onPress={choose} />
     </FormScreen>
   );
 }

@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { Defs, LinearGradient, Polyline, Stop, Svg } from 'react-native-svg';
 
 import { Text } from '@/components/ui/text';
+import { hiddenFromScreenReaders } from '@/theme/platform';
 import { withAlpha } from '@/theme/color';
 import { colors, fonts, sunset } from '@/theme/tokens';
 
@@ -44,8 +45,7 @@ function RouteDrawing({ pins, lines }: { pins: number; lines: boolean }) {
       viewBox="0 0 100 100"
       preserveAspectRatio="none"
       style={StyleSheet.absoluteFill}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
+      {...hiddenFromScreenReaders}
     >
       <Defs>
         <LinearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="100">

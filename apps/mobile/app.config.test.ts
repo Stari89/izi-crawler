@@ -51,4 +51,12 @@ describe('app.config', () => {
   it('keeps the variant behavior', () => {
     expect(load({ APP_VARIANT: 'beta' }).android.package).toBe('com.stari89.izicrawler.beta');
   });
+
+  it('configures the web build', () => {
+    expect(load().web).toEqual({
+      bundler: 'metro',
+      output: 'single',
+      favicon: './assets/images/favicon.png',
+    });
+  });
 });

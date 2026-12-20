@@ -1,3 +1,4 @@
+import { webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 import * as React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -15,6 +16,7 @@ function LinkLine({ prefix, label, onPress, muted = false }: LinkLineProps) {
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={label}
+      {...webKeyActivation('link', onPress)}
       hitSlop={8}
       onPress={onPress}
       style={{ paddingVertical: 8 }}

@@ -197,6 +197,7 @@ const groups = [
   ['Observers', ['observer', 'observer-stops', 'observer-chat', 'observer-crew', 'observer-hidden', 'observer-ended']],
   ['After the crawl', ['montage', 'montage-2', 'montage-last', 'past']],
   ['Profile', ['profile', 'profile-guest']],
+  ['Other', ['not-found']],
 ];
 
 const screens = {
@@ -789,22 +790,24 @@ const screens = {
     ${segs(1)}
     <div class="bar plain"><span>Friday night</span><span data-go="past">&times;</span></div>
     <div class="grow" data-go="montage-2"></div>
+    <div class="hint" data-go="montage-2">1 of 6</div>
     <div class="huge" data-go="montage-2">5</div>
     <div class="title" data-go="montage-2">stops</div>
     <div class="hint">3.4 km walked &middot; 4 h 20 min</div>
     <div class="grow" data-go="montage-2"></div>
-    <div class="hint" data-go="montage-2">tap for the next card</div>` },
+    <div class="hint" data-go="montage-2">Tap for the next card</div>` },
 
   'montage-2': { name: 'Montage, card 2', notes: [
     'Candidate cards: the route on a map, totals, a timeline, the longest and quickest stop, photo highlights, who took the most photos, who checked in the most.',
   ], html: `
     ${segs(3)}
     <div class="bar plain"><span>Friday night</span><span data-go="past">&times;</span></div>
+    <div class="hint">3 of 6</div>
     <div class="title">Longest stop</div>
     <div class="box grow" data-go="montage-last">photo from Lajbah</div>
     <div class="title" data-go="montage-last">Lajbah</div>
     <div class="hint">1 h 25 min &middot; 14 photos</div>
-    <div class="hint" data-go="montage-last">tap for the next card</div>` },
+    <div class="hint" data-go="montage-last">Tap for the next card</div>` },
 
   'montage-last': { name: 'Montage, last card', notes: [
     '"Share" sends the montage link, which opens in the app or in a browser.',
@@ -813,6 +816,7 @@ const screens = {
     ${segs(6)}
     <div class="bar plain"><span>Friday night</span><span data-go="past">&times;</span></div>
     <div class="grow"></div>
+    <div class="hint">6 of 6</div>
     <div class="title">That was Friday night</div>
     <div class="hint">11 Dec &middot; Damjan, Ana, Luka, Maja, Nik</div>
     <div class="grow"></div>
@@ -825,8 +829,11 @@ const screens = {
     'A stop opens with its photos.',
   ], html: `
     <div class="bar"><span data-go="home">&larr; Friday night</span><span></span></div>
-    <div class="hint">11 Dec &middot; 5 stops &middot; 5 members</div>
-    <div class="btn primary" data-go="montage">Watch the montage</div>
+    <div class="item" style="flex-direction: column; align-items: stretch;">
+      <div class="lbl">Ended</div>
+      <div class="hint">11 Dec &middot; 5 stops &middot; 5 members</div>
+      <div class="btn primary" data-go="montage">Watch the montage</div>
+    </div>
     <div class="box" style="height: 120px;">Map of the stops</div>
     <div class="lbl">Stops</div>
     <div class="item" data-go="stop"><span>1. Pivnica Union<small>20:25 &middot; 35 min &middot; 1 photo</small></span></div>
@@ -842,14 +849,26 @@ const screens = {
     <div class="bar"><span data-back>&larr;</span><span>Profile</span><span></span></div>
     <div class="lbl">Name</div>
     <div class="item"><span>Damjan</span><u>edit</u></div>
+    <div class="hint">The name your crew sees.</div>
     <div class="lbl">Sign-in methods</div>
-    <div class="item"><span>Email<small>d&hellip;@example.com</small></span></div>
-    <div class="item"><span>Google</span><span>linked</span></div>
-    <div class="item"><span>Apple</span><u>link</u></div>
+    <div class="item"><span>Email<small>d&hellip;@example.com</small></span><span>Linked</span></div>
+    <div class="item"><span>Google</span><u>Link</u></div>
+    <div class="item"><span>Apple</span><u>Link</u></div>
+    <div class="lbl">Account</div>
+    <div class="item" data-go="welcome"><span>Sign out</span></div>
+    <div class="item" data-go="welcome"><span>Delete account</span></div>
     <div class="grow"></div>
-    <div class="link" data-go="profile-guest">See it as a guest</div>
-    <div class="btn" data-go="welcome">Sign out</div>
-    <div class="btn danger" data-go="welcome">Delete account</div>` },
+    <div class="link" data-go="profile-guest">See it as a guest</div>` },
+
+  'not-found': { name: 'Not found', notes: [
+    'Shown when a crawl, route or other page does not exist, or the link is wrong.',
+    'Observers get no link back.',
+  ], html: `
+    <div class="grow"></div>
+    <div class="title">Crawl not found</div>
+    <div class="hint">It may have ended, or the link is wrong.</div>
+    <div class="link" data-go="home">Back to Crawls</div>
+    <div class="grow"></div>` },
 
   'profile-guest': { name: 'Profile (guest)', notes: [
     'Creating an account here keeps the guest\'s crawls.',

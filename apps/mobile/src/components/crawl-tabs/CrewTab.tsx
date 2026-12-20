@@ -12,6 +12,7 @@ import { GradientText } from '@/components/ui/gradient-text';
 import { LiveDot, Pill } from '@/components/ui/pill';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
+import { webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
@@ -19,6 +20,7 @@ type Props = { crawl: Crawl; mode: 'member' | 'observer' };
 export function CrewTab({ crawl, mode }: Props) {
   const member = mode === 'member';
   const params = { crawlId: crawl.id };
+  const invite = () => router.push({ pathname: '/crawl/[crawlId]/invite', params });
   const [sharing, setSharing] = useState(false);
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -74,7 +76,8 @@ export function CrewTab({ crawl, mode }: Props) {
           <Pressable
             accessibilityRole="link"
             accessibilityLabel="Invite"
-            onPress={() => router.push({ pathname: '/crawl/[crawlId]/invite', params })}
+            {...webKeyActivation('link', invite)}
+            onPress={invite}
           >
             <GradientText accessible={false} style={styles.link}>
               Invite
