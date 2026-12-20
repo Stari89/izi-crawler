@@ -321,3 +321,20 @@ test('back and forward walk the same screens', async ({ page }) => {
   await expectScreen(page, /\/routes$/, 'Routes');
 });
 
+test("a pushed screen's back goes one screen back, or to Crawls when loaded directly", async ({
+  page,
+}) => {
+  await page.goto('/routes');
+  await settle(page);
+  await page.getByText('Old town classic', { exact: true }).click();
+  await expectScreen(page, /\/route\/old-town-classic$/, 'Old town classic');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectScreen(page, /\/routes$/, 'Routes');
+
+  // Loaded directly there is nothing to go back to: back leads to Crawls, as the phone always has a way out.
+  await page.goto('/route/old-town-classic');
+  await settle(page);
+  await expectScreen(page, /\/route\/old-town-classic$/, 'Old town classic');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectScreen(page, /\/crawls$/, 'Crawls');
+});
