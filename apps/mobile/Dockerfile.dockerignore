@@ -21,3 +21,4 @@ apps/mobile/android
 **/*.key
 **/*.pem
 **/*.mobileprovision
+**/credentials.json

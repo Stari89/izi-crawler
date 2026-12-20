@@ -177,7 +177,7 @@ jobs:
       # The smoke script prints the web container's logs itself when it fails.
       - name: Show the API log
         if: failure()
-        run: cat api.log
+        run: cat api.log 2>/dev/null || true
       - name: Upload the Playwright results
         if: failure()
         uses: actions/upload-artifact@v7

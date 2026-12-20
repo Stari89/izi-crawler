@@ -12,7 +12,7 @@ if pwd -W >/dev/null 2>&1; then CADDY_DIR="$(cd "$CADDY_DIR" && pwd -W)"; fi
 export MSYS_NO_PATHCONV=1
 
 json="$(docker run --rm -v "$CADDY_DIR:/c:ro" caddy:2.11 \
-  caddy adapt --config /c/izi-crawler.caddy --adapter caddyfile 2>/dev/null)" || {
+  caddy adapt --config /c/izi-crawler.caddy --adapter caddyfile)" || {
   echo "FAIL - caddy adapt failed" >&2
   exit 1
 }
