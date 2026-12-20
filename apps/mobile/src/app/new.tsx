@@ -81,7 +81,8 @@ function WebSheet({ children }: { children: ReactNode }) {
         accessibilityRole="button"
         accessibilityLabel="Close"
         onPress={() => router.back()}
-        style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.background, 0.6) }]}
+        // As dark as Android's dim over the screen beneath (measured on the emulator).
+        style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.background, 0.3) }]}
       />
       <View style={{ borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }}>
         {children}
