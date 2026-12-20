@@ -18,16 +18,13 @@ import { colors, fonts } from '@/theme/tokens';
 // Web only: the browser's back button stays on this screen while the SOS is on, as the phone's does.
 // Back cannot be cancelled, so the block keeps one extra history entry on top, marked in history.state:
 // going back removes it and the block pushes it again. The entry is taken off again when the block goes
-// away for real or the page is reloaded with a marked entry on top (a marked entry is never pushed twice).
+// away for real or becomes inactive while the marked entry is on top (a marked entry is never pushed twice).
 // `releaseRef` is filled with a function that removes the entry and resolves once the browser is back
 // on the screen's own entry; the button calls it first.
-// A reload makes the router write a fresh history.state, which loses the mark. The history length at the
-// push is kept in the tab's session storage as well: a block that was alive when the page reloaded had its
-// entry on top, so a marked entry is on top again if the length is still the same.
-const LENGTH_KEY = 'izi-sos-block-length';
+// Known gap: a reload makes Expo Router write a fresh history.state, which loses the mark, so after a
+// reload of "SOS sent" one back press does nothing. The real SOS feature must revisit this when its
+// state survives a reload.
 const marked = () => !!window.history.state?.sosBlock;
-const markedBeforeReload = () =>
-  marked() || window.sessionStorage.getItem(LENGTH_KEY) === String(window.history.length);
 
 function WebBackBlock({
   active,
@@ -37,33 +34,31 @@ function WebBackBlock({
   releaseRef: RefObject<(() => Promise<void>) | null>;
 }) {
   const removalRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Set when a removal has been started, whoever started it; cleared when the browser has moved.
+  // It stays set if the browser never answers, so the entry is never removed twice.
   const removingRef = useRef(false);
 
   useEffect(() => {
     // Takes the marked entry off when it is on top; resolves when the browser has moved.
-    const remove = (afterReload = false) =>
+    const remove = () =>
       new Promise<void>((resolve) => {
-        if (!(afterReload ? markedBeforeReload() : marked()) || removingRef.current) {
-          return resolve();
-        }
+        if (!marked() || removingRef.current) return resolve();
         removingRef.current = true;
-        window.sessionStorage.removeItem(LENGTH_KEY);
-        const done = () => {
+        const onPopState = () => {
           removingRef.current = false;
           resolve();
         };
-        window.addEventListener('popstate', done, { once: true });
+        window.addEventListener('popstate', onPopState, { once: true });
         // A browser that never answers must not trap the user on this screen.
-        setTimeout(done, 500);
+        setTimeout(resolve, 500);
         window.history.go(-1);
       });
     // React's development double run runs the cleanup and the effect again at once: the removal
     // the cleanup schedules is cancelled by the next run.
     clearTimeout(removalRef.current);
     if (!active) {
-      // Reloaded with the SOS gone, or the SOS ended: no block, so no marked entry may stay on top.
-      void remove(true);
-      // Back onto a marked entry later (the SOS ended while the user was elsewhere): the same.
+      // The SOS ended: no block, so no marked entry may stay on top, now or when the user comes back to it.
+      void remove();
       const onPopState = () => void remove();
       window.addEventListener('popstate', onPopState);
       return () => window.removeEventListener('popstate', onPopState);
@@ -77,7 +72,6 @@ function WebBackBlock({
           '',
           window.location.href,
         );
-        window.sessionStorage.setItem(LENGTH_KEY, String(window.history.length));
       }
     };
     // The router writes this screen's URL after the screen mounts; an entry pushed before that would be
