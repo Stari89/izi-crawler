@@ -4,18 +4,21 @@ import { CircleAlert, RefreshCw } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { resolveApiUrl } from '@/api/api-url';
+import { devHostUri, resolveApiUrl } from '@/api/api-url';
 import { fetchHealth, type HealthResult } from '@/api/health';
 import { FormScreen } from '@/components/FormScreen';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { LiveDot } from '@/components/ui/pill';
 import { Text } from '@/components/ui/text';
+import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 const apiUrl = resolveApiUrl(
   process.env.EXPO_PUBLIC_API_URL,
-  __DEV__ ? Constants.expoConfig?.hostUri : undefined,
+  __DEV__
+    ? devHostUri(Constants.expoConfig?.hostUri, isWeb, isWeb ? window.location.host : undefined)
+    : undefined,
 );
 
 export default function HealthScreen() {

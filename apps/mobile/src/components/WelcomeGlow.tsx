@@ -2,6 +2,7 @@ import * as React from 'react';
 import { AccessibilityInfo, Animated, Easing, View, useWindowDimensions } from 'react-native';
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 
+import { useNativeDriver } from '@/theme/platform';
 import { colors } from '@/theme/tokens';
 
 type Blob = {
@@ -125,7 +126,7 @@ function WelcomeGlow() {
             toValue,
             duration: blob.duration,
             easing: Easing.inOut(Easing.sin),
-            useNativeDriver: true,
+            useNativeDriver,
           });
         const loop = Animated.loop(Animated.sequence([step(1), step(0)]));
         loop.start();

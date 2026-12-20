@@ -1,3 +1,4 @@
+import { useNativeDriver } from '@/theme/platform';
 import { withAlpha } from '@/theme/color';
 import { colors } from '@/theme/tokens';
 import * as React from 'react';
@@ -30,7 +31,7 @@ function Switch({
     Animated.timing(x, {
       toValue: value ? TRAVEL : 0,
       duration: 160,
-      useNativeDriver: true,
+      useNativeDriver,
     }).start();
   }, [value, x]);
 

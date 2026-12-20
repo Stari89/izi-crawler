@@ -1,4 +1,4 @@
-import { resolveApiUrl } from './api-url';
+import { devHostUri, resolveApiUrl } from './api-url';
 
 describe('resolveApiUrl', () => {
   it('prefers EXPO_PUBLIC_API_URL', () => {
@@ -21,5 +21,22 @@ describe('resolveApiUrl', () => {
 
   it('returns undefined with neither', () => {
     expect(resolveApiUrl(undefined, undefined)).toBeUndefined();
+  });
+});
+
+describe('devHostUri', () => {
+  it("is Expo's host URI when it reports one", () => {
+    expect(devHostUri('10.0.0.5:8081', false, undefined)).toBe('10.0.0.5:8081');
+    expect(devHostUri('10.0.0.5:8081', true, 'localhost:8081')).toBe('10.0.0.5:8081');
+  });
+
+  it("is the page's host on the web, which feeds the API address", () => {
+    expect(resolveApiUrl(undefined, devHostUri(undefined, true, 'localhost:8081'))).toBe(
+      'http://localhost:3000',
+    );
+  });
+
+  it('is nothing on a phone without a host URI', () => {
+    expect(devHostUri(undefined, false, 'localhost:8081')).toBeUndefined();
   });
 });

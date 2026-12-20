@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Check, Phone } from 'lucide-react-native';
-import { useEffect } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { BackHandler, View } from 'react-native';
 
 import { CardRows } from '@/components/CardRows';
@@ -12,16 +12,49 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { withAlpha } from '@/theme/color';
+import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
+
+// Web only: the browser's back button stays on this screen while the SOS is on, as the phone's does.
+// Back cannot be cancelled, so the block puts an extra history entry on top and pushes it again each
+// time the user goes back onto this screen. `release` is filled with a function that removes the
+// extra entries (it resolves once the browser is back on the screen's own entry).
+function WebBackBlock({ releaseRef }: { releaseRef: RefObject<(() => Promise<void>) | null> }) {
+  useEffect(() => {
+    const url = window.location.href;
+    let extra = 1;
+    const push = () => window.history.pushState(window.history.state, '', url);
+    const onPopState = () => {
+      extra += 1;
+      push();
+    };
+    push();
+    window.addEventListener('popstate', onPopState);
+    releaseRef.current = () =>
+      new Promise<void>((resolve) => {
+        window.removeEventListener('popstate', onPopState);
+        window.addEventListener('popstate', () => resolve(), { once: true });
+        // A browser that never answers must not trap the user on this screen.
+        setTimeout(resolve, 500);
+        window.history.go(-extra);
+      });
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      releaseRef.current = null;
+    };
+  }, [releaseRef]);
+  return null;
+}
 
 export default function SosSentScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
   const crawl = findCrawl(crawlId);
   const state = useSampleSos();
   const locked = state.kind === 'mine';
+  const releaseBack = useRef<(() => Promise<void>) | null>(null);
   // The way out is "I'm fine, end SOS": Android's back button does nothing while the SOS is on.
   useEffect(() => {
-    if (!locked) return;
+    if (!locked || isWeb) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => subscription.remove();
   }, [locked]);
@@ -31,6 +64,7 @@ export default function SosSentScreen() {
   const waiting = crawl.members.length - 2;
   return (
     <FormScreen pinBottom>
+      {isWeb && locked ? <WebBackBlock releaseRef={releaseBack} /> : null}
       <Stack.Screen
         options={{ title: 'SOS sent', headerBackVisible: false, gestureEnabled: false }}
       />
@@ -112,7 +146,8 @@ export default function SosSentScreen() {
       <Button
         label="I'm fine, end SOS"
         icon={Check}
-        onPress={() => {
+        onPress={async () => {
+          await releaseBack.current?.();
           // Free the app first, or the lock would send the user straight back here.
           resetSampleSos();
           const map = { pathname: '/crawl/[crawlId]/map', params: { crawlId: crawl.id } } as const;
