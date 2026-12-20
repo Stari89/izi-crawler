@@ -2,8 +2,8 @@
 
 Files that run on the host, outside the Docker images.
 
-- `caddy/izi-crawler.caddy`: Caddy sites: izi-crawler.dko.si (status page, `/health/staging` proxied to the staging API), api.staging and s3.staging. No beta sites yet.
-- `www/`: the status page (`index.html`, `style.css`, `status.js`, `status-model.js`). `status-model.test.mjs` is tested with `npm run test:www`. The page reads `status/<env>.json`, written by `deploy.sh`.
+- `caddy/izi-crawler.caddy`: Caddy sites: izi-crawler.dko.si (status page; `/health/<env>` proxied to the environment's API and `/web/<env>` to its web's `/version.json`), the web sites staging.izi-crawler.dko.si and beta.izi-crawler.dko.si (proxied to the web containers, with `X-Robots-Tag: noindex` set here so the image stays the same for production), and the `api.<env>` and `s3.<env>` sites. `caddy/test/test-site.sh` adapts the file with the real Caddy in Docker and checks the routes; CI runs it in the `deploy-scripts` job.
+- `www/`: the status page (`index.html`, `style.css`, `status.js`, `status-model.js`). `status-model.test.mjs` is tested with `npm run test:www`. The page reads `status/<env>.json`, written by `deploy.sh`. Under an environment with a `webVersion` in its file it shows a web line: a link to the web site and the live version, read from `/web/<env>` on the same host (green when it equals the API's version, `mismatch: web <v>, API <v>` when it differs, `down` when there is no answer). A file without `webVersion` (an environment deployed before the web, or by an old release tag's scripts) shows no web line.
 - `host/`: files installed on the host by hand (see below).
 - `mac/`: the Mac runner's setup scripts and the iOS build script (see "iOS builds").
 
@@ -11,10 +11,10 @@ Until the self-hosted runner exists, the host copies are installed by hand. They
 
 ## Per-environment Compose projects (staging, beta)
 
-- `compose.yml`: the Compose project for one environment (PostgreSQL+PostGIS, Garage, API, and a one-off `migrate` service).
+- `compose.yml`: the Compose project for one environment (PostgreSQL+PostGIS, Garage, API, the web, and a one-off `migrate` service). The `web` service runs `ghcr.io/stari89/izi-crawler-web:<IMAGE_TAG>`, the same tag as the API: a static Caddy server on port 8080 in the container, as a non-root user with all capabilities dropped, `no-new-privileges` and a 128 MB memory limit. Its health check (`/version.json`) is in the image.
 - `garage/garage.toml`: Garage config shared by staging and beta.
 - `env.template`: the `.env` template; secrets are empty and filled by `init-env.sh`.
-- `scripts/`: `lib.sh` (helpers), `init-env.sh`, `compose.sh`, `deploy.sh`, `notify-discord.sh`; `scripts/test/rehearse-stack.sh` rehearses the whole stack in a temp directory (never run it on the mini PC).
+- `scripts/`: `lib.sh` (helpers), `init-env.sh`, `compose.sh`, `deploy.sh`, `notify-discord.sh`; `scripts/test/rehearse-stack.sh` rehearses the whole stack in a temp directory (never run it on the mini PC; see Rehearsals below for what it needs).
 
 Host layout, under `IZI_ROOT` (default `/srv/izi-crawler`):
 
@@ -22,8 +22,8 @@ Host layout, under `IZI_ROOT` (default `/srv/izi-crawler`):
 <IZI_ROOT>/<env>/
   compose.yml      copy of deploy/compose.yml
   garage.toml      copy of deploy/garage/garage.toml
-  .env             secrets and host ports, mode 600, never committed
-  deployed.env     IMAGE_TAG=<tag>, written by the deploy after it succeeds
+  .env             secrets, host ports and CORS_ORIGINS, mode 600, never committed
+  deployed.env     IMAGE_TAG=<tag> and WEB_IMAGE_TAG=<tag>, written by the deploy after it succeeds
   data/postgres/   PostgreSQL data
   data/garage/     Garage data
 ```
@@ -41,7 +41,14 @@ deploy/scripts/compose.sh staging ps
 deploy/scripts/compose.sh staging run --rm migrate
 ```
 
-Host ports are bound to 127.0.0.1: staging API 3100 and Garage S3 9100, beta 3200 and 9200.
+Host ports are bound to 127.0.0.1: staging API 3100, Garage S3 9100 and web 8100, beta 3200, 9200 and 8200.
+
+Two `.env` keys belong to the web, and `init-env.sh` fills both for a new environment:
+
+- `WEB_HOST_PORT`: the web's host port (8100 staging, 8200 beta).
+- `CORS_ORIGINS`: the one list of browser origins the API accepts (comma separated; empty allows none). It is the environment's web site, `https://staging.izi-crawler.dko.si` or `https://beta.izi-crawler.dko.si`. The Compose file passes it to the API, and the API refuses to start if an entry is not an origin (`scheme://host[:port]`, no path or trailing slash).
+
+An `.env` from before the web lacks both. `deploy.sh` adds them with those defaults (the values above), without changing any other line, and logs only the key names.
 
 ## Deploying (`scripts/deploy.sh`)
 
@@ -49,20 +56,22 @@ Host ports are bound to 127.0.0.1: staging API 3100 and Garage S3 9100, beta 320
 deploy/scripts/deploy.sh staging sha-1a2b3c4   # tag: main, sha-<7 hex> or vX.Y.Z
 ```
 
-Run from a checkout of the repo; needs `jq`. A deploy:
+Run from a checkout of the repo; needs `jq`. One deploy brings up the API and the web at one tag. A deploy:
 
-1. Validates the environment name, the tag and the env's `.env` (exists, mode 600). Any failure exits 2 before anything changes.
-2. Copies `compose.yml` and `garage.toml` into the env directory and creates `data/`.
-3. Pulls the new image, starts PostgreSQL and Garage, and runs the migrations with the new image while the old API keeps running. If the migration fails the script exits 1 and the running API is untouched.
+1. Validates the environment name, the tag, the env's `.env` (exists, mode 600, `WEB_HOST_PORT` a number if present) and that both images, `izi-crawler-api:<tag>` and `izi-crawler-web:<tag>`, exist in the registry. Any failure exits 2. Beta's pre-deploy backup runs after this, and a failure there exits 1; in both cases the deploy stops before it copies a file or pulls an image.
+2. Adds `WEB_HOST_PORT` and `CORS_ORIGINS` to `.env` if they are missing (after the backup, so a failed backup leaves `.env` untouched), copies `compose.yml` and `garage.toml` into the env directory and creates `data/`.
+3. Pulls the new images (`api`, `migrate`, `web`), starts PostgreSQL and Garage, and runs the migrations with the new image while the old API keeps running. If the migration fails the script exits 1 and the running API is untouched.
 4. Swaps the API (`up -d --wait`), then polls `/health` for up to 60 s. For `sha-...` and `vX.Y.Z` tags the reported version must equal the tag; for `main` any `sha-...` version is accepted. Otherwise it exits 1 (the new API is left as it is; roll back by deploying the previous tag).
-5. Only after a healthy API: writes `deployed.env`, `www/status/<env>.json` (`env`, `version`, `deployedAt`) and appends to `www/status/<env>-history.json` (last 50 entries). Every file is written to a temp file and moved into place.
-6. Copies `deploy/www/` (except `status/` and `apk/`) and the Caddy site file to `IZI_ROOT` and runs `sudo /usr/local/sbin/izi-caddy-apply`.
+5. Brings up the web (`up -d --wait web`), then polls `/version.json` for up to 60 s. The web must pass the same version rule and report the same version as the API, so the two images must be the same version or the deploy fails. For `main` that means a pull that caught the two images at different commits fails instead of leaving them apart, which can happen while CI's two image jobs are out of step or when the web job failed; a retry after both have pushed fixes it. A failure exits 1 and leaves the new web as it is.
+6. Only after a healthy API and web: writes `deployed.env` (`IMAGE_TAG` and `WEB_IMAGE_TAG`, one line each), `www/status/<env>.json` (`env`, `version`, `webVersion`, `deployedAt`) and appends to `www/status/<env>-history.json` (last 50 entries, each with `version`, `webVersion` and `deployedAt`). Every file is written to a temp file and moved into place.
+7. Copies `deploy/www/` (except `status/` and `apk/`) and the Caddy site file to `IZI_ROOT` and runs `sudo /usr/local/sbin/izi-caddy-apply`.
 
-`IZI_SKIP_PULL=1` and `IZI_SKIP_HOST=1` skip the pull and the host step (rehearsals only).
+`IZI_SKIP_PULL=1` and `IZI_SKIP_HOST=1` skip the pull and the host step (rehearsals only; with `IZI_SKIP_PULL=1` the image check looks for the images locally).
 
 Caveats:
 
 - `compose.yml` and `garage.toml` are copied before the migrations run, so a changed PostgreSQL or Garage definition recreates those containers even if the migration then fails. The API container itself is untouched.
+- A failed web check leaves the new API and the new web running and records nothing, so `deployed.env` and the status page still name the previous version until a deploy succeeds.
 - After a failed `main` deploy the host's local `:main` tag points at the image that failed, so `compose.sh staging up -d` would start it. Redeploy a known-good `sha-` tag to recover.
 - An `IMAGE_TAG` exported in your shell overrides `deployed.env` for `compose.sh`. Do not keep one set.
 
@@ -70,11 +79,25 @@ Caveats:
 
 Deploy an older tag: `deploy/scripts/deploy.sh staging sha-<previous>`. The history in `www/status/staging-history.json` lists the versions that were live. Migrations are not reverted, so an old image must work with the current schema.
 
+The older build must have a web image: a `sha-` build from before the web image existed is refused (exit 2, nothing changes), and so is the workflow's `sha` input for it.
+
+Old release tags: a deploy runs the scripts of the ref it was started from, so deploying `v0.1.0` (which predates the web) runs that tag's own scripts. They deploy the API alone and put back that tag's Caddy site file and status page. The next deploy of a current ref puts it right. Until then a web that was running keeps running, but `deployed.env` loses its `WEB_IMAGE_TAG` line, so the health check stops watching that web, and the status page's file for it has no `webVersion`, so its web line disappears. Redeploying beta at `v0.1.0` also takes the staging web's site away (the old Caddy site file has no `staging.izi-crawler.dko.si`) until staging is deployed again.
+
 ### Discord notifications
 
 `scripts/notify-discord.sh "<message>"` posts to `$DISCORD_WEBHOOK_URL`. Without the variable, or when Discord is down, it logs a warning and exits 0. The URL is never printed.
 
-`scripts/test/rehearse-deploy.sh` rehearses all of this (good deploy, repeat deploy, failing migration, invalid input) in a temp directory; CI runs it with `rehearse-stack.sh` in the `deploy-scripts` job.
+`scripts/test/rehearse-deploy.sh` rehearses all of this (good deploy, repeat deploy, failing migration, a missing web image, a web at another version, an `.env` without the new keys, a malformed `WEB_HOST_PORT`, invalid input) in a temp directory; CI runs it with `rehearse-stack.sh` and `rehearse-beta.sh` in the `deploy-scripts` job.
+
+### Rehearsals
+
+The three rehearsals (`rehearse-stack.sh`, `rehearse-deploy.sh`, `rehearse-beta.sh`) run the real Compose stack with locally built images, so they need both images built as `:rehearsal` first (the commands are at the top of `rehearse-stack.sh`; CI does this before them), and host ports 3100, 9100, 8100, 3200, 9200 and 8200 free on the machine that runs them. They refuse to start if a real `izi-staging` or `izi-beta` project exists or one of those ports is taken. The web images for the other tags they deploy are built from `izi-crawler-web:rehearsal` with only `version.json` changed. Never run them on the mini PC.
+
+## The web image (`apps/mobile/Dockerfile`, CI job `web-image`)
+
+`ghcr.io/stari89/izi-crawler-web` holds the Expo web export, served by Caddy (`apps/mobile/docker/Caddyfile`) on port 8080 in the container. It is built once and runs in every environment: the app config is the neutral `web` variant (named "Izi Crawler"), `EXPO_PUBLIC_API_URL` is never set, and the page finds its API from its own host (`api.<host>`; see `apps/mobile/src/api/api-url.ts`). The image carries `/version.json` (`{"version": "<tag>"}`), which the health check, the status page and the deploy read. Bundles and assets are cached for a year (they have content hashes), everything else is `no-store`, and a path that is not a file falls back to the app's page except under `/_expo/` and `/assets/`, where a missing file is a 404. The host's Caddy sets `noindex`, not the image.
+
+CI (`.github/workflows/ci.yml`): the `web-image` job runs after `check`, builds the image with `APP_VERSION` set to the same version and tags the API image gets (`scripts/image-meta.sh` computes both, so the two jobs share one set of rules: `sha-<7 hex>` and `main` on `main`, `vX.Y.Z` for a release tag, `pr-<n>` on a pull request), starts a local API, runs `scripts/web-image-smoke.sh` against the built image and only then pushes it. Pull requests build and test it but never push. `ghcr-cleanup.yml` prunes `izi-crawler-web` like `izi-crawler-api` (a missing package is not an error).
 
 ## Deploy to staging and beta (GitHub Actions)
 
@@ -159,6 +182,8 @@ sudo /srv/izi-crawler/deploy/host/install.sh
 
 It refuses unless root, validates the sudoers file with `visudo -cf` before copying anything, and checks that the `gha-runner` user exists. It then installs, root-owned: the entry points (`izi-caddy-apply`, `izi-backup`, `izi-backup-predeploy`, `izi-restore-test`, `izi-restore`; 755) to `/usr/local/sbin/`; `backup-lib.sh` and `lib.sh` (644), `notify-discord.sh` and `healthcheck.sh` (755, both are run by path) to `/usr/local/lib/izi-crawler/`; the sudoers rule to `/etc/sudoers.d/izi-crawler` (440); the six units in `host/systemd/` (644) to `/etc/systemd/system/`; and creates `/srv/izi-crawler/ops/state` (`gha-runner`, 750). Then it runs `systemctl daemon-reload` and `systemctl enable --now` for the three timers. Running it again is safe. `DESTDIR` prefixes every target path and skips `systemctl`; it exists for the tests only.
 
+Health check and the web: `healthcheck.sh` checks each environment's API at `/health` (ports 3100, 3200) and each web at `/version.json` (ports 8100, 8200), and alerts Discord after 5 failed checks in a row, as `<env> web is down` and `<env> web is back up` for the web. An environment's web is checked only when its `deployed.env` has a `WEB_IMAGE_TAG=` line, so an environment without a web is skipped without an alert. `healthcheck.sh` runs from `/usr/local/lib/izi-crawler/`, so the web alerts start only after `sudo /srv/izi-crawler/deploy/host/install.sh` has been run once after the first staging deploy from the version that has the web; until then the web runs unmonitored and nothing errors. Beta gets its web with the next release tag deployed to it: until then its `deployed.env` has no web line, the status page shows no web line for it and the health check skips it.
+
 Timers: `izi-backup.timer` (daily 03:00 Europe/Ljubljana), `izi-restore-test.timer` (day 1 of each month, 04:30 Europe/Ljubljana), `izi-healthcheck.timer` (every minute, as `gha-runner`, sandboxed with `ProtectSystem=strict`, writes only `ops/state`). The backup and restore-test services run as root with a 2 hour limit at low CPU and IO priority.
 
 ```sh
@@ -166,7 +191,7 @@ systemctl list-timers 'izi-*'
 journalctl -u izi-backup          # also izi-restore-test, izi-healthcheck
 ```
 
-`host/test/test-install.sh` runs the installer with `DESTDIR` in an `ubuntu:24.04` container (modes and owners, a broken sudoers file installs nothing, a second run is identical, non-root is refused) and runs `systemd-analyze verify` on the six units. CI runs it in the `deploy-scripts` job.
+`host/test/test-healthcheck.sh` tests the health check (CI runs it in the `deploy-scripts` job), including the web alerts. `host/test/test-install.sh` runs the installer with `DESTDIR` in an `ubuntu:24.04` container (modes and owners, a broken sudoers file installs nothing, a second run is identical, non-root is refused) and runs `systemd-analyze verify` on the six units. CI runs it in the `deploy-scripts` job.
 
 - `izi-caddy-apply` (no arguments, root only, must be started through sudo by an unprivileged user): reads `/srv/izi-crawler/deploy/caddy/izi-crawler.caddy` with the caller's privileges (`setpriv`, so a symlink to a root-only file fails) into a root-owned temp file, backs up `/etc/caddy/izi-crawler.caddy` to `.bak`, installs the temp file (mode 644), validates `/etc/caddy/Caddyfile` and reloads Caddy. If the install, validation or reload fails it restores the old file (or removes the new one on a first run) and exits 1. It installs whatever Caddy config the runner user provides: that is trusted config, not a sandbox. It has no test hooks; `host/test/test-izi-caddy-apply.sh` runs a `sed`-substituted copy in an `ubuntu:24.04` container with a stub `systemctl` and the real `caddy` binary (CI runs it in the `deploy-scripts` job). It uses `PATH=/usr/sbin:/usr/bin:/sbin:/bin`; check that `command -v caddy` resolves there on the host.
 - `sudoers-izi-crawler`: lets the runner user run `izi-caddy-apply` and `izi-backup-predeploy` as root, nothing else (mode 0440). Add a rule only for a root-owned script that takes no configuration from its caller.
