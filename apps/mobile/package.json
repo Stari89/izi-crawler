@@ -9,14 +9,20 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "expo customize tsconfig.json && tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "test:web": "playwright test",
+    "test:web:dev": "playwright test"
   },
   "jest": {
     "preset": "jest-expo",
     "moduleNameMapper": {
       "\\.css$": "<rootDir>/src/test/css-stub.js",
       "^lucide-react-native$": "<rootDir>/../../node_modules/lucide-react-native/dist/cjs/lucide-react-native.js"
-    }
+    },
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "<rootDir>/e2e/"
+    ]
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",
@@ -46,6 +52,7 @@
     "uniwind": "^1.14.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@testing-library/react-native": "^14.1.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.0.0",
