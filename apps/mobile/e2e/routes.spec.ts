@@ -1,23 +1,29 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
 
 import { hrefPath } from '../src/dev/href-path';
 import { screenList } from '../src/dev/screen-list';
 
-// Collects page errors and console errors and warnings; `done()` returns them, and the caller asserts the list is empty.
+// Every test collects page errors and console errors and warnings, and fails if there was any.
 // The arguments are included because React's messages are format strings ("%s prop ...") with the names in the arguments.
-function watchProblems(page: Page) {
-  const pending: Promise<string>[] = [];
-  page.on('pageerror', (error) => pending.push(Promise.resolve(`pageerror: ${error.message}`)));
-  page.on('console', (message) => {
-    if (message.type() !== 'error' && message.type() !== 'warning') return;
-    pending.push(
-      Promise.all(message.args().map((arg) => arg.jsonValue().catch(() => '?'))).then(
-        (args) => `console ${message.type()}: ${args.length ? args.join(' ') : message.text()}`,
-      ),
-    );
-  });
-  return { done: () => Promise.all(pending) };
-}
+const test = base.extend<{ problems: void }>({
+  problems: [
+    async ({ page }, use) => {
+      const pending: Promise<string>[] = [];
+      page.on('pageerror', (error) => pending.push(Promise.resolve(`pageerror: ${error.message}`)));
+      page.on('console', (message) => {
+        if (message.type() !== 'error' && message.type() !== 'warning') return;
+        pending.push(
+          Promise.all(message.args().map((arg) => arg.jsonValue().catch(() => '?'))).then(
+            (args) => `console ${message.type()}: ${args.length ? args.join(' ') : message.text()}`,
+          ),
+        );
+      });
+      await use();
+      expect(await Promise.all(pending)).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
 
 async function settle(page: Page) {
   await page.evaluate(() => document.fonts.ready);
@@ -27,7 +33,6 @@ async function settle(page: Page) {
 for (const entry of screenList) {
   const name = entry.variant ? `${entry.title} (${entry.variant})` : entry.title;
   test(`opens ${name}`, async ({ page }) => {
-    const watcher = watchProblems(page);
     await page.goto(hrefPath(entry.href));
     await settle(page);
     await expect(page.locator('body')).toHaveText(/\S/);
@@ -35,7 +40,6 @@ for (const entry of screenList) {
     const notFound = page.getByText('It may have ended, or the link is wrong.');
     if (entry.path === '/+not-found') await expect(notFound).toBeVisible();
     else await expect(notFound).toHaveCount(0);
-    expect(await watcher.done()).toEqual([]);
   });
 }
 
@@ -232,7 +236,6 @@ async function openPlusSheet(page: Page) {
 }
 
 test('the plus sheet opens over Crawls', async ({ page }) => {
-  const watcher = watchProblems(page);
   await openPlusSheet(page);
   await expect(page.getByText('Crawls', { exact: true }).first()).toBeVisible();
   // The sheet sits at the bottom of the page.
@@ -256,7 +259,6 @@ test('the plus sheet opens over Crawls', async ({ page }) => {
   await page.getByRole('button', { name: 'Crawl!' }).click();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/crawls$/);
-  expect(await watcher.done()).toEqual([]);
 });
 
 test("the plus sheet's rows replace it", async ({ page }) => {
@@ -269,7 +271,6 @@ test("the plus sheet's rows replace it", async ({ page }) => {
 });
 
 test('a sheet URL opened directly has its parent beneath', async ({ page }) => {
-  const watcher = watchProblems(page);
   await page.goto('/new');
   await settle(page);
   await expect(page.getByText('Start a crawl', { exact: true })).toBeVisible();
@@ -284,7 +285,6 @@ test('a sheet URL opened directly has its parent beneath', async ({ page }) => {
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(/\/crawl\/plan$/);
   await expect(page.getByText('Choose a saved route').first()).toBeVisible();
-  expect(await watcher.done()).toEqual([]);
 });
 
 test('Choose a route picks and closes', async ({ page }) => {
@@ -340,7 +340,6 @@ test("a pushed screen's back goes one screen back, or to Crawls when loaded dire
 });
 
 test('switches, option rows and tabs expose their state and toggle on Space', async ({ page }) => {
-  const watcher = watchProblems(page);
   await page.goto('/crawl/friday-night/settings');
   await settle(page);
   const mute = page.getByRole('switch', { name: 'Mute notifications' });
@@ -382,7 +381,6 @@ test('switches, option rows and tabs expose their state and toggle on Space', as
   await page.getByRole('tab', { name: 'Shared' }).focus();
   await page.keyboard.press('Space');
   await expect(page.getByRole('tab', { name: 'Shared' })).toHaveAttribute('aria-selected', 'true');
-  expect(await watcher.done()).toEqual([]);
 });
 
 test('Enter follows a focused link', async ({ page }) => {
@@ -402,7 +400,6 @@ test('Enter follows a focused link', async ({ page }) => {
 // Loaded directly, these screens have nothing beneath; their buttons go where the phone has the
 // screen they were opened from.
 test('buttons that go back work on a directly loaded page', async ({ page }) => {
-  const watcher = watchProblems(page);
   await page.goto('/crawl/friday-night/check-in');
   await settle(page);
   await page.getByRole('button', { name: 'Check in', exact: true }).click();
@@ -419,5 +416,4 @@ test('buttons that go back work on a directly loaded page', async ({ page }) => 
   await settle(page);
   await page.getByRole('button', { name: 'Kavarna Rog' }).click();
   await expectScreen(page, /\/crawls$/, 'Crawls');
-  expect(await watcher.done()).toEqual([]);
 });
