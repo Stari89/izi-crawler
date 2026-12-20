@@ -120,6 +120,6 @@ Staging deploys from `main`, beta only runs released versions.
 2. Run the "Deploy to staging" workflow (Actions tab) and pick that tag in "Use workflow from". Check staging.
 3. Run the "Deploy to beta" workflow and pick the same tag in "Use workflow from".
 
-"Deploy to beta" dumps the database first and refuses versions that never ran on staging. A deploy runs the API and the web at the one tag, and fails if the two images are not the same version. Each deploy posts its result to Discord.
+"Deploy to beta" dumps the database first and refuses versions that never ran on staging. A deploy runs the API and the web at the one tag. If the two images are not the same build it stops before the migration, with nothing changed; retry once both of CI's image jobs are green. Each deploy posts its result to Discord.
 
 What you pick in "Use workflow from" is what gets deployed, together with the deploy process as it was at that point. To roll back, restore the database (see `deploy/README.md`) and deploy the previous version's tag.
