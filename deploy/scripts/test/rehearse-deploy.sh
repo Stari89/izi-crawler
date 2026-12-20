@@ -2,7 +2,7 @@
 # Rehearses deploy.sh in a temp IZI_ROOT with locally built images (no registry, no host step).
 # Needs: docker, curl, openssl, jq. Run from anywhere (Linux CI, dev PC with Git Bash).
 # Builds the API image twice from the repo: a good one (sha-aaaaaaa) and a broken one (sha-bbbbbbb,
-# the good image with a data-source that throws, so its migration fails), and web images for both tags
+# the good image reporting sha-bbbbbbb with a data-source that throws, so its migration fails), and web images for both tags
 # from ghcr.io/stari89/izi-crawler-web:rehearsal (build that first, see rehearse-stack.sh).
 #
 # Uses its own Compose project (izi-rehearsal-staging) and host ports 3100/9100/8100; refuses to start if a
@@ -44,12 +44,12 @@ cleanup() {
   set +e
   if [ -f "$ENV_DIR/compose.yml" ] && [ -f "$ENV_DIR/.env" ]; then
     # down interpolates the whole file; the .env may lack the newer keys at this point, so pass them too.
-    IMAGE_TAG="$GOOD" WEB_HOST_PORT=8100 CORS_ORIGINS='' "$COMPOSE" staging down -v --remove-orphans >/dev/null 2>&1
+    IMAGE_TAG="$GOOD" API_HOST_PORT=3100 WEB_HOST_PORT=8100 CORS_ORIGINS='' "$COMPOSE" staging down -v --remove-orphans >/dev/null 2>&1
   fi
   rehearse_purge "$ENV_DIR"
   rm -rf "$IZI_ROOT" "$WORK" 2>/dev/null
-  docker rmi "$IMAGE:$GOOD" "$IMAGE:$BAD" "$IMAGE:$NO_WEB" "$IMAGE:$OTHER_WEB" >/dev/null 2>&1
-  docker rmi "$WEB_IMAGE:$GOOD" "$WEB_IMAGE:$BAD" "$WEB_IMAGE:$OTHER_WEB" >/dev/null 2>&1
+  docker rmi "$IMAGE:$GOOD" "$IMAGE:$BAD" "$IMAGE:$NO_WEB" "$IMAGE:$OTHER_WEB" "$IMAGE:main" >/dev/null 2>&1
+  docker rmi "$WEB_IMAGE:$GOOD" "$WEB_IMAGE:$BAD" "$WEB_IMAGE:$OTHER_WEB" "$WEB_IMAGE:main" >/dev/null 2>&1
   if [ "$code" -eq 0 ]; then echo "PASS"; else echo "rehearsal failed (exit $code)" >&2; fi
   exit "$code"
 }
@@ -79,6 +79,7 @@ FROM $IMAGE:$GOOD
 USER root
 RUN echo 'throw new Error("rehearsal: broken migration")' > apps/api/dist/database/data-source.js
 USER node
+ENV APP_VERSION=$BAD
 DOCKERFILE
 docker build -q -t "$IMAGE:$BAD" "$WORK" >/dev/null || fail "building the broken image failed"
 rehearse_web_image "$GOOD"
@@ -114,8 +115,9 @@ API_ID="$("$COMPOSE" staging ps -q api)"
 WEB_ID="$("$COMPOSE" staging ps -q web)"
 [ -n "$WEB_ID" ] || fail "no web container"
 rc=0
-"$DEPLOY" staging "$BAD" >/dev/null 2>&1 || rc=$?
+out="$("$DEPLOY" staging "$BAD" 2>&1)" || rc=$?
 [ "$rc" -eq 1 ] || fail "broken deploy exited $rc, expected 1"
+grep -q 'migration failed; the running API is untouched' <<<"$out" || fail "the broken deploy did not fail at the migration: $out"
 [ "$(health_version)" = "$GOOD" ] || fail "/health no longer reports $GOOD"
 [ "$("$COMPOSE" staging ps -q api)" = "$API_ID" ] || fail "the running API container was replaced"
 [ "$("$COMPOSE" staging ps -q web)" = "$WEB_ID" ] || fail "the running web container was replaced"
@@ -134,6 +136,25 @@ grep -qF "izi-crawler-web:$NO_WEB" <<<"$out" || fail "the message does not name 
 [ "$before" = "$(snapshot)" ] || fail "IZI_ROOT changed although the web image is missing"
 [ "$ids_before" = "$(container_ids)" ] || fail "a container was replaced although the web image is missing"
 
+# not_same_build <label> <tag>: deploy.sh must refuse <tag> as a mismatched pair before anything starts:
+# exit 1, the message, the same containers, /health still $GOOD, nothing recorded.
+not_same_build() {
+  local label="$1" tag="$2" rc=0 out ids env_sum json_sum hist_sum
+  ids="$(container_ids)"
+  env_sum="$(rehearse_checksum "$ENV_DIR/deployed.env")"
+  json_sum="$(rehearse_checksum "$STATUS_DIR/staging.json")"
+  hist_sum="$(rehearse_checksum "$STATUS_DIR/staging-history.json")"
+  out="$("$DEPLOY" staging "$tag" 2>&1)" || rc=$?
+  [ "$rc" -eq 1 ] || fail "$label exited $rc, expected 1"
+  grep -qF "of $tag are not the same build; CI may still be pushing one of them, retry when both image jobs are green" <<<"$out" ||
+    fail "$label: no message about the mismatched pair: $out"
+  [ "$ids" = "$(container_ids)" ] || fail "$label replaced a container"
+  [ "$(health_version)" = "$GOOD" ] || fail "$label: /health no longer reports $GOOD"
+  [ "$env_sum" = "$(rehearse_checksum "$ENV_DIR/deployed.env")" ] || fail "$label changed deployed.env"
+  [ "$json_sum" = "$(rehearse_checksum "$STATUS_DIR/staging.json")" ] || fail "$label changed staging.json"
+  [ "$hist_sum" = "$(rehearse_checksum "$STATUS_DIR/staging-history.json")" ] || fail "$label changed the history"
+}
+
 echo "== web that reports another version"
 cat >"$WORK/Dockerfile" <<DOCKERFILE
 FROM $IMAGE:$GOOD
@@ -141,15 +162,12 @@ ENV APP_VERSION=$OTHER_WEB
 DOCKERFILE
 docker build -q -t "$IMAGE:$OTHER_WEB" "$WORK" >/dev/null || fail "building $IMAGE:$OTHER_WEB failed"
 docker tag "$WEB_IMAGE:$GOOD" "$WEB_IMAGE:$OTHER_WEB" || fail "tagging the web image $OTHER_WEB failed"
-env_before="$(rehearse_checksum "$ENV_DIR/deployed.env")"
-json_before="$(rehearse_checksum "$STATUS_DIR/staging.json")"
-rc=0
-out="$("$DEPLOY" staging "$OTHER_WEB" 2>&1)" || rc=$?
-[ "$rc" -eq 1 ] || fail "deploy with a web at another version exited $rc, expected 1"
-[ "$(health_version)" = "$OTHER_WEB" ] || fail "the API was not swapped before the web check"
-grep -q '/version.json did not report the expected version' <<<"$out" || fail "no message about the web's version: $out"
-[ "$env_before" = "$(rehearse_checksum "$ENV_DIR/deployed.env")" ] || fail "deployed.env changed"
-[ "$json_before" = "$(rehearse_checksum "$STATUS_DIR/staging.json")" ] || fail "staging.json changed"
+not_same_build "deploy with a web at another version" "$OTHER_WEB"
+
+echo "== main whose API and web are different commits"
+docker tag "$IMAGE:$GOOD" "$IMAGE:main" || fail "tagging the API image main failed"
+docker tag "$WEB_IMAGE:$BAD" "$WEB_IMAGE:main" || fail "tagging the web image main failed"
+not_same_build "deploy of main with mismatched images" main
 
 echo "== .env without the new keys"
 envf="$ENV_DIR/.env"
@@ -182,7 +200,19 @@ before="$(snapshot)"
 expect_exit 2 "malformed WEB_HOST_PORT" "$DEPLOY" staging "$GOOD"
 [ "$before" = "$(snapshot)" ] || fail "IZI_ROOT changed with a malformed WEB_HOST_PORT"
 cat "$WORK/env.good" >"$envf"
+
+echo "== missing API_HOST_PORT"
+grep -v '^API_HOST_PORT=' "$WORK/env.good" >"$envf"
+before="$(snapshot)"
+rc=0
+out="$("$DEPLOY" staging "$GOOD" 2>&1)" || rc=$?
+after="$(snapshot)"
+# Restored before the checks: the cleanup's Compose down needs API_HOST_PORT.
+cat "$WORK/env.good" >"$envf"
 rm -f "$WORK/env.good" "$WORK/env.bad"
+[ "$rc" -eq 2 ] || fail "deploy without API_HOST_PORT exited $rc, expected 2"
+grep -q 'API_HOST_PORT is missing or invalid' <<<"$out" || fail "no message about API_HOST_PORT: $out"
+[ "$before" = "$after" ] || fail "IZI_ROOT changed without API_HOST_PORT"
 
 echo "== registry check (docker stubbed)"
 # The stub records manifest checks (failing for refs listed in $WORK/missing) and pulls; the rest goes to docker.

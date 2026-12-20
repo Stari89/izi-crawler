@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: deploy.sh <staging|beta> <image-tag>   (run from a checkout of the repo)
 # Deploys the API and the web at one tag, migration first. In order: validate everything (both images must
-# exist for the tag); beta's pre-deploy backup; add missing .env keys; pull; migrate against the new image
+# exist for the tag); beta's pre-deploy backup; add missing .env keys; pull; check that both images are one
+# build (exit 1 otherwise, before anything starts); migrate against the new image
 # while the old API keeps running; swap the API and wait for /health; bring up the web and wait for
 # /version.json; only then record the deploy (deployed.env, status files); host files.
 # Env: IZI_ROOT, IZI_SKIP_PULL=1 (local images), IZI_SKIP_HOST=1 (skip www/Caddy install),
@@ -44,7 +45,7 @@ case "$(uname -s)" in
     ;;
 esac
 # Only the port lines are read; .env holds secrets and is never sourced or printed.
-api_port="$(grep -E '^API_HOST_PORT=[0-9]+$' "$dir/.env" | head -n 1 | cut -d= -f2)"
+api_port="$(grep -E '^API_HOST_PORT=[0-9]+$' "$dir/.env" | head -n 1 | cut -d= -f2 || true)"
 if [ -z "$api_port" ]; then
   echo "error: API_HOST_PORT is missing or invalid in $dir/.env" >&2
   exit 2
@@ -113,6 +114,8 @@ log "deploying $env_name: $tag"
 if [ "${IZI_SKIP_PULL:-}" != "1" ]; then
   "$COMPOSE" "$env_name" pull api migrate web
 fi
+# Both images must be one build before anything starts, migrates or is swapped.
+require_same_build "ghcr.io/stari89/izi-crawler-api:$tag" "ghcr.io/stari89/izi-crawler-web:$tag" "$tag"
 "$COMPOSE" "$env_name" up -d --wait postgres garage
 if ! "$COMPOSE" "$env_name" run --rm -T migrate; then
   log "migration failed; the running API is untouched"
@@ -120,7 +123,7 @@ if ! "$COMPOSE" "$env_name" run --rm -T migrate; then
 fi
 
 # 4. Swap the API and wait for it.
-"$COMPOSE" "$env_name" up -d --wait api || {
+"$COMPOSE" "$env_name" up -d --wait --wait-timeout 120 api || {
   log "the new API did not become healthy"
   exit 1
 }
@@ -145,9 +148,9 @@ while :; do
 done
 log "healthy, version $version"
 
-# 5. Bring up the web and wait for it. It must also report the API's version: for main, a pull that caught
-# the two images of main at different commits then fails instead of leaving them apart.
-"$COMPOSE" "$env_name" up -d --wait web || {
+# 5. Bring up the web and wait for it. It must also report the API's version: a backstop to the same-build
+# check before the migration.
+"$COMPOSE" "$env_name" up -d --wait --wait-timeout 120 web || {
   log "the new web did not become healthy"
   exit 1
 }

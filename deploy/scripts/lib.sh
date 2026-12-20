@@ -82,11 +82,28 @@ require_image() {
   local ref="$1"
   if [ "${IZI_SKIP_PULL:-}" = "1" ]; then
     docker image inspect "$ref" >/dev/null 2>&1 && return 0
+    echo "error: image $ref not found locally (IZI_SKIP_PULL=1): build or tag it first, or the tag was built before the web image existed" >&2
   else
     docker manifest inspect "$ref" >/dev/null && return 0
+    echo "error: cannot find image $ref in the registry (docker's error is above): CI has not pushed it yet, the registry login failed, or the tag was built before the web image existed" >&2
   fi
-  echo "error: no image $ref; a tag built before the web image cannot be deployed by these scripts" >&2
   exit 2
+}
+
+# require_same_build <api_ref> <web_ref> <tag>: exit 1 unless both images, already local (pulled, or local
+# with IZI_SKIP_PULL=1), report the same version: the API's APP_VERSION and the web's /srv/version.json.
+# For main the two images can come from different commits while CI is still pushing one of them.
+require_same_build() {
+  local api_ref="$1" web_ref="$2" tag="$3" api_version web_version
+  api_version="$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$api_ref" 2>/dev/null |
+    sed -n 's/^APP_VERSION=//p' || true)"
+  # No path rewriting of /srv/version.json under Git Bash (rehearsals on Windows).
+  web_version="$(MSYS_NO_PATHCONV=1 docker run --rm --pull never --network none --entrypoint cat "$web_ref" /srv/version.json 2>/dev/null |
+    jq -r '.version // empty' 2>/dev/null || true)"
+  if [ -z "$api_version" ] || [ -z "$web_version" ] || [ "$api_version" != "$web_version" ]; then
+    log "the API image (${api_version:-unreadable}) and the web image (${web_version:-unreadable}) of $tag are not the same build; CI may still be pushing one of them, retry when both image jobs are green"
+    exit 1
+  fi
 }
 
 # version_matches <tag> <version>: a deploy of main accepts any sha-<hex> version (the image reports the
