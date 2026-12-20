@@ -24,6 +24,9 @@ import { colors, fonts } from '@/theme/tokens';
 // Known gap: a reload makes Expo Router write a fresh history.state, which loses the mark, so after a
 // reload of "SOS sent" one back press does nothing. The real SOS feature must revisit this when its
 // state survives a reload.
+// Known gap: the browser's own Back button is stopped once only. Browsers skip a history entry that a
+// page added without a click on it, and the entry pushed again after the first Back is one of those,
+// so a second Back leaves the screen (seen in the toolbar, 20 Dec 2026). No page can prevent that.
 const marked = () => !!window.history.state?.sosBlock;
 
 function WebBackBlock({
