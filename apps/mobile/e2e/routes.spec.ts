@@ -142,6 +142,8 @@ async function holdUntilSent(page: Page) {
 
 // Back three times: each time the user stays on "SOS sent" and on the app's own origin.
 async function backThreeTimes(page: Page) {
+  // The block's entry is the one marked in history.state; back needs it to be there.
+  await page.waitForFunction(() => history.state?.sosBlock === true);
   const origin = new URL(page.url()).origin;
   for (let i = 0; i < 3; i++) {
     await page.goBack();
@@ -153,8 +155,13 @@ async function backThreeTimes(page: Page) {
 
 // Ends the SOS, checks where the user lands, then goes back once: `before` is where that leads
 // (never "SOS sent").
-async function endSosAndGoBack(page: Page, landing: RegExp, before: RegExp) {
-  await page.getByRole('button', { name: "I'm fine, end SOS" }).click();
+async function endSosAndGoBack(
+  page: Page,
+  landing: RegExp,
+  before: RegExp,
+  clicks: 'click' | 'dblclick' = 'click',
+) {
+  await page.getByRole('button', { name: "I'm fine, end SOS" })[clicks]();
   await expect(page).toHaveURL(landing);
   await expect(page.getByText('SOS sent')).toHaveCount(0);
   await page.goBack();
@@ -184,6 +191,30 @@ test('SOS sent stays on the browser back after a deeper history', async ({ page 
   await holdUntilSent(page);
   await backThreeTimes(page);
   await endSosAndGoBack(page, /\/crawl\/friday-night\/map$/, /\/crawls$/);
+});
+
+test('a double click on end SOS ends it once', async ({ page }) => {
+  await page.goto('/crawl/friday-night/sos');
+  await settle(page);
+  await holdUntilSent(page);
+  await page.waitForFunction(() => history.state?.sosBlock === true);
+  await endSosAndGoBack(page, /\/crawl\/friday-night\/map$/, /\/crawls$/, 'dblclick');
+});
+
+test('after a reload on SOS sent the first back press leaves the screen', async ({ page }) => {
+  await page.goto('/crawl/friday-night/sos');
+  await settle(page);
+  await holdUntilSent(page);
+  await page.waitForFunction(() => history.state?.sosBlock === true);
+  // The sample SOS lives in memory, so after a reload there is no SOS and no block.
+  await page.reload();
+  await settle(page);
+  await expect(page).toHaveURL(/\/sos\/sent$/);
+  // The block's old entry is taken off: no marked entry stays on top, and no third entry is left.
+  await page.waitForFunction(() => history.state?.sosBlock !== true);
+  await page.goBack();
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe('about:blank');
 });
 
 // The plus sheet is a sheet over the screen beneath, as on the phone.
