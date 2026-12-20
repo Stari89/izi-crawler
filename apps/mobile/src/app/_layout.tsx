@@ -15,9 +15,28 @@ import { useEffect } from 'react';
 import { AppHeader } from '@/components/AppHeader';
 import { SosLock } from '@/components/SosLock';
 import { headerRightNode } from '@/components/header-right';
+import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+// The plus sheet. On the phone the system draws it.
+const sheetOptions = {
+  presentation: 'formSheet',
+  sheetAllowedDetents: 'fitToContents',
+  sheetGrabberVisible: false,
+  sheetCornerRadius: 24,
+  contentStyle: { backgroundColor: colors.card },
+  headerShown: false,
+} as const;
+
+// The browser has no sheet: the screen beneath stays visible under a transparent modal, and
+// new.tsx draws the backdrop and the sheet itself.
+const webSheetOptions = {
+  presentation: 'transparentModal',
+  contentStyle: { backgroundColor: 'transparent' },
+  headerShown: false,
+} as const;
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -59,18 +78,18 @@ export default function RootLayout() {
         <Stack.Screen name="observe/[crawlId]/(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="new"
-          options={{
-            presentation: 'formSheet',
-            sheetAllowedDetents: 'fitToContents',
-            sheetGrabberVisible: false,
-            sheetCornerRadius: 24,
-            contentStyle: { backgroundColor: colors.card },
-            headerShown: false,
-          }}
+          options={isWeb ? webSheetOptions : sheetOptions}
+          // unstable_requiredScreensBelow is an unstable Expo Router setting. If a release renames
+          // or drops it, a directly loaded /new or /crawl/plan/choose-route on the web has nothing
+          // beneath again: no Crawls behind the sheet, and closing either does nothing.
+          unstable_requiredScreensBelow={
+            isWeb ? [{ name: '(home)', params: { screen: 'crawls' } }] : undefined
+          }
         />
         <Stack.Screen
           name="crawl/plan/choose-route"
           options={{ presentation: 'modal', headerShown: false }}
+          unstable_requiredScreensBelow={isWeb ? ['crawl/plan/index'] : undefined}
         />
       </Stack>
       <SosLock />

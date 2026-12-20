@@ -185,3 +185,79 @@ test('SOS sent stays on the browser back after a deeper history', async ({ page 
   await backThreeTimes(page);
   await endSosAndGoBack(page, /\/crawl\/friday-night\/map$/, /\/crawls$/);
 });
+
+// The plus sheet is a sheet over the screen beneath, as on the phone.
+async function openPlusSheet(page: Page) {
+  await page.goto('/crawls');
+  await settle(page);
+  await page.getByRole('button', { name: 'Crawl!' }).click();
+  await expect(page).toHaveURL(/\/new$/);
+  await expect(page.getByText('Start a crawl', { exact: true })).toBeVisible();
+}
+
+test('the plus sheet opens over Crawls', async ({ page }) => {
+  const watcher = watchProblems(page);
+  await openPlusSheet(page);
+  await expect(page.getByText('Crawls', { exact: true }).first()).toBeVisible();
+  // The sheet sits at the bottom of the page.
+  const sheet = await page.getByTestId('sheet-handle').boundingBox();
+  const viewport = page.viewportSize();
+  if (!sheet || !viewport) throw new Error('no box');
+  expect(sheet.y).toBeGreaterThan(viewport.height / 2);
+  // A click on the sheet itself, away from the rows, keeps it open.
+  await page.mouse.click(viewport.width / 2, sheet.y + 2);
+  await expect(page).toHaveURL(/\/new$/);
+  // A click above the sheet closes it.
+  await page.mouse.click(viewport.width / 2, 20);
+  await expect(page).toHaveURL(/\/crawls$/);
+  await expect(page.getByText('Start a crawl', { exact: true })).toHaveCount(0);
+  // Escape closes it too.
+  await page.getByRole('button', { name: 'Crawl!' }).click();
+  await expect(page).toHaveURL(/\/new$/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/crawls$/);
+  // So does the backdrop's own control, for screen readers and keyboards.
+  await page.getByRole('button', { name: 'Crawl!' }).click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page).toHaveURL(/\/crawls$/);
+  expect(await watcher.done()).toEqual([]);
+});
+
+test("the plus sheet's rows replace it", async ({ page }) => {
+  await openPlusSheet(page);
+  await page.getByText('Plan a crawl', { exact: true }).click();
+  await expect(page).toHaveURL(/\/crawl\/plan$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/crawls$/);
+  await expect(page.getByText('Start a crawl', { exact: true })).toHaveCount(0);
+});
+
+test('a sheet URL opened directly has its parent beneath', async ({ page }) => {
+  const watcher = watchProblems(page);
+  await page.goto('/new');
+  await settle(page);
+  await expect(page.getByText('Start a crawl', { exact: true })).toBeVisible();
+  await expect(page.getByText('Crawls', { exact: true }).first()).toBeVisible();
+  await page.mouse.click((page.viewportSize()?.width ?? 0) / 2, 20);
+  await expect(page).toHaveURL(/\/crawls$/);
+  await expect(page.getByText('Start a crawl', { exact: true })).toHaveCount(0);
+
+  await page.goto('/crawl/plan/choose-route');
+  await settle(page);
+  await expect(page.getByText('Choose a route', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page).toHaveURL(/\/crawl\/plan$/);
+  await expect(page.getByText('Choose a saved route').first()).toBeVisible();
+  expect(await watcher.done()).toEqual([]);
+});
+
+test('Choose a route picks and closes', async ({ page }) => {
+  await page.goto('/crawl/plan');
+  await settle(page);
+  await page.getByText('Choose a saved route').first().click();
+  await expect(page).toHaveURL(/\/crawl\/plan\/choose-route$/);
+  await page.getByText('Old town classic', { exact: true }).click();
+  await expect(page).toHaveURL(/\/crawl\/plan\?routeId=old-town-classic$/);
+  await expect(page.getByText('Choose a route', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Old town classic', { exact: true })).toBeVisible();
+});

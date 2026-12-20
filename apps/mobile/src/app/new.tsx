@@ -1,18 +1,20 @@
 import { router } from 'expo-router';
 import { CalendarClock, Play, QrCode } from 'lucide-react-native';
-import { Platform, View } from 'react-native';
+import { type ReactNode, useEffect } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SheetRow } from '@/components/ui/sheet-row';
 import { ACTIVE_CRAWL_ID } from '@/sample';
 import { withAlpha } from '@/theme/color';
+import { isWeb } from '@/theme/platform';
 import { colors } from '@/theme/tokens';
 
 // Each choice replaces the sheet.
 export default function NewScreen() {
   const insets = useSafeAreaInsets();
   // iOS's fitToContents sheet already pads for the home indicator.
-  return (
+  const sheet = (
     <View
       className="bg-card"
       style={{
@@ -57,6 +59,33 @@ export default function NewScreen() {
         subtitle="Scan a QR code or type a code"
         onPress={() => router.replace('/join')}
       />
+    </View>
+  );
+  return isWeb ? <WebSheet>{sheet}</WebSheet> : sheet;
+}
+
+// The browser has no system sheet: this draws the phone's dimmed backdrop over the screen beneath,
+// and the sheet at the bottom with rounded top corners. A tap on the backdrop, Escape or the
+// browser's back closes it.
+function WebSheet({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') router.back();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+  return (
+    <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        onPress={() => router.back()}
+        style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.background, 0.6) }]}
+      />
+      <View style={{ borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' }}>
+        {children}
+      </View>
     </View>
   );
 }
