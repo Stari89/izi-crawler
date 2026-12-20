@@ -23,6 +23,7 @@ export default tseslint.config(
       'legacy/**',
       '**/node_modules/**',
       '**/coverage/**',
+      '.claude/**',
     ],
   },
   eslint.configs.recommended,

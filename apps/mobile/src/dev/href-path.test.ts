@@ -24,6 +24,13 @@ describe('hrefPath', () => {
     ).toBe('/crawl/friday-night/stop/bar-1');
   });
 
+  it('throws and names the segment when a [segment] has no param', () => {
+    expect(() =>
+      hrefPath({ pathname: '/crawl/[crawlId]/stop/[stopId]', params: { crawlId: 'a' } } as never),
+    ).toThrow(/\[stopId\]/);
+    expect(() => hrefPath({ pathname: '/crawl/[crawlId]/who' } as never)).toThrow(/\[crawlId\]/);
+  });
+
   it.each(screenList.map((entry) => [entry.title, entry.href] as const))(
     'gives a plain path for %s',
     (_title, href) => {
