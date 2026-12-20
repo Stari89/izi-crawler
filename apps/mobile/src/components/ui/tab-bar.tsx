@@ -1,4 +1,4 @@
-import { isWeb } from '@/theme/platform';
+import { isWeb, webAriaState, webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 import type { LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
@@ -66,6 +66,8 @@ function TabButton({
       accessibilityRole="tab"
       accessibilityLabel={tab.label}
       accessibilityState={{ selected: active }}
+      {...webAriaState({ selected: active })}
+      {...webKeyActivation('tab', onPress)}
       accessibilityValue={tab.badge ? { text: `${tab.badge} unread` } : undefined}
       onPress={onPress}
       style={{ flex: 1, alignItems: 'center', gap: 4 }}

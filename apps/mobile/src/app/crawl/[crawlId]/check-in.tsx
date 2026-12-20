@@ -12,6 +12,7 @@ import { GradientIcon } from '@/components/ui/gradient-icon';
 import { GradientText } from '@/components/ui/gradient-text';
 import { Pill } from '@/components/ui/pill';
 import { Text } from '@/components/ui/text';
+import { webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 export default function CheckInScreen() {
@@ -21,6 +22,8 @@ export default function CheckInScreen() {
   if (!crawl) return <NotFound what="Crawl" />;
   const current = crawl.stops.find((stop) => stop.state === 'current')?.name;
   const next = crawl.stops.find((stop) => stop.state === 'ahead')?.name;
+  const somewhereElse = () =>
+    router.push({ pathname: '/pick-place', params: { crawlId: crawl.id } });
   return (
     <FormScreen pinBottom>
       <Stack.Screen options={{ title: 'Check in' }} />
@@ -60,7 +63,8 @@ export default function CheckInScreen() {
       <Pressable
         accessibilityRole="link"
         accessibilityLabel="Somewhere else"
-        onPress={() => router.push({ pathname: '/pick-place', params: { crawlId: crawl.id } })}
+        {...webKeyActivation('link', somewhereElse)}
+        onPress={somewhereElse}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
       >
         <GradientIcon icon={MapPin} size={16} />

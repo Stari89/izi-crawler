@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { GradientIcon } from '@/components/ui/gradient-icon';
 import { Text } from '@/components/ui/text';
 import type { ObserverKind } from '@/sample';
+import { webAriaState } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 function Hairline() {
@@ -32,6 +33,7 @@ export function ObserverPermissions({ kinds }: { kinds: ObserverKind[] }) {
           accessibilityLabel="Observer permissions"
           accessibilityHint={summary}
           accessibilityState={{ expanded }}
+          {...webAriaState({ expanded })}
           onPress={() => setExpanded((value) => !value)}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 }}
         >

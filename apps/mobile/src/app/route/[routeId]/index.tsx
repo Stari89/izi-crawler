@@ -14,6 +14,7 @@ import { GradientIcon } from '@/components/ui/gradient-icon';
 import { GradientText } from '@/components/ui/gradient-text';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
+import { webAriaState, webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 // The editable variant. Reordering and removing do nothing: the skeleton keeps no state.
@@ -21,6 +22,7 @@ export default function RouteScreen() {
   const { routeId } = useLocalSearchParams<{ routeId: string }>();
   const route = findRoute(routeId);
   if (!route) return <NotFound what="Route" />;
+  const addStop = () => router.push({ pathname: '/pick-place', params: { routeId: route.id } });
   return (
     <FormScreen pinBottom>
       <Stack.Screen options={{ title: route.name }} />
@@ -45,6 +47,7 @@ export default function RouteScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Reorder ${stop.name}`}
                 accessibilityState={{ disabled: true }}
+                {...webAriaState({ disabled: true })}
               >
                 <GripVertical size={18} color={colors.mutedForeground} />
               </View>
@@ -88,7 +91,8 @@ export default function RouteScreen() {
       <Pressable
         accessibilityRole="link"
         accessibilityLabel="Add a stop"
-        onPress={() => router.push({ pathname: '/pick-place', params: { routeId: route.id } })}
+        {...webKeyActivation('link', addStop)}
+        onPress={addStop}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
       >
         <GradientIcon icon={Plus} size={16} />

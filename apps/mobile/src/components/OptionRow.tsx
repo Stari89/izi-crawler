@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Sunset } from '@/components/ui/sunset';
 import { Text } from '@/components/ui/text';
+import { webAriaState, webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 type Props = {
@@ -25,6 +26,8 @@ export function OptionRow({ selected, onPress, title, accessibilityLabel, childr
     <Pressable
       accessibilityRole="radio"
       accessibilityState={{ selected, checked: selected }}
+      {...webAriaState({ checked: selected })}
+      {...webKeyActivation('radio', onPress)}
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
     >

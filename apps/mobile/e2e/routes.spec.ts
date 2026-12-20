@@ -338,3 +338,64 @@ test("a pushed screen's back goes one screen back, or to Crawls when loaded dire
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectScreen(page, /\/crawls$/, 'Crawls');
 });
+
+test('switches, option rows and tabs expose their state and toggle on Space', async ({ page }) => {
+  const watcher = watchProblems(page);
+  await page.goto('/crawl/friday-night/settings');
+  await settle(page);
+  const mute = page.getByRole('switch', { name: 'Mute notifications' });
+  await expect(mute).toHaveAttribute('aria-checked', 'false');
+  await mute.click();
+  await expect(mute).toHaveAttribute('aria-checked', 'true');
+  await mute.focus();
+  await page.keyboard.press('Space');
+  await expect(mute).toHaveAttribute('aria-checked', 'false');
+
+  await page.goto('/crawl/friday-night/check-in');
+  await settle(page);
+  const radios = page.getByRole('radio');
+  await expect(radios.nth(0)).toHaveAttribute('aria-checked', 'true');
+  await expect(radios.nth(1)).toHaveAttribute('aria-checked', 'false');
+  await radios.nth(1).click();
+  await expect(radios.nth(1)).toHaveAttribute('aria-checked', 'true');
+  await expect(radios.nth(0)).toHaveAttribute('aria-checked', 'false');
+  await radios.nth(2).focus();
+  await page.keyboard.press('Space');
+  await expect(radios.nth(2)).toHaveAttribute('aria-checked', 'true');
+  await expect(radios.nth(1)).toHaveAttribute('aria-checked', 'false');
+
+  await page.goto('/crawls');
+  await settle(page);
+  await expect(page.getByRole('tab', { name: 'Crawls' })).toHaveAttribute('aria-selected', 'true');
+  const routesTab = page.getByRole('tab', { name: 'Routes' });
+  await expect(routesTab).toHaveAttribute('aria-selected', 'false');
+  await routesTab.focus();
+  await page.keyboard.press('Space');
+  await expect(page).toHaveURL(/\/routes$/);
+  await expect(page.getByRole('tab', { name: 'Routes' })).toHaveAttribute('aria-selected', 'true');
+
+  const mine = page.getByRole('tab', { name: 'Mine' });
+  await expect(page.getByRole('tab', { name: 'Nearby' })).toHaveAttribute('aria-selected', 'true');
+  await expect(mine).toHaveAttribute('aria-selected', 'false');
+  await mine.click();
+  await expect(mine).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Shared' }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('tab', { name: 'Shared' })).toHaveAttribute('aria-selected', 'true');
+  expect(await watcher.done()).toEqual([]);
+});
+
+test('Enter follows a focused link', async ({ page }) => {
+  await page.goto('/sign-in');
+  await settle(page);
+  await page.getByRole('link', { name: 'Create an account' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Create an account', exact: true })).toBeVisible();
+
+  await page.goto('/');
+  await settle(page);
+  await page.getByRole('link', { name: 'Create an account' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/sign-in\?mode=create$/);
+});
+

@@ -1,4 +1,4 @@
-import { useNativeDriver } from '@/theme/platform';
+import { useNativeDriver, webAriaState, webKeyActivation } from '@/theme/platform';
 import { withAlpha } from '@/theme/color';
 import { colors } from '@/theme/tokens';
 import * as React from 'react';
@@ -42,6 +42,8 @@ function Switch({
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ checked: value, disabled }}
+      {...webAriaState({ checked: value, disabled })}
+      {...webKeyActivation('switch', disabled ? undefined : () => onValueChange(!value))}
       disabled={disabled}
       hitSlop={8}
       onPress={disabled ? undefined : () => onValueChange(!value)}
