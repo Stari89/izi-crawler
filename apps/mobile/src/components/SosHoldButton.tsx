@@ -5,6 +5,7 @@ import { Circle, Svg } from 'react-native-svg';
 import { SosFill } from '@/components/ui/sunset';
 import { Text } from '@/components/ui/text';
 import { withAlpha } from '@/theme/color';
+import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 const SIZE = 196;
@@ -15,7 +16,13 @@ const RADIUS = BOX / 2 - STROKE / 2;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const HOLD_MS = 2000;
 
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+// Web only: Animated passes `collapsable`, which the browser reports as a bad attribute on the circle.
+const WebCircle = (props: React.ComponentProps<typeof Circle>) => {
+  const rest: Record<string, unknown> = { ...props };
+  delete rest.collapsable;
+  return <Circle {...(rest as React.ComponentProps<typeof Circle>)} />;
+};
+const AnimatedCircle = Animated.createAnimatedComponent(isWeb ? WebCircle : Circle);
 
 // The round alarm button: hold it for 2 seconds. A white ring runs round it while held and
 // empties at once when the finger lifts early.

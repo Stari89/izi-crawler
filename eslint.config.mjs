@@ -11,7 +11,7 @@ const browserGlobals = {
   clearTimeout: 'readonly',
   setInterval: 'readonly',
 };
-const nodeGlobals = { process: 'readonly' };
+const nodeGlobals = { process: 'readonly', console: 'readonly', URL: 'readonly' };
 
 export default tseslint.config(
   {
@@ -23,6 +23,7 @@ export default tseslint.config(
       'legacy/**',
       '**/node_modules/**',
       '**/coverage/**',
+      '.claude/**',
     ],
   },
   eslint.configs.recommended,
@@ -36,6 +37,9 @@ export default tseslint.config(
     },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
-  { files: ['deploy/www/**/*.mjs'], languageOptions: { globals: nodeGlobals } },
+  {
+    files: ['deploy/www/**/*.mjs', 'apps/mobile/e2e/*.mjs'],
+    languageOptions: { globals: nodeGlobals },
+  },
   prettier,
 );

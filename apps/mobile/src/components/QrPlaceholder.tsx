@@ -1,5 +1,7 @@
 import { View } from 'react-native';
+import { Path, Svg } from 'react-native-svg';
 
+import { isWeb } from '@/theme/platform';
 import { colors } from '@/theme/tokens';
 
 const SIZE = 21;
@@ -30,6 +32,12 @@ export function qrPlaceholderMatrix(): boolean[][] {
 
 const MATRIX = qrPlaceholderMatrix();
 
+// The dark cells as one path, one unit per cell. The browser antialiases each cell's edges, so
+// separate views show hairlines between neighbours; one path paints them as one shape.
+const DARK_PATH = MATRIX.flatMap((row, r) =>
+  row.flatMap((dark, c) => (dark ? [`M${c} ${r}h1v1h-1z`] : [])),
+).join('');
+
 export function QrPlaceholder() {
   return (
     <View
@@ -43,16 +51,22 @@ export function QrPlaceholder() {
         alignSelf: 'center',
       }}
     >
-      {MATRIX.map((row, r) => (
-        <View key={r} style={{ flex: 1, flexDirection: 'row' }}>
-          {row.map((dark, c) => (
-            <View
-              key={c}
-              style={{ flex: 1, backgroundColor: dark ? colors.background : colors.white }}
-            />
-          ))}
-        </View>
-      ))}
+      {isWeb ? (
+        <Svg width="100%" height="100%" viewBox={`0 0 ${SIZE} ${SIZE}`}>
+          <Path d={DARK_PATH} fill={colors.background} />
+        </Svg>
+      ) : (
+        MATRIX.map((row, r) => (
+          <View key={r} style={{ flex: 1, flexDirection: 'row' }}>
+            {row.map((dark, c) => (
+              <View
+                key={c}
+                style={{ flex: 1, backgroundColor: dark ? colors.background : colors.white }}
+              />
+            ))}
+          </View>
+        ))
+      )}
     </View>
   );
 }

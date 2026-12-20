@@ -50,6 +50,7 @@ const config: ExpoConfig = {
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
   },
+  web: { bundler: 'metro', output: 'single', favicon: './assets/images/favicon.png' },
   plugins: [
     'expo-router',
     [

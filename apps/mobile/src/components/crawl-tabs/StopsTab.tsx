@@ -13,9 +13,13 @@ import { LiveDot } from '@/components/ui/pill';
 import { Sunset } from '@/components/ui/sunset';
 import { Text } from '@/components/ui/text';
 import { withAlpha } from '@/theme/color';
+import { webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 type Props = { crawl: Crawl; mode: 'member' | 'observer' };
+
+// Directions open a maps app once the feature exists; the link does nothing yet.
+const directions = () => {};
 
 function stopLine(stop: Stop): string {
   if (stop.state === 'visited') {
@@ -128,7 +132,12 @@ function StopRow({
           </Text>
           <View style={styles.subRow}>
             <Text style={styles.sub}>{distance ? `${distance} · ` : ''}</Text>
-            <Pressable accessibilityRole="link" accessibilityLabel="Directions" onPress={() => {}}>
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Directions"
+              {...webKeyActivation('link', directions)}
+              onPress={directions}
+            >
               <GradientText style={styles.link}>Directions</GradientText>
             </Pressable>
           </View>

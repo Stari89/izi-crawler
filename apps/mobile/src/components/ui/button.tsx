@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils';
 import { withAlpha } from '@/theme/color';
+import { webAriaState } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 import type { LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
@@ -89,6 +90,7 @@ function Button({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
+      {...webAriaState({ disabled })}
       disabled={disabled}
       onPress={disabled ? undefined : onPress}
       style={{ opacity: disabled ? 0.4 : 1, borderRadius: radius }}

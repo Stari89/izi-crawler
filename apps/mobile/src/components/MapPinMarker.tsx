@@ -1,19 +1,14 @@
 import { Circle, Defs, LinearGradient, Path, Stop, Svg } from 'react-native-svg';
 import * as React from 'react';
 
+import { hiddenFromScreenReaders } from '@/theme/platform';
 import { colors, sunset } from '@/theme/tokens';
 
 // A filled map pin in the sunset gradient with a white dot.
 export function MapPinMarker({ size = 34 }: { size?: number }) {
   const id = `pin-gradient-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   return (
-    <Svg
-      width={size}
-      height={(size * 30) / 24}
-      viewBox="0 0 24 30"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
+    <Svg width={size} height={(size * 30) / 24} viewBox="0 0 24 30" {...hiddenFromScreenReaders}>
       <Defs>
         <LinearGradient id={id} gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="29">
           {sunset.colors.map((color, i) => (

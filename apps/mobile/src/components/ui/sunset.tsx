@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { anglePoints } from '@/theme/gradient';
+import { isWeb } from '@/theme/platform';
 import { sosGradient, sunset } from '@/theme/tokens';
 
 const CORNERS = [
@@ -32,6 +33,11 @@ function innerRadius(style: StyleProp<ViewStyle>): ViewStyle {
   return out as ViewStyle;
 }
 
+// Web only: the browser paints children that are not positioned boxes (SVG icons) under an absolutely
+// positioned sibling. The gradient goes behind them, inside a stacking context of its own.
+const webStack = isWeb ? ({ isolation: 'isolate' } as const) : null;
+const webBehind = isWeb ? ({ zIndex: -1 } as const) : null;
+
 type GradientSpec = typeof sunset | typeof sosGradient;
 type FillProps = ViewProps & { className?: string };
 
@@ -53,13 +59,13 @@ function GradientFill({
   };
 
   return (
-    <View {...props} style={[styles.clip, style]} onLayout={handleLayout}>
+    <View {...props} style={[styles.clip, webStack, style]} onLayout={handleLayout}>
       <LinearGradient
         colors={gradient.colors}
         locations={gradient.locations}
         start={start}
         end={end}
-        style={[StyleSheet.absoluteFill, inner]}
+        style={[StyleSheet.absoluteFill, inner, webBehind]}
       />
       {children}
     </View>

@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Check, Phone } from 'lucide-react-native';
-import { useEffect } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { BackHandler, View } from 'react-native';
 
 import { CardRows } from '@/components/CardRows';
@@ -12,16 +12,107 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { withAlpha } from '@/theme/color';
+import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
+
+// Web only: the browser's back button stays on this screen while the SOS is on, as the phone's does.
+// Back cannot be cancelled, so the block keeps one extra history entry on top, marked in history.state:
+// going back removes it and the block pushes it again. The entry is taken off again when the block goes
+// away for real or becomes inactive while the marked entry is on top (a marked entry is never pushed twice).
+// `releaseRef` is filled with a function that removes the entry and resolves once the browser is back
+// on the screen's own entry; the button calls it first.
+// Known gap: a reload makes Expo Router write a fresh history.state, which loses the mark, so after a
+// reload of "SOS sent" one back press does nothing. The real SOS feature must revisit this when its
+// state survives a reload.
+// Known gap: the browser's own Back button is stopped once only. Browsers skip a history entry that a
+// page added without a click on it, and the entry pushed again after the first Back is one of those,
+// so a second Back leaves the screen (seen in the toolbar, 20 Dec 2026). No page can prevent that.
+const marked = () => !!window.history.state?.sosBlock;
+
+function WebBackBlock({
+  active,
+  releaseRef,
+}: {
+  active: boolean;
+  releaseRef: RefObject<(() => Promise<void>) | null>;
+}) {
+  const removalRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Set when a removal has been started, whoever started it; cleared when the browser has moved.
+  // It stays set if the browser never answers, so the entry is never removed twice.
+  const removingRef = useRef(false);
+
+  useEffect(() => {
+    // Takes the marked entry off when it is on top; resolves when the browser has moved.
+    const remove = () =>
+      new Promise<void>((resolve) => {
+        if (!marked() || removingRef.current) return resolve();
+        removingRef.current = true;
+        const onPopState = () => {
+          removingRef.current = false;
+          resolve();
+        };
+        window.addEventListener('popstate', onPopState, { once: true });
+        // A browser that never answers must not trap the user on this screen.
+        setTimeout(resolve, 500);
+        window.history.go(-1);
+      });
+    // React's development double run runs the cleanup and the effect again at once: the removal
+    // the cleanup schedules is cancelled by the next run.
+    clearTimeout(removalRef.current);
+    if (!active) {
+      // The SOS ended: no block, so no marked entry may stay on top, now or when the user comes back to it.
+      void remove();
+      const onPopState = () => void remove();
+      window.addEventListener('popstate', onPopState);
+      return () => window.removeEventListener('popstate', onPopState);
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const push = () => {
+      if (!marked()) {
+        window.history.pushState(
+          { ...window.history.state, sosBlock: true },
+          '',
+          window.location.href,
+        );
+      }
+    };
+    // The router writes this screen's URL after the screen mounts; an entry pushed before that would be
+    // overwritten by it. So wait until the address bar shows this screen.
+    const arm = () => {
+      if (!window.location.pathname.endsWith('/sos/sent')) {
+        timer = setTimeout(arm, 20);
+        return;
+      }
+      push();
+      window.addEventListener('popstate', push);
+    };
+    arm();
+    releaseRef.current = () => {
+      clearTimeout(timer);
+      window.removeEventListener('popstate', push);
+      return remove();
+    };
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('popstate', push);
+      releaseRef.current = null;
+      removalRef.current = setTimeout(() => void remove(), 0);
+    };
+  }, [active, releaseRef]);
+  return null;
+}
 
 export default function SosSentScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
   const crawl = findCrawl(crawlId);
   const state = useSampleSos();
   const locked = state.kind === 'mine';
+  const releaseBack = useRef<(() => Promise<void>) | null>(null);
+  const ending = useRef(false);
   // The way out is "I'm fine, end SOS": Android's back button does nothing while the SOS is on.
   useEffect(() => {
-    if (!locked) return;
+    if (!locked || isWeb) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => subscription.remove();
   }, [locked]);
@@ -31,6 +122,7 @@ export default function SosSentScreen() {
   const waiting = crawl.members.length - 2;
   return (
     <FormScreen pinBottom>
+      {isWeb ? <WebBackBlock active={locked} releaseRef={releaseBack} /> : null}
       <Stack.Screen
         options={{ title: 'SOS sent', headerBackVisible: false, gestureEnabled: false }}
       />
@@ -113,16 +205,29 @@ export default function SosSentScreen() {
         label="I'm fine, end SOS"
         icon={Check}
         onPress={() => {
-          // Free the app first, or the lock would send the user straight back here.
-          resetSampleSos();
-          const map = { pathname: '/crawl/[crawlId]/map', params: { crawlId: crawl.id } } as const;
-          if (router.canGoBack()) {
-            router.dismissTo(map);
-          } else {
-            // The lock replaced the stack, so nothing is under this screen: rebuild it.
-            router.replace('/crawls');
-            router.push(map);
-          }
+          const endSos = () => {
+            // Free the app first, or the lock would send the user straight back here.
+            resetSampleSos();
+            const map = {
+              pathname: '/crawl/[crawlId]/map',
+              params: { crawlId: crawl.id },
+            } as const;
+            if (router.canGoBack()) {
+              router.dismissTo(map);
+            } else {
+              // The lock replaced the stack, so nothing is under this screen: rebuild it.
+              router.replace('/crawls');
+              router.push(map);
+            }
+          };
+          // Web only: the block's extra history entry goes first.
+          if (isWeb) {
+            // A second click while the first is still ending the SOS does nothing.
+            if (ending.current) return;
+            ending.current = true;
+            if (releaseBack.current) void releaseBack.current().then(endSos);
+            else endSos();
+          } else endSos();
         }}
       />
       <Button label="Call 112" icon={Phone} variant="outline" onPress={() => {}} />

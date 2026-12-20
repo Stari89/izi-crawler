@@ -1,3 +1,4 @@
+import { hiddenFromScreenReaders } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 import * as React from 'react';
 import { Text, View } from 'react-native';
@@ -23,8 +24,7 @@ function Avatar({
   return (
     <View
       testID={testID}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
+      {...hiddenFromScreenReaders}
       className="bg-card-raised border-border items-center justify-center border"
       style={{
         width: box,

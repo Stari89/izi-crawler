@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { useNativeDriver } from '@/theme/platform';
 import { withAlpha } from '@/theme/color';
 import { anglePoints } from '@/theme/gradient';
 import { colors } from '@/theme/tokens';
@@ -47,7 +48,7 @@ function Shimmer({ width, height }: { width: number; height: number }) {
         toValue: 1,
         duration: 1600,
         easing: Easing.inOut(Easing.ease),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
     );
     loop.start();

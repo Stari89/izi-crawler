@@ -1,6 +1,7 @@
 import { Pressable, View } from 'react-native';
 
 import { Text } from '@/components/ui/text';
+import { webAriaState, webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 // One box of equal-width tabs; the selected tab is a raised chip.
@@ -33,6 +34,8 @@ export function SegmentedTabs<T extends string>({
             accessibilityRole="tab"
             accessibilityLabel={tab}
             accessibilityState={{ selected }}
+            {...webAriaState({ selected })}
+            {...webKeyActivation('tab', () => onChange(tab))}
             onPress={() => onChange(tab)}
             style={{
               flex: 1,

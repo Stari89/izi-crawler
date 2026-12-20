@@ -7,6 +7,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
+import { hiddenFromScreenReaders } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 const MAX_PHOTOS_SHOWN = 6;
@@ -58,8 +59,7 @@ export function StopDetails({ stop, canChange }: { stop: Stop; canChange: boolea
                 ))}
                 {extra > 0 ? (
                   <View
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
+                    {...hiddenFromScreenReaders}
                     style={{
                       marginLeft: -8,
                       width: 26,
