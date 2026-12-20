@@ -52,6 +52,18 @@ describe('app.config', () => {
     expect(load({ APP_VARIANT: 'beta' }).android.package).toBe('com.stari89.izicrawler.beta');
   });
 
+  it('has a neutral web variant for the web image', () => {
+    const c = load({ APP_VARIANT: 'web' });
+    expect(c.name).toBe('Izi Crawler');
+    expect(c.android.package).toBe('com.stari89.izicrawler.web');
+    expect(c.ios?.bundleIdentifier).toBe('com.stari89.izicrawler.web');
+    expect(c.extra).toMatchObject({ variant: 'web' });
+  });
+
+  it('keeps the development variant by default', () => {
+    expect(load().name).toBe('Izi Crawler Dev');
+  });
+
   it('configures the web build', () => {
     expect(load().web).toEqual({
       bundler: 'metro',

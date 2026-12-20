@@ -11,7 +11,10 @@ expected_version="${2:-${EXPECTED_VERSION:-smoke}}"
 cd "$(dirname "$0")/.."
 
 port=8098
-base="http://localhost:$port"
+# curl talks to the address the container is bound to; the browser test uses localhost, the origin
+# the API's CORS list allows.
+base="http://127.0.0.1:$port"
+page_base="http://localhost:$port"
 name="izi-web-smoke-$$-$(date +%s)"
 
 cleanup() {
@@ -51,7 +54,7 @@ echo "health=$health"
 [ "$health" = healthy ] || fail "the container was not healthy within 30 s"
 
 echo "== Checking the user"
-uid=$(docker exec "$name" id -u)
+uid=$(docker exec "$name" id -u) || fail "id -u in the container failed"
 echo "uid=$uid"
 [ "$uid" != 0 ] || fail "container runs as root"
 
@@ -62,7 +65,7 @@ echo "version=$version"
 
 echo "== Checking the headers"
 for path in / /version.json; do
-  h=$(headers_of "$path")
+  h=$(headers_of "$path") || fail "could not fetch $path"
   cache=$(header_value "$h" cache-control)
   echo "$path Cache-Control: $cache"
   [ "$cache" = no-store ] || fail "$path has Cache-Control \"$cache\", not no-store"
@@ -70,7 +73,7 @@ for path in / /version.json; do
 done
 bundle=$(curl -fsS "$base/" | grep -o '/_expo/static/js/web/[^"]*\.js' | head -n 1 || true)
 [ -n "$bundle" ] || fail "index.html names no /_expo/static/js/web/*.js bundle"
-h=$(headers_of "$bundle")
+h=$(headers_of "$bundle") || fail "could not fetch $bundle"
 cache=$(header_value "$h" cache-control)
 echo "$bundle Cache-Control: $cache"
 case "$cache" in *immutable*) ;; *) fail "$bundle has Cache-Control \"$cache\", without immutable" ;; esac
@@ -86,15 +89,29 @@ echo "/_expo/static/js/web/missing.js -> $status"
 [ "$status" = 404 ] || fail "a missing bundle file returned $status, not 404"
 
 echo "== Checking that no environment is in the files"
+title=$(curl -fsS "$base/" | grep -o '<title>[^<]*</title>' | head -n 1 || true)
+echo "title: $title"
+[ "$title" = '<title>Izi Crawler</title>' ] || fail "the page's title is \"$title\", not \"Izi Crawler\""
+# An environment's address, a native variant's name or id, or the development variant (the app
+# config is embedded in the bundle as an escaped JSON string, hence the optional backslashes).
+env_patterns=(
+  -e 'izi-crawler\.dko\.si'
+  -e 'Izi Crawler (Dev|Staging|Beta)'
+  -e 'izicrawler\.(dev|staging|beta)'
+  -e 'variant\\?":\\?"development'
+)
 # MSYS_NO_PATHCONV keeps Git Bash from rewriting the container path; Linux ignores it.
 # grep exits 1 when nothing is found, which is the pass; 0 is a find and anything else an error.
 rc=0
-found=$(MSYS_NO_PATHCONV=1 docker exec "$name" grep -rl 'izi-crawler.dko.si' /srv) || rc=$?
-[ "$rc" != 0 ] || fail "the files name an environment: $found"
+found=$(MSYS_NO_PATHCONV=1 docker exec "$name" grep -rlE "${env_patterns[@]}" /srv) || rc=$?
+if [ "$rc" = 0 ]; then
+  matches=$(MSYS_NO_PATHCONV=1 docker exec "$name" grep -rhoE "${env_patterns[@]}" /srv | sort -u | tr '\n' ';' || true)
+  fail "the files name an environment or a native variant ($matches) in: $(echo "$found" | tr '\n' ' ')"
+fi
 [ "$rc" = 1 ] || fail "grep in the container exited $rc"
 
 echo "== Running the browser smoke test"
-(cd apps/mobile && WEB_BASE_URL="$base" EXPECTED_WEB_VERSION="$expected_version" npx playwright test) \
+(cd apps/mobile && WEB_BASE_URL="$page_base" EXPECTED_WEB_VERSION="$expected_version" npx playwright test) \
   || fail "the browser smoke test failed"
 
 echo "== Stopping"

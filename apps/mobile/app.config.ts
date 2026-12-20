@@ -1,11 +1,14 @@
 import type { ExpoConfig } from 'expo/config';
 
-type Variant = 'development' | 'staging' | 'beta';
+type Variant = 'development' | 'staging' | 'beta' | 'web';
 
 const variants: Record<Variant, { name: string; id: string }> = {
   development: { name: 'Izi Crawler Dev', id: 'com.stari89.izicrawler.dev' },
   staging: { name: 'Izi Crawler Staging', id: 'com.stari89.izicrawler.staging' },
   beta: { name: 'Izi Crawler Beta', id: 'com.stari89.izicrawler.beta' },
+  // The web image's variant: names no environment, so one image serves them all. Web only; the
+  // native build scripts accept staging and beta alone.
+  web: { name: 'Izi Crawler', id: 'com.stari89.izicrawler.web' },
 };
 
 function resolveVariant(raw: string | undefined): Variant {
