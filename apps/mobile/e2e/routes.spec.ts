@@ -71,6 +71,25 @@ test('an unknown URL shows Not found', async ({ page }) => {
   await expect(page.locator('body')).toHaveText(/\S/);
 });
 
+// Set by the image's smoke run (scripts/web-image-smoke.sh) and CI; the local export has no version.json.
+const expectedVersion = process.env.EXPECTED_WEB_VERSION;
+
+test('the served version.json carries the expected version', async ({ request }) => {
+  test.skip(!expectedVersion, 'EXPECTED_WEB_VERSION is not set');
+  const response = await request.get('/version.json');
+  expect(response.status()).toBe(200);
+  expect((await response.json()).version).toBe(expectedVersion);
+});
+
+test('a deep path loaded directly returns the app', async ({ request }) => {
+  const page = await request.get('/crawl/friday-night/map');
+  expect(page.status()).toBe(200);
+  expect(page.headers()['content-type']).toContain('text/html');
+  // Bundle and asset paths are files only: a missing one is a 404, never the app's page.
+  const missing = await request.get('/_expo/static/js/web/missing.js');
+  expect(missing.status()).toBe(404);
+});
+
 test('gradient text is painted with the gradient', async ({ page }) => {
   await page.goto('/');
   await settle(page);
