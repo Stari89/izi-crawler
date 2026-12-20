@@ -1,3 +1,4 @@
+import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 import type { LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
@@ -147,7 +148,9 @@ function TabBar({ tabs, activeKey, onTabPress, center, bottomInset = 0 }: TabBar
         alignItems: 'flex-start',
         marginTop: -rise,
         paddingTop: rise + BAR_TOP_PADDING,
-        paddingBottom: Math.max(bottomInset, 22),
+        // The phone's bar sits on the system strip (the inset); without one it keeps 22. The browser
+        // has no strip, so the labels sit at the bottom edge as they do just above the phone's strip.
+        paddingBottom: isWeb ? bottomInset : Math.max(bottomInset, 22),
       }}
     >
       <View
