@@ -9,7 +9,9 @@ const baseURL = external ?? 'http://localhost:8098';
 export default defineConfig({
   testDir: './e2e',
   reporter: 'list',
+  forbidOnly: !!process.env.CI,
   use: {
+    trace: 'retain-on-failure',
     ...devices['Desktop Chrome'],
     baseURL,
     viewport: { width: 412, height: 915 },
@@ -22,6 +24,7 @@ export default defineConfig({
         command: 'npx expo export --platform web && node e2e/serve.mjs dist 8098',
         url: baseURL,
         timeout: 300_000,
-        reuseExistingServer: !process.env.CI,
+        // A busy port 8098 must fail loudly, not test whatever is there.
+        reuseExistingServer: false,
       },
 });
