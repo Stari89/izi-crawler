@@ -2,7 +2,20 @@ process.env.TZ = 'UTC';
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEnvStatus, formatDeployedAt, liveState, parseBackupStatus, backupState, formatBytes, parseBuilds, appName, buildsFromResponse } from './status-model.js';
+import {
+  parseEnvStatus,
+  formatDeployedAt,
+  liveState,
+  parseBackupStatus,
+  backupState,
+  formatBytes,
+  parseBuilds,
+  appName,
+  buildsFromResponse,
+  parseWebVersion,
+  webState,
+  webUrl,
+} from './status-model.js';
 
 test('parseEnvStatus accepts a valid status file', () => {
   const parsed = parseEnvStatus('{"env":"staging","version":"sha-1a2b3c4","deployedAt":"2026-12-03T14:10:00Z"}');
@@ -21,6 +34,37 @@ test('parseEnvStatus returns null for missing or broken input', () => {
   assert.equal(parseEnvStatus('{"version":"v1.0.0"}'), null);
   assert.equal(parseEnvStatus('{"version":"v1.0.0","deployedAt":"not a date"}'), null);
   assert.equal(parseEnvStatus('{"version":"v1.0.0","deployedAt":5}'), null);
+});
+
+test('parseEnvStatus keeps webVersion', () => {
+  const at = '"deployedAt":"2026-12-03T14:10:00Z"';
+  assert.equal(parseEnvStatus(`{"version":"sha-1a2b3c4","webVersion":"sha-1a2b3c4",${at}}`).webVersion, 'sha-1a2b3c4');
+  for (const web of ['', ',"webVersion":""', ',"webVersion":5', ',"webVersion":null']) {
+    const parsed = parseEnvStatus(`{"version":"v0.1.0",${at}${web}}`);
+    assert.notEqual(parsed, null, web);
+    assert.equal(parsed.version, 'v0.1.0');
+    assert.equal(parsed.webVersion, null, web);
+  }
+});
+
+test('parseWebVersion reads version.json', () => {
+  assert.equal(parseWebVersion('{"version":"v1.0.0"}'), 'v1.0.0');
+  for (const text of [null, '', '{', '[]', 'null', '"v1"', '{"version":""}', '{"version":1}', '{}']) {
+    assert.equal(parseWebVersion(text), null, String(text));
+  }
+});
+
+test('webState compares the live web with the API', () => {
+  assert.equal(webState('v1', 'v1'), 'up');
+  assert.equal(webState('v1', 'v2'), 'mismatch');
+  assert.equal(webState('v1', null), 'down');
+});
+
+test('webUrl names both environments', () => {
+  assert.equal(webUrl('staging'), 'https://staging.izi-crawler.dko.si');
+  assert.equal(webUrl('beta'), 'https://beta.izi-crawler.dko.si');
+  assert.equal(webUrl('prod'), undefined);
+  assert.equal(webUrl('toString'), undefined);
 });
 
 test('liveState maps responses', () => {

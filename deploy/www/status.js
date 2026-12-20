@@ -1,4 +1,16 @@
-import { parseEnvStatus, formatDeployedAt, liveState, parseBackupStatus, backupState, formatBytes, buildsFromResponse, appName } from './status-model.js';
+import {
+  parseEnvStatus,
+  formatDeployedAt,
+  liveState,
+  parseBackupStatus,
+  backupState,
+  formatBytes,
+  buildsFromResponse,
+  appName,
+  parseWebVersion,
+  webState,
+  webUrl,
+} from './status-model.js';
 
 const TIMEOUT_MS = 5000;
 const REFRESH_MS = 30000;
@@ -33,11 +45,49 @@ async function readLiveState(env) {
   }
 }
 
+// :scope >, so an environment row's own state is never confused with its web line's.
 function render(row, state, detail) {
-  const stateEl = row.querySelector('.state');
+  const stateEl = row.querySelector(':scope > .state');
   stateEl.dataset.state = state;
   stateEl.textContent = state === 'notdeployed' ? 'not deployed' : STATE_LABEL[state];
-  row.querySelector('.detail').textContent = detail;
+  row.querySelector(':scope > .detail').textContent = detail;
+}
+
+// The live web version, from its /version.json through the host's /web/<env> (same origin, no CORS).
+async function readWebVersion(env) {
+  try {
+    const res = await fetchWithTimeout(`/web/${env}`);
+    if (!res.ok) return null;
+    return parseWebVersion(await res.text());
+  } catch {
+    return null;
+  }
+}
+
+function renderWeb(line, status, live) {
+  const stateEl = line.querySelector('.web-state');
+  const state = webState(status.version, live);
+  stateEl.dataset.state = state === 'mismatch' ? 'degraded' : state;
+  if (state === 'up') stateEl.textContent = live;
+  else if (state === 'mismatch') stateEl.textContent = `mismatch: web ${live}, API ${status.version}`;
+  else stateEl.textContent = 'down';
+}
+
+// No webVersion in the status file: the environment has no web yet, so there is no line to show.
+async function refreshWeb(row, env, status) {
+  const line = row.querySelector('.web');
+  if (!status || status.webVersion === null) {
+    line.hidden = true;
+    return;
+  }
+  line.querySelector('.web-link').href = webUrl(env);
+  if (line.hidden) {
+    const stateEl = line.querySelector('.web-state');
+    stateEl.dataset.state = 'unknown';
+    stateEl.textContent = STATE_LABEL.unknown;
+    line.hidden = false;
+  }
+  renderWeb(line, status, await readWebVersion(env));
 }
 
 async function refreshEnv(row) {
@@ -45,11 +95,15 @@ async function refreshEnv(row) {
   const status = await readEnvStatus(env);
   if (!status) {
     render(row, 'notdeployed', '');
+    await refreshWeb(row, env, null);
     return;
   }
   const detail = `${status.version}, deployed ${formatDeployedAt(status.deployedAt, new Date())}`;
   render(row, 'unknown', detail);
-  render(row, await readLiveState(env), detail);
+  await Promise.all([
+    readLiveState(env).then((state) => render(row, state, detail)),
+    refreshWeb(row, env, status),
+  ]);
 }
 
 async function readBackupStatus() {

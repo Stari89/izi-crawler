@@ -12,6 +12,17 @@ izi-crawler.dko.si {
 		reverse_proxy 127.0.0.1:3200
 	}
 
+	# The live web version for the status page, same origin so no CORS.
+	handle /web/staging {
+		rewrite * /version.json
+		reverse_proxy 127.0.0.1:8100
+	}
+
+	handle /web/beta {
+		rewrite * /version.json
+		reverse_proxy 127.0.0.1:8200
+	}
+
 	handle {
 		header /status/* Cache-Control no-store
 		# APKs: right type for the Android installer; no-cache so a new build replaces the old at once.
@@ -19,6 +30,17 @@ izi-crawler.dko.si {
 		header /apk/* Cache-Control no-cache
 		file_server
 	}
+}
+
+# The web apps. noindex is set here, not in the image, so the image stays the same for production.
+staging.izi-crawler.dko.si {
+	header X-Robots-Tag noindex
+	reverse_proxy 127.0.0.1:8100
+}
+
+beta.izi-crawler.dko.si {
+	header X-Robots-Tag noindex
+	reverse_proxy 127.0.0.1:8200
 }
 
 api.staging.izi-crawler.dko.si {

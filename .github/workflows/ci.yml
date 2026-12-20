@@ -203,7 +203,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Shellcheck
-        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-* deploy/host/*.sh deploy/host/test/*.sh deploy/builder/*.sh deploy/builder/test/*.sh deploy/mac/*.sh deploy/mac/test/*.sh scripts/*.sh scripts/test/*.sh
+        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-* deploy/host/*.sh deploy/host/test/*.sh deploy/caddy/test/*.sh deploy/builder/*.sh deploy/builder/test/*.sh deploy/mac/*.sh deploy/mac/test/*.sh scripts/*.sh scripts/test/*.sh
       # The rehearsals run the real Compose stack on the runner (ports 3100, 9100 and 8100; beta 3200, 9200, 8200).
       - name: Build the API image the rehearsals need
         run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-api:rehearsal .
@@ -217,6 +217,8 @@ jobs:
         run: deploy/scripts/test/rehearse-beta.sh
       - name: Test the Caddy apply wrapper
         run: deploy/host/test/test-izi-caddy-apply.sh
+      - name: Test the host Caddy site
+        run: deploy/caddy/test/test-site.sh
       # Beta-like stack (postgres, garage) on ports 3200/9200; tests the backup library, not the root entry points.
       - name: Rehearse the backup library
         run: deploy/host/test/rehearse-backup.sh
