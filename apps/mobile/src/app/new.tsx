@@ -66,8 +66,9 @@ export default function NewScreen() {
 }
 
 // The browser has no system sheet: this draws the phone's dimmed backdrop over the screen beneath,
-// and the sheet at the bottom with rounded top corners. A tap on the backdrop, Escape or the
-// browser's back closes it.
+// and the sheet at the bottom with rounded top corners. A tap on the backdrop or Escape closes it,
+// and so does the browser's back, if the sheet was opened from Crawls in the app (after a direct
+// load, back leaves the page).
 function WebSheet({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
