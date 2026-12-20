@@ -18,6 +18,7 @@ IZI_ROOT="${IZI_ROOT:-/srv/izi-crawler}"
 STATE_DIR="${IZI_STATE_DIR:-$IZI_ROOT/ops/state}"
 DISK_MOUNTS="${IZI_DISK_MOUNTS:-/ /mnt/izi-backups}"
 HEALTH_PORTS="${IZI_HEALTH_PORTS:-staging=3100 beta=3200}"
+WEB_PORTS="${IZI_WEB_PORTS:-staging=8100 beta=8200}"
 BACKUP_SHARE="${IZI_BACKUP_SHARE:-/mnt/izi-backups}"
 DISK_LIMIT=80
 FAIL_LIMIT=5
@@ -63,9 +64,21 @@ flag_get() {
   if [ -f "$1" ] && [ "$(cat "$1" 2>/dev/null || true)" = "1" ]; then echo 1; else echo 0; fi
 }
 
+# check_service <env> <port> <kind>: kind api checks /health (needs deployed.env), kind web checks
+# /version.json (needs a WEB_IMAGE_TAG= line in deployed.env: an environment without a web is not checked).
 check_service() {
-  local env="$1" port="$2" state="$STATE_DIR/$1.health" failures=0 alerted=0 f a code
-  [ -f "$IZI_ROOT/$env/deployed.env" ] || return 0
+  local env="$1" port="$2" kind="$3" path label state failures=0 alerted=0 f a code
+  if [ "$kind" = web ]; then
+    path="/version.json"
+    label="$env web"
+    state="$STATE_DIR/$env-web.health"
+    grep -q '^WEB_IMAGE_TAG=' "$IZI_ROOT/$env/deployed.env" 2>/dev/null || return 0
+  else
+    path="/health"
+    label="$env"
+    state="$STATE_DIR/$env.health"
+    [ -f "$IZI_ROOT/$env/deployed.env" ] || return 0
+  fi
 
   if [ -f "$state" ]; then
     f="$(grep -a -m1 -E '^failures=[0-9]+$' "$state" || true)"
@@ -77,17 +90,17 @@ check_service() {
     failures=$((10#$failures))
   fi
 
-  code="$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null 9>&- || true)"
+  code="$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port$path" 2>/dev/null 9>&- || true)"
   if [ "$code" = "200" ]; then
     if [ "$alerted" = 1 ]; then
-      notify "🟢 $env is back up"
+      notify "🟢 $label is back up"
     fi
     failures=0
     alerted=0
   else
     failures=$((failures + 1))
     if [ "$failures" -ge "$FAIL_LIMIT" ] && [ "$alerted" = 0 ]; then
-      notify "🔴 $env is down ($FAIL_LIMIT failed checks)"
+      notify "🔴 $label is down ($FAIL_LIMIT failed checks)"
       alerted=1
     fi
     # Keep the counter from growing without bound while an environment stays down.
@@ -117,7 +130,10 @@ check_disk() {
 }
 
 for pair in $HEALTH_PORTS; do
-  check_service "${pair%%=*}" "${pair#*=}"
+  check_service "${pair%%=*}" "${pair#*=}" api
+done
+for pair in $WEB_PORTS; do
+  check_service "${pair%%=*}" "${pair#*=}" web
 done
 
 share_flag="$STATE_DIR/share.alerted"

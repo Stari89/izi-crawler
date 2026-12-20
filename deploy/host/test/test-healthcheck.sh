@@ -27,6 +27,7 @@ free_port() { "$PY" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)
 
 mkdir -p "$T/www" "$T/bin"
 echo ok >"$T/www/health"
+echo '{"version":"test"}' >"$T/www/version.json"
 UP_PORT="$(free_port)"
 DOWN_PORT="$(free_port)"
 (cd "$T/www" && exec "$PY" -m http.server "$UP_PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
@@ -82,6 +83,7 @@ reset() { # fresh state; $1 = port for beta (empty: no beta deployed)
   echo 10 >"$T/pct"
   [ -z "${1:-}" ] || { mkdir -p "$IZI_ROOT/beta"; : >"$IZI_ROOT/beta/deployed.env"; }
   export IZI_HEALTH_PORTS="beta=${1:-$DOWN_PORT}"
+  export IZI_WEB_PORTS="beta=$DOWN_PORT"
 }
 
 reset ""
@@ -118,6 +120,38 @@ printf 'garbage\n\0\xff failures=abc alerted=7\n' >"$IZI_STATE_DIR/beta.health"
 run 1
 expect_count 0 "garbage state file: treated as fresh, exit 0"
 if grep -qx 'failures=1' "$IZI_STATE_DIR/beta.health"; then pass "garbage state rewritten as failures=1"; else fail "garbage state not rewritten"; fi
+
+# The web is checked only when deployed.env has a WEB_IMAGE_TAG= line; its state is separate from the API's.
+reset "$UP_PORT"
+run 10
+expect_count 0 "no web line, web port down: no message after 10 runs"
+
+reset "$UP_PORT"
+echo "WEB_IMAGE_TAG=v0.0.1" >"$IZI_ROOT/beta/deployed.env"
+run 4
+expect_count 0 "web down: runs 1-4 send nothing"
+run 1
+expect_count 1 "web down: run 5 sends one message"
+check_last "🔴 beta web is down (5 failed checks)" "web down message text"
+run 15
+expect_count 1 "web down: runs 6-20 send nothing more"
+export IZI_WEB_PORTS="beta=$UP_PORT"
+run 1
+expect_count 2 "web up after down: one message"
+check_last "🟢 beta web is back up" "web up message text"
+run 1
+expect_count 2 "web second up: no message"
+
+reset "$UP_PORT"
+echo "WEB_IMAGE_TAG=v0.0.1" >"$IZI_ROOT/beta/deployed.env"
+run 3
+if grep -qx 'failures=0' "$IZI_STATE_DIR/beta.health" && grep -qx 'failures=3' "$IZI_STATE_DIR/beta-web.health"; then pass "web and API keep separate state"; else fail "web and API state mixed"; fi
+
+reset "$DOWN_PORT"
+echo "WEB_IMAGE_TAG=v0.0.1" >"$IZI_ROOT/beta/deployed.env"
+run 5
+expect_count 2 "API and web both down: run 5 sends two messages"
+if [ "$(head -n 1 "$T/msgs")" = "🔴 beta is down (5 failed checks)" ] && [ "$(last)" = "🔴 beta web is down (5 failed checks)" ]; then pass "both messages present, API first"; else fail "both messages missing"; fi
 
 reset ""
 echo 85 >"$T/pct"
