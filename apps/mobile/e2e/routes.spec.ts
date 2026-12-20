@@ -297,3 +297,27 @@ test('Choose a route picks and closes', async ({ page }) => {
   await expect(page.getByText('Choose a route', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Old town classic', { exact: true })).toBeVisible();
 });
+
+// The screen's heading is shown and the page is not blank.
+async function expectScreen(page: Page, url: RegExp, heading: string) {
+  await expect(page).toHaveURL(url);
+  await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+  await expect(page.locator('body')).toHaveText(/\S/);
+}
+
+test('back and forward walk the same screens', async ({ page }) => {
+  await page.goto('/crawls');
+  await settle(page);
+  await expectScreen(page, /\/crawls$/, 'Crawls');
+  await page.getByRole('tab', { name: 'Routes' }).click();
+  await expectScreen(page, /\/routes$/, 'Routes');
+  await page.getByText('Old town classic', { exact: true }).click();
+  await expectScreen(page, /\/route\/old-town-classic$/, 'Old town classic');
+  await page.goBack();
+  await expectScreen(page, /\/routes$/, 'Routes');
+  await page.goBack();
+  await expectScreen(page, /\/crawls$/, 'Crawls');
+  await page.goForward();
+  await expectScreen(page, /\/routes$/, 'Routes');
+});
+
