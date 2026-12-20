@@ -13,10 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [izi-crawler-api, izi-crawler-web]
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       OWNER: ${{ github.repository_owner }}
-      PACKAGE: izi-crawler-api
+      PACKAGE: ${{ matrix.package }}
       KEEP: '20'
     steps:
       # actions/delete-package-versions cannot do this: its ignore-versions regex is matched
@@ -25,6 +29,16 @@ jobs:
       # ones unless they carry a v<major>.<minor>.<patch> or main tag.
       - name: Delete old versions
         run: |
+          # The web package only exists after the first push to main, so a 404 means there is
+          # nothing to delete yet. Any other API error still fails the job.
+          if ! gh api "/users/$OWNER/packages/container/$PACKAGE" > /dev/null 2> package-error.txt; then
+            if grep -q 'HTTP 404' package-error.txt; then
+              echo "no package $PACKAGE yet"
+              exit 0
+            fi
+            cat package-error.txt >&2
+            exit 1
+          fi
           base="/users/$OWNER/packages/container/$PACKAGE/versions"
           gh api --paginate "$base?per_page=100" > versions.json
           jq -rs --argjson keep "$KEEP" '
