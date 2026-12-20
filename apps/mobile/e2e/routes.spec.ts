@@ -1,5 +1,6 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 
+import { resolveApiUrl } from '../src/api/api-url';
 import { hrefPath } from '../src/dev/href-path';
 import { screenList } from '../src/dev/screen-list';
 
@@ -42,6 +43,15 @@ for (const entry of screenList) {
     else await expect(notFound).toHaveCount(0);
   });
 }
+
+test("Dev → API health shows the API's answer", async ({ page, baseURL }) => {
+  // The page's own host decides the API; the automatic problems fixture proves there was no CORS error.
+  const expected = resolveApiUrl(undefined, undefined, new URL(baseURL!).hostname);
+  await page.goto('/dev/health');
+  await settle(page);
+  await expect(page.getByText('Status: ok')).toBeVisible();
+  await expect(page.getByText(`API: ${expected}`)).toBeVisible();
+});
 
 test('reloading a deep route keeps the screen', async ({ page }) => {
   await page.goto('/crawl/friday-night/chat');

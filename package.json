@@ -20,7 +20,8 @@
     "dev:mobile": "npm run start -w @izi-crawler/mobile",
     "dev:web": "npm run web -w @izi-crawler/mobile",
     "db:migrate": "npm run migration:run -w @izi-crawler/api",
-    "test:www": "node --test \"deploy/www/*.test.mjs\""
+    "test:www": "node --test \"deploy/www/*.test.mjs\"",
+    "test:scripts": "node --test \"scripts/test/*.test.mjs\""
   },
   "overrides": {
     "react": "19.3.0"
