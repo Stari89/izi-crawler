@@ -2,7 +2,8 @@ import { screen } from 'expo-router/testing-library';
 
 import { screenList } from '@/dev/screen-list';
 
-import { hrefToUrl, renderApp } from './render-app';
+import { hrefPath } from '../dev/href-path';
+import { renderApp } from './render-app';
 
 jest.mock('@/api/health', () => ({
   fetchHealth: jest.fn().mockResolvedValue({ kind: 'unreachable', error: 'test' }),
@@ -27,7 +28,7 @@ const NOT_FOUND_PATH = '/+not-found';
 test.each(screenList.filter((entry) => entry.path !== NOT_FOUND_PATH))(
   '$title renders at $path',
   async ({ href }) => {
-    const url = hrefToUrl(href);
+    const url = hrefPath(href);
     const app = await renderApp(url);
     expect(app.getPathname()).toBe(url.split('?')[0]);
     expect(screen.queryByText(/not found/i)).toBeNull();
@@ -38,7 +39,7 @@ test.each(screenList.filter((entry) => entry.path !== NOT_FOUND_PATH))(
 test('an unmatched URL shows Not found', async () => {
   const entry = screenList.filter((e) => e.path === NOT_FOUND_PATH);
   expect(entry).toHaveLength(1);
-  await renderApp(hrefToUrl(entry[0].href));
+  await renderApp(hrefPath(entry[0].href));
   expect(screen.getByText('Page not found')).toBeTruthy();
   expect(screen.getByText('It may have ended, or the link is wrong.')).toBeTruthy();
 });

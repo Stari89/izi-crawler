@@ -7,7 +7,7 @@ export function hrefPath(href: Href): string {
   const params: Record<string, unknown> = { ...(href.params ?? {}) };
   const path = href.pathname.replace(/\[(?:\.\.\.)?(\w+)\]/g, (_match, name: string) => {
     const value = params[name];
-    if (value === undefined)
+    if (value === undefined || value === null)
       throw new Error(`hrefPath: ${href.pathname} has no param for [${name}]`);
     delete params[name];
     return encodeURIComponent(String(value));

@@ -31,6 +31,12 @@ describe('hrefPath', () => {
     expect(() => hrefPath({ pathname: '/crawl/[crawlId]/who' } as never)).toThrow(/\[crawlId\]/);
   });
 
+  it('throws when a [segment] param is null', () => {
+    expect(() =>
+      hrefPath({ pathname: '/crawl/[crawlId]/who', params: { crawlId: null } } as never),
+    ).toThrow(/\[crawlId\]/);
+  });
+
   it.each(screenList.map((entry) => [entry.title, entry.href] as const))(
     'gives a plain path for %s',
     (_title, href) => {
