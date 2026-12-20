@@ -28,14 +28,6 @@ for (const entry of screenList) {
   const name = entry.variant ? `${entry.title} (${entry.variant})` : entry.title;
   test(`opens ${name}`, async ({ page }) => {
     const watcher = watchProblems(page);
-    // In development the health screen asks the API on the page's own host; there is none in a test.
-    await page.route(/:3000\/health$/, (route) =>
-      route.fulfill({
-        status: 200,
-        headers: { 'access-control-allow-origin': '*' },
-        json: { status: 'ok', version: 'test', checks: { database: 'up', storage: 'up' } },
-      }),
-    );
     await page.goto(hrefPath(entry.href));
     await settle(page);
     await expect(page.locator('body')).toHaveText(/\S/);
@@ -136,11 +128,9 @@ test('icons show inside gradient fills', async ({ page }) => {
   expect(['svg', 'path', 'circle', 'line', 'polyline', 'rect', 'g']).toContain(hit);
 });
 
-test('SOS sent stays on the browser back', async ({ page }) => {
-  await page.goto('/crawl/friday-night/sos');
-  await settle(page);
-  const hold = page.getByRole('button', { name: 'Hold to send SOS' });
-  const box = await hold.boundingBox();
+// Holds the SOS button on the open /sos screen until "SOS sent" opens.
+async function holdUntilSent(page: Page) {
+  const box = await page.getByRole('button', { name: 'Hold to send SOS' }).boundingBox();
   if (!box) throw new Error('no hold button');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -148,38 +138,50 @@ test('SOS sent stays on the browser back', async ({ page }) => {
   await expect(page).toHaveURL(/\/sos\/sent$/, { timeout: 6000 });
   await page.mouse.up();
   await expect(page.getByText('SOS sent').first()).toBeVisible();
-  await page.goBack();
-  await page.waitForTimeout(300);
-  await expect(page).toHaveURL(/\/sos\/sent$/);
-  await expect(page.getByText('SOS sent').first()).toBeVisible();
-  // Twice: the block puts itself back each time.
-  await page.goBack();
-  await page.waitForTimeout(300);
-  await expect(page).toHaveURL(/\/sos\/sent$/);
+}
+
+// Back three times: each time the user stays on "SOS sent" and on the app's own origin.
+async function backThreeTimes(page: Page) {
+  const origin = new URL(page.url()).origin;
+  for (let i = 0; i < 3; i++) {
+    await page.goBack();
+    await page.waitForTimeout(300);
+    expect(page.url()).toBe(`${origin}/crawl/friday-night/sos/sent`);
+    await expect(page.getByText('SOS sent').first()).toBeVisible();
+  }
+}
+
+// Ends the SOS, checks where the user lands, then goes back once: `before` is where that leads
+// (never "SOS sent").
+async function endSosAndGoBack(page: Page, landing: RegExp, before: RegExp) {
   await page.getByRole('button', { name: "I'm fine, end SOS" }).click();
-  await expect(page).not.toHaveURL(/\/sos\/sent$/);
+  await expect(page).toHaveURL(landing);
   await expect(page.getByText('SOS sent')).toHaveCount(0);
+  await page.goBack();
+  await page.waitForTimeout(300);
+  expect(page.url()).toMatch(before);
+  // One more back reaches the blank page the test started from: no stray "SOS sent" entry is left.
+  await page.goBack();
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe('about:blank');
+}
+
+test('SOS sent stays on the browser back, reached by the hold from /sos', async ({ page }) => {
+  await page.goto('/crawl/friday-night/sos');
+  await settle(page);
+  await holdUntilSent(page);
+  await backThreeTimes(page);
+  await endSosAndGoBack(page, /\/crawl\/friday-night\/map$/, /\/crawls$/);
 });
 
-test('SOS sent stays on the browser back when entered from the crawl', async ({ page }) => {
-  await page.goto('/crawl/friday-night/map');
+test('SOS sent stays on the browser back after a deeper history', async ({ page }) => {
+  await page.goto('/crawls');
   await settle(page);
+  await page.getByRole('button', { name: /back to crawl/i }).click();
+  await expect(page).toHaveURL(/\/crawl\/friday-night/);
   await page.getByRole('button', { name: /sos/i }).first().click();
   await expect(page).toHaveURL(/\/sos$/);
-  const box = await page.getByRole('button', { name: 'Hold to send SOS' }).boundingBox();
-  if (!box) throw new Error('no hold button');
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await expect(page).toHaveURL(/\/sos\/sent$/, { timeout: 6000 });
-  await page.mouse.up();
-  await page.goBack();
-  await page.waitForTimeout(300);
-  await expect(page).toHaveURL(/\/sos\/sent$/);
-  await page.getByRole('button', { name: "I'm fine, end SOS" }).click();
-  await expect(page).toHaveURL(/\/map$/);
-  // The app's own back works again: it does not return to "SOS sent".
-  await page.goBack();
-  await page.waitForTimeout(300);
-  await expect(page).not.toHaveURL(/\/sos\/sent$/);
-  await expect(page.getByText('SOS sent')).toHaveCount(0);
+  await holdUntilSent(page);
+  await backThreeTimes(page);
+  await endSosAndGoBack(page, /\/crawl\/friday-night\/map$/, /\/crawls$/);
 });

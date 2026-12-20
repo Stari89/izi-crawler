@@ -17,15 +17,3 @@ export function resolveApiUrl(
     .replace(/:\d+$/, '');
   return host ? `http://${host}:${DEV_API_PORT}` : undefined;
 }
-
-/**
- * The host the dev server runs on: the one Expo reports to the phones, or on the web, where Expo
- * reports none, the host the page was loaded from (the dev server serves the page).
- */
-export function devHostUri(
-  expoHostUri: string | undefined,
-  web: boolean,
-  pageHost: string | undefined,
-): string | undefined {
-  return expoHostUri ?? (web ? pageHost : undefined);
-}

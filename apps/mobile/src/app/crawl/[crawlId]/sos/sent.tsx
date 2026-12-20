@@ -16,33 +16,47 @@ import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 // Web only: the browser's back button stays on this screen while the SOS is on, as the phone's does.
-// Back cannot be cancelled, so the block puts an extra history entry on top and pushes it again each
-// time the user goes back onto this screen. `release` is filled with a function that removes the
-// extra entries (it resolves once the browser is back on the screen's own entry).
+// Back cannot be cancelled, so the block keeps one extra history entry on top: going back removes
+// it and the block pushes it again. `releaseRef` is filled with a function that removes that entry
+// (it resolves once the browser is back on the screen's own entry; calling it again returns the same promise).
 function WebBackBlock({ releaseRef }: { releaseRef: RefObject<(() => Promise<void>) | null> }) {
+  const pushedRef = useRef(false);
   useEffect(() => {
-    const url = window.location.href;
-    let extra = 1;
-    const push = () => window.history.pushState(window.history.state, '', url);
-    const onPopState = () => {
-      extra += 1;
-      push();
+    const push = () => window.history.pushState(window.history.state, '', window.location.href);
+    let released: Promise<void> | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The router writes this screen's URL after the screen mounts; an entry pushed before that would be
+    // overwritten by it. So wait until the address bar shows this screen, then push (once: React's
+    // development double run of this effect must not add a second entry).
+    const arm = () => {
+      if (!window.location.pathname.endsWith('/sos/sent')) {
+        timer = setTimeout(arm, 20);
+        return;
+      }
+      if (!pushedRef.current) {
+        pushedRef.current = true;
+        push();
+      }
+      window.addEventListener('popstate', push);
     };
-    push();
-    window.addEventListener('popstate', onPopState);
-    releaseRef.current = () =>
-      new Promise<void>((resolve) => {
-        window.removeEventListener('popstate', onPopState);
+    arm();
+    releaseRef.current = () => {
+      released ??= new Promise<void>((resolve) => {
+        window.removeEventListener('popstate', push);
+        if (!pushedRef.current) return resolve();
         window.addEventListener('popstate', () => resolve(), { once: true });
         // A browser that never answers must not trap the user on this screen.
         setTimeout(resolve, 500);
-        window.history.go(-extra);
+        window.history.go(-1);
       });
+      return released;
+    };
     return () => {
-      window.removeEventListener('popstate', onPopState);
+      clearTimeout(timer);
+      window.removeEventListener('popstate', push);
       releaseRef.current = null;
     };
-  }, [releaseRef]);
+  }, [releaseRef, pushedRef]);
   return null;
 }
 
@@ -146,18 +160,25 @@ export default function SosSentScreen() {
       <Button
         label="I'm fine, end SOS"
         icon={Check}
-        onPress={async () => {
-          await releaseBack.current?.();
-          // Free the app first, or the lock would send the user straight back here.
-          resetSampleSos();
-          const map = { pathname: '/crawl/[crawlId]/map', params: { crawlId: crawl.id } } as const;
-          if (router.canGoBack()) {
-            router.dismissTo(map);
-          } else {
-            // The lock replaced the stack, so nothing is under this screen: rebuild it.
-            router.replace('/crawls');
-            router.push(map);
-          }
+        onPress={() => {
+          const endSos = () => {
+            // Free the app first, or the lock would send the user straight back here.
+            resetSampleSos();
+            const map = {
+              pathname: '/crawl/[crawlId]/map',
+              params: { crawlId: crawl.id },
+            } as const;
+            if (router.canGoBack()) {
+              router.dismissTo(map);
+            } else {
+              // The lock replaced the stack, so nothing is under this screen: rebuild it.
+              router.replace('/crawls');
+              router.push(map);
+            }
+          };
+          // Web only: the block's extra history entry goes first.
+          if (isWeb && releaseBack.current) void releaseBack.current().then(endSos);
+          else endSos();
         }}
       />
       <Button label="Call 112" icon={Phone} variant="outline" onPress={() => {}} />
