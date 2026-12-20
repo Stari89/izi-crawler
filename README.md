@@ -54,6 +54,24 @@ The product and technology decisions are in `docs/spec.md`.
 
    Scan the QR code with Expo Go. The app opens on the Welcome screen. The health screen is under Dev → API health (the "Dev" link on Welcome or Profile), and should show `ok`.
 
+## Running in a browser
+
+```
+npm run dev:web
+```
+
+Open the address it prints (`http://localhost:8081`). It runs the same screens as the phones. The API URL is not configured there yet, so Dev → API health reports that.
+
+The browser smoke test (Playwright) opens every route on the Dev list and fails on any page error or console error or warning. Install its browser once with `npx playwright install chromium`, then:
+
+```
+npm run test:web -w @izi-crawler/mobile
+npm run test:web:dev -w @izi-crawler/mobile
+```
+
+- `test:web` exports the site and tests the export on its own local server. This is what CI will run. It misses warnings that only appear in development.
+- `test:web:dev` tests the running dev server on port 8081, so start `npm run dev:web` first. Use it to catch those development-only warnings.
+
 ## Notes
 
 - **Expo Go or a dev client.** Expo Go only works if its SDK version matches the SDK this app uses. Check the Expo Go version in the app store against `expo` in `apps/mobile/package.json`. If they differ, you need a dev client build. That comes in a later plan.
