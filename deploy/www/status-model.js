@@ -13,7 +13,34 @@ export function parseEnvStatus(text) {
   if (typeof data.deployedAt !== 'string') return null;
   const deployedAt = new Date(data.deployedAt);
   if (Number.isNaN(deployedAt.getTime())) return null;
-  return { version: data.version, deployedAt };
+  // No webVersion means the environment has no web yet (deployed before the web existed).
+  const webVersion = typeof data.webVersion === 'string' && data.webVersion !== '' ? data.webVersion : null;
+  return { version: data.version, webVersion, deployedAt };
+}
+
+// The live web's /version.json: {"version": "..."}.
+export function parseWebVersion(text) {
+  if (typeof text !== 'string' || text.trim() === '') return null;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return null;
+  return typeof data.version === 'string' && data.version !== '' ? data.version : null;
+}
+
+// One deploy brings up the API and the web at one tag, so a different live web version is a mismatch.
+export function webState(apiVersion, liveWebVersion) {
+  if (liveWebVersion === null) return 'down';
+  return liveWebVersion === apiVersion ? 'up' : 'mismatch';
+}
+
+const WEB_URLS = { staging: 'https://staging.izi-crawler.dko.si', beta: 'https://beta.izi-crawler.dko.si' };
+
+export function webUrl(env) {
+  return Object.hasOwn(WEB_URLS, env) ? WEB_URLS[env] : undefined;
 }
 
 export function formatDeployedAt(date, now) {

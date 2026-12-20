@@ -8,6 +8,8 @@ const baseURL = external ?? 'http://localhost:8098';
 
 export default defineConfig({
   testDir: './e2e',
+  // Fails at the start, with what to do, when the API is not answering or does not allow this page's origin.
+  globalSetup: './e2e/global-setup.ts',
   reporter: 'list',
   forbidOnly: !!process.env.CI,
   use: {

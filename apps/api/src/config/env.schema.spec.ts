@@ -44,4 +44,24 @@ describe('validateEnv', () => {
   it('lists every invalid key', () => {
     expect(() => validateEnv({})).toThrow(/DB_HOST[\s\S]*S3_SECRET_KEY/);
   });
+
+  it('parses CORS_ORIGINS into a list', () => {
+    const env = validateEnv({
+      ...validFixture,
+      CORS_ORIGINS: ' https://a.example , http://localhost:8098 ',
+    });
+    expect(env.CORS_ORIGINS).toEqual(['https://a.example', 'http://localhost:8098']);
+  });
+
+  it('defaults CORS_ORIGINS to no origins', () => {
+    expect(validateEnv(validFixture).CORS_ORIGINS).toEqual([]);
+    expect(validateEnv({ ...validFixture, CORS_ORIGINS: '' }).CORS_ORIGINS).toEqual([]);
+  });
+
+  it.each(['https://a.example/', '*', 'a.example', 'https://a.example/path'])(
+    'rejects a CORS_ORIGINS entry that is not an origin: %s',
+    (entry) => {
+      expect(() => validateEnv({ ...validFixture, CORS_ORIGINS: entry })).toThrow(/CORS_ORIGINS/);
+    },
+  );
 });

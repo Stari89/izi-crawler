@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Rehearses the staging Compose project in a temp IZI_ROOT, with a locally built image.
+# Rehearses the staging Compose project in a temp IZI_ROOT, with locally built images.
 # Needs: docker, curl, openssl. Run from anywhere (Linux CI, dev PC with Git Bash).
 #
-# Prerequisite: build the image first:
+# Prerequisite: build both images first:
 #   docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal \
 #     -t ghcr.io/stari89/izi-crawler-api:rehearsal .
+#   docker build -f apps/mobile/Dockerfile --build-arg APP_VERSION=rehearsal \
+#     -t ghcr.io/stari89/izi-crawler-web:rehearsal .
 #
 # Uses its own Compose project (izi-rehearsal-staging) and refuses to start if a real izi-staging project
-# or host ports 3100/9100 are in use, but still: do not run it on the mini PC.
-# Uses host ports 3100 and 9100, so the dev infra (5432, 3900) can keep running.
+# or host ports 3100/9100/8100 are in use, but still: do not run it on the mini PC.
+# Uses host ports 3100, 9100 and 8100, so the dev infra (5432, 3900) can keep running.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -66,6 +68,8 @@ for key in DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY GARAGE_RPC_SECRET GARAGE_ADMI
 done
 grep -qx 'API_HOST_PORT=3100' "$ENV_DIR/.env" || fail "API_HOST_PORT is not 3100"
 grep -qx 'GARAGE_HOST_PORT=9100' "$ENV_DIR/.env" || fail "GARAGE_HOST_PORT is not 9100"
+grep -qx 'WEB_HOST_PORT=8100' "$ENV_DIR/.env" || fail "WEB_HOST_PORT is not 8100"
+grep -qx 'CORS_ORIGINS=https://staging.izi-crawler.dko.si' "$ENV_DIR/.env" || fail "CORS_ORIGINS is not staging's origin"
 
 before="$(checksum "$ENV_DIR/.env")"
 rc=0
@@ -111,3 +115,18 @@ json="${body%$'\n'*}"
 grep -q '"database":"up"' <<<"$json" || fail "database check is not up: $json"
 grep -q '"storage":"up"' <<<"$json" || fail "storage check is not up: $json"
 grep -q '"version":"rehearsal"' <<<"$json" || fail "unexpected version: $json"
+
+echo "== web /version.json"
+body="$(curl -sS --max-time 10 http://127.0.0.1:8100/version.json)" || fail "curl /version.json failed"
+[ "$body" = '{"version":"rehearsal"}' ] || fail "unexpected /version.json: $body"
+
+echo "== CORS"
+# allow_origin <origin>: the Access-Control-Allow-Origin value /health sends for a request from <origin>.
+allow_origin() {
+  curl -sS --max-time 10 -o /dev/null -D - -H "Origin: $1" http://127.0.0.1:3100/health |
+    tr -d '\r' | sed -n 's/^[Aa]ccess-[Cc]ontrol-[Aa]llow-[Oo]rigin: *//p'
+}
+got="$(allow_origin https://staging.izi-crawler.dko.si)"
+[ "$got" = "https://staging.izi-crawler.dko.si" ] || fail "staging's origin got allow-origin '$got'"
+got="$(allow_origin https://beta.izi-crawler.dko.si)"
+[ -z "$got" ] || fail "beta's origin got allow-origin '$got' from staging"

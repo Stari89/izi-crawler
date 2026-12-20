@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: 'Rollback only: a sha-<7 hex> build to deploy instead. Leave empty to deploy the branch or tag picked above.'
+        description: 'Rollback only: a sha-<7 hex> build to deploy instead (a build from after the web image existed; older ones are refused). Leave empty to deploy the branch or tag picked above.'
         type: string
         default: ''
 

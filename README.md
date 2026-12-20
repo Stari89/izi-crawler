@@ -31,6 +31,8 @@ The product and technology decisions are in `docs/spec.md`.
 
    The mobile app needs no config in development: it calls port 3000 on the PC that runs the Expo dev server. To point it at another API, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` (see `apps/mobile/.env.example`).
 
+   If `.env` already exists, `npm run dev:setup` leaves it alone except for adding the keys it lacks (never changing a line); run it again after a pull that adds a key to `.env.example`.
+
 3. Start PostgreSQL and Garage in Docker, then create the database schema:
 
    ```
@@ -60,17 +62,26 @@ The product and technology decisions are in `docs/spec.md`.
 npm run dev:web
 ```
 
-Open the address it prints (`http://localhost:8081`). It runs the same screens as the phones. The API URL is not configured there yet, so Dev → API health reports that.
+Open the address it prints (`http://localhost:8081`). It runs the same screens as the phones. On the web the app calls the API at port 3000 of the page's own host when that host is `localhost` or an IP address, so Dev → API health calls the local API; start it first (steps 3 and 4 above). The API must allow the page's origin: `CORS_ORIGINS` in `.env` lists the web dev server (port 8081) and the smoke test's export server (port 8098). A `.env` from before this setting needs the `CORS_ORIGINS` line from `.env.example` (`npm run dev:setup` adds it), and the API needs a restart after it changes.
 
-The browser smoke test (Playwright) opens every route on the Dev list and fails on any page error or console error or warning. Install its browser once with `npx playwright install chromium`, then:
+The browser smoke test (Playwright) opens every route on the Dev list, checks that Dev → API health shows the API's answer, and fails on any page error or console error or warning. It needs the local API running (`npm run dev:infra`, `npm run db:migrate`, `npm run dev:api`) and stops at the start with a message when the API is not answering or does not allow the page's origin. Install its browser once with `npx playwright install chromium`, then:
 
 ```
 npm run test:web -w @izi-crawler/mobile
 npm run test:web:dev -w @izi-crawler/mobile
 ```
 
-- `test:web` exports the site and tests the export on its own local server. This is what CI will run. It misses warnings that only appear in development.
+- `test:web` exports the site and tests the export on its own local server. CI runs the same tests against the built web image instead (`web-image` job). It misses warnings that only appear in development.
 - `test:web:dev` tests the running dev server on port 8081, so start `npm run dev:web` first. Use it to catch those development-only warnings.
+
+The web ships as a Docker image (`apps/mobile/Dockerfile`: the export served by Caddy on port 8080). `scripts/web-image-smoke.sh <image> [expected-version]` tests a built one: it runs the image on `127.0.0.1:8098`, checks health, the user, `/version.json`, the caching headers, the single-page fallback and that no environment is baked into the files, runs the browser smoke test against it and checks that `docker stop` takes at most 10 s. It needs Docker and the local API running, as above. Build the image from the repo root:
+
+```
+docker build -f apps/mobile/Dockerfile --build-arg APP_VERSION=smoke -t izi-web .
+scripts/web-image-smoke.sh izi-web smoke
+```
+
+The image is the same in every environment: the page finds its API from its own host (`api.<host>`; `EXPO_PUBLIC_API_URL` is never set in it).
 
 ## Notes
 
@@ -105,10 +116,10 @@ The e2e tests need the dev infrastructure running (`npm run dev:infra`).
 
 Staging deploys from `main`, beta only runs released versions.
 
-1. Tag `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`. CI builds `ghcr.io/stari89/izi-crawler-api:vX.Y.Z`.
+1. Tag `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`. CI builds `ghcr.io/stari89/izi-crawler-api:vX.Y.Z` and `ghcr.io/stari89/izi-crawler-web:vX.Y.Z`.
 2. Run the "Deploy to staging" workflow (Actions tab) and pick that tag in "Use workflow from". Check staging.
 3. Run the "Deploy to beta" workflow and pick the same tag in "Use workflow from".
 
-"Deploy to beta" dumps the database first and refuses versions that never ran on staging. Each deploy posts its result to Discord.
+"Deploy to beta" dumps the database first and refuses versions that never ran on staging. A deploy runs the API and the web at the one tag. If the two images are not the same build it stops before the migration, with nothing changed; retry once both of CI's image jobs are green. Each deploy posts its result to Discord.
 
 What you pick in "Use workflow from" is what gets deployed, together with the deploy process as it was at that point. To roll back, restore the database (see `deploy/README.md`) and deploy the previous version's tag.

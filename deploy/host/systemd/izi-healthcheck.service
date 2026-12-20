@@ -6,7 +6,8 @@ Type=oneshot
 User=gha-runner
 Group=gha-runner
 ExecStart=/usr/local/lib/izi-crawler/healthcheck.sh
-TimeoutStartSec=50
+# The worst case is about 56 s (the two web checks added two 5 s curls); 65 leaves room.
+TimeoutStartSec=65
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/srv/izi-crawler/ops/state
