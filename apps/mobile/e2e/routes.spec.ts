@@ -52,3 +52,26 @@ test('an unknown URL shows Not found', async ({ page }) => {
   await expect(page).toHaveURL(/\/crawls$/);
   await expect(page.locator('body')).toHaveText(/\S/);
 });
+
+test('gradient text is painted with the gradient', async ({ page }) => {
+  await page.goto('/');
+  await settle(page);
+  const texts = page.getByText('Create an account', { exact: true });
+  await expect(texts).toHaveCount(1);
+  const style = await texts.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return {
+      image: s.backgroundImage,
+      clip: s.backgroundClip || s.getPropertyValue('-webkit-background-clip'),
+      color: s.color,
+      hidden: !!el.closest('[aria-hidden="true"]'),
+    };
+  });
+  expect(style.image).toContain('linear-gradient');
+  expect(style.clip).toBe('text');
+  expect(style.color).toMatch(/rgba\(\d+, \d+, \d+, 0\)|transparent/);
+  // On Welcome the label sits inside a link that already carries it, so the text itself is hidden
+  // from screen readers and the link is the one readable "Create an account".
+  expect(style.hidden).toBe(true);
+  await expect(page.getByRole('link', { name: 'Create an account' })).toHaveCount(1);
+});
