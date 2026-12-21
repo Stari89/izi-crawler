@@ -45,6 +45,7 @@ wrapped "$T/log" && ok "the log opens and closes with one token" || fail "log no
 [ "$(token_of "$T/log")" != "$(token_of "$T/log2")" ] && ok "a new token every run" || fail "the token repeats"
 
 # The command never sees the token: not in its environment, not in its arguments.
+# shellcheck disable=SC2016  # the inner shell expands it
 "$SCRIPT" -- bash -c 'env; echo "$0 $*"' arg 2>"$T/log"
 token="$(token_of "$T/log")"
 [ "$(grep -cF -- "$token" "$T/log")" -eq 2 ] && ok "the command does not see the token" \
@@ -110,6 +111,7 @@ done
 # Something the command left behind that still writes to its output (a docker client still passing on a
 # container's lines): nothing of it comes after the closing line, and the wrapper still ends within a bound.
 start=$SECONDS
+# shellcheck disable=SC2016  # the inner shell expands it
 "$SCRIPT" -- bash -c '(for _ in $(seq 1 100); do echo "::error::late"; sleep 0.1; done) & echo first' 2>"$T/late.log"
 rc=$?
 took=$((SECONDS - start))

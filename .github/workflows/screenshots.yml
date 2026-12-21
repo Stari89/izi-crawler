@@ -396,12 +396,12 @@ jobs:
       # cached, but the final stage is built again whenever that image changed, which is after any change under
       # deploy/screenshots/ (it copies the whole folder): Java and the SDK's copy, a few minutes. Only when
       # nothing there changed since the last run does this take seconds. The first build on a host takes about
-      # 5 minutes. The daemon's own builder (named default on Docker Engine): a buildx container builder, if
-      # one were made the current builder, could not see the screenshots image in the daemon.
+      # 5 minutes. Built the same way as the screenshots image in prepare, with the host's current builder,
+      # which must be the daemon's own: a buildx container builder could not see that image.
       - name: Build the Android image
         timeout-minutes: 8
         run: |
-          docker build --builder default -f deploy/screenshots/Dockerfile.android -t izi-crawler-screenshots-android:local .
+          docker build -f deploy/screenshots/Dockerfile.android -t izi-crawler-screenshots-android:local .
           docker image prune -f
 
       # Again: prepare checked it minutes ago, and the install and the fetch rely on it.
