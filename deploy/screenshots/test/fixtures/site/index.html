@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>fixture</title></head>
+<body style="margin:0;background:#123">
+<div id="out" style="color:#fff;font:32px sans-serif"></div>
+<script>
+  // /hang never finishes loading: the script never returns, so the load event never fires.
+  if (location.pathname === '/hang') {
+    for (;;) {}
+  }
+  document.getElementById('out').textContent = location.pathname + location.search;
+</script>
+</body>
+</html>
