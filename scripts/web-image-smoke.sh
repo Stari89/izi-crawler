@@ -41,6 +41,16 @@ header_value() {
   printf '%s\n' "$1" | sed -n "s/^$2: *//p" | head -n 1
 }
 
+# Fails unless the response's headers (headers_of's output) carry the two isolation headers, exactly.
+check_isolation() {
+  local opener embedder
+  opener=$(header_value "$2" cross-origin-opener-policy)
+  embedder=$(header_value "$2" cross-origin-embedder-policy)
+  echo "$1 Cross-Origin-Opener-Policy: $opener, Cross-Origin-Embedder-Policy: $embedder"
+  [ "$opener" = same-origin ] || fail "$1 has Cross-Origin-Opener-Policy \"$opener\", not same-origin"
+  [ "$embedder" = require-corp ] || fail "$1 has Cross-Origin-Embedder-Policy \"$embedder\", not require-corp"
+}
+
 echo "== Starting the web"
 docker run -d --name "$name" -p "127.0.0.1:$port:8080" "$image" >/dev/null \
   || fail "the container did not start"
@@ -70,6 +80,7 @@ for path in / /version.json; do
   echo "$path Cache-Control: $cache"
   [ "$cache" = no-store ] || fail "$path has Cache-Control \"$cache\", not no-store"
   [ -z "$(header_value "$h" x-robots-tag)" ] || fail "$path has an X-Robots-Tag (the host adds it)"
+  check_isolation "$path" "$h"
 done
 bundle=$(curl -fsS "$base/" | grep -o '/_expo/static/js/web/[^"]*\.js' | head -n 1 || true)
 [ -n "$bundle" ] || fail "index.html names no /_expo/static/js/web/*.js bundle"
@@ -78,6 +89,7 @@ cache=$(header_value "$h" cache-control)
 echo "$bundle Cache-Control: $cache"
 case "$cache" in *immutable*) ;; *) fail "$bundle has Cache-Control \"$cache\", without immutable" ;; esac
 [ -z "$(header_value "$h" x-robots-tag)" ] || fail "$bundle has an X-Robots-Tag (the host adds it)"
+check_isolation "$bundle" "$h"
 
 echo "== Checking the fallback"
 read -r status type < <(curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' "$base/crawl/friday-night/map")
@@ -108,6 +120,14 @@ if [ "$rc" = 0 ]; then
   matches=$(MSYS_NO_PATHCONV=1 docker exec "$name" grep -rhoE "${env_patterns[@]}" /srv | sort -u | tr '\n' ';' || true)
   fail "the files name an environment or a native variant ($matches) in: $(echo "$found" | tr '\n' ' ')"
 fi
+[ "$rc" = 1 ] || fail "grep in the container exited $rc"
+
+echo "== Checking that no fixture is in the files"
+# The fixtures are only in builds made with EXPO_PUBLIC_FIXTURES=1; the image is not one.
+# grep exits 1 when nothing is found, which is the pass.
+rc=0
+found=$(MSYS_NO_PATHCONV=1 docker exec "$name" grep -rl izi-fixture-marker /srv) || rc=$?
+[ "$rc" != 0 ] || fail "the files hold a fixture (izi-fixture-marker) in: $(echo "$found" | tr '\n' ' ')"
 [ "$rc" = 1 ] || fail "grep in the container exited $rc"
 
 echo "== Running the browser smoke test"

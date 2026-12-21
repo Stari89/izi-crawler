@@ -23,6 +23,8 @@ export default defineConfig({
   webServer: external
     ? undefined
     : {
+        // The export includes the fixtures, for the database screen's tests.
+        env: { EXPO_PUBLIC_FIXTURES: '1' },
         command: 'npx expo export --platform web && node e2e/serve.mjs dist 8098',
         url: baseURL,
         timeout: 300_000,
