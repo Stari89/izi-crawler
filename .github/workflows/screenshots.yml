@@ -302,25 +302,36 @@ jobs:
             node /tools/shoot-web.mjs --plan /work/plan.json --site /branch/site --out /work/out
 
       # upload-artifact follows links on the host: only plain files and folders may go up. shoot-web.mjs is
-      # the only writer of out/, but this does not rely on it.
+      # the only writer of out/, but this does not rely on it. The lane's containers are removed first, so
+      # nothing writes out/ while it is checked. Only results-web.json and web/ go up, moved to upload/: in
+      # publish the lanes' artifacts are merged into one folder, where no lane may replace another's files.
       - name: Check the screenshots are plain files
         id: files
         if: always()
         run: |
+          docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null
           out="$WORK/shoot/out"
+          up="$WORK/upload"
+          mkdir "$up"
+          if [ -L "$out" ]; then
+            echo "::error::out/ is a link; nothing is uploaded"
+            exit 1
+          fi
           [ -e "$out" ] || exit 0
           odd="$(find "$out" ! -type f ! -type d | head -n 5)"
           if [ -n "$odd" ]; then
             echo "::error::out/ holds something other than files and folders; nothing is uploaded"
             exit 1
           fi
+          if [ -f "$out/results-web.json" ]; then mv -- "$out/results-web.json" "$up/"; fi
+          if [ -d "$out/web" ]; then mv -- "$out/web" "$up/"; fi
 
       - name: Keep the screenshots
         if: always() && steps.files.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: shots-web
-          path: ${{ runner.temp }}/screenshots-web/shoot/out/
+          path: ${{ runner.temp }}/screenshots-web/upload/
           # Only carries the screenshots to publish; the page keeps the PNGs.
           retention-days: 1
           if-no-files-found: ignore
@@ -342,9 +353,10 @@ jobs:
     needs: prepare
     if: github.ref == 'refs/heads/main' && inputs.android
     runs-on: [self-hosted, mini-pc]
-    # The image build and the three container steps have limits of 8 + 4 + 6 + 30 = 48 minutes, so when one
-    # runs out the job still checks and uploads what was shot and cleans up, and publish builds the partial
-    # page. The other steps have small limits of their own; this one is for a job stuck anywhere else.
+    # The four long steps (the image build, the fetch, the install, the shoot) have limits that add up to
+    # 8 + 4 + 6 + 30 = 48 minutes, so when one runs out the job still checks and uploads what was shot and
+    # cleans up, and publish builds the partial page. The other steps have small limits of their own; this
+    # one is for a job stuck anywhere else.
     timeout-minutes: 55
     steps:
       # plan/ holds the plan and expo-go.json, which only the host and main's fetcher write; the shoot gets it
@@ -446,13 +458,19 @@ jobs:
             --project /work/src --out /work/out
 
       # upload-artifact follows links on the host: only plain files and folders may go up. Branch code shared
-      # the shooter's container and could write app/out/, or put a link there in its place.
+      # the shooter's container and could write app/out/, or put a link there in its place. The lane's
+      # containers are removed first, so nothing writes out/ while it is checked. Only results-android.json
+      # and android/ go up, moved to upload/: in publish the lanes' artifacts are merged into one folder, and
+      # branch code must not put a web lane's file there.
       - name: Check the screenshots are plain files
         id: files
         if: always()
         timeout-minutes: 2
         run: |
+          docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null
           out="$WORK/app/out"
+          up="$WORK/upload"
+          mkdir "$up"
           if [ -L "$out" ]; then
             echo "::error::out/ is a link; nothing is uploaded"
             exit 1
@@ -463,6 +481,8 @@ jobs:
             echo "::error::out/ holds something other than files and folders; nothing is uploaded"
             exit 1
           fi
+          if [ -f "$out/results-android.json" ]; then mv -- "$out/results-android.json" "$up/"; fi
+          if [ -d "$out/android" ]; then mv -- "$out/android" "$up/"; fi
 
       - name: Keep the screenshots
         if: always() && steps.files.outcome == 'success'
@@ -470,7 +490,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: shots-android
-          path: ${{ runner.temp }}/screenshots-android/app/out/
+          path: ${{ runner.temp }}/screenshots-android/upload/
           # Only carries the screenshots to publish; the page keeps the PNGs.
           retention-days: 1
           if-no-files-found: ignore
