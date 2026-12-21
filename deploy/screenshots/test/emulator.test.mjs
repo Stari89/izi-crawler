@@ -175,6 +175,105 @@ test('kill stops the emulator at once, without waiting for adb to answer', { ski
   }
 });
 
+test('back sends the Back key', { skip }, async () => {
+  const fake = fakeTools(RECORD);
+  const emulator = await createEmulator({ port: 5554, logFile: fake.logFile, tools: fake.tools });
+  try {
+    await emulator.back();
+    assert.equal(fake.logLines().at(-1), '-s emulator-5554 shell input keyevent BACK');
+  } finally {
+    await emulator.kill();
+    rmSync(fake.dir, { recursive: true, force: true });
+  }
+});
+
+// adb that roots as a google_apis image does ($REFUSE=1: as a production build does, which refuses), with
+// $D/rooted as adbd's state. A pushed file is copied to $D/pushed.
+function rootingAdb(refuse) {
+  return `echo "$*" >> "$LOG"
+D=$(dirname "$LOG")
+case "$*" in
+  *" root")
+    if [ ${refuse} = 1 ]; then echo "adbd cannot run as root in production builds"; exit 0; fi
+    touch "$D/rooted"; echo "restarting adbd as root" ;;
+  *" unroot") rm -f "$D/rooted"; echo "restarting adbd as non root" ;;
+  *"shell id -u") if [ -e "$D/rooted" ]; then echo 0; else echo 2000; fi ;;
+  *"shell stat -c %u:%g /data/data/host.exp.exponent") echo "10234:10234" ;;
+  *" push "*) set -- $*; cp "$4" "$D/pushed"; echo "1 file pushed" ;;
+esac
+exit 0`;
+}
+
+const PREFS = '/data/data/host.exp.exponent/shared_prefs';
+const PREFS_FILE = `${PREFS}/host.exp.exponent.SharedPreferences.xml`;
+
+test('presetExpoGo writes the onboarding flag as root, with the app as owner, and unroots', { skip }, async () => {
+  const fake = fakeTools(rootingAdb(0));
+  const emulator = await createEmulator({ port: 5554, logFile: fake.logFile, tools: fake.tools });
+  try {
+    assert.equal(await emulator.presetExpoGo(), true);
+    const calls = fake.logLines().map((line) => line.replace('-s emulator-5554 ', ''));
+    const at = (call) => {
+      const index = calls.indexOf(call);
+      assert.ok(index >= 0, `${call} not in ${calls.join(' | ')}`);
+      return index;
+    };
+    const push = calls.findIndex((call) => call.startsWith('push ') && call.endsWith(` ${PREFS_FILE}`));
+    const order = [
+      at('root'),
+      at('shell stat -c %u:%g /data/data/host.exp.exponent'),
+      at(`shell mkdir -p ${PREFS}`),
+      push,
+      at(`shell chown 10234:10234 ${PREFS} ${PREFS_FILE}`),
+      at(`shell chmod 771 ${PREFS}`),
+      at(`shell chmod 660 ${PREFS_FILE}`),
+      at(`shell restorecon -R ${PREFS}`),
+      at('unroot'),
+    ];
+    assert.deepEqual([...order].sort((a, b) => a - b), order, calls.join(' | '));
+    assert.equal(calls.at(-1), 'shell id -u'); // it waited for adbd after the unroot
+    assert.equal(existsSync(path.join(fake.dir, 'rooted')), false);
+    assert.equal(
+      readFileSync(path.join(fake.dir, 'pushed'), 'utf8'),
+      "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n" +
+        '    <boolean name="is_onboarding_finished" value="true" />\n</map>\n',
+    );
+  } finally {
+    await emulator.kill();
+    rmSync(fake.dir, { recursive: true, force: true });
+  }
+});
+
+test('presetExpoGo returns false when root is refused, writes nothing and still unroots', { skip }, async () => {
+  const fake = fakeTools(rootingAdb(1));
+  const emulator = await createEmulator({ port: 5554, logFile: fake.logFile, tools: fake.tools });
+  try {
+    const reasons = [];
+    assert.equal(await emulator.presetExpoGo({ onFailure: (reason) => reasons.push(reason) }), false);
+    const calls = fake.logLines().map((line) => line.replace('-s emulator-5554 ', ''));
+    assert.ok(!calls.some((call) => /^(push|shell (mkdir|chown|chmod|restorecon))/.test(call)), calls.join(' | '));
+    assert.ok(calls.includes('unroot'), calls.join(' | '));
+    assert.deepEqual(reasons, ['adb root was refused: adbd cannot run as root in production builds']);
+  } finally {
+    await emulator.kill();
+    rmSync(fake.dir, { recursive: true, force: true });
+  }
+});
+
+test('presetExpoGo never throws, also when adb hangs', { skip }, async () => {
+  const fake = fakeTools('echo "$*" >> "$LOG"\nexec sleep 60');
+  const emulator = await createEmulator({ port: 5554, logFile: fake.logFile, tools: fake.tools, adbTimeoutMs: 200 });
+  try {
+    const began = Date.now();
+    assert.equal(await emulator.presetExpoGo({ waitMs: 600 }), false);
+    assert.ok(Date.now() - began < 5000, `took ${Date.now() - began} ms`);
+    assert.ok(fake.logLines().some((line) => line.endsWith(' unroot')), 'no unroot');
+  } finally {
+    await emulator.kill();
+    rmSync(fake.dir, { recursive: true, force: true });
+  }
+});
+
 test('createEmulator rejects when the AVD cannot be created', { skip }, async () => {
   const fake = fakeTools(RECORD);
   writeFileSync(fake.tools.avdmanager, '#!/bin/sh\necho "Error: no such package" >&2\nexit 1\n');

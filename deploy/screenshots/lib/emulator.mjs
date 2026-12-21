@@ -1,6 +1,9 @@
 // One Android emulator: its AVD, its process, and the adb calls the Android lane makes on it. Every call goes
 // through proc.mjs with a time limit, so a hung adb or emulator never stops the lane.
-import { sleep, withTimeout } from './lane.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { shortReason, sleep, withTimeout } from './lane.mjs';
 import { pngSize } from './png.mjs';
 import { run, start } from './proc.mjs';
 
@@ -16,6 +19,18 @@ const BOOT_POLL_MS = 2000;
 const UI_DUMP_FILE = '/sdcard/u.xml';
 const UI_DUMP_TRIES = 3;
 const UI_DUMP_RETRY_MS = 1000;
+
+// Expo Go's preferences, where tapping Continue on its developer-menu sheet stores that the onboarding is
+// done; with the flag there, the sheet shows only once, at the first start (see presetExpoGo).
+const EXPO_GO_DATA = `/data/data/${EXPO_GO}`;
+const EXPO_GO_PREFS = `${EXPO_GO_DATA}/shared_prefs`;
+const EXPO_GO_PREFS_FILE = `${EXPO_GO_PREFS}/${EXPO_GO}.SharedPreferences.xml`;
+const ONBOARDING_DONE =
+  "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n" +
+  '    <boolean name="is_onboarding_finished" value="true" />\n</map>\n';
+// How long adbd may take to come back after `adb root` or `adb unroot`.
+const ROOT_WAIT_MS = 30000;
+const ROOT_POLL_MS = 500;
 
 // The pass's numbers are portrait; a landscape pass swaps them.
 export function displaySize(pass) {
@@ -179,6 +194,66 @@ export async function createEmulator({ port, logFile, tools, adbTimeoutMs = ADB_
 
     async tap(x, y) {
       await emulator.shell(['input', 'tap', String(Math.round(x)), String(Math.round(y))]);
+    },
+
+    // Closes Expo Go's developer-menu sheet, which leaves the app where it was. With no sheet up it would
+    // leave the app: only send it for a sheet that was seen.
+    async back() {
+      await emulator.shell(['input', 'keyevent', 'BACK']);
+    },
+
+    // Stores Expo Go's "onboarding done" flag before its first start, so its developer-menu sheet shows only
+    // once and not at every start (closing it with Back does not store the flag). Needs root, which the
+    // google_apis image allows. Best effort: returns true when the flag was written, false otherwise (the
+    // reason goes to onFailure), never throws, and always ends with adbd unrooted.
+    async presetExpoGo({ onFailure = () => {}, waitMs = ROOT_WAIT_MS } = {}) {
+      // adbd restarts after root and unroot: wait until it answers as the wanted user.
+      const asUser = async (root) => {
+        const deadline = Date.now() + waitMs;
+        for (;;) {
+          const id = await emulator.shell(['id', '-u'], { timeoutMs: quickMs }).catch(() => null);
+          if (id !== null && (id === '0') === root) return;
+          if (Date.now() >= deadline) {
+            throw new Error(`adbd did not come back as ${root ? 'root' : 'a normal user'} in ${Math.round(waitMs / 1000)} s`);
+          }
+          await sleep(ROOT_POLL_MS);
+        }
+      };
+      let done = false;
+      let local;
+      try {
+        const rooted = await adb(['root']);
+        const said = firstLine(rooted.stdout) || firstLine(rooted.stderr);
+        if (rooted.timedOut) throw new Error('adb root timed out');
+        if (rooted.code !== 0 || /cannot|refused|not allowed/i.test(said)) {
+          throw new Error(`adb root was refused: ${said || `exit code ${rooted.code}`}`);
+        }
+        await asUser(true);
+        const owner = await emulator.shell(['stat', '-c', '%u:%g', EXPO_GO_DATA]);
+        if (!/^\d+:\d+$/.test(owner)) throw new Error(`the owner of Expo Go's data is not readable: ${owner}`);
+        await emulator.shell(['mkdir', '-p', EXPO_GO_PREFS]);
+        local = mkdtempSync(path.join(tmpdir(), 'expo-go-prefs-'));
+        const file = path.join(local, 'prefs.xml');
+        writeFileSync(file, ONBOARDING_DONE);
+        await checked(['push', file, EXPO_GO_PREFS_FILE], ['push']);
+        await emulator.shell(['chown', owner, EXPO_GO_PREFS, EXPO_GO_PREFS_FILE]);
+        await emulator.shell(['chmod', '771', EXPO_GO_PREFS]);
+        await emulator.shell(['chmod', '660', EXPO_GO_PREFS_FILE]);
+        await emulator.shell(['restorecon', '-R', EXPO_GO_PREFS]);
+        done = true;
+      } catch (error) {
+        onFailure(shortReason(error));
+      } finally {
+        if (local) rmSync(local, { recursive: true, force: true });
+      }
+      try {
+        await adb(['unroot']);
+        await asUser(false);
+      } catch (error) {
+        onFailure(`unroot: ${shortReason(error)}`);
+        done = false;
+      }
+      return done;
     },
 
     async screencap() {
