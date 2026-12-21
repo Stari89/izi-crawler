@@ -296,6 +296,7 @@ const screens = {
   'new': { name: 'Plus button', notes: [
     'A sheet over the current tab, with the three ways into a crawl.',
     '"Start a crawl" creates the crawl and opens it.',
+    'While you are in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl".',
     'None of them needs an account.',
   ], html: `
     <div class="box grow" data-back>the tab behind, dimmed<br>tap to close</div>
@@ -362,6 +363,7 @@ const screens = {
     <div class="btn" data-go="home">Back to Crawls</div>` },
 
   'who-start': { name: 'Who are you? (first crawl)', notes: [
+    'The name is required, 1 to 40 characters. The photo can be skipped.',
     'Shown before the first crawl you start, and before the first route you make public.',
     'Later crawls skip it.',
   ], html: `

@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.21)
+# Izi Crawler: Product Spec (draft v0.22)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -38,7 +38,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ### Accounts
 - Nobody needs an account. Starting, planning and joining crawls, and making and sharing routes, all work without one.
 - Every install of the app has its own identity from the first open. The app asks nothing to create it.
-- The app asks for a name and an optional photo, once, when they are first needed: on first starting or joining a crawl, or on first making a route public.
+- The app asks for a name and an optional photo, once, when they are first needed: on first starting or joining a crawl, or on first making a route public. The name is required and is 1 to 40 characters; the photo can be skipped.
 - Signing in is optional and adds two things: the same crawls and routes on every device signed in to the account, and a backup. Without an account the device is the only key, and a lost or reset phone (or cleared browser data) loses its crawls and routes for good.
 - Signing in on a device that already has crawls and routes adds them to the account. Nothing is thrown away.
 - The app offers sign-in on the Profile screen only. It is never a step on the way to something else.
@@ -171,6 +171,7 @@ The crew does not see each other with no connection. Each device shows its own a
 - **One app:** the web client is the same app as the native app, built from the same Expo codebase, with the same features, the same data on the device and the same behaviour with no connection. There is no separate web client.
 - **Native (iOS and Android):** the only way to take part in a crawl.
 - **Web:** the rule is that on the web a user can only be an observer, never a member. Anything that requires membership (creating, joining, checking in, SOS) is unavailable on the web, and so are admin actions, because an admin is a member. **This rule is not built yet:** the app is first built to work the same everywhere, and the rule is added on top later. "(native)" in the feature list below marks what the rule will cover.
+- **One browser tab at a time:** only one tab can hold the app's data. The newest tab wins: opening the app in a second tab takes over at once, and the first tab stops and says "Izi Crawler is open in another tab", with "Use it here" to take it back. Nothing unsent is lost, because it is kept on the device and the tab that holds the data sends it.
 - **The browser is a weaker home for data than a phone:** it has no secure storage, it may delete a site's data after a period without visits, and it sends nothing while the page is closed. Signing in matters more there.
 - **Join link:** opens the app if it is installed. If it isn't, the link goes to the app store, and on the web it offers to observe the crawl instead.
 
@@ -198,6 +199,8 @@ The crew does not see each other with no connection. Each device shows its own a
 ### 1. Start a crawl (native)
 - The creator becomes the crawl's first admin, and can make other members admins.
 - **Ad-hoc:** one tap starts it. The name is optional and there is no plan.
+- A crawl with no name is shown by when it started: the weekday and the part of the day, such as "Friday night". Morning is from 05:00, afternoon from 12:00, and night from 17:00 to 04:59; the hours after midnight belong to the day before, so 01:30 on Saturday is "Friday night".
+- **One active crawl at a time:** a person is in at most one active crawl. While in one, starting or joining another is not offered. A start made on another device with no connection is refused when it arrives, with the reason "You are already in a crawl".
 - **Planned:** set a date and time, choose a saved route or build one on the spot, invite members. An admin starts a planned crawl by hand; nothing starts at the planned time on its own.
 - An ad-hoc crawl can gain stops as it goes. A planned crawl can go off-route.
 - An admin can change the observer permissions at any time, let people in, and remove a member.

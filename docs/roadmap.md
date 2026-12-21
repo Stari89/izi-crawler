@@ -34,7 +34,7 @@ Why this order:
 - The map is MapLibre with OpenFreeMap tiles (decided 21 Dec 2026, [#56](https://github.com/Stari89/izi-crawler/issues/56)). Feature 6 starts with a throwaway screen that proves the map library builds with our Expo version on Android and iOS.
 - Venues come from OpenStreetMap, loaded into our own PostGIS (decided 21 Dec 2026, [#55](https://github.com/Stari89/izi-crawler/issues/55)). Feature 12 no longer waits for anything; it stays last because the app works without venue search.
 
-Feature 1 is built in seven slices, listed on [#38](https://github.com/Stari89/izi-crawler/issues/38). The throwaway browser test of SQLite is done. After slice 1 is deployed to staging, the database is checked in real Safari on the Mac and the iPhone before slice 2 starts.
+Feature 1 is built in seven slices, listed on [#38](https://github.com/Stari89/izi-crawler/issues/38). The throwaway browser test of SQLite is done. Slice 1 was deployed to staging on 21 Dec 2026 and the database was checked in real Safari on the Mac and on the iPhone: it works, so the web keeps the same storage as the phones.
 
 ## Done before the features
 
