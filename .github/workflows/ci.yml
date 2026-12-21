@@ -239,6 +239,8 @@ jobs:
         run: deploy/builder/test/test-init-keystore.sh
       - name: Test build-ios.sh
         run: deploy/mac/test/test-build-ios.sh
+      - name: Test install-runner.sh
+        run: deploy/mac/test/test-install-runner.sh
       - name: Test image-meta.sh
         run: scripts/test/test-image-meta.sh
       - name: Test resolve-ref.sh
