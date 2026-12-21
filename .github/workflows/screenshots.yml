@@ -218,10 +218,10 @@ jobs:
     needs: prepare
     if: github.ref == 'refs/heads/main' && inputs.web
     runs-on: [self-hosted, mini-pc]
-    # The export and the shoot have their own limits (15 + 20 minutes), which end well before this one, so
-    # when either runs out the job still checks and uploads what was shot and cleans up, and publish builds
-    # the partial page. This limit is only for a job stuck anywhere else.
-    timeout-minutes: 50
+    # The export, the shoot and the upload have their own limits (15 + 20 + 15 minutes), which end before
+    # this one, so when the export or the shoot runs out the job still checks and uploads what was shot and
+    # cleans up, and publish builds the partial page. This limit is only for a job stuck anywhere else.
+    timeout-minutes: 60
     steps:
       # export/ is the export's work folder: branch code writes there (src/, the copy it builds, and site/).
       # shoot/ is the shooter's, which branch code never gets: it holds the plan and the screenshots that are
@@ -326,8 +326,10 @@ jobs:
           if [ -f "$out/results-web.json" ]; then mv -- "$out/results-web.json" "$up/"; fi
           if [ -d "$out/web" ]; then mv -- "$out/web" "$up/"; fi
 
+      # PNGs do not compress, so they go up as they are.
       - name: Keep the screenshots
         if: always() && steps.files.outcome == 'success'
+        timeout-minutes: 15
         uses: actions/upload-artifact@v7
         with:
           name: shots-web
@@ -335,6 +337,7 @@ jobs:
           # Only carries the screenshots to publish; the page keeps the PNGs.
           retention-days: 1
           if-no-files-found: ignore
+          compression-level: 0
 
       - name: Notify Discord on failure
         if: failure()
@@ -353,11 +356,11 @@ jobs:
     needs: prepare
     if: github.ref == 'refs/heads/main' && inputs.android
     runs-on: [self-hosted, mini-pc]
-    # The four long steps (the image build, the fetch, the install, the shoot) have limits that add up to
-    # 8 + 4 + 6 + 30 = 48 minutes, so when one runs out the job still checks and uploads what was shot and
-    # cleans up, and publish builds the partial page. The other steps have small limits of their own; this
-    # one is for a job stuck anywhere else.
-    timeout-minutes: 55
+    # The five long steps (the image build, the fetch, the install, the shoot, the upload) have limits that add
+    # up to 8 + 12 + 6 + 30 + 15 = 71 minutes, and the other steps' small limits to 18 more, so when one runs
+    # out the job still checks and uploads what was shot and cleans up, and publish builds the partial page.
+    # This limit is above their sum of 89: it is for a job stuck anywhere else.
+    timeout-minutes: 95
     steps:
       # plan/ holds the plan and expo-go.json, which only the host and main's fetcher write; the shoot gets it
       # read-only. app/ is branch code's: the install copies the source to src/ and installs there, and in the
@@ -422,9 +425,10 @@ jobs:
 
       # Main's tool only (run-in-container.sh's fetch mode runs nothing else), on the fenced network: it reads
       # one file of the branch as text, puts Expo Go for the branch's SDK in the cache (the only writer of it)
-      # and names it in plan/expo-go.json.
+      # and names it in plan/expo-go.json. fetch-expo-go.mjs ends by itself within 10 minutes (lib/expo-go.mjs,
+      # BUDGET_MS), so a slow download still falls back to an older cached client before this limit.
       - name: Fetch Expo Go
-        timeout-minutes: 4
+        timeout-minutes: 12
         run: |
           exec deploy/screenshots/no-commands.sh -- \
             deploy/screenshots/run-in-container.sh fetch izi-shots-expo-go "$GITHUB_WORKSPACE/branch" "$WORK/plan" -- \
@@ -484,9 +488,10 @@ jobs:
           if [ -f "$out/results-android.json" ]; then mv -- "$out/results-android.json" "$up/"; fi
           if [ -d "$out/android" ]; then mv -- "$out/android" "$up/"; fi
 
+      # Up to 640 PNGs; PNGs do not compress, so they go up as they are.
       - name: Keep the screenshots
         if: always() && steps.files.outcome == 'success'
-        timeout-minutes: 5
+        timeout-minutes: 15
         uses: actions/upload-artifact@v7
         with:
           name: shots-android
@@ -494,6 +499,7 @@ jobs:
           # Only carries the screenshots to publish; the page keeps the PNGs.
           retention-days: 1
           if-no-files-found: ignore
+          compression-level: 0
 
       - name: Notify Discord on failure
         if: failure()

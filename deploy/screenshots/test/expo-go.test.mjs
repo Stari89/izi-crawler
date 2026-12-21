@@ -10,7 +10,7 @@ import path from 'node:path';
 import { open } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  REDIRECT_HOSTS, VERSIONS_URL, allowedDownloadUrl, allowedRedirectUrl, apkName, ensureExpoGo as ensureExpoGoNow, newestCached, pickClient,
+  BUDGET_MS, DOWNLOAD_ATTEMPTS, DOWNLOAD_TIMEOUT_MS, REDIRECT_HOSTS, VERSIONS_URL, allowedDownloadUrl, allowedRedirectUrl, apkName, ensureExpoGo as ensureExpoGoNow, newestCached, pickClient,
   readPackageText, sdkMajor,
 } from '../lib/expo-go.mjs';
 
@@ -415,7 +415,7 @@ test('when the download cannot be reached, an older client of the SDK is used', 
   assert.equal(result.file, 'Expo-Go-58.0.5.apk');
   assert.equal(result.source, 'cache-offline');
   assert.match(result.warning, /cannot download Expo-Go-58\.0\.7\.apk: fetch failed; using the cached Expo-Go-58\.0\.5\.apk/);
-  assert.equal(calls.filter((c) => c === 'https://release-assets.githubusercontent.com/x').length, 3);
+  assert.equal(calls.filter((c) => c === 'https://release-assets.githubusercontent.com/x').length, DOWNLOAD_ATTEMPTS);
 
   // Another SDK's client is no stand-in.
   const only57 = tempDir();
@@ -428,6 +428,50 @@ test('when the download cannot be reached, an older client of the SDK is used', 
   const bad = fakeFetch(assetRoutes(body(Buffer.from('<html>'))));
   await assert.rejects(ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl: bad.fetchImpl }), /not an APK/);
   assert.equal(bad.calls.filter((c) => c === 'https://release-assets.githubusercontent.com/x').length, 1);
+});
+
+// The workflow's "Fetch Expo Go" step has 12 minutes, container start included: the tool must end by itself
+// well inside that, so its fallback to an older cached client can still run.
+test('every try fits in the overall budget, and the budget in the step', () => {
+  assert.equal(DOWNLOAD_ATTEMPTS, 2);
+  assert.ok(DOWNLOAD_ATTEMPTS * DOWNLOAD_TIMEOUT_MS <= BUDGET_MS);
+  assert.ok(BUDGET_MS <= 10 * 60 * 1000, `${BUDGET_MS} ms`);
+});
+
+test('a download still running when the budget ends gives way to the cached client', async () => {
+  const cacheDir = tempDir();
+  writeFileSync(path.join(cacheDir, 'Expo-Go-58.0.5.apk'), APK);
+  // A body that never ends: only the fetch's signal stops it, as with a real stalled download.
+  const stalled = (init) =>
+    new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(APK.subarray(0, 6)));
+        init.signal.addEventListener('abort', () => controller.error(init.signal.reason));
+      },
+    }));
+  const { fetchImpl, calls } = fakeFetch(assetRoutes(stalled));
+  const began = Date.now();
+  const result = await ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl, budgetMs: 500 });
+  assert.ok(Date.now() - began < 3000, `took ${Date.now() - began} ms`);
+  assert.equal(result.source, 'cache-offline');
+  assert.equal(result.file, 'Expo-Go-58.0.5.apk');
+  assert.match(result.warning, /cannot download Expo-Go-58\.0\.7\.apk: /);
+  // The first try used the whole budget: no second one is started.
+  assert.equal(calls.filter((c) => c === 'https://release-assets.githubusercontent.com/x').length, 1);
+  assert.deepEqual(readdirSync(cacheDir).sort(), ['Expo-Go-58.0.5.apk']);
+});
+
+test('the versions list counts against the budget too', async () => {
+  const cacheDir = tempDir();
+  writeFileSync(path.join(cacheDir, 'Expo-Go-58.0.5.apk'), APK);
+  const hanging = (init) =>
+    new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+  const { fetchImpl, calls } = fakeFetch({ [VERSIONS_URL]: hanging });
+  const began = Date.now();
+  const result = await ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl, budgetMs: 300 });
+  assert.ok(Date.now() - began < 3000, `took ${Date.now() - began} ms`);
+  assert.equal(result.source, 'cache-offline');
+  assert.equal(calls.length, 1);
 });
 
 test('the versions list is refused past 1 MB', async () => {

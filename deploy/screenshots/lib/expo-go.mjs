@@ -16,12 +16,17 @@ export const VERSIONS_URL = 'https://api.expo.dev/v2/versions/latest';
 // under githubusercontent.com.
 export const REDIRECT_HOSTS = ['release-assets.githubusercontent.com'];
 
+// The whole tool, every try and wait included, ends inside this: the workflow's "Fetch Expo Go" step has 12
+// minutes, container start included, and the fallback to an older cached client must still get to run. A
+// try is cut short when the budget ends, and none starts after it.
+export const BUDGET_MS = 600_000;
 const VERSIONS_TIMEOUT_MS = 30_000;
 const VERSIONS_MAX_BYTES = 1024 * 1024;
-// Per attempt. The runner's link speed is not measured: 224 MB in 600 s needs only 0.4 MB/s.
-const DOWNLOAD_TIMEOUT_MS = 600_000;
+// Per attempt. The runner's link speed is not measured: 224 MB in 300 s needs 0.75 MB/s.
+export const DOWNLOAD_TIMEOUT_MS = 300_000;
 // Network errors and timeouts are tried this often, waiting retryDelayMs, then twice that, between tries.
-const ATTEMPTS = 3;
+const VERSIONS_ATTEMPTS = 3;
+export const DOWNLOAD_ATTEMPTS = 2;
 const MAX_REDIRECTS = 5;
 // A .part file this old belongs to a run that was killed: the clean-up may take it.
 const STALE_PART_MS = 60 * 60 * 1000;
@@ -169,12 +174,16 @@ async function net(promise) {
   }
 }
 
-async function withRetries(attempt, retryDelayMs) {
+// attempt gets the time it may take: its own limit, or what is left of the budget when that is less.
+async function withRetries(attempt, { attempts, timeoutMs, retryDelayMs, deadline }) {
   for (let tries = 1; ; tries++) {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new NetworkError(new Error('out of time'));
     try {
-      return await attempt();
+      return await attempt(Math.min(timeoutMs, left));
     } catch (error) {
-      if (!(error instanceof NetworkError) || tries === ATTEMPTS) throw error;
+      if (!(error instanceof NetworkError) || tries === attempts) throw error;
+      if (Date.now() + retryDelayMs * tries >= deadline) throw error;
       await sleep(retryDelayMs * tries);
     }
   }
@@ -195,10 +204,8 @@ async function eachChunk(response, onChunk) {
   }
 }
 
-async function getVersions(fetchImpl) {
-  const response = await net(
-    fetchImpl(VERSIONS_URL, { redirect: 'error', signal: AbortSignal.timeout(VERSIONS_TIMEOUT_MS) }),
-  );
+async function getVersions(fetchImpl, timeoutMs) {
+  const response = await net(fetchImpl(VERSIONS_URL, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs) }));
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error(`HTTP ${response.status}`);
@@ -264,8 +271,8 @@ function removeStaleParts(cacheDir) {
   }
 }
 
-async function downloadOnce({ url, cacheDir, name, fetchImpl, maxBytes, openFile }) {
-  const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+async function downloadOnce({ url, cacheDir, name, fetchImpl, maxBytes, openFile, timeoutMs }) {
+  const signal = AbortSignal.timeout(timeoutMs);
   // Unique per attempt (a pid alone repeats from container to container); wx never writes through a link.
   const partFile = path.join(cacheDir, `${name}.${process.pid}.${randomBytes(4).toString('hex')}.part`);
   let handle;
@@ -316,7 +323,7 @@ function useCached(cacheDir, cached, sdk, why) {
   };
 }
 
-// Options past maxBytes are for tests: retryDelayMs (1 s, then 2 s), openFile (fs/promises open).
+// Options past maxBytes are for tests: retryDelayMs (1 s, then 2 s), openFile (fs/promises open), budgetMs.
 export async function ensureExpoGo({
   packageText,
   cacheDir,
@@ -324,11 +331,15 @@ export async function ensureExpoGo({
   maxBytes = 400 * 1024 * 1024,
   retryDelayMs = 1000,
   openFile = open,
+  budgetMs = BUDGET_MS,
 }) {
   const sdk = sdkMajor(packageText);
+  const deadline = Date.now() + budgetMs;
   let versions;
   try {
-    versions = await withRetries(() => getVersions(fetchImpl), retryDelayMs);
+    versions = await withRetries((timeoutMs) => getVersions(fetchImpl, timeoutMs), {
+      attempts: VERSIONS_ATTEMPTS, timeoutMs: VERSIONS_TIMEOUT_MS, retryDelayMs, deadline,
+    });
   } catch (error) {
     const why = `cannot reach Expo for the versions list (${error.message})`;
     const cached = cachedVersions(cacheDir, sdk)[0];
@@ -348,7 +359,10 @@ export async function ensureExpoGo({
   }
   removeStaleParts(cacheDir);
   try {
-    await withRetries(() => downloadOnce({ url, cacheDir, name: file, fetchImpl, maxBytes, openFile }), retryDelayMs);
+    await withRetries(
+      (timeoutMs) => downloadOnce({ url, cacheDir, name: file, fetchImpl, maxBytes, openFile, timeoutMs }),
+      { attempts: DOWNLOAD_ATTEMPTS, timeoutMs: DOWNLOAD_TIMEOUT_MS, retryDelayMs, deadline },
+    );
   } catch (error) {
     const why = `cannot download ${file}: ${error.message}`;
     // Only when the network failed: a refused address or a bad file stops the run, loud.
