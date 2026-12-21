@@ -7,14 +7,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { open } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  REDIRECT_HOSTS, VERSIONS_URL, allowedDownloadUrl, allowedRedirectUrl, apkName, ensureExpoGo, newestCached, pickClient,
+  REDIRECT_HOSTS, VERSIONS_URL, allowedDownloadUrl, allowedRedirectUrl, apkName, ensureExpoGo as ensureExpoGoNow, newestCached, pickClient,
   readPackageText, sdkMajor,
 } from '../lib/expo-go.mjs';
 
 // Node's fetch Response; a global, as fetch itself is.
-const { Response } = globalThis;
+const { ReadableStream, Response } = globalThis;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, '..', 'fetch-expo-go.mjs');
 
@@ -29,6 +30,8 @@ const versions = {
   },
 };
 const APK = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.from('rest of the apk')]);
+// No waiting between tries in tests.
+const ensureExpoGo = (options) => ensureExpoGoNow({ retryDelayMs: 0, ...options });
 const pkg = (expo) => JSON.stringify({ dependencies: { expo } });
 
 function tempDir(prefix = 'expo-go-') {
@@ -46,7 +49,10 @@ function fakeFetch(routes) {
   };
   return { fetchImpl, calls };
 }
-const json = (value) => () => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
+const json = (value) => (init) => {
+  assert.equal(init?.redirect, 'error');
+  return new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
+};
 const redirect = (location) => (init) => {
   assert.equal(init?.redirect, 'manual');
   return new Response(null, { status: 302, headers: { location } });
@@ -62,7 +68,7 @@ test('reads the SDK from the expo dependency', () => {
 
 test('refuses anything that is not a two-digit version', () => {
   for (const text of [
-    pkg('latest'), pkg('~8.0.0'), pkg('~58'), pkg('file:../x'), pkg('$(id)'), pkg('58'), pkg(58),
+    pkg('latest'), pkg('~8.0.0'), pkg('~08.0.0'), pkg('~58'), pkg('file:../x'), pkg('$(id)'), pkg('58'), pkg(58),
     JSON.stringify({ dependencies: {} }), JSON.stringify({}), JSON.stringify(null), 'not json {',
   ]) {
     assert.throws(() => sdkMajor(text), /cannot read the Expo SDK/, text);
@@ -175,6 +181,13 @@ test('refuses a download that is not an APK, or too large, or cut short', async 
   assert.deepEqual(readdirSync(cacheDir), []);
   await assert.rejects(run(APK, {}, { headers: { 'content-length': String(APK.length + 100) } }), /expected/);
   assert.deepEqual(readdirSync(cacheDir), []);
+  // The header alone stops it: the body would end at 19 bytes, well under maxBytes.
+  await assert.rejects(run(APK, { maxBytes: 100 }, { headers: { 'content-length': '1000' } }), /larger than 100 bytes/);
+  assert.deepEqual(readdirSync(cacheDir), []);
+  await assert.rejects(run(Buffer.from('PK')), /not an APK/);
+  assert.deepEqual(readdirSync(cacheDir), []);
+  await assert.rejects(run(null), /not an APK/);
+  assert.deepEqual(readdirSync(cacheDir), []);
 });
 
 test('a branch on another SDK gets that SDK\'s client', async () => {
@@ -206,7 +219,10 @@ test('without Expo, the newest cached client of that SDK is used', async () => {
   assert.equal(newestCached(cacheDir, 58), 'Expo-Go-58.0.10.apk');
   assert.equal(newestCached(cacheDir, 59), null);
   const result = await ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl: offline });
-  assert.deepEqual(result, { sdk: 58, version: '58.0.10', file: 'Expo-Go-58.0.10.apk', source: 'cache-offline' });
+  assert.equal(result.file, 'Expo-Go-58.0.10.apk');
+  assert.equal(result.version, '58.0.10');
+  assert.equal(result.source, 'cache-offline');
+  assert.match(result.warning, /cannot reach Expo for the versions list.*using the cached Expo-Go-58.0.10.apk/);
 
   const empty = tempDir();
   await assert.rejects(ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir: empty, fetchImpl: offline }),
@@ -244,7 +260,8 @@ test('reads the package file only as a small plain file', (t) => {
 test('the tools load only Node built-ins and their own library', () => {
   for (const file of [script, path.join(here, '..', 'lib', 'expo-go.mjs')]) {
     const source = readFileSync(file, 'utf8');
-    const specifiers = [...source.matchAll(/\bfrom\s+'([^']+)'/g)].map((m) => m[1]);
+    // from 'x' and side-effect imports (import 'x'), either quote.
+    const specifiers = [...source.matchAll(/\b(?:from|import)\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
     assert.ok(specifiers.length > 0, file);
     for (const specifier of specifiers) {
       assert.ok(specifier.startsWith('node:') || specifier === './lib/expo-go.mjs', `${file}: ${specifier}`);
@@ -287,4 +304,177 @@ test('the command takes only its three options', () => {
     assert.match(result.stderr, /^error: /);
     assert.ok(!existsSync(out));
   }
+});
+
+test('follows a relative redirect, and checks where it leads', async () => {
+  const cacheDir = tempDir();
+  const { fetchImpl, calls } = fakeFetch({
+    [VERSIONS_URL]: json(versions),
+    [URL58]: redirect('https://release-assets.githubusercontent.com/a/one'),
+    'https://release-assets.githubusercontent.com/a/one': redirect('../b'),
+    'https://release-assets.githubusercontent.com/b': body(APK),
+  });
+  const result = await ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl });
+  assert.equal(result.source, 'download');
+  assert.equal(calls.at(-1), 'https://release-assets.githubusercontent.com/b');
+
+  // Relative to github.com stays on github.com, which is not a redirect host.
+  const other = tempDir();
+  const refused = fakeFetch({ [VERSIONS_URL]: json(versions), [URL58]: redirect('/x') });
+  await assert.rejects(ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir: other, fetchImpl: refused.fetchImpl }),
+    /redirect to github\.com is not allowed/);
+});
+
+// A file handle that passes everything to the real one, with its write changed.
+function handleWith(write) {
+  return async (file, flags) => {
+    const real = await open(file, flags);
+    return {
+      write: (bytes, offset, length) => write(real, bytes, offset, length),
+      sync: () => real.sync(),
+      stat: () => real.stat(),
+      close: () => real.close(),
+    };
+  };
+}
+const assetRoutes = (asset) => ({
+  [VERSIONS_URL]: json(versions),
+  [URL58]: redirect('https://release-assets.githubusercontent.com/x'),
+  'https://release-assets.githubusercontent.com/x': asset,
+});
+
+test('short writes are continued, and what reached the disk is checked', async () => {
+  const big = Buffer.concat([APK, Buffer.alloc(5000, 7)]);
+  // At most 3 bytes per write, reported honestly: the file still comes out whole.
+  const cacheDir = tempDir();
+  const slow = handleWith((real, bytes, offset, length) => real.write(bytes, offset, Math.min(length, 3)));
+  const { fetchImpl } = fakeFetch(assetRoutes(body(big)));
+  const result = await ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl, openFile: slow });
+  assert.equal(result.source, 'download');
+  assert.deepEqual(readFileSync(path.join(cacheDir, 'Expo-Go-58.0.7.apk')), big);
+
+  // A write that claims everything but stores half (a disk filling up): refused, nothing left behind.
+  const lying = handleWith(async (real, bytes, offset, length) => {
+    await real.write(bytes, offset, Math.ceil(length / 2));
+    return { bytesWritten: length };
+  });
+  const other = tempDir();
+  await assert.rejects(
+    ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir: other, fetchImpl: fakeFetch(assetRoutes(body(big))).fetchImpl,
+      openFile: lying }),
+    /the cache holds \d+ bytes of the 5019 received/);
+  assert.deepEqual(readdirSync(other), []);
+
+  // A write of nothing is an error, not an endless loop.
+  const stuck = handleWith(async () => ({ bytesWritten: 0 }));
+  const third = tempDir();
+  await assert.rejects(
+    ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir: third, fetchImpl: fakeFetch(assetRoutes(body(big))).fetchImpl,
+      openFile: stuck }),
+    /could not write to the cache/);
+  assert.deepEqual(readdirSync(third), []);
+});
+
+test('network failures are tried three times', async () => {
+  let versionTries = 0;
+  const flakyVersions = (init) => {
+    versionTries += 1;
+    if (versionTries < 3) throw new TypeError('fetch failed');
+    return json(versions)(init);
+  };
+  let assetTries = 0;
+  // The first answer breaks off after the zip header; the second is whole.
+  const flakyAsset = () => {
+    assetTries += 1;
+    if (assetTries > 1) return new Response(APK);
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(APK.subarray(0, 6)));
+        controller.error(new TypeError('terminated'));
+      },
+    }));
+  };
+  const cacheDir = tempDir();
+  const { fetchImpl } = fakeFetch({ ...assetRoutes(flakyAsset), [VERSIONS_URL]: flakyVersions });
+  const result = await ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl });
+  assert.equal(result.source, 'download');
+  assert.equal(versionTries, 3);
+  assert.equal(assetTries, 2);
+  assert.deepEqual(readdirSync(cacheDir), ['Expo-Go-58.0.7.apk']);
+});
+
+test('when the download cannot be reached, an older client of the SDK is used', async () => {
+  const down = () => {
+    throw new TypeError('fetch failed');
+  };
+  const cacheDir = tempDir();
+  writeFileSync(path.join(cacheDir, 'Expo-Go-58.0.5.apk'), APK);
+  writeFileSync(path.join(cacheDir, 'Expo-Go-57.0.3.apk'), APK);
+  const { fetchImpl, calls } = fakeFetch(assetRoutes(down));
+  const result = await ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl });
+  assert.equal(result.file, 'Expo-Go-58.0.5.apk');
+  assert.equal(result.source, 'cache-offline');
+  assert.match(result.warning, /cannot download Expo-Go-58\.0\.7\.apk: fetch failed; using the cached Expo-Go-58\.0\.5\.apk/);
+  assert.equal(calls.filter((c) => c === 'https://release-assets.githubusercontent.com/x').length, 3);
+
+  // Another SDK's client is no stand-in.
+  const only57 = tempDir();
+  writeFileSync(path.join(only57, 'Expo-Go-57.0.3.apk'), APK);
+  await assert.rejects(
+    ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir: only57, fetchImpl: fakeFetch(assetRoutes(down)).fetchImpl }),
+    /cannot download Expo-Go-58\.0\.7\.apk: fetch failed/);
+
+  // A bad file is not a network failure: tried once, no stand-in, the run stops.
+  const bad = fakeFetch(assetRoutes(body(Buffer.from('<html>'))));
+  await assert.rejects(ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl: bad.fetchImpl }), /not an APK/);
+  assert.equal(bad.calls.filter((c) => c === 'https://release-assets.githubusercontent.com/x').length, 1);
+});
+
+test('the versions list is refused past 1 MB', async () => {
+  const cacheDir = tempDir();
+  const huge = () => new Response(' '.repeat(1024 * 1024 + 1));
+  await assert.rejects(
+    ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl: fakeFetch({ [VERSIONS_URL]: huge }).fetchImpl }),
+    /no Expo Go for SDK 58 is cached \(the versions list is larger than 1048576 bytes\)/);
+});
+
+test('.part files of killed runs older than an hour go; fresh ones stay', async () => {
+  const cacheDir = tempDir();
+  const stale = path.join(cacheDir, 'Expo-Go-58.0.7.apk.12.0a0b0c0d.part');
+  const fresh = path.join(cacheDir, 'Expo-Go-58.0.7.apk.34.1a1b1c1d.part');
+  writeFileSync(stale, 'x');
+  writeFileSync(fresh, 'y');
+  const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  utimesSync(stale, old, old);
+  const { fetchImpl } = fakeFetch(assetRoutes(body(APK)));
+  await ensureExpoGo({ packageText: pkg('~58.1.1'), cacheDir, fetchImpl });
+  assert.deepEqual(readdirSync(cacheDir).sort(), ['Expo-Go-58.0.7.apk', path.basename(fresh)]);
+});
+
+test('the command succeeds: out file and the line it prints', () => {
+  const dir = tempDir();
+  const packageFile = path.join(dir, 'package.json');
+  writeFileSync(packageFile, pkg('~58.1.1'));
+  const cacheDir = path.join(dir, 'cache');
+  mkdirSync(cacheDir);
+  const out = path.join(dir, 'expo-go.json');
+  const args = ['--package', packageFile, '--cache', cacheDir, '--out', out];
+  // The preload swaps fetch for fixed answers, as a test option to node itself: the tool has no such option.
+  const preload = pathToFileURL(path.join(here, 'fixtures', 'fake-expo-fetch.mjs')).href;
+  const run = () => spawnSync(process.execPath, ['--import', preload, script, ...args], { encoding: 'utf8' });
+  const first = run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(first.stdout, 'expo go: Expo-Go-58.0.7.apk (download)\n');
+  assert.equal(first.stderr, '');
+  assert.equal(readFileSync(out, 'utf8'), '{\n  "sdk": 58,\n  "version": "58.0.7",\n  "file": "Expo-Go-58.0.7.apk"\n}\n');
+  assert.deepEqual(readdirSync(cacheDir), ['Expo-Go-58.0.7.apk']);
+  assert.deepEqual(readdirSync(dir).sort(), ['cache', 'expo-go.json', 'package.json']);
+  const second = run();
+  assert.equal(second.stdout, 'expo go: Expo-Go-58.0.7.apk (cache)\n');
+
+  // A failing run takes away what an earlier run wrote.
+  writeFileSync(packageFile, pkg('latest'));
+  const failed = run();
+  assert.equal(failed.status, 1);
+  assert.ok(!existsSync(out));
 });

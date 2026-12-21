@@ -2,9 +2,13 @@
 // list, a checked download into the cache. Runs in the fetch container, the only writer of the cache, so
 // everything that comes from the branch or the network is data to check, never code or a path to follow.
 import { Buffer } from 'node:buffer';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, utimesSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+  closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, unlinkSync, utimesSync,
+} from 'node:fs';
 import { open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export const VERSIONS_URL = 'https://api.expo.dev/v2/versions/latest';
 // Where GitHub sends a release asset download: the one host a real fetch went to (21 Dec 2026). If GitHub
@@ -13,8 +17,14 @@ export const VERSIONS_URL = 'https://api.expo.dev/v2/versions/latest';
 export const REDIRECT_HOSTS = ['release-assets.githubusercontent.com'];
 
 const VERSIONS_TIMEOUT_MS = 30_000;
-const DOWNLOAD_TIMEOUT_MS = 180_000;
+const VERSIONS_MAX_BYTES = 1024 * 1024;
+// Per attempt. The runner's link speed is not measured: 224 MB in 600 s needs only 0.4 MB/s.
+const DOWNLOAD_TIMEOUT_MS = 600_000;
+// Network errors and timeouts are tried this often, waiting retryDelayMs, then twice that, between tries.
+const ATTEMPTS = 3;
 const MAX_REDIRECTS = 5;
+// A .part file this old belongs to a run that was killed: the clean-up may take it.
+const STALE_PART_MS = 60 * 60 * 1000;
 const PACKAGE_MAX_BYTES = 1024 * 1024;
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
@@ -28,7 +38,7 @@ export function sdkMajor(packageJsonText) {
   } catch {
     throw new Error(SDK_ERROR);
   }
-  const match = typeof expo === 'string' ? /^[~^]?(\d{2})\./.exec(expo) : null;
+  const match = typeof expo === 'string' ? /^[~^]?([1-9]\d)\./.exec(expo) : null;
   if (!match) throw new Error(SDK_ERROR);
   return Number(match[1]);
 }
@@ -142,10 +152,65 @@ function touch(file) {
   utimesSync(file, now, now);
 }
 
+// A network failure: fetch rejecting, or a body breaking off, or a time limit. Only these are tried again;
+// a refusal (address, size, content) or a local error (a full disk) is not.
+class NetworkError extends Error {
+  constructor(error) {
+    super([error?.message, error?.cause?.message].filter(Boolean).join(': ') || 'network error', { cause: error });
+    this.name = 'NetworkError';
+  }
+}
+
+async function net(promise) {
+  try {
+    return await promise;
+  } catch (error) {
+    throw new NetworkError(error);
+  }
+}
+
+async function withRetries(attempt, retryDelayMs) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof NetworkError) || tries === ATTEMPTS) throw error;
+      await sleep(retryDelayMs * tries);
+    }
+  }
+}
+
+// Reads a body chunk by chunk; network failures come out as NetworkError. onChunk may throw to stop.
+async function eachChunk(response, onChunk) {
+  if (!response.body) return;
+  const reader = response.body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await net(reader.read());
+      if (done) return;
+      await onChunk(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}
+
 async function getVersions(fetchImpl) {
-  const response = await fetchImpl(VERSIONS_URL, { signal: AbortSignal.timeout(VERSIONS_TIMEOUT_MS) });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
+  const response = await net(
+    fetchImpl(VERSIONS_URL, { redirect: 'error', signal: AbortSignal.timeout(VERSIONS_TIMEOUT_MS) }),
+  );
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const chunks = [];
+  let total = 0;
+  await eachChunk(response, (bytes) => {
+    total += bytes.length;
+    if (total > VERSIONS_MAX_BYTES) throw new Error(`the versions list is larger than ${VERSIONS_MAX_BYTES} bytes`);
+    chunks.push(bytes);
+  });
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -157,7 +222,7 @@ function describeHost(url) {
 async function openDownload(url, fetchImpl, signal) {
   let current = url;
   for (let redirects = 0; ; redirects++) {
-    const response = await fetchImpl(current, { redirect: 'manual', signal });
+    const response = await net(fetchImpl(current, { redirect: 'manual', signal }));
     if (!REDIRECT_STATUSES.has(response.status)) {
       if (!response.ok) {
         await response.body?.cancel();
@@ -176,62 +241,103 @@ async function openDownload(url, fetchImpl, signal) {
   }
 }
 
-async function download(url, cacheDir, name, fetchImpl, maxBytes) {
+// Writes all of bytes: a short write is continued, a write of nothing is an error.
+async function writeAll(handle, bytes) {
+  for (let offset = 0; offset < bytes.length; ) {
+    const { bytesWritten } = await handle.write(bytes, offset, bytes.length - offset);
+    if (!(bytesWritten > 0)) throw new Error('could not write to the cache');
+    offset += bytesWritten;
+  }
+}
+
+// .part files of runs that were killed: those older than an hour go, fresh ones (a run going on) stay.
+function removeStaleParts(cacheDir) {
+  for (const name of readdirSync(cacheDir)) {
+    if (!name.startsWith('Expo-Go-') || !name.endsWith('.part')) continue;
+    const file = path.join(cacheDir, name);
+    try {
+      const stat = lstatSync(file);
+      if ((stat.isFile() || stat.isSymbolicLink()) && Date.now() - stat.mtimeMs > STALE_PART_MS) unlinkSync(file);
+    } catch {
+      // Gone already, or not ours to take.
+    }
+  }
+}
+
+async function downloadOnce({ url, cacheDir, name, fetchImpl, maxBytes, openFile }) {
   const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
-  const partFile = path.join(cacheDir, `${name}.part`);
-  // A run killed mid-download leaves its .part behind; start afresh (wx: never write through a link).
-  await rm(partFile, { force: true });
+  // Unique per attempt (a pid alone repeats from container to container); wx never writes through a link.
+  const partFile = path.join(cacheDir, `${name}.${process.pid}.${randomBytes(4).toString('hex')}.part`);
   let handle;
   try {
     const response = await openDownload(url, fetchImpl, signal);
     const header = response.headers.get('content-length');
     const expected = header !== null && /^\d+$/.test(header) ? Number(header) : null;
-    if (expected !== null && expected > maxBytes) throw new Error(`larger than ${maxBytes} bytes`);
-    handle = await open(partFile, 'wx');
+    if (expected !== null && expected > maxBytes) {
+      await response.body?.cancel();
+      throw new Error(`larger than ${maxBytes} bytes`);
+    }
+    handle = await openFile(partFile, 'wx');
     let total = 0;
     const head = [];
-    if (response.body) {
-      for await (const chunk of response.body) {
-        const bytes = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-        if (total < ZIP_MAGIC.length) head.push(bytes.subarray(0, ZIP_MAGIC.length - total));
-        total += bytes.length;
-        if (total > maxBytes) throw new Error(`larger than ${maxBytes} bytes`);
-        if (total >= ZIP_MAGIC.length && head.length > 0) {
-          if (!Buffer.concat(head).equals(ZIP_MAGIC)) throw new Error('not an APK (no zip header)');
-          head.length = 0;
-        }
-        await handle.write(bytes);
+    await eachChunk(response, async (bytes) => {
+      if (total < ZIP_MAGIC.length) head.push(bytes.subarray(0, ZIP_MAGIC.length - total));
+      total += bytes.length;
+      if (total > maxBytes) throw new Error(`larger than ${maxBytes} bytes`);
+      if (total >= ZIP_MAGIC.length && head.length > 0) {
+        if (!Buffer.concat(head).equals(ZIP_MAGIC)) throw new Error('not an APK (no zip header)');
+        head.length = 0;
       }
-    }
+      await writeAll(handle, bytes);
+    });
     if (total < ZIP_MAGIC.length) throw new Error('not an APK (no zip header)');
     if (expected !== null && total !== expected) throw new Error(`ended after ${total} bytes, expected ${expected}`);
     await handle.sync();
+    const { size } = await handle.stat();
+    if (size !== total) throw new Error(`the cache holds ${size} bytes of the ${total} received`);
     await handle.close();
     handle = undefined;
     await rename(partFile, path.join(cacheDir, name));
   } catch (error) {
     await handle?.close().catch(() => {});
     await rm(partFile, { force: true });
-    const cause = error.cause?.message ? ` (${error.cause.message})` : '';
-    throw new Error(`cannot download ${name}: ${error.message}${cause}`, { cause: error });
+    throw error;
   }
 }
 
-export async function ensureExpoGo({ packageText, cacheDir, fetchImpl = fetch, maxBytes = 400 * 1024 * 1024 }) {
+function useCached(cacheDir, cached, sdk, why) {
+  touch(path.join(cacheDir, cached.name));
+  return {
+    sdk,
+    version: cached.version,
+    file: cached.name,
+    source: 'cache-offline',
+    warning: `${why}; using the cached ${cached.name}`,
+  };
+}
+
+// Options past maxBytes are for tests: retryDelayMs (1 s, then 2 s), openFile (fs/promises open).
+export async function ensureExpoGo({
+  packageText,
+  cacheDir,
+  fetchImpl = fetch,
+  maxBytes = 400 * 1024 * 1024,
+  retryDelayMs = 1000,
+  openFile = open,
+}) {
   const sdk = sdkMajor(packageText);
   let versions;
   try {
-    versions = await getVersions(fetchImpl);
+    versions = await withRetries(() => getVersions(fetchImpl), retryDelayMs);
   } catch (error) {
+    const why = `cannot reach Expo for the versions list (${error.message})`;
     const cached = cachedVersions(cacheDir, sdk)[0];
     if (!cached) {
-      const why = [error.message, error.cause?.message].filter(Boolean).join(': ');
-      throw new Error(`cannot reach Expo for the versions list and no Expo Go for SDK ${sdk} is cached (${why})`, {
+      throw new Error(`cannot reach Expo for the versions list and no Expo Go for SDK ${sdk} is cached (${error.message})`, {
         cause: error,
       });
     }
-    touch(path.join(cacheDir, cached.name));
-    return { sdk, version: cached.version, file: cached.name, source: 'cache-offline' };
+    return useCached(cacheDir, cached, sdk, why);
   }
   const { version, url } = pickClient(versions, sdk);
   const file = apkName(version);
@@ -240,6 +346,15 @@ export async function ensureExpoGo({ packageText, cacheDir, fetchImpl = fetch, m
     touch(target);
     return { sdk, version, file, source: 'cache' };
   }
-  await download(url, cacheDir, file, fetchImpl, maxBytes);
+  removeStaleParts(cacheDir);
+  try {
+    await withRetries(() => downloadOnce({ url, cacheDir, name: file, fetchImpl, maxBytes, openFile }), retryDelayMs);
+  } catch (error) {
+    const why = `cannot download ${file}: ${error.message}`;
+    // Only when the network failed: a refused address or a bad file stops the run, loud.
+    const cached = error instanceof NetworkError ? cachedVersions(cacheDir, sdk)[0] : undefined;
+    if (!cached) throw new Error(why, { cause: error });
+    return useCached(cacheDir, cached, sdk, why);
+  }
   return { sdk, version, file, source: 'download' };
 }
