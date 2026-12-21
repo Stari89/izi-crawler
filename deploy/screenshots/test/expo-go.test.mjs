@@ -10,7 +10,7 @@ import path from 'node:path';
 import { open } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  BUDGET_MS, DOWNLOAD_ATTEMPTS, DOWNLOAD_TIMEOUT_MS, REDIRECT_HOSTS, VERSIONS_URL, allowedDownloadUrl, allowedRedirectUrl, apkName, ensureExpoGo as ensureExpoGoNow, newestCached, pickClient,
+  BUDGET_MS, DOWNLOAD_ATTEMPTS, DOWNLOAD_TIMEOUT_MS, REDIRECT_HOSTS, VERSIONS_URL, allowedDownloadUrl, allowedRedirectUrl, apkName, appName, ensureExpoGo as ensureExpoGoNow, newestCached, pickClient,
   readPackageText, sdkMajor,
 } from '../lib/expo-go.mjs';
 
@@ -21,11 +21,13 @@ const script = path.join(here, '..', 'fetch-expo-go.mjs');
 
 const URL58 = 'https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.7/Expo-Go-58.0.7.apk';
 const URL57 = 'https://github.com/expo/expo-go-releases/releases/download/Expo-Go-57.0.3/Expo-Go-57.0.3.apk';
+const IOS58 = 'https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.9/Expo-Go-58.0.9.tar.gz';
+const IOS57 = 'https://github.com/expo/expo-go-releases/releases/download/Expo-Go-57.0.5/Expo-Go-57.0.5.tar.gz';
 const versions = {
   data: {
     sdkVersions: {
-      '58.0.0': { androidClientVersion: '58.0.7', androidClientUrl: URL58 },
-      '57.0.0': { androidClientVersion: '57.0.3', androidClientUrl: URL57 },
+      '58.0.0': { androidClientVersion: '58.0.7', androidClientUrl: URL58, iosClientVersion: '58.0.9', iosClientUrl: IOS58 },
+      '57.0.0': { androidClientVersion: '57.0.3', androidClientUrl: URL57, iosClientVersion: '57.0.5', iosClientUrl: IOS57 },
     },
   },
 };
@@ -263,10 +265,19 @@ test('the tools load only Node built-ins and their own library', () => {
     // from 'x' and side-effect imports (import 'x'), either quote.
     const specifiers = [...source.matchAll(/\b(?:from|import)\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
     assert.ok(specifiers.length > 0, file);
+    // The library may load the one layer that starts processes, for unpacking the iOS client.
+    const own = file === script ? './lib/expo-go.mjs' : './proc.mjs';
     for (const specifier of specifiers) {
-      assert.ok(specifier.startsWith('node:') || specifier === './lib/expo-go.mjs', `${file}: ${specifier}`);
+      assert.ok(specifier.startsWith('node:') || specifier === own, `${file}: ${specifier}`);
     }
     assert.doesNotMatch(source, /\bimport\s*\(|\brequire\s*\(|child_process|node:vm|\beval\s*\(|new Function/, file);
+  }
+  const library = readFileSync(path.join(here, '..', 'lib', 'expo-go.mjs'), 'utf8');
+  // One process, a fixed program.
+  assert.deepEqual([...library.matchAll(/\brun\(([^,]*),/g)].map((m) => m[1]), ["'/usr/bin/tar'"]);
+  const proc = readFileSync(path.join(here, '..', 'lib', 'proc.mjs'), 'utf8');
+  for (const [, specifier] of proc.matchAll(/\b(?:from|import)\s*['"]([^'"]+)['"]/g)) {
+    assert.ok(specifier.startsWith('node:'), `proc.mjs: ${specifier}`);
   }
 });
 
@@ -521,4 +532,211 @@ test('the command succeeds: out file and the line it prints', () => {
   const failed = run();
   assert.equal(failed.status, 1);
   assert.ok(!existsSync(out));
+});
+
+const ASSET = 'https://release-assets.githubusercontent.com/ios';
+const TGZ = Buffer.concat([Buffer.from([0x1f, 0x8b]), Buffer.from('rest of the archive')]);
+const iosRoutes = (url = IOS58, asset = body(TGZ)) => ({
+  [VERSIONS_URL]: json(versions),
+  [url]: redirect(ASSET),
+  [ASSET]: asset,
+});
+// An untar stand-in: writes the given files into the folder, as unpacking would.
+const fakeUntar = (files = ['Info.plist', 'Expo Go'], more = () => {}) => async (archive, dir) => {
+  assert.deepEqual(readFileSync(archive), TGZ);
+  for (const name of files) writeFileSync(path.join(dir, name), name);
+  more(dir);
+};
+const ensureIos = (options) => ensureExpoGo({ packageText: pkg('~58.1.1'), platform: 'ios', untar: fakeUntar(), ...options });
+
+// A cached iOS client, as an earlier run left it.
+function cachedApp(cacheDir, version) {
+  const dir = path.join(cacheDir, `Exponent-${version}.app`);
+  mkdirSync(dir);
+  writeFileSync(path.join(dir, 'Info.plist'), 'plist');
+  return dir;
+}
+
+test('picks the iOS client of the SDK', () => {
+  assert.deepEqual(pickClient(versions, 58, 'ios'), { version: '58.0.9', url: IOS58 });
+  assert.throws(() => pickClient(versions, 59, 'ios'), /no iOS client for SDK 59/);
+  assert.deepEqual(pickClient(versions, 58), { version: '58.0.7', url: URL58 });
+  assert.equal(appName('58.0.9'), 'Exponent-58.0.9.app');
+  // The Android address is not an iOS client.
+  assert.throws(() => pickClient({ data: { sdkVersions: { '58.0.0': { iosClientVersion: '58.0.7', iosClientUrl: URL58 } } } },
+    58, 'ios'), /unexpected Expo Go address/);
+});
+
+test('downloads and unpacks once', async () => {
+  const cacheDir = tempDir();
+  const { fetchImpl, calls } = fakeFetch(iosRoutes());
+  const first = await ensureIos({ cacheDir, fetchImpl });
+  assert.deepEqual(first, { sdk: 58, version: '58.0.9', file: 'Exponent-58.0.9.app', source: 'download' });
+  assert.deepEqual(readdirSync(cacheDir), ['Exponent-58.0.9.app']);
+  const app = path.join(cacheDir, 'Exponent-58.0.9.app');
+  assert.deepEqual(readdirSync(app).sort(), ['Expo Go', 'Info.plist']);
+
+  calls.length = 0;
+  const old = new Date('2020-01-01T00:00:00Z');
+  utimesSync(app, old, old);
+  const second = await ensureIos({ cacheDir, fetchImpl });
+  assert.equal(second.source, 'cache');
+  assert.deepEqual(calls, [VERSIONS_URL]);
+  assert.ok(statSync(app).mtimeMs > old.getTime() + 1000);
+});
+
+test('refuses a download that is not gzip', async () => {
+  const cacheDir = tempDir();
+  for (const bytes of [APK, Buffer.from([0x1f])]) {
+    const { fetchImpl } = fakeFetch(iosRoutes(IOS58, body(bytes)));
+    const untar = async () => assert.fail('not to be unpacked');
+    await assert.rejects(ensureIos({ cacheDir, fetchImpl, untar }), /not a gzip archive/);
+    assert.deepEqual(readdirSync(cacheDir), []);
+  }
+});
+
+test('refuses an archive without the app, or one that cannot be unpacked', async () => {
+  const cacheDir = tempDir();
+  const run = (untar) => ensureIos({ cacheDir, fetchImpl: fakeFetch(iosRoutes()).fetchImpl, untar });
+  await assert.rejects(run(fakeUntar(['Expo Go'])), /Info\.plist/);
+  assert.deepEqual(readdirSync(cacheDir), []);
+  await assert.rejects(run(fakeUntar(['Info.plist'])), /Expo Go/);
+  assert.deepEqual(readdirSync(cacheDir), []);
+  await assert.rejects(run(fakeUntar(['Expo Go'], (dir) => mkdirSync(path.join(dir, 'Info.plist')))), /Info\.plist/);
+  assert.deepEqual(readdirSync(cacheDir), []);
+  await assert.rejects(run(fakeUntar(['Info.plist'], () => {
+    throw new Error('tar broke');
+  })), /cannot download Exponent-58\.0\.9\.app: tar broke/);
+  assert.deepEqual(readdirSync(cacheDir), []);
+});
+
+test('refuses a link that leaves the app; keeps one that stays inside', { skip: process.platform === 'win32' }, async () => {
+  const outside = tempDir();
+  const run = (cacheDir, more) => ensureIos({
+    cacheDir, fetchImpl: fakeFetch(iosRoutes()).fetchImpl, untar: fakeUntar(['Info.plist', 'Expo Go'], more),
+  });
+  const nested = (target) => (dir) => {
+    mkdirSync(path.join(dir, 'Frameworks'));
+    symlinkSync(target, path.join(dir, 'Frameworks', 'link'));
+  };
+  for (const more of [
+    (dir) => symlinkSync('/etc', path.join(dir, 'link')),
+    nested('../..'),
+    nested(outside),
+    nested('missing'),
+    // Textually inside, but `s` is the folder itself, so `s/..` is its parent.
+    (dir) => {
+      symlinkSync('.', path.join(dir, 's'));
+      symlinkSync('s/..', path.join(dir, 't'));
+    },
+    // An absolute link into the folder would point at the old place after the rename.
+    (dir) => symlinkSync(path.join(dir, 'Expo Go'), path.join(dir, 'absolute')),
+  ]) {
+    const cacheDir = tempDir();
+    await assert.rejects(run(cacheDir, more), /link/);
+    assert.deepEqual(readdirSync(cacheDir), []);
+  }
+  const cacheDir = tempDir();
+  assert.equal((await run(cacheDir, nested('../Expo Go'))).source, 'download');
+});
+
+test('a broken folder under the client\'s name is replaced', async () => {
+  const cacheDir = tempDir();
+  const app = path.join(cacheDir, 'Exponent-58.0.9.app');
+  mkdirSync(app);
+  writeFileSync(path.join(app, 'half'), 'x');
+  const result = await ensureIos({ cacheDir, fetchImpl: fakeFetch(iosRoutes()).fetchImpl });
+  assert.equal(result.source, 'download');
+  assert.deepEqual(readdirSync(app).sort(), ['Expo Go', 'Info.plist']);
+});
+
+test('a branch on another SDK gets that SDK\'s iOS client', async () => {
+  const cacheDir = tempDir();
+  const app58 = cachedApp(cacheDir, '58.0.9');
+  const before = statSync(app58).mtimeMs;
+  const result = await ensureIos({ packageText: pkg('~57.0.3'), cacheDir, fetchImpl: fakeFetch(iosRoutes(IOS57)).fetchImpl });
+  assert.deepEqual(result, { sdk: 57, version: '57.0.5', file: 'Exponent-57.0.5.app', source: 'download' });
+  assert.deepEqual(readdirSync(cacheDir).sort(), ['Exponent-57.0.5.app', 'Exponent-58.0.9.app']);
+  assert.equal(statSync(app58).mtimeMs, before);
+});
+
+test('without Expo, the newest cached iOS client of that SDK is used', async () => {
+  const cacheDir = tempDir();
+  cachedApp(cacheDir, '58.0.5');
+  cachedApp(cacheDir, '58.0.10');
+  cachedApp(cacheDir, '57.0.3');
+  mkdirSync(path.join(cacheDir, 'Exponent-58.0.50.app'));
+  writeFileSync(path.join(cacheDir, 'Exponent-58.0.60.app'), 'a file');
+  writeFileSync(path.join(cacheDir, 'Expo-Go-58.0.7.apk'), APK);
+  const offline = async () => {
+    throw new TypeError('fetch failed');
+  };
+  assert.equal(newestCached(cacheDir, 58, 'ios'), 'Exponent-58.0.10.app');
+  assert.equal(newestCached(cacheDir, 58), 'Expo-Go-58.0.7.apk');
+  assert.equal(newestCached(cacheDir, 59, 'ios'), null);
+  const result = await ensureIos({ cacheDir, fetchImpl: offline });
+  assert.equal(result.file, 'Exponent-58.0.10.app');
+  assert.equal(result.version, '58.0.10');
+  assert.equal(result.source, 'cache-offline');
+
+  // The same when only the download cannot be reached.
+  const down = () => {
+    throw new TypeError('fetch failed');
+  };
+  const later = await ensureIos({ cacheDir, fetchImpl: fakeFetch(iosRoutes(IOS58, down)).fetchImpl });
+  assert.equal(later.file, 'Exponent-58.0.10.app');
+  assert.match(later.warning, /cannot download Exponent-58\.0\.9\.app: fetch failed/);
+});
+
+test('leftovers of killed iOS runs older than an hour go; fresh ones stay', async () => {
+  const cacheDir = tempDir();
+  const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  const staleFile = path.join(cacheDir, 'Exponent-58.0.9.tar.gz.12.0a0b0c0d.part');
+  const staleDir = path.join(cacheDir, 'Exponent-58.0.9.app.part-12-0a0b0c0d');
+  const freshDir = path.join(cacheDir, 'Exponent-58.0.9.app.part-34-1a1b1c1d');
+  writeFileSync(staleFile, 'x');
+  mkdirSync(staleDir);
+  writeFileSync(path.join(staleDir, 'Info.plist'), 'x');
+  mkdirSync(freshDir);
+  utimesSync(staleFile, old, old);
+  utimesSync(staleDir, old, old);
+  await ensureIos({ cacheDir, fetchImpl: fakeFetch(iosRoutes()).fetchImpl });
+  assert.deepEqual(readdirSync(cacheDir).sort(), ['Exponent-58.0.9.app', path.basename(freshDir)]);
+});
+
+test('the default unpacking is the system\'s tar', { skip: process.platform === 'win32' }, async () => {
+  const source = tempDir();
+  writeFileSync(path.join(source, 'Info.plist'), 'plist');
+  writeFileSync(path.join(source, 'Expo Go'), 'binary');
+  const archive = path.join(tempDir(), 'a.tar.gz');
+  assert.equal(spawnSync('/usr/bin/tar', ['-czf', archive, '-C', source, '.']).status, 0);
+  const cacheDir = tempDir();
+  const { fetchImpl } = fakeFetch(iosRoutes(IOS58, body(readFileSync(archive))));
+  await ensureIos({ cacheDir, fetchImpl, untar: undefined });
+  assert.equal(readFileSync(path.join(cacheDir, 'Exponent-58.0.9.app', 'Expo Go'), 'utf8'), 'binary');
+
+  // Not an archive past its two magic bytes: tar fails, nothing stays.
+  const other = tempDir();
+  await assert.rejects(ensureIos({ cacheDir: other, fetchImpl: fakeFetch(iosRoutes()).fetchImpl, untar: undefined }),
+    /cannot unpack/);
+  assert.deepEqual(readdirSync(other), []);
+});
+
+test('the command takes --platform', () => {
+  const dir = tempDir();
+  const packageFile = path.join(dir, 'package.json');
+  writeFileSync(packageFile, pkg('latest'));
+  const args = ['--package', packageFile, '--cache', dir, '--out', path.join(dir, 'expo-go.json'), '--platform'];
+  const ios = runCommand([...args, 'ios']);
+  assert.equal(ios.status, 1);
+  assert.equal(ios.stderr, 'error: cannot read the Expo SDK from the package file\n');
+  const windows = runCommand([...args, 'windows']);
+  assert.equal(windows.status, 1);
+  assert.equal(windows.stderr, 'error: --platform must be android or ios\n');
+
+  // The platform reaches the library: the preload's versions list has no iOS client.
+  writeFileSync(packageFile, pkg('~58.1.1'));
+  const preload = pathToFileURL(path.join(here, 'fixtures', 'fake-expo-fetch.mjs')).href;
+  const passed = spawnSync(process.execPath, ['--import', preload, script, ...args, 'ios'], { encoding: 'utf8' });
+  assert.equal(passed.stderr, 'error: Expo has no iOS client for SDK 58\n');
 });
