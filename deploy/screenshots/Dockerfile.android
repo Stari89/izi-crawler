@@ -1,0 +1,58 @@
+# Android emulator image for the screenshots' Android lane: the screenshots image (Node, sharp, the tools in
+# /tools, user shooter) plus the Android SDK's emulator, platform-tools and one system image.
+# Build from the repo root, after the screenshots image (izi-crawler-screenshots:local) exists:
+#   docker build -f deploy/screenshots/Dockerfile.android -t izi-crawler-screenshots-android:local .
+# Two stages, so a change to the tools (which changes the screenshots image) does not download the SDK again.
+# sdkmanager cannot pin the emulator and platform-tools revisions: it installs the current ones. On a host the
+# layer cache keeps them still until the sdk stage is rebuilt. `sdkmanager --list_installed` on 2026-12-21:
+#   emulator 37.3.10, platform-tools 37.0.3, system-images;android-35;google_apis;x86_64 revision 9.
+ARG SDK_BASE=ubuntu:24.04
+ARG BASE_IMAGE=izi-crawler-screenshots:local
+
+FROM ${SDK_BASE} AS sdk
+
+ARG CMDLINE_TOOLS_BUILD=13114758
+ARG SYSTEM_IMAGE="system-images;android-35;google_apis;x86_64"
+ARG DEBIAN_FRONTEND=noninteractive
+
+ENV ANDROID_HOME=/opt/android \
+    ANDROID_SDK_ROOT=/opt/android
+ENV PATH="${ANDROID_HOME}/cmdline-tools/latest/bin:${PATH}"
+
+# sdkmanager needs Java.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openjdk-17-jre-headless unzip curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && curl -fsSL -o /tmp/cmdline-tools.zip \
+        "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_BUILD}_latest.zip" \
+    && unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools" \
+    && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
+    && rm /tmp/cmdline-tools.zip \
+    && (yes || true) | sdkmanager --licenses >/dev/null \
+    && sdkmanager --install "platform-tools" "emulator" "${SYSTEM_IMAGE}"
+
+FROM ${BASE_IMAGE}
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+USER root
+
+# Java for avdmanager and sdkmanager; the rest are the emulator's runtime libraries for -no-window.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openjdk-17-jre-headless libpulse0 libxkbfile1 libxcb-cursor0 libgl1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=sdk --chown=shooter:shooter /opt/android /opt/android
+
+# The emulators' AVDs; every emulator writes only inside its own container.
+RUN mkdir -p /avd && chown shooter:shooter /avd
+
+ENV ANDROID_HOME=/opt/android \
+    ANDROID_SDK_ROOT=/opt/android \
+    ANDROID_AVD_HOME=/avd
+ENV PATH="${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${ANDROID_HOME}/emulator:${PATH}"
+
+USER shooter
+WORKDIR /work

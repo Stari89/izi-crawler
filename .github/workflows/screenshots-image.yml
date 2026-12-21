@@ -47,3 +47,43 @@ jobs:
         run: |
           docker run --rm -w /tools izi-crawler-screenshots:local \
             node -e "import('playwright').then(p => p.chromium.launch()).then(b => b.close())"
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TEST_UID: '1234'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      # The same build as the build job (its cache, never written here), loaded for the Android image's FROM.
+      - name: Build the screenshots image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/screenshots/Dockerfile
+          load: true
+          tags: izi-crawler-screenshots:local
+          build-args: |
+            UID=${{ env.TEST_UID }}
+            GID=${{ env.TEST_UID }}
+          provenance: false
+          cache-from: type=gha,scope=screenshots-image
+
+      # The daemon's own builder: the buildx container builder cannot see an image that was only loaded
+      # into the daemon. No layer cache between runs (about five minutes); the path filter keeps that rare.
+      - name: Build the Android image
+        run: docker buildx build --builder default -f deploy/screenshots/Dockerfile.android -t izi-crawler-screenshots-android:local .
+
+      # From /tools, where sharp resolves (as in the build job).
+      - name: The Android tools work
+        run: |
+          docker run --rm -w /tools izi-crawler-screenshots-android:local bash -euc '
+            test "$(id -u)" = 1234
+            adb version
+            emulator -version
+            sdkmanager --list_installed | tee /dev/stderr | grep -qF "system-images;android-35;google_apis;x86_64"
+            echo no | avdmanager create avd -n probe -k "system-images;android-35;google_apis;x86_64" -d pixel_6
+            test -f /avd/probe.avd/config.ini
+            node -e "import(\"sharp\")"'
