@@ -1,4 +1,9 @@
-import { type RefusalCode, type SetNameAction, setNameActionSchema } from '@izi-crawler/shared';
+import {
+  type ProfileRecord,
+  type RefusalCode,
+  type SetNameAction,
+  setNameActionSchema,
+} from '@izi-crawler/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { PersonEvents } from '../common/person-events.js';
@@ -41,7 +46,7 @@ export class SetNameHandler implements ActionHandler<SetNameAction> {
     await this.feeds.appendToPerson(ctx.tx, ctx.personId, {
       kind: 'profile',
       id: ctx.personId,
-      record: { personId: ctx.personId, name: action.name },
+      record: { personId: ctx.personId, name: action.name } satisfies ProfileRecord,
     });
     await this.events.nameChanged(ctx.tx, ctx.personId, action.name);
     return { status: 'accepted' };

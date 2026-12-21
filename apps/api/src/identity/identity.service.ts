@@ -1,4 +1,8 @@
-import { type RegisterDeviceRequest, registrationMessage } from '@izi-crawler/shared';
+import {
+  type ProfileRecord,
+  type RegisterDeviceRequest,
+  registrationMessage,
+} from '@izi-crawler/shared';
 import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager } from 'typeorm';
@@ -30,9 +34,11 @@ export class IdentityService {
   ) {}
 
   /**
-   * Deletes everything the server holds about the person: the person, every device of theirs,
-   * their memberships, and the crawls they were the last member of. One transaction, which locks
-   * the person before any crawl. A person already gone (a second delete racing the first) is done.
+   * Deletes the person, every device of theirs, their memberships, and the crawls they were the
+   * last member of. One transaction, which locks the person before any crawl. A person already
+   * gone (a second delete racing the first) is done.
+   * A crawl that keeps other members keeps the person's older `member` records (with the name) in
+   * its feed and only gains a gone change; what to do with those is an open decision for feature 2.
    */
   deleteMe(identity: Identity): Promise<void> {
     const { personId } = identity;
@@ -72,7 +78,7 @@ export class IdentityService {
         await this.feeds.appendToPerson(tx, request.personId, {
           kind: 'profile',
           id: request.personId,
-          record: { personId: request.personId, name: null },
+          record: { personId: request.personId, name: null } satisfies ProfileRecord,
         });
         return { created: true, deviceId: request.deviceId, personId: request.personId };
       });
