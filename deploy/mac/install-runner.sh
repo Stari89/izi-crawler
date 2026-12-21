@@ -54,6 +54,20 @@ runner_test() { sudo -u "$RUNNER_USER" -H test "$@"; }
 
 runner_test -f "/Users/$RUNNER_USER/tools/env.sh" || { echo "Run $SETUP_SCRIPT as $RUNNER_USER first." >&2; exit 1; }
 
+# closed <user> <home>: stops unless that user can neither list nor enter the other's home. macOS homes are
+# open to every user by default (group staff).
+closed() {
+  if sudo -u "$1" -H test -r "$2" || sudo -u "$1" -H test -x "$2"; then
+    echo "error: $1 can open $2. Fix it as the admin user: sudo chmod 700 $2" >&2
+    exit 1
+  fi
+}
+# Branch code runs as shots-runner, so neither runner user may see into the other's home.
+if [ "$RUNNER_USER" = shots-runner ]; then
+  closed shots-runner /Users/gha-runner
+  closed gha-runner /Users/shots-runner
+fi
+
 if ! runner_test -x "$RUNNER_DIR/config.sh"; then
   tarball="actions-runner-osx-arm64-$RUNNER_VERSION.tar.gz"
   as_runner mkdir -p "$RUNNER_DIR"
@@ -89,4 +103,4 @@ as_runner mkdir -p "$RUNNER_DIR/_diag"
 run sudo install -m 644 -o root -g wheel "$here/$PLIST_NAME" "/Library/LaunchDaemons/$PLIST_NAME"
 run sudo launchctl bootout "system/${PLIST_NAME%.plist}" 2>/dev/null || true
 run sudo launchctl bootstrap system "/Library/LaunchDaemons/$PLIST_NAME"
-echo "Runner started. Check: sudo launchctl print system/${PLIST_NAME%.plist} | grep state"
+[ -n "${IZI_DRY_RUN:-}" ] || echo "Runner started. Check: sudo launchctl print system/${PLIST_NAME%.plist} | grep state"

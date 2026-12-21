@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests deploy/mac/install-runner.sh in dry run, with stubs for sudo, launchctl, curl, shasum and tar, and
-# that the two runners' plists differ only where they must. Works in Git Bash and on Linux.
+# Tests deploy/mac/install-runner.sh in dry run, with stubs for sudo, launchctl, curl, shasum and tar, the
+# checks that keep the two runners out of each other's homes (and setup-shots-user.sh's), and that the two
+# runners' plists differ only where they must. Works in Git Bash and on Linux.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,13 +31,15 @@ expect() {
 has() { grep -qF -- "$2" "$1"; }
 lacks() { ! grep -qF -- "$2" "$1"; }
 
-# Every stub records its call. sudo answers the script's three checks: the toolchain is there, and the
-# runner is downloaded and registered only with STUB_INSTALLED.
+# Every stub records its call. sudo answers the script's checks: the toolchain is there, the runner is
+# downloaded and registered only with STUB_INSTALLED, and no user can open the other's home except for the
+# one test named in STUB_OPEN.
 mkdir -p "$T/bin"
 cat >"$T/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
 echo "sudo $*" >>"$STUB_LOG"
 case "$*" in
+  *" test -"[rx]" /Users/"*-runner) [ "$*" = "${STUB_OPEN:-}" ] ;;
   *" test -f "*/tools/env.sh) exit 0 ;;
   *" test "*) [ -n "${STUB_INSTALLED:-}" ] ;;
   *" shasum "*) cat >>"$STUB_LOG" ;;
@@ -110,6 +113,67 @@ run bogus bogus
 expect "an unknown runner exits 2" [ "$rc" -eq 2 ]
 expect "an unknown runner is named" has "$T/bogus.out" "error: unknown runner 'bogus'"
 expect "an unknown runner calls nothing" [ ! -s "$T/bogus.log" ]
+
+expect "a dry run does not say the runner started" lacks "$T/shots.out" "Runner started."
+expect "a real run says the runner started" has "$T/real.out" "Runner started."
+
+# shots-runner is installed only when neither runner user can open the other's home.
+expect "gha-runner is not checked for open homes" lacks "$T/default.log" "test -r /Users"
+for open in "shots-runner -r gha-runner" "shots-runner -x gha-runner" "gha-runner -r shots-runner" "gha-runner -x shots-runner"; do
+  read -r user flag other <<<"$open"
+  : >"$T/open.log"
+  PATH="$T/bin:$PATH" STUB_LOG="$T/open.log" STUB_OPEN="-u $user -H test $flag /Users/$other" \
+    bash "$SCRIPT" shots-runner >"$T/open.out" 2>&1
+  rc=$?
+  expect "$user with test $flag on $other's home: fails" [ "$rc" -eq 1 ]
+  expect "$user with test $flag on $other's home: names the fix" has "$T/open.out" "sudo chmod 700 /Users/$other"
+  expect "$user with test $flag on $other's home: changes nothing" changed_nothing open
+done
+
+# setup-shots-user.sh, with stubs for id and dseditgroup too. IZI_USERS_DIR stands in for /Users.
+SETUP="$HERE/../setup-shots-user.sh"
+cat >"$T/bin/id" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = -un ]; then echo "$STUB_ME"; fi
+EOF
+cat >"$T/bin/dseditgroup" <<'EOF'
+#!/usr/bin/env bash
+echo "dseditgroup $*" >>"$STUB_LOG"
+[ -n "${STUB_ADMIN:-}" ]
+EOF
+chmod +x "$T/bin/id" "$T/bin/dseditgroup"
+# setup <name> <user it runs as> <users folder>
+setup() {
+  : >"$T/$1.log"
+  mkdir -p "$T/$1.home"
+  PATH="$T/bin:$PATH" HOME="$T/$1.home" STUB_LOG="$T/$1.log" STUB_ME="$2" IZI_USERS_DIR="$3" bash "$SETUP" >"$T/$1.out" 2>&1
+  rc=$?
+}
+mkdir -p "$T/both/gha-runner" "$T/both/shots-runner" "$T/alone/shots-runner"
+
+setup admin admin "$T/both"
+expect "as the admin user it succeeds" [ "$rc" -eq 0 ]
+for home in gha-runner shots-runner; do
+  expect "as the admin user it closes $home's home" has "$T/admin.log" "sudo chmod 700 $T/both/$home"
+  expect "as the admin user it says so for $home" has "$T/admin.out" "sudo chmod 700 $T/both/$home"
+done
+setup alone admin "$T/alone"
+expect "without gha-runner's home it is left alone" lacks "$T/alone.log" "gha-runner"
+
+setup readable shots-runner "$T/both"
+expect "as shots-runner, an open gha-runner home fails" [ "$rc" -eq 1 ]
+expect "and names the fix" has "$T/readable.out" "sudo chmod 700 $T/both/gha-runner"
+expect "and installs nothing" [ ! -e "$T/readable.home/tools" ]
+expect "and needs no sudo for the check" lacks "$T/readable.log" "sudo"
+
+STUB_ADMIN=1 setup administrator shots-runner "$T/alone"
+expect "an administrator shots-runner is refused" [ "$rc" -eq 1 ]
+expect "and is told why" has "$T/administrator.out" "shots-runner is an administrator"
+expect "and installs nothing as one" [ ! -e "$T/administrator.home/tools" ]
+expect "membership of admin is what is checked" has "$T/administrator.log" "dseditgroup -o checkmember -m shots-runner admin"
+
+setup standard shots-runner "$T/alone"
+expect "a standard user passes both checks" [ -d "$T/standard.home/tools" ]
 
 # The two plists: the same once the label, the user (and so the paths), PATH and GEM_HOME are set aside.
 # Comments are not compared.
