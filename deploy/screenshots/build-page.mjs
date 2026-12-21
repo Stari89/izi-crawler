@@ -1,8 +1,10 @@
 // Builds the screenshots page of one run.
-// Usage: node build-page.mjs --plan <plan.json> --in <dir> --out <dir>
-// <in> holds the lane folders and their results-<platform>.json. Writes into <out>: the page files, run.json,
-// every PNG under shots/ and a WebP preview of each (at most 640 wide) under previews/. Exits 1, writing
-// nothing, when there is no screenshot at all.
+// Usage: node build-page.mjs --plan <plan.json> --in <dir> --out <dir> [--reason <platform>=<text>]...
+// --reason says why a planned lane has no results (1 to 80 characters); it is ignored for a lane that has a
+// results file or is not in the plan. <in> holds the lane folders and their results-<platform>.json. Writes
+// into <out>: the page files, run.json, every PNG under shots/ and a WebP preview of each (at most 640 wide)
+// under previews/. A planned shot that a lane's results file does not mention is missing, "not reached: the
+// lane stopped first". Exits 1, writing nothing, when there is no screenshot at all.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -14,6 +16,7 @@ import { PREVIEW_MAX_WIDTH } from './page/page-model.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_FILES = ['index.html', 'page.js', 'page-model.js', 'style.css'];
 const CONCURRENCY = 4;
+const NOT_REACHED = 'not reached: the lane stopped first';
 // Lane-relative PNG paths: plain segments only, so nothing can point outside <in> or <out>.
 const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*\.png$/;
 
@@ -23,10 +26,24 @@ function fail(message) {
 }
 
 const { values } = parseArgs({
-  options: { plan: { type: 'string' }, in: { type: 'string' }, out: { type: 'string' } },
+  options: {
+    plan: { type: 'string' },
+    in: { type: 'string' },
+    out: { type: 'string' },
+    reason: { type: 'string', multiple: true },
+  },
 });
 for (const name of ['plan', 'in', 'out']) {
   if (!values[name]) fail(`missing --${name}`);
+}
+// Why a planned lane has no results: platform -> text. The text is data; the page escapes it.
+const reasons = new Map();
+for (const value of values.reason ?? []) {
+  const split = value.indexOf('=');
+  const platform = value.slice(0, split);
+  const text = value.slice(split + 1);
+  if (split < 0 || !/^[a-z]+$/.test(platform) || text === '' || text.length > 80) fail(`bad --reason '${value}'`);
+  reasons.set(platform, text);
 }
 const inDir = path.resolve(values.in);
 const outDir = path.resolve(values.out);
@@ -67,7 +84,7 @@ function record(passId, screenIndex, cell) {
 }
 
 for (const platform of plan.meta.platforms ?? []) {
-  const { results, reason } = readResults(platform);
+  const { results, reason = reasons.get(platform) } = readResults(platform);
   if (!results) {
     platforms[platform] = reason ? { state: 'not-shot', reason } : { state: 'not-shot' };
     if (!reason) console.error(`warning: ${platform}: no results file`);
@@ -91,6 +108,16 @@ for (const platform of plan.meta.platforms ?? []) {
     } else {
       const missing = typeof entry.missing === 'string' && entry.missing !== '' ? entry.missing : 'no reason given';
       record(pass.id, entry.screenIndex, { missing });
+    }
+  }
+  // A lane that was stopped wrote only what it reached: the rest of its planned shots get a reason, so the
+  // page and the run's summary list them too. A recorded screenshot is in `found` until it is checked.
+  const recorded = new Set(found.map((shot) => `${shot.passId}/${shot.screenIndex}`));
+  for (const pass of plan.passes.filter((p) => p.platform === platform)) {
+    for (const screen of plan.screens) {
+      if (shots[pass.id]?.[screen.index] === undefined && !recorded.has(`${pass.id}/${screen.index}`)) {
+        record(pass.id, screen.index, { missing: NOT_REACHED });
+      }
     }
   }
 }

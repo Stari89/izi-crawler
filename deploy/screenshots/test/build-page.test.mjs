@@ -42,9 +42,9 @@ async function png(file, width, height) {
 }
 
 let counter = 0;
-function build(input) {
+function build(input, extra = []) {
   const out = path.join(dir, `out-${counter++}`);
-  const result = spawnSync(process.execPath, [script, '--plan', planFile, '--in', input, '--out', out], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [script, '--plan', planFile, '--in', input, '--out', out, ...extra], { encoding: 'utf8' });
   return { out, result };
 }
 
@@ -111,6 +111,31 @@ test('a plan platform with no results file is not-shot; one with shots is shot',
   assert.deepEqual(run().platforms, { web: { state: 'shot' }, ios: { state: 'not-shot' } });
 });
 
+test('a lane with no results file gets the reason it was given', () => {
+  const { out, result } = build(input, ['--reason', 'ios=Mac offline', '--reason', 'android=not in this plan']);
+  assert.equal(result.status, 0, result.stderr);
+  const { platforms } = JSON.parse(readFileSync(path.join(out, 'run.json'), 'utf8'));
+  assert.deepEqual(platforms.ios, { state: 'not-shot', reason: 'Mac offline' });
+  assert.deepEqual(platforms.web, { state: 'shot' });
+  assert.equal('android' in platforms, false);
+});
+
+test('a reason does not replace a lane\'s own results', () => {
+  const { out, result } = build(input, ['--reason', 'web=never mind']);
+  assert.equal(result.status, 0, result.stderr);
+  const { platforms } = JSON.parse(readFileSync(path.join(out, 'run.json'), 'utf8'));
+  assert.deepEqual(platforms.web, { state: 'shot' });
+});
+
+test('refuses a malformed reason', () => {
+  for (const value of ['ios', 'iOS=x', 'ios=', `ios=${'x'.repeat(81)}`]) {
+    const { out, result } = build(input, ['--reason', value]);
+    assert.equal(result.status, 1, value);
+    assert.match(result.stderr, /bad --reason/, value);
+    assert.equal(existsSync(out), false, value);
+  }
+});
+
 test('a results file with no screenshot makes the platform failed', async () => {
   const failed = path.join(dir, 'in-failed');
   await png(path.join(failed, 'web', 'web-200x100', '00-welcome.png'), 200, 100);
@@ -127,6 +152,26 @@ test('a results file with no screenshot makes the platform failed', async () => 
   const data = JSON.parse(readFileSync(path.join(out, 'run.json'), 'utf8'));
   assert.equal(data.platforms.ios.state, 'failed');
   assert.deepEqual(data.shots['iphone-portrait']['0'], { missing: 'simulator crashed' });
+});
+
+test('what a stopped lane never reached is missing with a reason', async () => {
+  const stopped = path.join(dir, 'in-stopped');
+  await png(path.join(stopped, 'web', 'web-360x640', '00-welcome.png'), 720, 1280);
+  // One pass partial (screen 1 never recorded), the other absent: the lane was stopped in the first.
+  writeFileSync(
+    path.join(stopped, 'results-web.json'),
+    JSON.stringify({ platform: 'web', shots: [{ passId: 'web-360x640', screenIndex: 0, file: 'web/web-360x640/00-welcome.png' }] }),
+  );
+  const { out, result } = build(stopped);
+  assert.equal(result.status, 0, result.stderr);
+  const data = JSON.parse(readFileSync(path.join(out, 'run.json'), 'utf8'));
+  const notReached = { missing: 'not reached: the lane stopped first' };
+  assert.equal(data.shots['web-360x640']['0'].width, 720);
+  assert.deepEqual(data.shots['web-360x640']['1'], notReached);
+  assert.deepEqual(data.shots['web-200x100'], { 0: notReached, 1: notReached });
+  // A lane with no results file at all is told by its platform's state, not cell by cell.
+  assert.equal(data.shots['iphone-portrait'], undefined);
+  assert.deepEqual(data.platforms.ios, { state: 'not-shot' });
 });
 
 test('only missing results and no PNG at all exits 1 and leaves the output absent', () => {

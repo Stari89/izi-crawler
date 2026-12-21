@@ -38,7 +38,8 @@ const config: ExpoConfig = {
   slug: 'izi-crawler',
   owner: 'stari89',
   version: process.env.APP_VERSION || '0.0.0',
-  orientation: 'portrait',
+  // The Screenshots workflow sets IZI_SCREENSHOTS=1 so its landscape passes can rotate the app.
+  orientation: process.env.IZI_SCREENSHOTS === '1' ? 'default' : 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'izicrawler',
   userInterfaceStyle: 'automatic',

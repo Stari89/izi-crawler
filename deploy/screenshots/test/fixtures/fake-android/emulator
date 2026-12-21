@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+// Fake `emulator -avd <name> -port <p> ...`: writes its pid, marks emulator-<p> booted (unless noBoot lists
+// the port) and stays until it is killed.
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { deviceFile, stateDir, switches, writeJson } from './state.mjs';
+
+const args = process.argv.slice(2);
+const port = Number(args[args.indexOf('-port') + 1]);
+if (!args.includes('-avd') || !Number.isInteger(port)) {
+  console.error('fake emulator: needs -avd <name> -port <p>');
+  process.exit(1);
+}
+writeFileSync(path.join(stateDir, `emulator-${port}.pid`), String(process.pid));
+writeJson(deviceFile(`emulator-${port}`), {
+  booted: !(switches.noBoot ?? []).includes(port),
+  pid: process.pid,
+  size: [1080, 2400],
+  density: 420,
+  pinned: true,
+  app: false,
+  route: null,
+  sheet: false,
+  screencaps: 0,
+  welcomeSeen: [],
+  welcomePending: null,
+});
+setInterval(() => {}, 60000);

@@ -1,0 +1,17 @@
+#!/usr/bin/env node
+// Fake `avdmanager create avd -n shots<port> ...`: marks emulator-<port> as starting (the fake adb waits a
+// moment for its state), reads its input (the hardware-profile answer) and succeeds.
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { stateDir } from './state.mjs';
+
+const args = process.argv.slice(2);
+const name = args[args.indexOf('-n') + 1];
+if (args[0] !== 'create' || args[1] !== 'avd' || !/^shots\d+$/.test(name ?? '')) {
+  console.error(`fake avdmanager: unexpected ${args.join(' ')}`);
+  process.exit(1);
+}
+writeFileSync(path.join(stateDir, `emulator-${name.slice('shots'.length)}.starting`), '');
+process.stdin.resume();
+process.stdin.on('end', () => process.exit(0));
+process.stdin.on('error', () => process.exit(0));
