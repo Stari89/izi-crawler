@@ -1,0 +1,93 @@
+// What every shooter (web, Android, ...) shares: the results file, timeouts, short reasons and stop signals.
+import { renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Rejects with `timed out after <n> s` when the work takes longer than ms.
+export function withTimeout(work, ms) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
+// The first line of the error, at most 120 characters: what the page shows for a missing screenshot.
+export function shortReason(error) {
+  const line = String(error?.message ?? error).split('\n')[0].trim();
+  return line.length > 120 ? `${line.slice(0, 117)}...` : line;
+}
+
+// Where a screenshot goes, relative to the lane's out folder.
+export function shotFile(platform, passId, slug) {
+  return `${platform}/${passId}/${slug}.png`;
+}
+
+// results-<platform>.json: { platform, shots: [ { passId, screenIndex, file } | { passId, screenIndex, missing } ] }.
+// Finished passes come first, then what the passes in progress have recorded so far, so a run that is stopped
+// still keeps what it shot. A pass's entries are kept in screen order, whatever order they were recorded in.
+export function createResults(platform, outDir) {
+  const finished = [];
+  const inProgress = new Set();
+  const inScreenOrder = (entries) => [...entries].sort((a, b) => a.screenIndex - b.screenIndex);
+
+  const results = {
+    begin(passId) {
+      const entries = [];
+      inProgress.add(entries);
+      return {
+        record(entry) {
+          entries.push({ passId, ...entry });
+        },
+        finish() {
+          inProgress.delete(entries);
+          finished.push(...inScreenOrder(entries));
+          results.write();
+        },
+      };
+    },
+    soFar() {
+      return [...finished, ...[...inProgress].flatMap(inScreenOrder)];
+    },
+    // Written to a temporary name and renamed, so a reader never sees half a file.
+    write() {
+      const file = path.join(outDir, `results-${platform}.json`);
+      const temporary = `${file}.tmp`;
+      writeFileSync(temporary, `${JSON.stringify({ platform, shots: results.soFar() }, null, 2)}\n`);
+      renameSync(temporary, file);
+    },
+    taken() {
+      return results.soFar().filter((entry) => entry.file).length;
+    },
+  };
+  return results;
+}
+
+// Keeps what was shot and stops cleanly: the runner signals a step that runs out of time, and
+// run-in-container.sh passes that on with docker stop. Only the first signal counts.
+export function onStop({ name, results, stop, graceMs = 5000 }) {
+  const state = { stopping: false };
+  const handle = (signal) => {
+    if (state.stopping) return;
+    state.stopping = true;
+    const code = signal === 'SIGINT' ? 130 : 143;
+    try {
+      results.write();
+      console.error(`${name}: stopped by ${signal}; kept ${results.taken()} screenshots`);
+    } catch (error) {
+      console.error(`${name}: stopped by ${signal}; could not write the results: ${shortReason(error)}`);
+    }
+    const stopping = Promise.resolve()
+      .then(stop)
+      .catch(() => {});
+    Promise.race([stopping, sleep(graceMs)]).finally(() => process.exit(code));
+  };
+  process.on('SIGTERM', () => handle('SIGTERM'));
+  process.on('SIGINT', () => handle('SIGINT'));
+  return {
+    get stopping() {
+      return state.stopping;
+    },
+  };
+}
