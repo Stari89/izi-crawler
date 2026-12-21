@@ -4,10 +4,12 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager } from 'typeorm';
 import { apiError } from '../common/api-error.js';
 import { Clock } from '../common/clock.js';
+import { PersonEvents } from '../common/person-events.js';
 import { FeedService } from '../feeds/feed.service.js';
 import { Device } from './device.entity.js';
 import { Person } from './person.entity.js';
 import { verifySignature } from './signature.js';
+import type { Identity } from './token.service.js';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -24,7 +26,26 @@ export class IdentityService {
     @InjectDataSource() private readonly ds: DataSource,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(FeedService) private readonly feeds: FeedService,
+    @Inject(PersonEvents) private readonly events: PersonEvents,
   ) {}
+
+  /**
+   * Deletes everything the server holds about the person: the person, every device of theirs,
+   * their memberships, and the crawls they were the last member of. One transaction, which locks
+   * the person before any crawl. A person already gone (a second delete racing the first) is done.
+   */
+  deleteMe(identity: Identity): Promise<void> {
+    const { personId } = identity;
+    return this.ds.transaction(async (tx) => {
+      const locked: unknown[] = await tx.query('SELECT id FROM persons WHERE id = $1 FOR UPDATE', [
+        personId,
+      ]);
+      if (locked.length === 0) return;
+      await this.events.leaving(tx, personId);
+      // Devices, their challenges, processed actions and the person's feed go with it.
+      await tx.delete(Person, { id: personId });
+    });
+  }
 
   async register(request: RegisterDeviceRequest): Promise<RegisterResult> {
     const message = registrationMessage(request);

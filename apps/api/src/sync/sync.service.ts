@@ -14,6 +14,7 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In } from 'typeorm';
+import { apiError } from '../common/api-error.js';
 import { Clock } from '../common/clock.js';
 import { CrawlMember } from '../crawls/crawl-member.entity.js';
 import { FeedService } from '../feeds/feed.service.js';
@@ -59,7 +60,10 @@ export class SyncService {
     const sentAt = new Date(request.sentAt);
     return this.ds.transaction(async (tx) => {
       // Two batches of one person never interleave: the second waits here for the first.
-      await tx.query('SELECT id FROM persons WHERE id = $1 FOR UPDATE', [identity.personId]);
+      const locked: unknown[] = await tx.query('SELECT id FROM persons WHERE id = $1 FOR UPDATE', [
+        identity.personId,
+      ]);
+      if (locked.length === 0) throw personGone();
       const batch: Batch = { tx, personId: identity.personId, sentAt, now };
       const results: ActionResult[] = [];
       for (const action of request.actions) results.push(await this.process(batch, action));
@@ -76,6 +80,8 @@ export class SyncService {
     const { personId } = identity;
     return this.ds.transaction('REPEATABLE READ', async (tx) => {
       await tx.query('SET TRANSACTION READ ONLY');
+      const found: unknown[] = await tx.query('SELECT id FROM persons WHERE id = $1', [personId]);
+      if (found.length === 0) throw personGone();
       const requested = [...new Set(request.crawls.map((c) => c.crawlId))];
       const memberships =
         requested.length === 0
@@ -171,6 +177,11 @@ export class SyncService {
 function onWire<C extends PersonChangeOnWire | CrawlChangeOnWire>(change: StoredChange): C {
   const { seq, kind, recordId: id, record } = change;
   return (record === null ? { seq, kind, id, gone: true } : { seq, kind, id, record }) as C;
+}
+
+/** The person was deleted after the guard let the request in: their token no longer holds. */
+function personGone() {
+  return apiError(401, 'token_invalid', 'The access token is not valid');
 }
 
 function refusal(code: RefusalCode): ActionOutcome {

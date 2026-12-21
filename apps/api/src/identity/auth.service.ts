@@ -18,6 +18,14 @@ import { verifySignature } from './signature.js';
 import { TokenService } from './token.service.js';
 
 const NONCE_BYTES = 32;
+const FOREIGN_KEY_VIOLATION = '23503';
+
+function isForeignKeyViolation(error: unknown): boolean {
+  const code = (error as { code?: string; driverError?: { code?: string } } | null) ?? {};
+  return code.code === FOREIGN_KEY_VIOLATION || code.driverError?.code === FOREIGN_KEY_VIOLATION;
+}
+
+const deviceUnknown = () => apiError(404, 'device_unknown', 'No device is registered with this ID');
 
 /** One answer for every failed token request, so a caller cannot tell why it failed. */
 function challengeFailed() {
@@ -37,9 +45,7 @@ export class AuthService {
   ) {}
 
   async challenge(deviceId: string): Promise<ChallengeResponse> {
-    if (!(await this.ds.manager.existsBy(Device, { id: deviceId }))) {
-      throw apiError(404, 'device_unknown', 'No device is registered with this ID');
-    }
+    if (!(await this.ds.manager.existsBy(Device, { id: deviceId }))) throw deviceUnknown();
     const now = this.clock.now();
     await this.ds.query('DELETE FROM auth_challenges WHERE device_id = $1 AND expires_at <= $2', [
       deviceId,
@@ -47,12 +53,18 @@ export class AuthService {
     ]);
     const challengeId = randomUUID();
     const nonce = randomBytes(NONCE_BYTES);
-    await this.ds.manager.insert(AuthChallenge, {
-      id: challengeId,
-      deviceId,
-      nonce,
-      expiresAt: new Date(now.getTime() + CHALLENGE_TTL_SECONDS * 1000),
-    });
+    try {
+      await this.ds.manager.insert(AuthChallenge, {
+        id: challengeId,
+        deviceId,
+        nonce,
+        expiresAt: new Date(now.getTime() + CHALLENGE_TTL_SECONDS * 1000),
+      });
+    } catch (error) {
+      // The device was deleted after the check above.
+      if (isForeignKeyViolation(error)) throw deviceUnknown();
+      throw error;
+    }
     return {
       challengeId,
       nonce: nonce.toString('base64url'),

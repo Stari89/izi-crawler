@@ -1,10 +1,11 @@
 import type { CrawlRecord } from '@izi-crawler/shared';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import type { DataSource } from 'typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
 import { z } from 'zod';
 import { apiError } from '../common/api-error.js';
 import { Clock } from '../common/clock.js';
+import { PersonEvents } from '../common/person-events.js';
 import { FeedService } from '../feeds/feed.service.js';
 import { Person } from '../identity/person.entity.js';
 import type { Identity } from '../identity/token.service.js';
@@ -22,12 +23,17 @@ const crawlNotFound = () => apiError(404, 'crawl_not_found', 'No such crawl');
  * rows lock persons before crawls, each in ascending ID order.
  */
 @Injectable()
-export class CrawlsService {
+export class CrawlsService implements OnModuleInit {
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(FeedService) private readonly feeds: FeedService,
+    @Inject(PersonEvents) private readonly events: PersonEvents,
   ) {}
+
+  onModuleInit(): void {
+    this.events.onLeaving((tx, personId) => this.personLeaving(tx, personId));
+  }
 
   /**
    * Runs in the push transaction, which holds the lock on the person's row: two starts by one
@@ -109,5 +115,28 @@ export class CrawlsService {
       }
       return record;
     });
+  }
+
+  /**
+   * Runs in the transaction that deletes the person, which holds the lock on the person's row.
+   * Takes the person out of every crawl, in ascending crawl ID: a crawl left with no member is
+   * deleted with its feed, the others get a member gone change.
+   */
+  async personLeaving(tx: EntityManager, personId: string): Promise<void> {
+    const memberships = await tx.find(CrawlMember, {
+      where: { personId },
+      order: { crawlId: 'ASC' },
+      select: { crawlId: true },
+    });
+    for (const { crawlId } of memberships) {
+      await tx.query('SELECT id FROM crawls WHERE id = $1 FOR UPDATE', [crawlId]);
+      await tx.delete(CrawlMember, { crawlId, personId });
+      if ((await tx.countBy(CrawlMember, { crawlId })) === 0) {
+        await tx.delete(Crawl, { id: crawlId });
+        continue;
+      }
+      // Passing the admin role on when the last admin leaves belongs to a later feature.
+      await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
+    }
   }
 }
