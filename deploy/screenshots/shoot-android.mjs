@@ -26,6 +26,7 @@ import { PARENT, orderScreens, routeToOpen, safeRoute } from './lib/routes.mjs';
 
 // Fixed literals, never taken from the branch or the caller's environment: rotation unlocked, example data,
 // and a manifest whose bundle address the emulator reaches (its 10.0.2.2 is the container's loopback).
+const WELCOME_TRIES = 2;
 const METRO_ENV = {
   CI: '1',
   EXPO_OFFLINE: '1',
@@ -364,7 +365,8 @@ async function main() {
       return data;
     }
 
-    // Opens the route (its parent first) and shoots it; a shot that looks like Welcome is taken once more.
+    // Opens the route (its parent first) and shoots it; a shot that looks like Welcome (the link did not
+    // take, which happens on an app that has just started) is opened and taken again, up to WELCOME_TRIES times.
     async function shootRoute(route, welcome, check) {
       const device = on(emulator, check);
       const parent = PARENT[route.split('?')[0]];
@@ -375,12 +377,15 @@ async function main() {
       await device.openUrl(routeUrl(route));
       await device.wait(options.routeWaitMs);
       let data = await captureWithoutSheet(device, route);
-      if (route !== '/' && welcome && distance(await thumbnail(data), welcome) <= WELCOME_DISTANCE) {
+      const likeWelcome = async () =>
+        route !== '/' && welcome && distance(await thumbnail(data), welcome) <= WELCOME_DISTANCE;
+      for (let tries = 0; tries < WELCOME_TRIES && (await likeWelcome()); tries += 1) {
         log(`${where}: ${route}: looks like Welcome; opening it again`);
         await device.openUrl(routeUrl(route));
         await device.wait(options.routeWaitMs);
         data = await captureWithoutSheet(device, route);
       }
+      if (await likeWelcome()) log(`${where}: ${route}: still looks like Welcome; kept`);
       return data;
     }
 

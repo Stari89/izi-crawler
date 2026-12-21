@@ -25,8 +25,9 @@ export function distance(a, b) {
   return sum / a.length;
 }
 
-// A shot at most this far from the pass's Welcome thumbnail looks like Welcome.
-export const WELCOME_DISTANCE = 2;
+// A shot at most this far from the pass's Welcome thumbnail looks like Welcome. Measured on an emulator:
+// two Welcome shots a minute apart differ by 4.7 (its glow moves); Welcome and any other screen by 30 or more.
+export const WELCOME_DISTANCE = 12;
 
 // A sheet the native client draws over the app (Expo Go's developer menu): white over the bottom of the
 // screen, the app dimmed above it. Measured on an Android emulator, shots scaled to 64 x 64, white meaning R, G
