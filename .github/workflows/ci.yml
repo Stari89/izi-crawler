@@ -245,6 +245,8 @@ jobs:
         run: deploy/screenshots/test/test-resolve-ref.sh
       - name: Test run-in-container.sh
         run: deploy/screenshots/test/test-run-in-container.sh
+      - name: Test no-commands.sh
+        run: deploy/screenshots/test/test-no-commands.sh
       - name: Test publish-page.sh
         run: deploy/screenshots/test/test-publish-page.sh
       - name: Test clean-work.sh
