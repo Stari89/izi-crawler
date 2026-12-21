@@ -20,7 +20,12 @@ writeJson(deviceFile(`emulator-${port}`), {
   pinned: true,
   app: false,
   route: null,
-  sheet: false,
+  launches: 0,
+  sheetAt: null, // when the sheet is (or comes) up, in ms since the epoch; null while there is none
+  sheetAgain: false,
+  strayBacks: 0,
+  root: false,
+  onboarded: false,
   screencaps: 0,
   welcomeSeen: [],
   welcomePending: null,

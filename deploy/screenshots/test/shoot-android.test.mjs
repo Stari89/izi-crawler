@@ -35,7 +35,11 @@ const SCREENS = [
   screen(4, '/crawl/plan/choose-route', '04-choose-route'),
 ];
 const EXPO_GO = { sdk: 58, version: '58.0.7', file: 'Expo-Go-58.0.7.apk' };
-const FAST = ['--emulators', '2', '--route-wait-ms', '10', '--settle-ms', '10', '--cold-wait-ms', '10', '--launch-gap-ms', '10'];
+const FAST = [
+  '--emulators', '2', '--route-wait-ms', '10', '--settle-ms', '10', '--cold-wait-ms', '10', '--launch-gap-ms', '10',
+  '--sheet-poll-ms', '50', '--back-wait-ms', '50', '--sheet-wait-ms', '1500',
+];
+const LOG_LINE = /^\[\d\d:\d\d:\d\d \+\d\d+:\d\d\] android: /;
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -196,6 +200,36 @@ async function pixel(file, x, y) {
   return [data[at], data[at + 1], data[at + 2]];
 }
 
+// The fake draws Expo Go's sheet as a white band over the bottom of the screen.
+async function assertNoSheet(run) {
+  for (const shot of run.results.shots.filter((entry) => entry.file)) {
+    const file = path.join(run.out, shot.file);
+    const { width, height } = pngSize(readFileSync(file));
+    assert.notDeepEqual(await pixel(file, Math.floor(width / 2), height - 1), [255, 255, 255], `${shot.file} shows the sheet`);
+  }
+}
+
+// The progress lines on stderr, without their time stamps.
+const logLines = (run) =>
+  run.stderr
+    .split('\n')
+    .filter((line) => LOG_LINE.test(line))
+    .map((line) => line.replace(LOG_LINE, ''));
+
+const backs = (lines) => lines.filter((line) => line === 'shell input keyevent BACK').length;
+
+// What each fake device saw: Back presses with no sheet up must never happen (Back would leave the app).
+function devices(setup) {
+  return Object.fromEntries(
+    readdirSync(setup.state)
+      .filter((name) => /^emulator-\d+\.json$/.test(name))
+      .map((name) => [name.replace('.json', ''), JSON.parse(readFileSync(path.join(setup.state, name), 'utf8'))]),
+  );
+}
+function assertNoStrayBack(run) {
+  for (const [serial, device] of Object.entries(devices(run))) assert.equal(device.strayBacks, 0, `${serial}: Back without a sheet`);
+}
+
 let normalRun;
 const normal = () => (normalRun ??= shoot());
 
@@ -236,26 +270,122 @@ test('pins the rotation after every size change', { skip }, async () => {
   }
 });
 
-test('closes the developer menu before the first shot of every pass', { skip }, async () => {
+test('closes the developer menu after the app starts, with Back, and no shot shows it', { skip }, async () => {
   const run = await normal();
-  let taps = 0;
+  await assertNoSheet(run);
+  assertNoStrayBack(run);
   for (const [serial, lines] of Object.entries(callsBySerial(run))) {
-    let afterSize = false;
-    for (const line of lines) {
-      if (line.startsWith('shell wm size ')) afterSize = true;
-      if (line === 'exec-out screencap -p') afterSize = false;
-      if (line.startsWith('shell input tap ')) {
-        assert.ok(afterSize, `${serial}: a tap that is not between a size change and the next screencap`);
-        taps += 1;
-      }
-    }
+    // Expo Go was preset, so its menu shows once, at the first start, and one Back closes it.
+    assert.equal(backs(lines), 1, serial);
+    const back = lines.indexOf('shell input keyevent BACK');
+    const start = lines.findIndex((line) => line.startsWith('shell am start'));
+    const size = lines.findIndex((line) => line.startsWith('shell wm size '));
+    assert.ok(start < back && back < size, `${serial}: am start ${start}, Back ${back}, first size ${size}`);
+    assert.equal(lines[back - 1], 'exec-out screencap -p', `${serial}: Back without a screenshot that showed the sheet`);
+    assert.ok(!lines.some((line) => line.startsWith('shell input tap ')), `${serial} tapped`);
+    assert.match(run.stderr, new RegExp(`android: ${serial}: the sheet was seen and closed \\(1 Back\\)$`, 'm'));
   }
-  assert.ok(taps >= PASSES.length, `${taps} taps`);
-  for (const shot of run.results.shots) {
-    const file = path.join(run.out, shot.file);
-    const { width, height } = pngSize(readFileSync(file));
-    assert.notDeepEqual(await pixel(file, Math.floor(width / 2), height - 1), [255, 0, 255], `${shot.file} shows the sheet`);
+});
+
+test('a screen dump that would fail is never needed', { skip }, async () => {
+  // The fake's dump fails while the app is in front, as Android's does: the lane must not ask for one.
+  const run = await normal();
+  assert.equal(run.code, 0, run.stderr);
+  assert.ok(!readFileSync(path.join(run.state, 'calls.log'), 'utf8').includes('uiautomator'));
+  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20);
+});
+
+test('a sheet that appears seconds after the app start is closed and is in no shot', { skip }, async () => {
+  const run = await shoot({ switches: { sheetDelayMs: 700 } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
+  await assertNoSheet(run);
+  assertNoStrayBack(run);
+  for (const [serial, lines] of Object.entries(callsBySerial(run))) {
+    assert.equal(backs(lines), 1, serial);
+    const back = lines.indexOf('shell input keyevent BACK');
+    const polls = lines.slice(0, back).filter((line) => line === 'exec-out screencap -p').length;
+    assert.ok(polls >= 3, `${serial}: Back after ${polls} screenshots`); // it kept looking until the sheet came
   }
+});
+
+test('a sheet that comes back mid-pass is closed and that screen shot again', { skip }, async () => {
+  const run = await shoot({ switches: { sheetAfter: 8 } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
+  await assertNoSheet(run);
+  assertNoStrayBack(run);
+  for (const [serial, lines] of Object.entries(callsBySerial(run))) {
+    assert.equal(backs(lines), 2, serial);
+    const second = lines.lastIndexOf('shell input keyevent BACK');
+    assert.ok(lines.slice(0, second).some((line) => line.startsWith('shell wm size ')), `${serial}: not in a pass`);
+    assert.equal(lines[second - 1], 'exec-out screencap -p', serial);
+    assert.equal(lines[second + 1], 'exec-out screencap -p', `${serial}: the screen was not shot again at once`);
+  }
+  assert.match(run.stderr, /android: \S+ on emulator-\d+: \/\S+: a sheet in the shot; Back, shooting again$/m);
+});
+
+test('Back is never sent when no sheet is seen', { skip }, async () => {
+  const run = await shoot({ switches: { noSheet: true } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
+  assertNoStrayBack(run);
+  for (const [serial, lines] of Object.entries(callsBySerial(run))) {
+    assert.equal(backs(lines), 0, serial);
+    assert.match(run.stderr, new RegExp(`android: ${serial}: no sheet seen in 2 s after the app start$`, 'm'));
+  }
+});
+
+test('Expo Go that cannot be preset changes nothing but a log line', { skip }, async () => {
+  const run = await shoot({ switches: { rootRefused: true } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
+  await assertNoSheet(run);
+  assertNoStrayBack(run);
+  for (const [serial, lines] of Object.entries(callsBySerial(run))) {
+    assert.ok(lines.includes('unroot'), `${serial} was not unrooted`);
+    assert.match(
+      run.stderr,
+      new RegExp(`android: ${serial}: Expo Go not preset \\(adb root was refused: adbd cannot run as root in production builds\\); its sheet is closed with Back$`, 'm'),
+    );
+  }
+});
+
+test('a sheet that will not close is kept, and the log says so', { skip }, async () => {
+  const run = await shoot({ switches: { stickySheet: true } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
+  for (const [serial, lines] of Object.entries(callsBySerial(run))) {
+    const size = lines.findIndex((line) => line.startsWith('shell wm size '));
+    assert.equal(backs(lines.slice(0, size)), 5, `${serial}: Back presses before the first pass`);
+    assert.match(run.stderr, new RegExp(`android: ${serial}: the sheet is still up after 5 Back presses$`, 'm'));
+  }
+  for (const [id, lines] of Object.entries(callsByPass(run))) assert.equal(backs(lines), 2 * 5, id); // two for each screen
+  assert.match(run.stderr, /android: \S+ on emulator-\d+: \/crawls: still looks like a sheet; kept$/m);
+});
+
+test('logs the plan, Metro, each emulator and each pass as they happen', { skip }, async () => {
+  const run = await normal();
+  const lines = logLines(run);
+  assert.equal(lines[0], 'plan: 4 passes of 5 screens (20 shots) on 2 emulators, Expo Go Expo-Go-58.0.7.apk');
+  assert.equal(lines[1], 'Metro: starting');
+  assert.match(lines[2], /^Metro: ready after \d+ s$/);
+  for (const serial of ['emulator-5554', 'emulator-5556']) {
+    const mine = lines.filter((line) => line.startsWith(`${serial}: `)).map((line) => line.slice(serial.length + 2));
+    assert.equal(mine[0], 'created');
+    assert.match(mine[1], /^booted after \d+ s$/);
+    assert.deepEqual(mine.slice(2, 5), ['Expo Go installed', 'Expo Go preset', 'app opened']);
+    assert.equal(mine[5], 'the sheet was seen and closed (1 Back)');
+  }
+  for (const pass of PASSES) {
+    const mine = lines.filter((line) => line.startsWith(`${pass.id} on emulator-`));
+    assert.equal(mine.length, 2, mine.join('\n'));
+    assert.match(mine[0], /^\S+ on emulator-\d+: started$/);
+    assert.match(mine[1], /^\S+ on emulator-\d+: done, 5 of 5 in \d+:\d\d \([1-4] of 4 passes, \d+ of 20 shots\)$/);
+  }
+  assert.ok(lines.some((line) => / done, 5 of 5 in \d+:\d\d \(4 of 4 passes, 20 of 20 shots\)$/.test(line)), lines.join('\n'));
+  assert.equal(run.stdout.trim(), 'android: 20 of 20 screenshots taken');
+  for (const line of run.stderr.trim().split('\n')) assert.match(line, LOG_LINE, 'a line without the log format');
 });
 
 test('opens / as /?r=1, parents first, and the sheets last', { skip }, async () => {
@@ -301,59 +431,6 @@ test('installs the Expo Go the fetcher chose', { skip }, async () => {
   assert.equal(existsSync(bad.out), false);
 });
 
-test('a dialog that will not close fails the pass with a reason', { skip }, async () => {
-  const run = await shoot({ switches: { stickySheet: true } });
-  assert.equal(run.code, 1, run.stderr);
-  assert.equal(run.results.shots.length, 20);
-  for (const shot of run.results.shots) assert.deepEqual(shot.missing, 'a dialog would not close');
-  for (const [id, lines] of Object.entries(callsByPass(run))) {
-    assert.equal(lines.filter((line) => line.startsWith('shell input tap ')).length, 3, id);
-  }
-});
-
-test('a failed screen dump is tried again, and the sheet still closed', { skip }, async () => {
-  const run = await shoot({ switches: { dumpFails: 1 } });
-  assert.equal(run.code, 0, run.stderr);
-  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
-  for (const file of run.results.shots.map((shot) => path.join(run.out, shot.file))) {
-    const { width, height } = pngSize(readFileSync(file));
-    assert.notDeepEqual(await pixel(file, Math.floor(width / 2), height - 1), [255, 0, 255], `${file} shows the sheet`);
-  }
-  for (const [serial, lines] of Object.entries(callsBySerial(run))) {
-    lines.forEach((line, i) => {
-      if (line === 'shell uiautomator dump /sdcard/u.xml') {
-        assert.equal(lines[i - 1], 'shell rm -f /sdcard/u.xml', `${serial}: a dump without removing the old one`);
-      }
-    });
-  }
-});
-
-test('a screen dump that keeps failing fails the pass with the reason', { skip }, async () => {
-  const run = await shoot({ switches: { dumpFails: 1000 } });
-  assert.equal(run.code, 1, run.stderr);
-  assert.equal(run.results.shots.length, 20);
-  for (const shot of run.results.shots) {
-    assert.equal(shot.missing, 'uiautomator dump failed: ERROR: could not get idle state.', JSON.stringify(shot));
-  }
-  for (const [id, lines] of Object.entries(callsByPass(run))) {
-    assert.equal(lines.filter((line) => line === 'shell uiautomator dump /sdcard/u.xml').length, 3, id);
-    assert.equal(lines.filter((line) => line.startsWith('shell input tap ')).length, 0, id);
-    assert.equal(lines.filter((line) => line === 'exec-out screencap -p').length, 0, id);
-  }
-});
-
-test("the app's own Continue button is never tapped", { skip }, async () => {
-  const run = await shoot({ switches: { appContinue: true } });
-  assert.equal(run.code, 0, run.stderr);
-  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
-  const taps = Object.values(callsBySerial(run))
-    .flat()
-    .filter((line) => line.startsWith('shell input tap '));
-  assert.ok(taps.length >= PASSES.length, `${taps.length} taps`);
-  for (const tap of taps) assert.equal(tap, 'shell input tap 200 850'); // the sheet's, never the app's (600 1550)
-  assert.match(run.stderr, /a Continue button without Expo Go's developer menu; not tapped/);
-});
-
 test('retries once a shot that looks like Welcome', { skip }, async () => {
   const run = await shoot({ switches: { welcomeFirst: ['/crawls'] } });
   assert.equal(run.code, 0, run.stderr);
@@ -388,7 +465,7 @@ test('a branch without the rotation unlock', { skip }, async () => {
 });
 
 test('a hung adb fails that pass and the others carry on', { skip }, async () => {
-  const run = await shoot({ switches: { hangAfter: { 'emulator-5556': 3 } }, args: ['--adb-timeout-ms', '500'] });
+  const run = await shoot({ switches: { hangAfter: { 'emulator-5556': 8 } }, args: ['--adb-timeout-ms', '500'] });
   assert.equal(run.code, 0, run.stderr);
   assert.ok(run.seconds < 60, `took ${run.seconds} s`);
   assert.equal(run.results.shots.length, 20);
@@ -430,6 +507,7 @@ test('a route with shell characters is not opened', { skip }, async () => {
   assert.equal(good.length, 20);
   for (const shot of good) assert.ok(shot.file, JSON.stringify(shot));
   assert.ok(!readFileSync(path.join(run.state, 'calls.log'), 'utf8').includes('reboot'));
+  assert.match(run.stderr, /android: s22-portrait on emulator-\d+: 05-x missing: the route has characters the shooter does not open$/m);
 });
 
 test('the plan without / still gets its Welcome thumbnail', { skip }, async () => {
