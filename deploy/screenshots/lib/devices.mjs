@@ -6,18 +6,25 @@ const COMMON_KEYS = ['id', 'name', 'platform', 'kind', 'note', 'textSize', 'navi
 const KEYS = {
   web: [...COMMON_KEYS, 'width', 'height', 'scale', 'touch', 'engine'],
   android: [...COMMON_KEYS, 'width', 'height', 'density', 'orientations'],
-  ios: [...COMMON_KEYS, 'deviceType', 'display', 'hinge', 'orientations'],
+  ios: [...COMMON_KEYS, 'deviceType', 'display', 'hinge', 'scale', 'orientations'],
 };
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isString = (v) => typeof v === 'string' && v.length > 0;
 const isPositiveInt = (v) => Number.isInteger(v) && v > 0;
 const isIntBetween = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+const isScale = (v) => typeof v === 'number' && v >= 1 && v <= 4;
+
+// Every pass id a device could get (see expandPasses): a phone's landscape id is reserved even when the
+// entry lists portrait only, so whether two devices clash never depends on their orientations.
+const passIds = (entry) =>
+  entry.platform === 'web' ? [entry.id] : ORIENTATIONS.map((orientation) => `${entry.id}-${orientation}`);
 
 export function validateDevices(data) {
   if (!Array.isArray(data) || data.length === 0) return ['The device list must be a non-empty array.'];
   const errors = [];
   const seen = new Set();
+  const passOwners = new Map();
 
   data.forEach((entry, position) => {
     if (!isObject(entry)) {
@@ -33,6 +40,13 @@ export function validateDevices(data) {
       err('duplicate id');
     } else {
       seen.add(entry.id);
+      if (PLATFORMS.includes(entry.platform)) {
+        for (const passId of passIds(entry)) {
+          const owner = passOwners.get(passId);
+          if (owner !== undefined) err(`pass id "${passId}" is also a pass of "${owner}"`);
+          else passOwners.set(passId, entry.id);
+        }
+      }
     }
     if (!isString(entry.name)) err('name must be a non-empty string');
 
@@ -58,7 +72,7 @@ export function validateDevices(data) {
     if (entry.platform === 'web') {
       if (!isIntBetween(entry.width, 200, 8000)) err('width must be an integer from 200 to 8000');
       if (!isIntBetween(entry.height, 200, 8000)) err('height must be an integer from 200 to 8000');
-      if (typeof entry.scale !== 'number' || entry.scale < 1 || entry.scale > 4) err('scale must be from 1 to 4');
+      if (!isScale(entry.scale)) err('scale must be from 1 to 4');
       if (typeof entry.touch !== 'boolean') err('touch must be a boolean');
       if (entry.engine !== undefined && entry.engine !== 'chromium') err('engine must be chromium');
       return;
@@ -72,6 +86,8 @@ export function validateDevices(data) {
       if (!isString(entry.deviceType)) err('deviceType must be a non-empty string');
       if (entry.display !== undefined && !isPositiveInt(entry.display)) err('display must be a positive integer');
       if (entry.hinge !== undefined && !['closed', 'open'].includes(entry.hinge)) err('hinge must be closed or open');
+      // Device pixels per CSS pixel, which the page needs to draw the shots at their real size.
+      if (entry.scale !== undefined && !isScale(entry.scale)) err('scale must be from 1 to 4');
     }
     const o = entry.orientations;
     if (

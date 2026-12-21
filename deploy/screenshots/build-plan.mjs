@@ -45,6 +45,14 @@ if (deviceErrors.length > 0) {
 
 const rawScreens = readJson(values.screens, 'the screens');
 if (!Array.isArray(rawScreens) || rawScreens.length === 0) fail('the screens file is not a non-empty array');
+// The dev list is the branch's: check its shape here, so a bad entry stops the run with one plain line.
+rawScreens.forEach((screen, index) => {
+  const value = (field) => (typeof screen === 'object' && screen !== null ? screen[field] : undefined);
+  for (const field of ['title', 'group', 'route']) {
+    const ok = typeof value(field) === 'string' && (field !== 'route' || value(field).startsWith('/'));
+    if (!ok) fail(`screen ${index} in the dev list has no ${field}`);
+  }
+});
 
 const platforms = values.platforms.split(',').map((p) => p.trim()).filter(Boolean);
 const skipPhoneLandscape = values['skip-phone-landscape'];

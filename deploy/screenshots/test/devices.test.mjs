@@ -100,3 +100,36 @@ test('platforms filters', () => {
     ['web-1'],
   );
 });
+
+const ios = (over = {}) => ({
+  id: 'i',
+  name: 'I',
+  platform: 'ios',
+  kind: 'phone',
+  deviceType: 'iPhone 17',
+  orientations: ['portrait'],
+  ...over,
+});
+
+test('rejects two devices whose passes would get the same id', () => {
+  const errors = validateDevices([android(), web({ id: 'a-portrait' })]);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /a-portrait/);
+  assert.equal(validateDevices([ios(), web({ id: 'i-landscape' })]).length, 1);
+  // Device ids that only look alike are fine: their passes are a-portrait and a-portrait-portrait.
+  assert.deepEqual(validateDevices([android(), android({ id: 'a-portrait' })]), []);
+  // A landscape pass that is not listed still reserves its id: the list must not depend on orientations.
+  assert.equal(validateDevices([android({ orientations: ['portrait'] }), web({ id: 'a-landscape' })]).length, 1);
+  assert.deepEqual(validateDevices([android(), web({ id: 'a-tablet' }), ios()]), []);
+});
+
+test('accepts an optional scale from 1 to 4 on iOS entries', () => {
+  assert.deepEqual(validateDevices([ios()]), []);
+  assert.deepEqual(validateDevices([ios({ scale: 3 })]), []);
+  assert.deepEqual(validateDevices([ios({ scale: 2.5 })]), []);
+  for (const scale of [0, 5, '3', null]) {
+    const errors = validateDevices([ios({ scale })]);
+    assert.equal(errors.length, 1, `scale ${scale}`);
+    assert.match(errors[0], /scale/);
+  }
+});

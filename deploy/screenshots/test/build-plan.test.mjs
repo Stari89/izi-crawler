@@ -74,3 +74,21 @@ test('an empty screens file exits 1', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /non-empty array/);
 });
+
+test('a screen without a string title, group or route exits 1 with a plain message and writes nothing', () => {
+  const cases = [
+    [{ group: 'G', route: '/' }, 'title'],
+    [{ title: 'T', group: 7, route: '/' }, 'group'],
+    [{ title: 'T', group: 'G' }, 'route'],
+    [{ title: 'T', group: 'G', route: 'relative' }, 'route'],
+    [null, 'title'],
+  ];
+  for (const [bad, field] of cases) {
+    const file = path.join(dir, `bad-screen-${field}-${counter}.json`);
+    writeFileSync(file, JSON.stringify([{ title: 'Welcome', group: 'Entry', route: '/' }, bad]));
+    const { out, result } = plan([], { screens: file });
+    assert.equal(result.status, 1, JSON.stringify(bad));
+    assert.equal(result.stderr.trim(), `error: screen 1 in the dev list has no ${field}`);
+    assert.ok(!existsSync(out));
+  }
+});
