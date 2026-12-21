@@ -21,6 +21,7 @@ export class Identity1797811200000 implements MigrationInterface {
         created_at timestamptz NOT NULL,
         CONSTRAINT devices_public_key_length CHECK (octet_length(public_key) = 32)
       )`);
+    await queryRunner.query('CREATE INDEX devices_person_id ON devices (person_id)');
     await queryRunner.query(`
       CREATE TABLE auth_challenges (
         id uuid PRIMARY KEY,
@@ -28,10 +29,15 @@ export class Identity1797811200000 implements MigrationInterface {
         nonce bytea NOT NULL,
         expires_at timestamptz NOT NULL
       )`);
+    await queryRunner.query(
+      'CREATE INDEX auth_challenges_device_id ON auth_challenges (device_id)',
+    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query('DROP INDEX auth_challenges_device_id');
     await queryRunner.query('DROP TABLE auth_challenges');
+    await queryRunner.query('DROP INDEX devices_person_id');
     await queryRunner.query('DROP TABLE devices');
     await queryRunner.query('DROP TABLE persons');
   }

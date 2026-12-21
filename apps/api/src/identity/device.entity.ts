@@ -1,6 +1,7 @@
-import { Column, Entity, PrimaryColumn } from 'typeorm';
+import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 
 @Entity({ name: 'devices' })
+@Index('devices_person_id', ['personId'])
 export class Device {
   @PrimaryColumn({ type: 'uuid' })
   id!: string;

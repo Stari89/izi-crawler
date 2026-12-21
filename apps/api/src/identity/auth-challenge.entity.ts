@@ -1,6 +1,7 @@
-import { Column, Entity, PrimaryColumn } from 'typeorm';
+import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 
 @Entity({ name: 'auth_challenges' })
+@Index('auth_challenges_device_id', ['deviceId'])
 export class AuthChallenge {
   @PrimaryColumn({ type: 'uuid' })
   id!: string;

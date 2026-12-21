@@ -112,6 +112,26 @@ describe('migrations', () => {
     expect(await existingTables(ds)).toEqual(TABLES);
   });
 
+  it('auth_challenges, devices and processed_actions have their foreign key indexes', async () => {
+    await fresh();
+    await ds!.runMigrations();
+    const rows: { indexname: string; indexdef: string }[] = await ds!.query(
+      `SELECT indexname, indexdef FROM pg_indexes
+       WHERE schemaname = 'public' AND indexname = ANY($1::text[]) ORDER BY indexname`,
+      [['auth_challenges_device_id', 'devices_person_id', 'processed_actions_person_id']],
+    );
+    expect(rows.map((r) => r.indexname)).toEqual([
+      'auth_challenges_device_id',
+      'devices_person_id',
+      'processed_actions_person_id',
+    ]);
+    expect(rows.map((r) => r.indexdef.replace(/^.* ON /, ''))).toEqual([
+      'public.auth_challenges USING btree (device_id)',
+      'public.devices USING btree (person_id)',
+      'public.processed_actions USING btree (person_id)',
+    ]);
+  });
+
   describe('constraints and cascades', () => {
     async function migrated(): Promise<DataSource> {
       await fresh();

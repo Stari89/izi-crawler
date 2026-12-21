@@ -1,6 +1,7 @@
-import { Column, Entity, PrimaryColumn } from 'typeorm';
+import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 
 @Entity({ name: 'processed_actions' })
+@Index('processed_actions_person_id', ['personId'])
 export class ProcessedAction {
   @PrimaryColumn({ name: 'action_id', type: 'uuid' })
   actionId!: string;

@@ -35,9 +35,13 @@ export class FeedsAndSync1797811320000 implements MigrationInterface {
         received_at timestamptz NOT NULL,
         CONSTRAINT processed_actions_status CHECK (status IN ('accepted', 'refused'))
       )`);
+    await queryRunner.query(
+      'CREATE INDEX processed_actions_person_id ON processed_actions (person_id)',
+    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query('DROP INDEX processed_actions_person_id');
     await queryRunner.query('DROP TABLE processed_actions');
     await queryRunner.query('DROP TABLE crawl_changes');
     await queryRunner.query('DROP TABLE person_changes');
