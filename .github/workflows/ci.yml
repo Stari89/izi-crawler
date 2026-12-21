@@ -32,6 +32,8 @@ jobs:
       - run: npm run typecheck -w @izi-crawler/mobile
       - run: npm test
       - run: npm run test:www
+      - run: npm ci
+        working-directory: deploy/screenshots
       - run: npm run test:screenshots
       - run: npm run test:scripts
       - run: npm run dev:setup
@@ -241,3 +243,5 @@ jobs:
         run: scripts/test/test-image-meta.sh
       - name: Test resolve-ref.sh
         run: deploy/screenshots/test/test-resolve-ref.sh
+      - name: Test run-in-container.sh
+        run: deploy/screenshots/test/test-run-in-container.sh

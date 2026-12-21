@@ -6,6 +6,9 @@
 legacy
 apps/mobile/*
 !apps/mobile/package.json
+!apps/mobile/e2e
+apps/mobile/e2e/*
+!apps/mobile/e2e/serve.mjs
 docs
 .superpowers
 coverage
