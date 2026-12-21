@@ -71,5 +71,3 @@ export async function openAppDatabase(fixtureName?: string | null): Promise<Open
   const database = await prepareDatabase(await engine.openExpoEngine(fileName), fixture);
   return { database, fixture: fixture.name };
 }
-
-
