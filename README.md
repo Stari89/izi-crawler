@@ -101,7 +101,7 @@ npm run lint
 npm run typecheck -w @izi-crawler/mobile
 ```
 
-`npm test -w @izi-crawler/api` needs no services. The e2e tests need the dev infrastructure running and the schema migrated (`npm run dev:infra`, `npm run db:migrate`); they run on `DB_NAME_TEST`, not on your dev database.
+`npm test -w @izi-crawler/api` needs no services. The e2e tests need the dev infrastructure running and the schema migrated (`npm run dev:infra`, `npm run db:migrate`); every test that writes data runs on `DB_NAME_TEST`, not on your dev database (the health and CORS tests boot the app on `DB_NAME` and only read).
 
 ## Screenshots of a branch
 
