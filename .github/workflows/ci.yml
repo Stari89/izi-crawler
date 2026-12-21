@@ -32,6 +32,7 @@ jobs:
       - run: npm run typecheck -w @izi-crawler/mobile
       - run: npm test
       - run: npm run test:www
+      - run: npm run test:screenshots
       - run: npm run test:scripts
       - run: npm run dev:setup
       - run: npm run dev:infra

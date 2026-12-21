@@ -1,0 +1,79 @@
+[
+  {
+    "id": "web-360x640",
+    "name": "360 × 640",
+    "platform": "web",
+    "kind": "window",
+    "width": 360,
+    "height": 640,
+    "scale": 3,
+    "touch": true,
+    "note": "A small Android phone's browser"
+  },
+  {
+    "id": "web-430x800",
+    "name": "430 × 800",
+    "platform": "web",
+    "kind": "window",
+    "width": 430,
+    "height": 800,
+    "scale": 3,
+    "touch": true,
+    "note": "A large phone's browser"
+  },
+  {
+    "id": "web-800x360",
+    "name": "800 × 360",
+    "platform": "web",
+    "kind": "window",
+    "width": 800,
+    "height": 360,
+    "scale": 3,
+    "touch": true,
+    "note": "A phone's browser turned sideways"
+  },
+  {
+    "id": "web-768x1024",
+    "name": "768 × 1024",
+    "platform": "web",
+    "kind": "window",
+    "width": 768,
+    "height": 1024,
+    "scale": 2,
+    "touch": true,
+    "note": "A tablet upright, or a narrow desktop window"
+  },
+  {
+    "id": "web-1366x768",
+    "name": "1366 × 768",
+    "platform": "web",
+    "kind": "window",
+    "width": 1366,
+    "height": 768,
+    "scale": 1,
+    "touch": false,
+    "note": "A small laptop"
+  },
+  {
+    "id": "web-1920x1080",
+    "name": "1920 × 1080",
+    "platform": "web",
+    "kind": "window",
+    "width": 1920,
+    "height": 1080,
+    "scale": 1,
+    "touch": false,
+    "note": "A desktop monitor"
+  },
+  {
+    "id": "web-2560x1440",
+    "name": "2560 × 1440",
+    "platform": "web",
+    "kind": "window",
+    "width": 2560,
+    "height": 1440,
+    "scale": 1,
+    "touch": false,
+    "note": "A large monitor"
+  }
+]
