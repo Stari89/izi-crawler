@@ -47,6 +47,14 @@ run() {
 }
 has() { grep -qxF -- "$1" "$STUB_ARGV"; }
 has_pair() { grep -xF -A1 -- "$1" "$STUB_ARGV" | grep -qxF -- "$2"; }
+# Refused: exit 2, docker never called.
+bad() {
+  local why="$1"
+  shift
+  run "$@"
+  local rc=$?
+  if [ "$rc" -eq 2 ] && [ ! -e "$STUB_ARGV" ]; then ok "$why"; else fail "$why (exit $rc, docker called: $([ -e "$STUB_ARGV" ] && echo yes || echo no))"; fi
+}
 
 # net mode
 run net izi-shot-1 "$BRANCH" "$WORK" -- echo hi
@@ -127,15 +135,119 @@ has "$WORK:/work" && ok "'-' keeps the work mount" || fail "'-' lost the work mo
 IZI_SCREENSHOTS_IMAGE=other:tag run nonet izi-shot-4 - "$WORK" -- true
 has other:tag && ok "image override" || fail "image override ignored"
 
-# nothing dangerous, either mode
+# The emulator and fetch modes. A file stands in for /dev/kvm; a stub nproc prints STUB_NPROC.
+EXPO_GO="$IZI_ROOT/screenshots/cache/expo-go"
+FETCH=(node /tools/fetch-expo-go.mjs)
+: >"$T/kvm"
+export IZI_KVM_DEVICE="$T/kvm"
+KVM_GID="$(stat -c %g "$T/kvm")"
+mkdir -p "$T/emubin"
+cat >"$T/emubin/nproc" <<'NPROC_EOF'
+#!/usr/bin/env bash
+echo "${STUB_NPROC:-14}"
+NPROC_EOF
+chmod +x "$T/emubin/nproc"
+export PATH="$T/emubin:$PATH"
+
+# emulator mode
+rm -rf "$IZI_ROOT/screenshots/cache"
+run emulator izi-emu-1 "$BRANCH" "$WORK" -- emulator -accel-check
+rc=$?
+[ "$rc" -eq 0 ] || fail "emulator: exit $rc, wanted 0 ($(cat "$T/out"))"
+has izi-crawler-screenshots-android:local && has_pair --network none && ! has izi-crawler-screenshots:local \
+  && ok "emulator uses the Android image and no network" || fail "emulator: wrong image or network"
+IZI_SCREENSHOTS_IMAGE=other:tag run emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+has izi-crawler-screenshots-android:local && ! has other:tag \
+  && ok "emulator ignores IZI_SCREENSHOTS_IMAGE" || fail "emulator: image override was used"
+run emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+has_pair --device "$T/kvm" && has_pair --group-add "$KVM_GID" \
+  && ok "emulator passes KVM and its group" || fail "emulator: no --device $T/kvm or --group-add $KVM_GID"
+has_pair --memory 20g && has_pair --pids-limit 8192 && has_pair --shm-size 2g && has_pair --cpus 12 \
+  && ! has 8g && ! has 4096 \
+  && ok "emulator has the larger limits" || fail "emulator: wrong limits"
+STUB_NPROC=4 run emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+has_pair --cpus 4 && ok "emulator takes fewer CPUs on a smaller host" || fail "emulator: wanted --cpus 4 with 4 CPUs"
+run emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+has_pair --pull never && has --rm && has --init && has_pair --name izi-emu-1 && has_pair --label izi-screenshots \
+  && has_pair --cap-drop ALL && has_pair --security-opt no-new-privileges && has_pair -w /work \
+  && has "$BRANCH:/branch:ro" && has "$WORK:/work" \
+  && ok "emulator keeps the fixed flags" || fail "emulator: a fixed flag is missing"
+has "$EXPO_GO:/cache/expo-go:ro" && [ -d "$EXPO_GO" ] \
+  && ok "emulator mounts the Expo Go cache read-only" || fail "emulator: no $EXPO_GO:/cache/expo-go:ro or no folder"
+mounts="$(grep -xF -A1 -- -v "$STUB_ARGV" | grep -v -e '^-v$' -e '^--$')"
+[ "$mounts" = "$(printf '%s\n' "$BRANCH:/branch:ro" "$WORK:/work" "$EXPO_GO:/cache/expo-go:ro")" ] \
+  && ! has -e && ok "emulator mounts nothing else" || fail "emulator: mounts or -e beyond branch, work, cache: $mounts"
+[ ! -e "$IZI_ROOT/screenshots/cache/npm" ] && ok "emulator does not touch the npm cache" || fail "emulator: npm cache created"
+IZI_KVM_DEVICE="$T/nope" run emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+rc=$?
+[ "$rc" -eq 2 ] && grep -qF "/dev/kvm is missing" "$T/out" && [ ! -e "$STUB_ARGV" ] \
+  && ok "emulator without KVM" || fail "emulator without KVM: exit $rc, docker called: $([ -e "$STUB_ARGV" ] && echo yes || echo no)"
+cat >"$T/emubin/stat" <<'STAT_EOF'
+#!/usr/bin/env bash
+echo "?"
+STAT_EOF
+chmod +x "$T/emubin/stat"
+run emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+rc=$?
+rm -f "$T/emubin/stat"
+[ "$rc" -eq 2 ] && grep -qF "cannot read the group of /dev/kvm" "$T/out" && [ ! -e "$STUB_ARGV" ] \
+  && ok "emulator refuses a group id that is not a number" || fail "emulator with a bad group id: exit $rc"
+STUB_NPROC=abc bad "emulator refuses a CPU count that is not a number" emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+: >"$T/kvm,x"
+IZI_KVM_DEVICE="$T/kvm,x" bad "emulator refuses a KVM path with ','" emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+
+# fetch mode
+rm -rf "$IZI_ROOT/screenshots/cache"
+run fetch izi-fetch-1 "$BRANCH" "$WORK" -- "${FETCH[@]}" --x y
+rc=$?
+[ "$rc" -eq 0 ] || fail "fetch: exit $rc, wanted 0 ($(cat "$T/out"))"
+has "$EXPO_GO:/cache/expo-go" && ! has "$EXPO_GO:/cache/expo-go:ro" && [ -d "$EXPO_GO" ] \
+  && has_pair --network izi-screenshots && ! grep -qF /cache/npm "$STUB_ARGV" && ! has -e \
+  && has_pair --memory 8g && has_pair --cpus 6 && has_pair --pids-limit 4096 \
+  && ok "fetch mounts the Expo Go cache writable, on the fenced network" || fail "fetch: wrong mounts, network or limits"
+has izi-crawler-screenshots:local && ! grep -qF -- --device "$STUB_ARGV" && ! grep -qF -- --group-add "$STUB_ARGV" \
+  && ok "fetch uses the screenshots image, no KVM" || fail "fetch: wrong image or KVM passed"
+tail -n 4 "$STUB_ARGV" | tr '\n' ' ' | grep -qxF 'node /tools/fetch-expo-go.mjs --x y ' \
+  && ok "fetch passes the fetcher's arguments" || fail "fetch: command not passed as given"
+bad "fetch runs only the fetcher: bash" fetch izi-fetch-1 "$BRANCH" "$WORK" -- bash -c true
+bad "fetch runs only the fetcher: another script" fetch izi-fetch-1 "$BRANCH" "$WORK" -- node /work/src/x.mjs
+bad "fetch runs only the fetcher: node alone" fetch izi-fetch-1 "$BRANCH" "$WORK" -- node
+run fetch izi-fetch-1 "$BRANCH" "$WORK" -- bash -c true
+grep -qF "fetch mode runs only node /tools/fetch-expo-go.mjs" "$T/out" \
+  && ok "fetch says what it runs" || fail "fetch: wrong message: $(cat "$T/out")"
+
+# net and nonet never get the Expo Go cache or KVM
 for mode in net nonet; do
-  run "$mode" izi-shot-5 "$BRANCH" "$WORK" -- true
+  run "$mode" izi-shot-9 "$BRANCH" "$WORK" -- true
+  ! grep -qF -e expo-go -e --device -e --group-add "$STUB_ARGV" \
+    && ok "$mode: no Expo Go cache, no KVM" || fail "$mode: has the Expo Go cache or KVM"
+done
+
+# a linked Expo Go cache is refused (needs real symlinks: Linux)
+rm -rf "$IZI_ROOT/screenshots/cache"
+mkdir -p "$IZI_ROOT/screenshots/cache" "$T/elsewhere"
+ln -s "$T/elsewhere" "$EXPO_GO" 2>/dev/null
+if [ -L "$EXPO_GO" ]; then
+  bad "fetch refuses a linked Expo Go cache" fetch izi-fetch-1 "$BRANCH" "$WORK" -- "${FETCH[@]}"
+  grep -qF "$EXPO_GO is a link; remove it" "$T/out" && ok "the link refusal names the path" || fail "link refusal: $(cat "$T/out")"
+  bad "emulator refuses a linked Expo Go cache" emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+else
+  ok "skipped: a linked Expo Go cache (no symlinks on this system)"
+fi
+rm -rf "$IZI_ROOT/screenshots/cache"
+
+# nothing dangerous, any mode
+for mode in net nonet fetch emulator; do
+  if [ "$mode" = fetch ]; then cmd=("${FETCH[@]}"); else cmd=(true); fi
+  run "$mode" izi-shot-5 "$BRANCH" "$WORK" -- "${cmd[@]}"
+  [ -e "$STUB_ARGV" ] || fail "$mode: docker not called"
   for bad in docker.sock /srv/izi-crawler/android --env EXPO_TOKEN --privileged; do
     if grep -qF -- "$bad" "$STUB_ARGV"; then fail "$mode: arguments contain $bad"; else ok "$mode: no $bad"; fi
   done
   # the only -e is the npm cache setting, and only in net mode
   others="$(grep -xF -A1 -- -e "$STUB_ARGV" | grep -v -e '^-e$' -e '^--$' -e '^npm_config_cache=/cache/npm$' || true)"
   [ -z "$others" ] && ok "$mode: no other -e" || fail "$mode: unexpected -e $others"
+  if [ "$mode" != net ] && has -e; then fail "$mode: has -e"; fi
 done
 
 # exit code passes through
@@ -144,16 +256,9 @@ rc=$?
 [ "$rc" -eq 7 ] && ok "exit code 7 passes through" || fail "exit $rc, wanted 7"
 
 # bad arguments: exit 2, docker never called
-bad() {
-  local why="$1"
-  shift
-  run "$@"
-  local rc=$?
-  if [ "$rc" -eq 2 ] && [ ! -e "$STUB_ARGV" ]; then ok "$why"; else fail "$why (exit $rc, docker called: $([ -e "$STUB_ARGV" ] && echo yes || echo no))"; fi
-}
 bad "relative work dir" net izi-shot-7 "$BRANCH" work -- true
 bad "missing work dir" net izi-shot-7 "$BRANCH" "$T/nope" -- true
-bad "mode other than net/nonet" host izi-shot-7 "$BRANCH" "$WORK" -- true
+bad "mode other than net/nonet/fetch/emulator" host izi-shot-7 "$BRANCH" "$WORK" -- true
 bad "name with capitals" net Izi-Shot "$BRANCH" "$WORK" -- true
 bad "name with a slash" net izi/shot "$BRANCH" "$WORK" -- true
 bad "name starting with a dash" net -shot "$BRANCH" "$WORK" -- true
@@ -181,6 +286,16 @@ grep -q "rm -f izi-shot-8" "$STUB_RM" 2>/dev/null && ok "TERM removes the contai
 # docker stop first, so the command gets a SIGTERM and 5 s to keep what it did, then the removal.
 [ "$(cat "$STUB_RM" 2>/dev/null)" = "$(printf 'stop --time 5 izi-shot-8\nrm -f izi-shot-8')" ] \
   && ok "TERM stops the container (5 s) before removing it" || fail "TERM: wanted stop --time 5 then rm -f, got: $(cat "$STUB_RM" 2>/dev/null)"
+
+# the same for the emulator container
+rm -f "$STUB_RM" "$STUB_ARGV"
+STUB_SLEEP=30 "$SCRIPT" emulator izi-emu-8 "$BRANCH" "$WORK" -- true >"$T/out" 2>&1 &
+pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$STUB_ARGV" ] && break; sleep 0.3; done
+kill -TERM "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+[ "$(cat "$STUB_RM" 2>/dev/null)" = "$(printf 'stop --time 5 izi-emu-8\nrm -f izi-emu-8')" ] \
+  && ok "TERM stops the emulator container (5 s) before removing it" || fail "emulator TERM: wanted stop --time 5 then rm -f, got: $(cat "$STUB_RM" 2>/dev/null)"
 
 if [ "$FAILS" -ne 0 ]; then
   echo "$FAILS failed"

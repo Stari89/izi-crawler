@@ -87,3 +87,11 @@ jobs:
             echo no | avdmanager create avd -n probe -k "system-images;android-35;google_apis;x86_64" -d pixel_6
             test -f /avd/probe.avd/config.ini
             node -e "import(\"sharp\")"'
+
+      # The same flags the mini PC uses: the script itself starts the container.
+      - name: KVM works in the emulator container
+        env:
+          IZI_ROOT: ${{ runner.temp }}/izi
+        run: |
+          mkdir -p "$RUNNER_TEMP/kvm-work"
+          deploy/screenshots/run-in-container.sh emulator izi-shots-kvm - "$RUNNER_TEMP/kvm-work" -- emulator -accel-check
