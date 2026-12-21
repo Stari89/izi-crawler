@@ -38,8 +38,10 @@ on:
 permissions:
   contents: read
 
-# One run at a time, nothing cancelled. The group names the ref so a dispatch from another branch (skipped by
-# the guard) cannot take the pending slot of a main run.
+# One run at a time: every real run is dispatched from main, so they share one group. A running run is never
+# cancelled, but GitHub keeps only one pending run per group: starting a third while one runs and one waits
+# cancels the waiting one. The group names the ref so a dispatch from another branch (skipped by the guard)
+# cannot take the pending slot of a main run.
 concurrency:
   group: screenshots-${{ github.ref }}
   cancel-in-progress: false
@@ -55,7 +57,8 @@ jobs:
     # Only main may run this, so a branch's own copy of this file never runs on the host.
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, mini-pc]
-    timeout-minutes: 10
+    # The first run pulls the large base image of the screenshots image.
+    timeout-minutes: 20
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
@@ -145,7 +148,8 @@ jobs:
         with:
           name: plan
           path: ${{ runner.temp }}/screenshots-prepare/plan/plan.json
-          retention-days: 7
+          # Only carries the plan to the next jobs; the page keeps what matters.
+          retention-days: 1
           if-no-files-found: error
 
       - name: Notify Discord on failure
@@ -168,7 +172,10 @@ jobs:
     needs: prepare
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, mini-pc]
-    timeout-minutes: 30
+    # The export and the shoot have their own limits (15 + 20 minutes), which end well before this one, so
+    # when either runs out the job still checks and uploads what was shot and cleans up, and publish builds
+    # the partial page. This limit is only for a job stuck anywhere else.
+    timeout-minutes: 50
     steps:
       # export/ is the export's work folder: branch code writes there (src/, the copy it builds, and site/).
       # shoot/ is the shooter's, which branch code never gets: it holds the plan and the screenshots that are
@@ -223,6 +230,7 @@ jobs:
       # exec: on cancel or timeout the runner signals the step's shell, so run-in-container.sh must be that
       # process for its traps to remove the container.
       - name: Export the web app
+        timeout-minutes: 15
         run: |
           exec deploy/screenshots/run-in-container.sh net izi-shots-export "$GITHUB_WORKSPACE/branch" "$WORK/export" -- \
             env IZI_SCREENSHOTS=1 CI=1 bash -c \
@@ -235,7 +243,11 @@ jobs:
             exec npx expo export --platform web --output-dir /work/site'
 
       # The exported site is mounted read-only as /branch; the work folder is the shooter's own.
+      # results-web.json is rewritten after every pass. When the limit is reached the runner signals the step;
+      # run-in-container.sh stops the container with a SIGTERM first, and shoot-web.mjs writes what it shot so
+      # far; the steps below still upload it (the step fails, so they run on always()).
       - name: Shoot the web
+        timeout-minutes: 20
         run: |
           exec deploy/screenshots/run-in-container.sh nonet izi-shots-web "$WORK/export" "$WORK/shoot" -- \
             node /tools/shoot-web.mjs --plan /work/plan.json --site /branch/site --out /work/out
@@ -260,7 +272,8 @@ jobs:
         with:
           name: shots-web
           path: ${{ runner.temp }}/screenshots-web/shoot/out/
-          retention-days: 7
+          # Only carries the screenshots to publish; the page keeps the PNGs.
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Notify Discord on failure
