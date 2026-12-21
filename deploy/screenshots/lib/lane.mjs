@@ -13,6 +13,28 @@ export function withTimeout(work, ms) {
   return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 }
 
+const two = (number) => String(number).padStart(2, '0');
+
+// A duration as m:ss.
+export function minutes(ms) {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${two(seconds % 60)}`;
+}
+
+// The lane's progress log: log(text) prints `[HH:MM:SS +mm:ss] <lane>: <text>` to stderr, the clock in UTC
+// and the time since the log was created. The text must hold only the shooter's own words and what it has
+// checked (pass ids, serials, numbers, safe routes, slugs, short reasons): nothing else from the branch.
+export function createLog(lane, { now = Date.now, write = (line) => process.stderr.write(`${line}\n`) } = {}) {
+  const began = now();
+  return (text) => {
+    const at = now();
+    const clock = new Date(at);
+    const elapsed = Math.max(0, Math.floor((at - began) / 1000));
+    const time = `${two(clock.getUTCHours())}:${two(clock.getUTCMinutes())}:${two(clock.getUTCSeconds())}`;
+    write(`[${time} +${two(Math.floor(elapsed / 60))}:${two(elapsed % 60)}] ${lane}: ${text}`);
+  };
+}
+
 // The first line of the error, at most 120 characters: what the page shows for a missing screenshot.
 export function shortReason(error) {
   const line = String(error?.message ?? error).split('\n')[0].trim();

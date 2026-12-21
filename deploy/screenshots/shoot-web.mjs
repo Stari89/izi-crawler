@@ -1,7 +1,8 @@
 // Shoots the plan's web passes with Playwright.
 // Usage: node shoot-web.mjs --plan <plan.json> --site <dir> --out <dir> [--concurrency 4] [--timeout-ms 60000]
 // Serves <dir> with serve.mjs (single-page fallback), writes <out>/web/<passId>/<slug>.png and
-// <out>/results-web.json. Exits 0 when at least one screenshot was taken, 1 when none was.
+// <out>/results-web.json. Exits 0 when at least one screenshot was taken, 1 when none was. Progress goes to
+// stderr as `[HH:MM:SS +mm:ss] web: <text>`; the last line on stdout is `web: <n> of <m> screenshots taken`.
 // results-web.json is rewritten after every pass (complete so far, replaced in one rename), so a run that is
 // stopped still leaves what it shot. On SIGTERM or SIGINT it writes what exists, including the current
 // pass's finished screens, stops the server and the browser, and exits 143 or 130.
@@ -13,7 +14,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { createResults, onStop, shortReason, shotFile, sleep, withTimeout } from './lib/lane.mjs';
+import { createLog, createResults, minutes, onStop, shortReason, shotFile, sleep, withTimeout } from './lib/lane.mjs';
+import { safeRoute } from './lib/routes.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The longest wait for the network to go quiet: an app that polls never does, and must still be shot.
@@ -85,6 +87,7 @@ async function shootScreen(context, url, file, timeoutMs) {
 }
 
 async function main() {
+  const log = createLog('web');
   const { values } = parseArgs({
     options: {
       plan: { type: 'string' },
@@ -105,6 +108,11 @@ async function main() {
   await mkdir(outDir, { recursive: true });
 
   const results = createResults('web', outDir);
+  const totalShots = passes.length * plan.screens.length;
+  let passesDone = 0;
+  log(`plan: ${passes.length} passes of ${plan.screens.length} screens (${totalShots} shots)`);
+  // How a screen is named in the log: its route when the route is safe, else its slug (main's own).
+  const screenName = (screen) => (safeRoute(screen.route) ? screen.route : screen.slug);
   let server;
   let browser;
   stopper = onStop({
@@ -128,7 +136,10 @@ async function main() {
         hasTouch: pass.touch,
         isMobile: false,
       });
+      const began = Date.now();
+      log(`${pass.id}: started`);
       const passResults = results.begin(pass.id);
+      let taken = 0;
       let next = 0;
       const worker = async () => {
         while (next < plan.screens.length) {
@@ -137,14 +148,22 @@ async function main() {
           try {
             await shootScreen(context, `${server.origin}${screen.route}`, path.join(outDir, relative), timeoutMs);
             passResults.record({ screenIndex: screen.index, file: relative });
+            taken += 1;
           } catch (error) {
-            passResults.record({ screenIndex: screen.index, missing: shortReason(error) });
+            const reason = shortReason(error);
+            passResults.record({ screenIndex: screen.index, missing: reason });
+            if (!stopper.stopping) log(`${pass.id}: ${screenName(screen)} missing: ${reason}`);
           }
         }
       };
       await Promise.all(Array.from({ length: Math.min(concurrency, plan.screens.length) }, worker));
       if (stopper.stopping) break;
       passResults.finish();
+      passesDone += 1;
+      log(
+        `${pass.id}: done, ${taken} of ${plan.screens.length} in ${minutes(Date.now() - began)} ` +
+          `(${passesDone} of ${passes.length} passes, ${results.taken()} of ${totalShots} shots)`,
+      );
       await Promise.race([context.close().catch(() => {}), sleep(5000)]);
     }
   } finally {
