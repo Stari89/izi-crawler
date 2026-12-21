@@ -3,7 +3,8 @@
 
 const KIND_ORDER = ['phone', 'foldable', 'tablet', 'window'];
 const ORIENTATION_ORDER = ['portrait', 'landscape'];
-const KEYS = ['platforms', 'kinds', 'orientations', 'devices', 'groups'];
+// The filter's dimensions, in the order of the query.
+export const KEYS = ['platforms', 'kinds', 'orientations', 'devices', 'groups'];
 
 // Per preview size: the row's widest pass is drawn `widest` CSS pixels wide, and no cell narrower than `floor`.
 export const SIZES = {
@@ -115,6 +116,14 @@ export function cellFor(run, pass, screen) {
   }
   if (recorded && typeof recorded.missing === 'string') return { missing: recorded.missing };
   return { missing: run.platforms?.[pass.platform]?.reason ?? 'not shot' };
+}
+
+// An image's URL with the run's start time as `?v=`: file names repeat from run to run, so without it a
+// browser could show the pictures of an earlier run.
+export function versionedUrl(run, file) {
+  const startedAt = run?.meta?.startedAt;
+  if (typeof startedAt !== 'string' || startedAt === '') return file;
+  return `${file}?v=${encodeURIComponent(startedAt)}`;
 }
 
 // The width of a shot's preview, for its srcset.

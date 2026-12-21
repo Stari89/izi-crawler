@@ -8,7 +8,10 @@ import {
   passLabel,
   rowSizes,
   previewWidth,
+  versionedUrl,
   SIZES,
+  DEFAULT_SIZE,
+  KEYS,
 } from './page-model.js';
 
 const PLATFORM_NAMES = { android: 'Android', ios: 'iOS', web: 'Web' };
@@ -163,7 +166,7 @@ function renderFilters(run, all) {
 }
 
 function renderScreens(run, all) {
-  const startSizes = sizesByPass(run, run.passes, 'medium');
+  const startSizes = sizesByPass(run, run.passes, DEFAULT_SIZE);
   const sections = run.screens.map((screen) => {
     const rows = all.platforms.map((platform) => {
       const passes = run.passes.filter((p) => p.platform === platform);
@@ -214,9 +217,11 @@ function renderCell(run, pass, screen, size) {
     // When the full PNG is wider than its preview, srcset offers both and `sizes` (kept at the drawn width)
     // lets the browser fetch the full PNG only where the preview would be stretched.
     const fullerThanPreview = cell.width > previewWidth(cell);
+    const file = versionedUrl(run, cell.file);
+    const preview = versionedUrl(run, cell.preview);
     shot = el(
       'a',
-      { class: 'shot', href: cell.file, target: '_blank', rel: 'noopener' },
+      { class: 'shot', href: file, target: '_blank', rel: 'noopener' },
       // `loading` and `sizes` come before the sources: an image whose source is set first may start loading.
       el('img', {
         loading: 'lazy',
@@ -225,8 +230,8 @@ function renderCell(run, pass, screen, size) {
         height: size.height,
         alt: `${screen.title} on ${label}`,
         sizes: fullerThanPreview ? `${size.width}px` : null,
-        srcset: fullerThanPreview ? `${cell.preview} ${previewWidth(cell)}w, ${cell.file} ${cell.width}w` : null,
-        src: cell.preview,
+        srcset: fullerThanPreview ? `${preview} ${previewWidth(cell)}w, ${file} ${cell.width}w` : null,
+        src: preview,
       }),
     );
   }
@@ -280,7 +285,7 @@ function syncControls(filter, all) {
 function readControls(filter) {
   const form = $('filters');
   const next = { ...filter };
-  for (const key of ['platforms', 'kinds', 'orientations', 'devices', 'groups']) {
+  for (const key of KEYS) {
     const boxes = [...form.querySelectorAll(`input[type=checkbox][name=${key}]`)];
     if (boxes.length > 0) next[key] = boxes.filter((b) => b.checked).map((b) => b.value);
   }

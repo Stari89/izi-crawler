@@ -12,6 +12,8 @@ import {
   passShape,
   rowSizes,
   previewWidth,
+  versionedUrl,
+  KEYS,
 } from '../page/page-model.js';
 
 const welcomeShot = {
@@ -220,4 +222,15 @@ test('rowSizes is larger for large and smaller for small, in the same proportion
 test('previewWidth is the shot width, at most 640', () => {
   assert.equal(previewWidth({ width: 2560 }), 640);
   assert.equal(previewWidth({ width: 200 }), 200);
+});
+
+test('versionedUrl adds the run start, encoded, so a new run never shows cached pictures', () => {
+  assert.equal(versionedUrl(run, welcomeShot.file), 'shots/web/web-360x640/00-welcome.png?v=2026-12-21T10%3A00%3A00.000Z');
+  assert.equal(versionedUrl({ ...run, meta: { ...run.meta, startedAt: 'a b&c' } }, 'x.webp'), 'x.webp?v=a%20b%26c');
+  assert.equal(versionedUrl({ ...run, meta: { ...run.meta, startedAt: undefined } }, 'x.webp'), 'x.webp');
+  assert.equal(versionedUrl({ ...run, meta: undefined }, 'x.webp'), 'x.webp');
+});
+
+test('KEYS lists the filter dimensions in order', () => {
+  assert.deepEqual(KEYS, ['platforms', 'kinds', 'orientations', 'devices', 'groups']);
 });

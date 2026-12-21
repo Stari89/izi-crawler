@@ -68,6 +68,13 @@ for pair in staging:3100 beta:3200; do
     --arg p "/health/$env" --arg d "127.0.0.1:$port"
 done
 
+# Files whose names stay the same from build to build are revalidated, so a new one shows at once.
+for p in '/apk/*' '/screenshots/*'; do
+  check "izi-crawler.dko.si $p: Cache-Control no-cache" \
+    "$site$pathroute"' site("izi-crawler.dko.si")[0] | [pathroute($p)[] | .handle[]? | select(.handler == "headers") | .response.set["Cache-Control"]?] | any(. == ["no-cache"])' \
+    --arg p "$p"
+done
+
 check "izi-crawler.dko.si: does not send noindex" "$site$noindex"' site("izi-crawler.dko.si")[0] | noindex | not'
 
 echo

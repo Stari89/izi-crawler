@@ -86,7 +86,8 @@
       const SAFE_NAME = /^[a-z0-9_][a-z0-9._-]*$/;
 
       function plural(count, word) {
-        return count + ' ' + (count === 1 ? word : word === 'pass' ? 'passes' : word + 's');
+        // branch -> branches, pass -> passes, screen -> screens.
+        return count + ' ' + (count === 1 ? word : /(s|sh|ch|x)$/.test(word) ? word + 'es' : word + 's');
       }
 
       function text(tag, content, className) {
