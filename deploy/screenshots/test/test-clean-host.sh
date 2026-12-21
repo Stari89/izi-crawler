@@ -233,6 +233,91 @@ printf 'ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1\nARG PLAYWRIGHT_IMA
 run
 [ "$RC" -eq 1 ] && ok "two base lines: exit 1" || fail "two base lines: exit $RC"
 
+# 3. Images, the Android image: only :local stays, ubuntu (the SDK stage's base) is never touched.
+setup
+images \
+  "izi-crawler-screenshots-android${TAB}local${TAB}<none>" \
+  "izi-crawler-screenshots-android${TAB}old${TAB}<none>"
+run
+[ "$RC" -eq 0 ] && logged "image rm izi-crawler-screenshots-android:old" && ! logged "image rm izi-crawler-screenshots-android:local" &&
+  ok "the Android image keeps only :local" || fail "android image: exit $RC, $(cat "$STUB_LOG" 2>/dev/null)"
+setup
+images \
+  "izi-crawler-screenshots-android${TAB}local${TAB}<none>" \
+  "izi-crawler-screenshots-android${TAB}old${TAB}<none>"
+echo izi-crawler-screenshots-android:old >"$STUB_IN_USE"
+run
+[ "$RC" -eq 0 ] && ! logged "image rm izi-crawler-screenshots-android:old" && grep -q 'izi-crawler-screenshots-android:old kept' "$T/out" &&
+  ok "an Android image in use is kept, and said so" || fail "android in use: exit $RC, $(cat "$T/out")"
+setup
+images "ubuntu${TAB}24.04${TAB}<none>" "ubuntu${TAB}<none>${TAB}sha256:eeee"
+run
+if [ "$RC" -eq 0 ] && ! grep -q '^image rm' "$STUB_LOG" 2>/dev/null; then ok "ubuntu is never removed"; else fail "ubuntu: exit $RC, $(cat "$STUB_LOG" 2>/dev/null)"; fi
+
+# 4. The Expo Go cache: the two clients used last stay.
+EXPO="$ROOT/screenshots/cache/expo-go"
+setup
+mkdir -p "$EXPO"
+for f in Expo-Go-57.0.3.apk Expo-Go-58.0.5.apk Expo-Go-58.0.7.apk Expo-Go-58.0.7.apk.part notes.txt; do echo x >"$EXPO/$f"; done
+touch -m -d '40 days ago' "$EXPO/Expo-Go-57.0.3.apk"
+touch -m -d '10 days ago' "$EXPO/Expo-Go-58.0.5.apk"
+touch -m -d '2 hours ago' "$EXPO/Expo-Go-58.0.7.apk.part"
+echo x >"$EXPO/Expo-Go-58.0.8.apk.99.abcdef01.part" # a running fetch: fresh
+run
+[ "$RC" -eq 0 ] && ok "expo go cache: exit 0" || fail "expo go cache: exit $RC: $(cat "$T/out")"
+got="$(find "$EXPO" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' '|')"
+[ "$got" = "Expo-Go-58.0.5.apk|Expo-Go-58.0.7.apk|Expo-Go-58.0.8.apk.99.abcdef01.part|notes.txt|" ] &&
+  ok "the Expo Go cache keeps the two newest clients, drops old leftovers, keeps a fresh .part and other files" ||
+  fail "expo go cache holds: $got"
+grep -q 'expo go cache: kept 2' "$T/out" && ok "says how many clients were kept" || fail "no expo go summary: $(cat "$T/out")"
+
+# Nothing below the cache's own entries is read or changed.
+setup
+mkdir -p "$EXPO/sub"
+for f in Expo-Go-1.0.0.apk Expo-Go-1.0.1.apk Expo-Go-1.0.2.apk; do echo x >"$EXPO/sub/$f"; done
+echo x >"$EXPO/sub/a.part"
+touch -m -d '2 hours ago' "$EXPO/sub/a.part"
+run
+[ "$RC" -eq 0 ] && [ -f "$EXPO/sub/Expo-Go-1.0.0.apk" ] && [ -f "$EXPO/sub/a.part" ] && ok "folders inside the Expo Go cache are left alone" ||
+  fail "a nested file changed: $(find "$EXPO" 2>&1)"
+setup
+mkdir -p "$EXPO"
+for f in Expo-Go-1.0.0.apk Expo-Go-1.0.1.apk Expo-Go-1.0.2.apk Expo-Go-latest.apk Expo-Go-1.0.0.apk.bak; do echo x >"$EXPO/$f"; done
+touch -m -d '3 days ago' "$EXPO/Expo-Go-1.0.0.apk" "$EXPO/Expo-Go-latest.apk" "$EXPO/Expo-Go-1.0.0.apk.bak"
+touch -m -d '2 days ago' "$EXPO/Expo-Go-1.0.1.apk"
+run
+[ "$RC" -eq 0 ] && [ ! -e "$EXPO/Expo-Go-1.0.0.apk" ] && [ -f "$EXPO/Expo-Go-1.0.1.apk" ] && [ -f "$EXPO/Expo-Go-1.0.2.apk" ] &&
+  [ -f "$EXPO/Expo-Go-latest.apk" ] && [ -f "$EXPO/Expo-Go-1.0.0.apk.bak" ] && ok "only strictly named clients count" ||
+  fail "strict names: exit $RC, $(ls -A "$EXPO")"
+
+setup
+rm -rf "${ROOT:?}/screenshots"
+run
+[ "$RC" -eq 0 ] && grep -q 'expo go cache: none' "$T/out" && ok "no Expo Go cache is fine" || fail "no expo go cache: exit $RC: $(cat "$T/out")"
+
+if is_linux; then
+  setup
+  mkdir -p "$OUTSIDE/clients"
+  for f in Expo-Go-1.0.0.apk Expo-Go-1.0.1.apk Expo-Go-1.0.2.apk; do echo x >"$OUTSIDE/clients/$f"; done
+  rm -rf "$EXPO"
+  ln -s "$OUTSIDE/clients" "$EXPO"
+  jq -n '[{ref: "old", name: "old", sha: "x", publishedAt: "2026-12-01T10:00:00Z"}]' >"$SITE/index.json"
+  run
+  [ "$RC" -eq 1 ] && grep -q 'expo go cache:.*is a link' "$T/out" && [ "$(find "$OUTSIDE/clients" -mindepth 1 | wc -l)" -eq 3 ] &&
+    [ "$(jq -r 'length' "$SITE/index.json")" -eq 0 ] && ok "a linked Expo Go cache is not touched, and the other parts still run" ||
+    fail "linked expo go cache: exit $RC, $(cat "$T/out")"
+  rm -f "$EXPO"
+
+  setup
+  mkdir -p "$EXPO"
+  echo precious >"$OUTSIDE/apk-target"
+  ln -s "$OUTSIDE/apk-target" "$EXPO/Expo-Go-1.0.0.apk"
+  echo x >"$EXPO/Expo-Go-1.0.1.apk"
+  run
+  [ "$RC" -eq 0 ] && [ ! -e "$EXPO/Expo-Go-1.0.0.apk" ] && [ ! -L "$EXPO/Expo-Go-1.0.0.apk" ] && [ "$(cat "$OUTSIDE/apk-target")" = precious ] &&
+    [ -f "$EXPO/Expo-Go-1.0.1.apk" ] && ok "a link named like a client is removed, not followed" || fail "client link: exit $RC, $(ls -lA "$EXPO")"
+fi
+
 # Arguments are refused.
 "$SCRIPT" extra >"$T/out" 2>&1
 RC=$?

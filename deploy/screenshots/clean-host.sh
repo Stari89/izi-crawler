@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: clean-host.sh
 # The weekly cleanup of what Screenshots runs leave on the host (.github/workflows/screenshots-cleanup.yml,
-# which never runs beside a Screenshots run). Three parts; each runs even when another failed. Exits 0, or 1
+# which never runs beside a Screenshots run). Four parts; each runs even when another failed. Exits 0, or 1
 # with one line per failed part; 2 on an argument.
 #   1. Pages: publish-page.sh --prune, the publish retention (30 days, 20 branches) with no new page.
 #   2. The npm cache, $IZI_ROOT/screenshots/cache/npm. Branch code writes it, so: never when the path is a
@@ -10,11 +10,19 @@
 #      whenever anything resolves it, so its age means nothing), then other files neither read nor changed
 #      for NPM_CACHE_MAX_AGE_DAYS, then empty folders; if it is still over NPM_CACHE_MAX_KB it is removed whole with clean-work.sh (the
 #      next export fills it again). find and du never leave its file system.
-#   3. Images: only those whose repository is izi-crawler-screenshots or mcr.microsoft.com/playwright, as
-#      `docker image ls` names them. Every tag of the screenshots image but :local goes, and every Playwright
-#      image but the base the Dockerfile beside this script names (if that line cannot be read, nothing is
-#      removed). An image a container uses, running or stopped, is kept. Never forced, never a prune: this
-#      host runs other Docker workloads. Untagged screenshots images are pruned by the Screenshots workflow.
+#   3. The Expo Go cache, $IZI_ROOT/screenshots/cache/expo-go (written by fetch-expo-go.mjs, which sets a client's
+#      modification time whenever it is used). Never when the path is a link. Only the folder's own entries are
+#      looked at, never below and never through a link: every *.part file (a download) older than an hour goes
+#      (a younger one may belong to a running fetch); of the regular files named Expo-Go-<n>.<n>.<n>.apk the two
+#      with the newest modification time stay and the rest go; a link named like a client goes, the link itself.
+#      Anything else stays.
+#   4. Images: only those whose repository is izi-crawler-screenshots, izi-crawler-screenshots-android or
+#      mcr.microsoft.com/playwright, as `docker image ls` names them. Every tag of the two screenshots images but
+#      :local goes, and every Playwright image but the base the Dockerfile beside this script names (if that
+#      line cannot be read, nothing is removed). `ubuntu`, the Android image's base, is never touched: other
+#      workloads here may use it. An image a container uses, running or stopped, is kept. Never forced, never a
+#      prune: this host runs other Docker workloads. Untagged screenshots images are pruned by the Screenshots
+#      workflow.
 # Env: IZI_ROOT (default /srv/izi-crawler), IZI_DOCKER (tests), IZI_NOW (tests, passed on to publish-page.sh),
 # IZI_NPM_CACHE_MAX_KB and IZI_SCREENSHOTS_DOCKERFILE (tests only).
 set -euo pipefail
@@ -29,6 +37,9 @@ NPM_CACHE_MAX_AGE_DAYS=30
 NPM_CACHE_MAX_KB="${IZI_NPM_CACHE_MAX_KB:-$((2 * 1024 * 1024))}" # 2 GiB
 SCREENSHOTS_REPO=izi-crawler-screenshots
 SCREENSHOTS_TAG=local
+ANDROID_REPO=izi-crawler-screenshots-android
+EXPO_GO_KEEP=2
+EXPO_GO_PART_MAX_AGE_MINUTES=60
 PLAYWRIGHT_REPO=mcr.microsoft.com/playwright
 
 if [ "$#" -ne 0 ]; then
@@ -36,6 +47,7 @@ if [ "$#" -ne 0 ]; then
   exit 2
 fi
 
+TAB=$'\t'
 failed=()
 
 # 1. Pages.
@@ -82,7 +94,56 @@ clean_npm_cache() {
 }
 clean_npm_cache
 
-# 3. Images.
+# 3. The Expo Go cache.
+clean_expo_go_cache() {
+  local cache="$IZI_ROOT/screenshots/cache/expo-go" kind name kept=0 removed=0
+  if [ -L "$cache" ]; then
+    failed+=("expo go cache: $cache is a link; not touched (remove the link)")
+    return 0
+  fi
+  if [ ! -e "$cache" ]; then
+    log "expo go cache: none"
+    return 0
+  fi
+  if [ ! -d "$cache" ]; then
+    failed+=("expo go cache: $cache is not a folder; not touched")
+    return 0
+  fi
+  # Leftover downloads: regular files only, so a link is never followed.
+  local -a parts
+  if mapfile -d '' -t parts < <(find "$cache" -xdev -mindepth 1 -maxdepth 1 -type f -name '*.part' -mmin "+$EXPO_GO_PART_MAX_AGE_MINUTES" -print0); then
+    for name in "${parts[@]}"; do
+      if rm -f -- "$name"; then
+        removed=$((removed + 1))
+      else
+        failed+=("expo go cache: could not delete $name")
+      fi
+    done
+  fi
+  # Clients and links named like one, newest first. `-printf` gives the type letter and the modification time of
+  # the entry itself, so a link is judged as a link.
+  local -a entries
+  mapfile -d '' -t entries < <(find "$cache" -xdev -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -name 'Expo-Go-*.apk' \
+    -printf '%y\t%T@\t%f\0' | sort -z -t "$TAB" -k2,2nr)
+  local entry
+  for entry in "${entries[@]}"; do
+    IFS=$'\t' read -r kind _ name <<<"$entry"
+    [[ "$name" =~ ^Expo-Go-[0-9]+\.[0-9]+\.[0-9]+\.apk$ ]] || continue
+    if [ "$kind" = f ] && [ "$kept" -lt "$EXPO_GO_KEEP" ]; then
+      kept=$((kept + 1))
+      continue
+    fi
+    if rm -f -- "${cache:?}/$name"; then
+      removed=$((removed + 1))
+    else
+      failed+=("expo go cache: could not delete $name")
+    fi
+  done
+  log "expo go cache: kept $kept, removed $removed"
+}
+clean_expo_go_cache
+
+# 4. Images.
 clean_images() {
   local base line repo tag digest ref
   local -a lines
@@ -97,7 +158,7 @@ clean_images() {
     return 0
   fi
   while IFS=$'\t' read -r repo tag digest; do
-    case "$repo" in "$SCREENSHOTS_REPO" | "$PLAYWRIGHT_REPO") ;; *) continue ;; esac
+    case "$repo" in "$SCREENSHOTS_REPO" | "$ANDROID_REPO" | "$PLAYWRIGHT_REPO") ;; *) continue ;; esac
     if [ "$tag" != "<none>" ]; then
       ref="$repo:$tag"
     elif [[ "$digest" =~ ^sha256:[0-9a-f]+$ ]]; then
@@ -105,7 +166,7 @@ clean_images() {
     else
       continue
     fi
-    [ "$ref" != "$SCREENSHOTS_REPO:$SCREENSHOTS_TAG" ] && [ "$ref" != "$base" ] || continue
+    [ "$ref" != "$SCREENSHOTS_REPO:$SCREENSHOTS_TAG" ] && [ "$ref" != "$ANDROID_REPO:$SCREENSHOTS_TAG" ] && [ "$ref" != "$base" ] || continue
     if [ -n "$("$DOCKER" ps -a -q --filter "ancestor=$ref")" ]; then
       log "images: $ref kept, in use by a container"
       continue
