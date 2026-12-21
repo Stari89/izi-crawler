@@ -101,6 +101,17 @@ npm run typecheck -w @izi-crawler/mobile
 
 The e2e tests need the dev infrastructure running (`npm run dev:infra`).
 
+## Screenshots of a branch
+
+The "Screenshots" workflow (Actions tab) shoots every screen on the Dev list at several browser window sizes and publishes a page per branch at `https://izi-crawler.dko.si/screenshots/`. Push the branch, then run it from the branch:
+
+```
+npm run screenshots
+npm run screenshots -- -f only=crawls
+```
+
+The second shoots only the screens whose title or route contains the text. It needs the GitHub CLI (`gh`) and prints the run's link. The workflow itself always runs from `main`, with the branch as its `ref` input. `deploy/README.md` ("Screenshots") has the rest.
+
 ## Adding a database migration
 
 1. Add new entity classes to `apps/api/src/database/entities.ts` (the CLI only sees entities listed there), then run:
