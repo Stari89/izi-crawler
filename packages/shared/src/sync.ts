@@ -1,0 +1,52 @@
+import { z } from 'zod';
+import { PULL_MAX_CRAWLS, PUSH_MAX_ACTIONS } from './limits';
+import { idSchema, timeSchema } from './ids';
+import { actionEnvelopeSchema, actionResultSchema } from './actions';
+import { crawlChangeSchema, personChangeSchema } from './records';
+
+const afterSchema = z.number().int().nonnegative();
+
+export const pushRequestSchema = z.object({
+  sentAt: timeSchema,
+  actions: z.array(actionEnvelopeSchema).max(PUSH_MAX_ACTIONS),
+});
+export type PushRequest = z.infer<typeof pushRequestSchema>;
+
+export const pushResponseSchema = z.object({
+  results: z.array(actionResultSchema),
+});
+export type PushResponse = z.infer<typeof pushResponseSchema>;
+
+export const pullRequestSchema = z.object({
+  person: z.object({ after: afterSchema }),
+  crawls: z
+    .array(z.object({ crawlId: idSchema, after: afterSchema }))
+    .max(PULL_MAX_CRAWLS),
+});
+export type PullRequest = z.infer<typeof pullRequestSchema>;
+
+function feedPageSchema<C extends z.ZodType>(change: C) {
+  return z.object({
+    changes: z.array(change),
+    position: z.number().int().nonnegative(),
+    more: z.boolean(),
+  });
+}
+
+export const personFeedPageSchema = feedPageSchema(personChangeSchema);
+export const crawlFeedPageSchema = feedPageSchema(crawlChangeSchema);
+
+export const crawlFeedResultSchema = z.union([
+  crawlFeedPageSchema.extend({
+    crawlId: idSchema,
+    status: z.literal('ok'),
+  }),
+  z.object({ crawlId: idSchema, status: z.literal('unavailable') }),
+]);
+export type CrawlFeedResult = z.infer<typeof crawlFeedResultSchema>;
+
+export const pullResponseSchema = z.object({
+  person: personFeedPageSchema,
+  crawls: z.array(crawlFeedResultSchema),
+});
+export type PullResponse = z.infer<typeof pullResponseSchema>;
