@@ -210,6 +210,8 @@ Android is Expo Go, not a build of the branch: Metro serves the branch's JavaScr
 
 Expo Go shows its developer-menu sheet over the app when it starts. Before the first start the shooter stores Expo Go's "onboarding done" flag (as root, which it then drops), so the sheet comes only once; after every app start it takes a screenshot every 2 seconds and presses Back for each one that looks like the sheet (white over the bottom fifth of the screen, nothing white over the top fifth), and every shot of a screen gets the same check, with Back and a new shot up to twice. Back is never pressed when no sheet is seen, because on Welcome it would leave the app.
 
+When Expo Go cannot load the app it shows its blue error screen ("Something went wrong"): an app start that ends on it, or that shows no sheet although Expo Go was preset, is started again up to 3 times before the emulator is left out with `Expo Go could not load the app`, and the first emulator opens the app alone before the others (`Metro: first bundle ready after N s`), because three first loads at once caused it. In a pass, a shot of the error screen starts the app again (at most twice per pass) and is never kept, its cell saying `Expo Go shows its error screen`, and a shot that still looks like Welcome after two tries starts the app again once per pass and is then kept as it is.
+
 ### The page and where it lives
 
 Under `$IZI_ROOT/www/screenshots/` (served by Caddy as `/screenshots/`):
