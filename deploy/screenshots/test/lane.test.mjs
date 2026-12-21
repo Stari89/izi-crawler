@@ -5,7 +5,23 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createResults, shortReason, shotFile, withTimeout } from '../lib/lane.mjs';
+import { createLog, createResults, minutes, shortReason, shotFile, withTimeout } from '../lib/lane.mjs';
+
+test('createLog prints the clock, the time since it began and the lane', () => {
+  let now = Date.UTC(2026, 11, 21, 9, 5, 3);
+  const lines = [];
+  const log = createLog('android', { now: () => now, write: (line) => lines.push(line) });
+  log('started');
+  now += 65 * 60 * 1000 + 7000;
+  log('done');
+  assert.deepEqual(lines, ['[09:05:03 +00:00] android: started', '[10:10:10 +65:07] android: done']);
+});
+
+test('minutes', () => {
+  assert.equal(minutes(0), '0:00');
+  assert.equal(minutes(130400), '2:10');
+  assert.equal(minutes(3725000), '62:05');
+});
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const lane = path.join(here, '..', 'lib', 'lane.mjs');

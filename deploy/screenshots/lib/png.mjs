@@ -1,4 +1,4 @@
-// PNG size and the Welcome thumbnail the native lanes compare shots with.
+// PNG size, the Welcome thumbnail the native lanes compare shots with, and the sheet test.
 import { Buffer } from 'node:buffer';
 import sharp from 'sharp';
 
@@ -27,3 +27,27 @@ export function distance(a, b) {
 
 // A shot at most this far from the pass's Welcome thumbnail looks like Welcome.
 export const WELCOME_DISTANCE = 2;
+
+// A sheet the native client draws over the app (Expo Go's developer menu): white over the bottom of the
+// screen, the app dimmed above it. Measured on an Android emulator, shots scaled to 64 x 64, white meaning R, G
+// and B all at least 240: the bottom 20 % of rows was 81 % white for the full menu (1080 x 2340), 60 % for the
+// onboarding form (1080 x 2340 and 948 x 1048), 0 % for every screen of the app; the top 20 % was 0 % in
+// every case.
+const SHEET_SIDE = 64;
+const SHEET_BAND = 0.2;
+const SHEET_WHITE = 240;
+export const SHEET_BOTTOM_MIN = 0.4;
+export const SHEET_TOP_MAX = 0.05;
+
+export async function looksLikeSheet(data) {
+  const raw = await sharp(data).resize(SHEET_SIDE, SHEET_SIDE, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+  const rows = Math.round(SHEET_SIDE * SHEET_BAND);
+  const white = (firstRow) => {
+    let count = 0;
+    for (let at = firstRow * SHEET_SIDE * 3; at < (firstRow + rows) * SHEET_SIDE * 3; at += 3) {
+      if (raw[at] >= SHEET_WHITE && raw[at + 1] >= SHEET_WHITE && raw[at + 2] >= SHEET_WHITE) count += 1;
+    }
+    return count / (rows * SHEET_SIDE);
+  };
+  return white(SHEET_SIDE - rows) >= SHEET_BOTTOM_MIN && white(0) <= SHEET_TOP_MAX;
+}
