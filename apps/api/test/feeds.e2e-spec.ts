@@ -13,6 +13,7 @@ describe('FeedService', () => {
 
   beforeAll(async () => {
     ds = await openTestDataSource();
+    await ds.runMigrations();
     const clock = new Clock();
     clock.now = () => NOW;
     feeds = new FeedService(clock);
