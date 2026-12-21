@@ -389,6 +389,13 @@ figcaption {
   color: var(--muted);
 }
 
+/* On a narrow screen the bar wraps to several lines; it scrolls away instead of covering a quarter of it. */
+@media (max-width: 43.75rem) {
+  .bar {
+    position: static;
+  }
+}
+
 @media (max-width: 40rem) {
   .top,
   .bar,

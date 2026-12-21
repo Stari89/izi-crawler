@@ -8,6 +8,7 @@ import {
   visibleScreens,
   cellFor,
   passLabel,
+  cssScale,
   passShape,
   rowSizes,
 } from '../page/page-model.js';
@@ -140,6 +141,22 @@ test('cellFor returns the shot, a recorded missing, and the platform reason', ()
 test('passLabel adds the orientation', () => {
   assert.equal(passLabel(run.passes[0]), '360 × 640');
   assert.equal(passLabel(run.passes[2]), 'Galaxy S22 landscape');
+});
+
+test('cssScale uses scale, then density, then the kind', () => {
+  assert.equal(cssScale({ platform: 'web', kind: 'window', scale: 2 }), 2);
+  assert.equal(cssScale({ platform: 'android', kind: 'tablet', density: 320 }), 2);
+  assert.equal(cssScale({ platform: 'android', kind: 'phone', density: 480, scale: 1.5 }), 1.5);
+  assert.equal(cssScale({ platform: 'ios', kind: 'phone' }), 3);
+  assert.equal(cssScale({ platform: 'ios', kind: 'foldable' }), 3);
+  assert.equal(cssScale({ platform: 'ios', kind: 'tablet' }), 2);
+  assert.equal(cssScale({ platform: 'web', kind: 'window' }), 1);
+});
+
+test('passShape of an iOS pass comes from its shot divided by the kind scale', () => {
+  const iphone = { id: 'iphone-portrait', deviceId: 'iphone', name: 'iPhone', platform: 'ios', kind: 'phone', orientation: 'portrait' };
+  const withShot = { ...run, shots: { 'iphone-portrait': { 0: { file: 'a.png', preview: 'a.webp', width: 1179, height: 2556 } } } };
+  assert.deepEqual(passShape(withShot, iphone), { width: 393, height: 852 });
 });
 
 test('passShape is in CSS pixels', () => {

@@ -91,11 +91,11 @@ test('copies the full-size PNGs', () => {
   assert.deepEqual(copy, readFileSync(path.join(input, 'web', 'web-360x640', '00-welcome.png')));
 });
 
-test('the previews are WebP, 360 wide, never upscaled', async () => {
+test('the previews are WebP, 640 wide, never upscaled', async () => {
   const first = await sharp(path.join(built.out, 'previews', 'web', 'web-360x640', '00-welcome.webp')).metadata();
   assert.equal(first.format, 'webp');
-  assert.equal(first.width, 360);
-  assert.equal(first.height, 640);
+  assert.equal(first.width, 640);
+  assert.equal(first.height, 1138);
   const second = await sharp(path.join(built.out, 'previews', 'web', 'web-200x100', '00-welcome.webp')).metadata();
   assert.equal(second.format, 'webp');
   assert.equal(second.width, 200);

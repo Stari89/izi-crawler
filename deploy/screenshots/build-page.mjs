@@ -1,8 +1,8 @@
 // Builds the screenshots page of one run.
 // Usage: node build-page.mjs --plan <plan.json> --in <dir> --out <dir>
 // <in> holds the lane folders and their results-<platform>.json. Writes into <out>: the page files, run.json,
-// every PNG under shots/ and a WebP preview of each under previews/. Exits 1, writing nothing, when there is
-// no screenshot at all.
+// every PNG under shots/ and a WebP preview of each (at most 640 wide) under previews/. Exits 1, writing
+// nothing, when there is no screenshot at all.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -12,7 +12,8 @@ import sharp from 'sharp';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_FILES = ['index.html', 'page.js', 'page-model.js', 'style.css'];
-const PREVIEW_WIDTH = 360;
+// Twice the widest drawn cell (320 CSS px), so previews stay sharp on 2x screens; never upscaled.
+const PREVIEW_WIDTH = 640;
 const CONCURRENCY = 4;
 // Lane-relative PNG paths: plain segments only, so nothing can point outside <in> or <out>.
 const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*\.png$/;

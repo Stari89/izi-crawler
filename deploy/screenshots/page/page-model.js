@@ -110,12 +110,14 @@ export function passLabel(pass) {
   return pass.orientation ? `${pass.name} ${pass.orientation}` : pass.name;
 }
 
-// Device pixels per CSS pixel. Web passes carry it; Android has a density (160 dpi = 1); iOS has neither,
-// so phones and foldables count as 3 and tablets as 2, as on current Apple devices.
+// Device pixels per CSS pixel: the pass's scale, else its density (Android: 160 dpi = 1), else by kind:
+// 3 for phones and foldables, 2 for tablets, 1 for anything else. The kind fallback exists only because iOS
+// devices carry neither yet; the device list should carry `scale` for iOS (a later plan adds it).
 export function cssScale(pass) {
   if (typeof pass.scale === 'number' && pass.scale > 0) return pass.scale;
   if (typeof pass.density === 'number' && pass.density > 0) return pass.density / 160;
-  if (pass.platform === 'ios') return pass.kind === 'tablet' ? 2 : 3;
+  if (pass.kind === 'phone' || pass.kind === 'foldable') return 3;
+  if (pass.kind === 'tablet') return 2;
   return 1;
 }
 

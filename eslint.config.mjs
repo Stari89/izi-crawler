@@ -36,6 +36,8 @@ export default tseslint.config(
       // Fixture apps for the screenshots tests; one is broken on purpose.
       'deploy/screenshots/test/fixtures/**',
       '.claude/**',
+      // Local, git-ignored browser output (screenshots, built pages, exported app).
+      '.playwright-mcp/**',
     ],
   },
   eslint.configs.recommended,

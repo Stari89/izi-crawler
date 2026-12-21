@@ -290,7 +290,7 @@ function start(run) {
       const hidden = !shown.has(index);
       if (section.hidden !== hidden) section.hidden = hidden;
     }
-    $('count').textContent = `${plural(screens.length, 'screen')} × ${plural(passes.length, 'device')}`;
+    $('count').textContent = `${plural(screens.length, 'screen')} × ${plural(passes.length, 'size')}`;
     $('empty').hidden = screens.length > 0;
   }
 
