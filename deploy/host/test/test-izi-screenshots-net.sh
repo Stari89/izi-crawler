@@ -101,6 +101,13 @@ STUB_EOF
 chmod +x "$T/docker"
 
 export IZI_IPTABLES="$T/iptables" IZI_IP6TABLES="$T/ip6tables" IZI_DOCKER="$T/docker" IZI_SKIP_ROOT_CHECK=1
+# The extra fence file lives in a folder of its own; it is absent unless a case writes it. The test's own
+# user stands in for root as its owner.
+mkdir -p "$T/etc"
+chmod 755 "$T/etc"
+IZI_FENCE_EXTRA_OWNER="$(id -u)"
+export IZI_FENCE_EXTRA_FILE="$T/etc/screenshots-fence-extra" IZI_FENCE_EXTRA_OWNER
+EXTRA="$IZI_FENCE_EXTRA_FILE"
 export STUB_FW="$T/fw-state" STUB_LOG="$T/log" STUB_NET="$T/net"
 
 TAG=izi-screenshots-fence
@@ -117,7 +124,8 @@ V6_RULE="-A PREROUTING -i izi-shots0 -m comment --comment $TAG -j DROP"
 # A host as Docker and ufw leave it: Docker's DOCKER-USER (with the RETURN older Dockers append), ufw's
 # jumps in INPUT, an empty raw PREROUTING for IPv6.
 fresh() {
-  rm -rf "$STUB_FW" "$STUB_LOG" "$STUB_NET"
+  rm -rf "$STUB_FW" "$STUB_LOG" "$STUB_NET" "$EXTRA"
+  chmod 755 "$T/etc"
   mkdir -p "$STUB_FW"
   echo "-A DOCKER-USER -j RETURN" >"$STUB_FW/iptables.filter.DOCKER-USER"
   printf '%s\n' "-A INPUT -j ufw-before-logging-input" "-A INPUT -j ufw-before-input" >"$STUB_FW/iptables.filter.INPUT"
@@ -222,13 +230,106 @@ for net in "bridge br-0123abcd false" "bridge izi-shots0 true" "macvlan izi-shot
     && ok "existing network '$net': refused" || fail "existing network '$net': exit $rc, $(cat "$T/err")"
 done
 
-# 8. arguments refused
+# 8. the extra fence file
+X="izi-screenshots-fence-extra"
+extra_rule() { echo "-A DOCKER-USER -d $1 -i izi-shots0 -m comment --comment $X -j DROP"; }
+extras_in_chain() { grep -c -- "--comment $X " "$STUB_FW/iptables.filter.DOCKER-USER" || true; }
+changes() { grep -cE -- ' -(I|D) ' "$STUB_LOG" || true; }
+
+fresh
+printf '# the public address\n203.0.113.7\n\n   198.51.100.0/24   # a range, with spaces\r\n192.0.2.9/32\n' >"$EXTRA"
+run
+rc=$?
+[ "$rc" -eq 0 ] && ok "extra file: exit 0" || fail "extra file: exit $rc: $(cat "$T/err")"
+for d in 203.0.113.7/32 198.51.100.0/24 192.0.2.9/32; do
+  [ "$(count iptables.filter.DOCKER-USER "$(extra_rule "$d")")" = 1 ] && ok "extra file: a rule for $d" || fail "extra file: no rule for $d"
+done
+[ "$(extras_in_chain)" = 3 ] && ok "extra file: three extra rules" || fail "extra file: $(extras_in_chain) extra rules"
+check_fenced "extra file"
+[ "$(first_rules iptables.filter.DOCKER-USER 8 | grep -c 'izi-screenshots-fence')" = 8 ] && ok "extra file: all eight come first" \
+  || fail "extra file: order: $(cat "$STUB_FW/iptables.filter.DOCKER-USER")"
+: >"$STUB_LOG"
+run
+[ "$(changes)" = 0 ] && ok "extra file, second run: changes nothing" || fail "extra file, second run: $(changes) changes"
+
+# an entry taken out of the file: its rule goes, the others and the fixed rules stay
+printf '203.0.113.7\n192.0.2.9\n' >"$EXTRA"
+: >"$STUB_LOG"
+run
+rc=$?
+[ "$rc" -eq 0 ] && ok "entry removed: exit 0" || fail "entry removed: exit $rc: $(cat "$T/err")"
+[ "$(count iptables.filter.DOCKER-USER "$(extra_rule 198.51.100.0/24)")" = 0 ] && ok "entry removed: its rule is gone" || fail "entry removed: rule still there"
+[ "$(extras_in_chain)" = 2 ] && ok "entry removed: the two others stay" || fail "entry removed: $(extras_in_chain) extra rules"
+check_fenced "entry removed"
+! grep -q -- ' -I ' "$STUB_LOG" && ok "entry removed: nothing inserted" || fail "entry removed: inserted something"
+
+# the file deleted: every extra rule goes, the fixed rules stay
+rm -f "$EXTRA"
+run
+[ "$(extras_in_chain)" = 0 ] && ok "file deleted: the extra rules are gone" || fail "file deleted: $(extras_in_chain) extra rules left"
+check_fenced "file deleted"
+
+# a bad line: refused, naming the line, with nothing changed (an extra rule already in place stays)
+for bad in 203.0.113.256 203.0.113.7/33 10.1.2.3/8 010.0.0.1 1.2.3 example.org "203.0.113.7 198.51.100.1" -d; do
+  fresh
+  printf '203.0.113.7\n' >"$EXTRA"
+  run
+  printf '# ok\n203.0.113.7\n%s\n' "$bad" >"$EXTRA"
+  cp "$STUB_FW/iptables.filter.DOCKER-USER" "$T/du-before"
+  : >"$STUB_LOG"
+  run
+  rc=$?
+  [ "$rc" -ne 0 ] && grep -q 'line 3 of' "$T/err" && [ "$(changes)" = 0 ] && [ "$(creates)" = 0 ] \
+    && cmp -s "$T/du-before" "$STUB_FW/iptables.filter.DOCKER-USER" \
+    && ok "bad line '$bad': refused, names line 3, nothing changed" || fail "bad line '$bad': exit $rc, $(cat "$T/err")"
+done
+
+# not owned by root: refused, nothing called
+fresh
+printf '203.0.113.7\n' >"$EXTRA"
+IZI_FENCE_EXTRA_OWNER=999999 run
+rc=$?
+[ "$rc" -ne 0 ] && grep -q 'owned by root' "$T/err" && [ ! -s "$STUB_LOG" ] \
+  && ok "foreign owner: refused, nothing called" || fail "foreign owner: exit $rc, $(cat "$T/err")"
+
+# writable by group or others, the file or its folder: refused (only where chmod takes effect)
+for case in "$EXTRA 664" "$EXTRA 646" "$T/etc 775" "$T/etc 757"; do
+  target="${case% *}"
+  m="${case##* }"
+  fresh
+  printf '203.0.113.7\n' >"$EXTRA"
+  chmod "$m" "$target" 2>/dev/null
+  if [ $((8#$(stat -c %a "$target") & 8#022)) -eq 0 ]; then
+    echo "skip: chmod $m on $(basename "$target") has no effect on this file system"
+    continue
+  fi
+  run
+  rc=$?
+  [ "$rc" -ne 0 ] && grep -q 'writable by group or others' "$T/err" && [ ! -s "$STUB_LOG" ] \
+    && ok "writable ($m on $(basename "$target")): refused, nothing called" || fail "writable $m on $target: exit $rc, $(cat "$T/err")"
+done
+chmod 755 "$T/etc"
+
+# a link instead of a file: refused (only where ln -s makes a link)
+fresh
+printf '203.0.113.7\n' >"$T/target"
+if ln -s "$T/target" "$EXTRA" 2>/dev/null && [ -L "$EXTRA" ]; then
+  run
+  rc=$?
+  [ "$rc" -ne 0 ] && grep -q 'not a link' "$T/err" && [ ! -s "$STUB_LOG" ] \
+    && ok "link: refused, nothing called" || fail "link: exit $rc, $(cat "$T/err")"
+else
+  echo "skip: ln -s does not make links here"
+fi
+rm -f "$EXTRA" "$T/target"
+
+# 9. arguments refused
 fresh
 run extra
 rc=$?
 [ "$rc" -ne 0 ] && [ ! -s "$STUB_LOG" ] && ok "arguments: refused, nothing called" || fail "arguments: exit $rc"
 
-# 9. non-root refused (only meaningful when the test is not root)
+# 10. non-root refused (only meaningful when the test is not root)
 if [ "$(id -u)" -eq 0 ]; then
   echo "skip: non-root refusal (the test runs as root)"
 else

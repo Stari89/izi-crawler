@@ -9,16 +9,22 @@
 #      https://registry.npmjs.org/ answers.
 #   3. The host is closed: TCP 22, 80 and 443 on the network's gateway and on every IPv4 address of this
 #      host get no answer within 3 seconds.
-#   4. The LAN is closed: TCP 53, 80 and 443 on the host's default gateway get no answer within 3 seconds.
+#   4. The LAN is closed: TCP 53, 80 and 443 on the host's default gateway, and TCP 22, 80 and 443 on
+#      each single address (a bare address or /32) of the host's extra fence file, get no answer within
+#      3 seconds. Wider CIDRs in that file are not probed.
 # "No answer" means the connection attempt times out. A refusal is an answer too: it means the packet got
 # through the fence and something replied, so it fails the check like a connection does.
+# The extra fence file (/etc/izi-crawler/screenshots-fence-extra, read by izi-screenshots-net, mode 0644)
+# is optional; when it exists but cannot be read, or has a line that is not an address or CIDR, check 4
+# fails.
 # Env: IZI_DOCKER (tests), IZI_SCREENSHOTS_IMAGE (tests; default izi-crawler-screenshots:local),
-# IZI_FENCE_EXTRA_LAN (rehearsal only): more addresses for check 4, space separated. They are added to
-# the default gateway, never in place of it.
+# IZI_FENCE_EXTRA_FILE (tests; default the path above), IZI_FENCE_EXTRA_LAN (rehearsal only): more
+# addresses for check 4, space separated. They are added to the default gateway, never in place of it.
 set -euo pipefail
 
 DOCKER="${IZI_DOCKER:-docker}"
 IMAGE="${IZI_SCREENSHOTS_IMAGE:-izi-crawler-screenshots:local}"
+EXTRA_FILE="${IZI_FENCE_EXTRA_FILE:-/etc/izi-crawler/screenshots-fence-extra}"
 NETWORK=izi-screenshots
 BRIDGE=izi-shots0
 
@@ -59,6 +65,31 @@ for a in ${IZI_FENCE_EXTRA_LAN:-}; do
     failed+=("4: IZI_FENCE_EXTRA_LAN entry $i is not an IPv4 address")
   fi
 done
+# The extra fence file: single addresses are probed on the host's own ports, as the router would send
+# them back to this host. Lines are named by number only, never echoed.
+extra_targets=()
+if [ -e "$EXTRA_FILE" ]; then
+  if [ -r "$EXTRA_FILE" ]; then
+    n=0
+    i=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      n=$((n + 1))
+      entry="${line%%#*}"
+      entry="${entry//[[:space:]]/}"
+      [ -n "$entry" ] || continue
+      if [[ "$entry" =~ $ipv4 || "${entry%/32}" =~ $ipv4 && "$entry" == */32 ]]; then
+        i=$((i + 1))
+        extra_targets+=("extra-address-$i=${entry%/32}")
+      elif [[ "${entry%/*}" =~ $ipv4 && "${entry##*/}" =~ ^[0-9]{1,2}$ ]]; then
+        : # a wider CIDR: fenced by izi-screenshots-net, not probed
+      else
+        failed+=("4: line $n of $EXTRA_FILE is not an IPv4 address or CIDR")
+      fi
+    done <"$EXTRA_FILE"
+  else
+    failed+=("4: $EXTRA_FILE exists but cannot be read")
+  fi
+fi
 
 # 2 to 4 run in one container: lookups and connection attempts in parallel, one line per failed check.
 # The probe prints "probe done" last, so a container that did not run cannot pass.
@@ -73,11 +104,15 @@ const attempt = (host, port) => new Promise((resolve) => {
   s.once('connect', () => done('connected'));
   s.once('error', (e) => done(e.code || e.message));
 });
-const closed = async (check, what, hosts, ports) => {
-  if (hosts.length === 0) return `${check}: no ${what} address to check`;
+const answered = async (hosts, ports) => {
   const tries = hosts.flatMap(([label, host]) => ports.map((p) => [label, host, p]));
   const answers = await Promise.all(tries.map(([, h, p]) => attempt(h, p)));
-  const open = tries.map(([l, , p], i) => answers[i] && `${l} port ${p} (${answers[i]})`).filter(Boolean);
+  return tries.map(([l, , p], i) => answers[i] && `${l} port ${p} (${answers[i]})`).filter(Boolean);
+};
+// closed <check> <what> [hosts, ports]...: the check's line when any of them answered, else null.
+const closed = async (check, what, ...groups) => {
+  if (groups.every(([hosts]) => hosts.length === 0)) return `${check}: no ${what} address to check`;
+  const open = (await Promise.all(groups.map(([hosts, ports]) => answered(hosts, ports)))).flat();
   return open.length ? `${check}: the ${what} answered: ${open.join(', ')}` : null;
 };
 const internet = async () => {
@@ -97,8 +132,9 @@ const internet = async () => {
 (async () => {
   const lines = await Promise.all([
     internet(),
-    closed('3', 'host', targets(process.env.FENCE_HOST), [22, 80, 443]),
-    closed('4', 'LAN', targets(process.env.FENCE_LAN), [53, 80, 443]),
+    closed('3', 'host', [targets(process.env.FENCE_HOST), [22, 80, 443]]),
+    closed('4', 'LAN', [targets(process.env.FENCE_LAN), [53, 80, 443]],
+      [targets(process.env.FENCE_EXTRA), [22, 80, 443]]),
   ]);
   for (const l of lines) if (l) console.log(l);
   console.log('probe done');
@@ -113,6 +149,7 @@ if [ "$net_ok" -eq 1 ]; then
   out="$("$DOCKER" run --rm --init --name "$name" --label izi-screenshots --network "$NETWORK" \
     --cap-drop ALL --security-opt no-new-privileges \
     -e FENCE_HOST="${host_targets[*]}" -e FENCE_LAN="${lan_targets[*]}" \
+    -e FENCE_EXTRA="${extra_targets[*]}" \
     "$IMAGE" node -e "$PROBE" 2>&1)" || true
   if [ "$(printf '%s\n' "$out" | tail -n 1)" = "probe done" ]; then
     while IFS= read -r line; do
@@ -127,7 +164,7 @@ else
 fi
 
 if [ "${#failed[@]}" -eq 0 ]; then
-  echo "fence holds: the internet answers; ${#host_targets[@]} host and ${#lan_targets[@]} LAN addresses do not"
+  echo "fence holds: the internet answers; ${#host_targets[@]} host, ${#lan_targets[@]} LAN and ${#extra_targets[@]} extra addresses do not"
   exit 0
 fi
 # One line per failed check, in check order.

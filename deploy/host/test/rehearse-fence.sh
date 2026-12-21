@@ -7,6 +7,9 @@
 #
 # A network namespace with an address in 192.168.0.0/16 stands in for a LAN machine (the runner's own
 # gateway may drop these ports whatever the rules say), and is added to check 4 with IZI_FENCE_EXTRA_LAN.
+# The extra fence file (/etc/izi-crawler/screenshots-fence-extra) is rehearsed with github.com's address,
+# which answers on 443: listed it is closed, its rule deleted by hand fails check 4, taken out its rule
+# goes. The file is removed again at the end.
 #
 # Never run it on the mini PC or any machine that matters: it deletes fence rules, restarts Docker and
 # resets ufw. It refuses to start where the fence exists or ufw is active.
@@ -24,6 +27,7 @@ LAN_NS=izi-fence-lan
 LAN_IF=izi-lan0
 LAN_HOST=192.168.255.249
 LAN_PEER=192.168.255.250
+EXTRA_FILE=/etc/izi-crawler/screenshots-fence-extra
 
 skip() {
   echo "skipped: $*"
@@ -45,8 +49,10 @@ if docker network inspect "$NETWORK" >/dev/null 2>&1; then fail "network $NETWOR
 if sudo iptables -w -S INPUT | grep -q "$TAG"; then fail "fence rules exist in INPUT; refusing to run"; fi
 if sudo iptables -w -S DOCKER-USER 2>/dev/null | grep -q "$TAG"; then fail "fence rules exist in DOCKER-USER; refusing to run"; fi
 if command -v ufw >/dev/null 2>&1 && sudo ufw status | grep -q '^Status: active'; then fail "ufw is active; refusing to run"; fi
+if sudo test -e "$EXTRA_FILE"; then fail "$EXTRA_FILE exists; refusing to run"; fi
 
 ufw_touched=0
+made_etc_dir=0
 
 # remove_tagged <cmd> <table> <chain>: deletes every fence rule (either tag), by number, last first.
 remove_tagged() {
@@ -67,6 +73,8 @@ cleanup() {
   remove_tagged ip6tables raw PREROUTING
   sudo ip link del "$LAN_IF" >/dev/null 2>&1
   sudo ip netns del "$LAN_NS" >/dev/null 2>&1
+  sudo rm -f "$EXTRA_FILE"
+  if [ "$made_etc_dir" -eq 1 ]; then sudo rmdir "$(dirname "$EXTRA_FILE")"; fi
   if [ "$code" -eq 0 ]; then echo "PASS"; else echo "rehearsal failed (exit $code)" >&2; fi
   exit "$code"
 }
@@ -272,6 +280,63 @@ docker network rm "$NETWORK" >/dev/null
 net_script || fail "izi-screenshots-net failed"
 printf '%s\n' "$NET_OUT" | grep -q 'created network' || fail "izi-screenshots-net did not create the network"
 expect_pass "network made again"
+
+step "the extra fence file: a public address that answers on 443"
+pub="$(getent ahostsv4 github.com | awk '{ print $1; exit }')"
+[ -n "$pub" ] || fail "github.com does not resolve on the runner"
+r="$(probe "$pub" 443)"
+echo "-- github.com's address, port 443, not listed: $r"
+[ "$r" = connected ] || fail "github.com's address does not answer on 443, so it would prove nothing"
+if [ ! -d "$(dirname "$EXTRA_FILE")" ]; then
+  sudo install -d -o root -g root -m 755 "$(dirname "$EXTRA_FILE")"
+  made_etc_dir=1
+fi
+write_extra() { # write_extra <content>: the file as a person on the host would make it (root, 0644)
+  printf '%s' "$1" | sudo tee "$EXTRA_FILE" >/dev/null
+  sudo chown root:root "$EXTRA_FILE"
+  sudo chmod 644 "$EXTRA_FILE"
+}
+extra_rule=(-d "$pub/32" -i izi-shots0 -m comment --comment izi-screenshots-fence-extra -j DROP)
+write_extra "# rehearsal: github.com
+$pub
+"
+net_script || fail "izi-screenshots-net failed with the extra file"
+sudo iptables -w -C DOCKER-USER "${extra_rule[@]}" || fail "no rule for the listed address"
+expect_pass "address listed"
+sudo iptables -w -D DOCKER-USER "${extra_rule[@]}"
+expect_fail "listed, but its rule deleted by hand" 4
+printf '%s\n' "$FENCE_OUT" | grep -q '^4: .*extra-address-1 port 443' || fail "check 4 did not name extra-address-1 port 443"
+if printf '%s\n' "$FENCE_OUT" | grep -qF "$pub"; then fail "check-fence.sh printed the address"; fi
+ok "check 4 names the entry by label, not by address"
+net_script || fail "izi-screenshots-net failed"
+expect_pass "rule put back by izi-screenshots-net"
+
+before="$(sudo iptables -w -S DOCKER-USER)"
+sudo chmod 664 "$EXTRA_FILE"
+if net_script; then fail "izi-screenshots-net accepted a group-writable file"; fi
+sudo chmod 644 "$EXTRA_FILE"
+write_extra "# rehearsal
+$pub
+not-an-address
+"
+if net_script; then fail "izi-screenshots-net accepted a bad line"; fi
+printf '%s\n' "$NET_OUT" | grep -q 'line 3 of' || fail "izi-screenshots-net did not name line 3"
+[ "$(sudo iptables -w -S DOCKER-USER)" = "$before" ] || fail "a refused file changed the rules"
+ok "a group-writable file and a bad line are refused, and change nothing"
+expect_fail "a bad line in the file" 4
+
+write_extra "# rehearsal: nothing listed any more
+"
+net_script || fail "izi-screenshots-net failed"
+printf '%s\n' "$NET_OUT" | grep -q 'removed' || fail "izi-screenshots-net did not say it removed the rule"
+if sudo iptables -w -C DOCKER-USER "${extra_rule[@]}" 2>/dev/null; then fail "the unlisted address still has a rule"; fi
+for r in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do
+  sudo iptables -w -C DOCKER-USER -d "$r" -i izi-shots0 -m comment --comment "$TAG" -j DROP ||
+    fail "removing the extra rule touched the fixed rule for $r"
+done
+ok "the entry taken out: its rule is gone, the five fixed rules stay"
+expect_pass "entry taken out"
+sudo rm -f "$EXTRA_FILE"
 
 if command -v ufw >/dev/null 2>&1; then
   step "ufw on (allowing 22 and 80), reloaded, then reset"
