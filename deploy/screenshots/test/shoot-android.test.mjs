@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { pngSize } from '../lib/png.mjs';
-import { routeColour } from './fixtures/fake-android/state.mjs';
+import { CLIENT_ERROR_COLOUR, routeColour } from './fixtures/fake-android/state.mjs';
 
 const skip = process.platform === 'win32' ? 'process groups and shebang files need Linux or macOS' : false;
 
@@ -326,7 +326,8 @@ test('a sheet that comes back mid-pass is closed and that screen shot again', { 
 });
 
 test('Back is never sent when no sheet is seen', { skip }, async () => {
-  const run = await shoot({ switches: { noSheet: true } });
+  // Without the preset no sheet is normal (with it, see the test on the app that did not load).
+  const run = await shoot({ switches: { noSheet: true, rootRefused: true } });
   assert.equal(run.code, 0, run.stderr);
   assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
   assertNoStrayBack(run);
@@ -564,4 +565,113 @@ test('SIGTERM keeps the results and leaves no process', { skip }, async () => {
   } finally {
     killLeftovers(setup);
   }
+});
+
+// Round 2: Expo Go's error screen, an app that did not load, links that do not take, and the first start.
+
+const FORCE_STOP = 'shell am force-stop host.exp.exponent';
+const forceStops = (lines) => lines.filter((line) => line === FORCE_STOP).length;
+const taken = (run) => run.results.shots.filter((shot) => shot.file).length;
+
+// The fake draws Expo Go's error screen as one flat blue: no kept shot may be that.
+async function assertNoClientError(run) {
+  for (const shot of run.results.shots.filter((entry) => entry.file)) {
+    assert.notDeepEqual(await pixel(path.join(run.out, shot.file), 5, 5), CLIENT_ERROR_COLOUR, `${shot.file} is the error screen`);
+  }
+}
+
+// Each shot shows its own route (Welcome for /).
+async function assertRightScreens(run) {
+  for (const shot of run.results.shots.filter((entry) => entry.file)) {
+    const route = SCREENS.find((one) => one.index === shot.screenIndex)?.route;
+    if (route) assert.deepEqual(await pixel(path.join(run.out, shot.file), 5, 5), routeColour(route), shot.file);
+  }
+}
+
+test('the first app start goes first: the other emulators open the app once it is up', { skip }, async () => {
+  const run = await normal();
+  const lines = logLines(run);
+  const ready = lines.findIndex((line) => /^Metro: first bundle ready after \d+ s$/.test(line));
+  assert.ok(ready > 0, lines.join('\n'));
+  const opened = lines.flatMap((line, i) => (/^emulator-\d+: app opened$/.test(line) ? [i] : []));
+  assert.equal(opened.length, 2, lines.join('\n'));
+  assert.ok(opened[0] < ready && ready < opened[1], lines.join('\n'));
+  for (const lines of Object.values(callsBySerial(run))) assert.equal(forceStops(lines), 0);
+});
+
+test("Expo Go's error screen after the first start: the app is started again", { skip }, async () => {
+  const run = await shoot({ switches: { errorStarts: { 'emulator-5554': 2 } } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run), 20, JSON.stringify(run.results.shots));
+  await assertNoClientError(run);
+  await assertRightScreens(run);
+  const lines = callsBySerial(run)['emulator-5554'];
+  assert.equal(forceStops(lines.slice(0, lines.findIndex((line) => line.startsWith('shell wm size ')))), 2);
+  for (const n of [1, 2]) {
+    assert.match(run.stderr, new RegExp(`android: emulator-5554: Expo Go shows its error screen; starting the app again \\(${n} of 3\\)$`, 'm'));
+  }
+  assert.match(run.stderr, /android: Metro: first bundle ready after \d+ s$/m);
+});
+
+test('an error screen that stays leaves the emulator out, and the other one shoots its passes', { skip }, async () => {
+  const run = await shoot({ switches: { errorStays: ['emulator-5554'] } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run), 20, JSON.stringify(run.results.shots));
+  await assertNoClientError(run);
+  const calls = callsBySerial(run);
+  assert.equal(forceStops(calls['emulator-5554']), 3);
+  assert.ok(!calls['emulator-5554'].some((line) => line.startsWith('shell wm size ')), 'emulator-5554 took a pass');
+  assert.match(run.stderr, /android: emulator-5554 left out: Expo Go could not load the app; /m);
+});
+
+test('with the preset, no sheet after the first start means the app did not load: started again', { skip }, async () => {
+  const run = await shoot({ switches: { silentStarts: { 'emulator-5554': 1 } } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run), 20, JSON.stringify(run.results.shots));
+  assert.equal(forceStops(callsBySerial(run)['emulator-5554']), 1);
+  assert.equal(forceStops(callsBySerial(run)['emulator-5556']), 0);
+  assert.match(
+    run.stderr,
+    /android: emulator-5554: no sheet came though Expo Go was preset, so the app did not load; starting the app again \(1 of 3\)$/m,
+  );
+  assertNoStrayBack(run);
+});
+
+test('an error screen mid-pass: the app is started again and that screen shot again', { skip }, async () => {
+  const run = await shoot({ switches: { errorAfter: { 'emulator-5554': 8 } } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run), 20, JSON.stringify(run.results.shots));
+  await assertNoClientError(run);
+  await assertRightScreens(run);
+  assert.equal(forceStops(callsBySerial(run)['emulator-5554']), 1);
+  assert.match(run.stderr, /android: \S+ on emulator-5554: \/\S+: Expo Go shows its error screen; starting the app again \(1 of 2\)$/m);
+});
+
+test('a screen that keeps showing the error screen is missing with the reason, its picture never kept', { skip }, async () => {
+  const run = await shoot({ switches: { errorRoutes: ['/new'] } });
+  assert.equal(run.code, 0, run.stderr);
+  await assertNoClientError(run);
+  for (const shot of run.results.shots) {
+    if (shot.screenIndex === 2) assert.equal(shot.missing, 'Expo Go shows its error screen', JSON.stringify(shot));
+    else assert.ok(shot.file, JSON.stringify(shot));
+  }
+  for (const [id, lines] of Object.entries(callsByPass(run))) assert.ok(forceStops(lines) <= 3, `${id}: ${forceStops(lines)}`);
+  assert.equal(existsSync(path.join(run.out, 'android/s22-portrait/02-new.png')), false);
+});
+
+test('a link that does not take until the app restarts: started again, then shot right', { skip }, async () => {
+  const run = await shoot({ switches: { linksIgnoredFirstStart: ['emulator-5554'] } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run), 20, JSON.stringify(run.results.shots));
+  await assertRightScreens(run);
+  assert.equal(forceStops(callsBySerial(run)['emulator-5554']), 1);
+  assert.match(run.stderr, /android: \S+ on emulator-5554: \/\S+: still looks like Welcome; starting the app again$/m);
+});
+
+test('a route that really shows Welcome is kept after one restart', { skip }, async () => {
+  const run = await shoot({ screens: [SCREENS[0], SCREENS[1], screen(2, '/?r=1', '02-again')], passes: [PASSES[0]] });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run), 3, JSON.stringify(run.results.shots));
+  assert.equal(forceStops(callsByPass(run)['s22-portrait']), 1);
+  assert.match(run.stderr, /android: s22-portrait on emulator-\d+: \/\?r=1: still looks like Welcome; kept$/m);
 });

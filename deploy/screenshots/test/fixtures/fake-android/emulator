@@ -21,6 +21,10 @@ writeJson(deviceFile(`emulator-${port}`), {
   app: false,
   route: null,
   launches: 0,
+  loads: 0, // app starts that loaded the app
+  error: false,
+  errorAgain: false,
+  linksIgnored: false,
   sheetAt: null, // when the sheet is (or comes) up, in ms since the epoch; null while there is none
   sheetAgain: false,
   strayBacks: 0,

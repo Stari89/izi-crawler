@@ -3,7 +3,7 @@
 // Expo Go's sheet behaves). Every call is appended to calls.log as `<serial> <the arguments after -s <serial>>`.
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { SHEET_COLOUR, WELCOME_ROUTES, deviceFile, logCall, readJson, routeColour, stateDir, switches, writeJson } from './state.mjs';
+import { CLIENT_ERROR_COLOUR, SHEET_COLOUR, WELCOME_ROUTES, deviceFile, logCall, readJson, routeColour, stateDir, switches, writeJson } from './state.mjs';
 
 const DATA = '/data/data/host.exp.exponent';
 const PREFS = `${DATA}/shared_prefs`;
@@ -147,16 +147,36 @@ async function answer() {
     if (!device.app) {
       device.app = true;
       device.launches += 1;
-      // The onboarding form at every start until the flag is stored; with it, the full menu at the first.
-      if (!switches.noSheet && (!device.onboarded || device.launches === 1)) {
-        device.sheetAt = Date.now() + (switches.sheetDelayMs ?? 0);
+      device.error =
+        (switches.errorStays ?? []).includes(serial) || device.launches <= (switches.errorStarts?.[serial] ?? 0);
+      const silent = device.launches <= (switches.silentStarts?.[serial] ?? 0);
+      device.linksIgnored = (switches.linksIgnoredFirstStart ?? []).includes(serial) && device.launches === 1;
+      if (!device.error && !silent) {
+        device.loads += 1;
+        // The onboarding form at every start until the flag is stored; with it, the full menu at the first
+        // start that loads the app.
+        if (!switches.noSheet && (!device.onboarded || device.loads === 1)) {
+          device.sheetAt = Date.now() + (switches.sheetDelayMs ?? 0);
+        }
       }
     }
-    device.route = route;
+    if (device.error) {
+      // The error screen takes no link.
+    } else if ((switches.errorRoutes ?? []).includes(route)) {
+      device.error = true;
+      device.sheetAt = null;
+    } else {
+      device.route = device.linksIgnored && route !== 'app' ? 'app' : route;
+    }
     device.welcomePending =
       (switches.welcomeFirst ?? []).includes(route) && !device.welcomeSeen.includes(route) ? route : null;
     save();
     console.log('Starting: Intent { act=android.intent.action.VIEW }');
+    return;
+  }
+  if (line === 'shell am force-stop host.exp.exponent') {
+    Object.assign(device, { app: false, error: false, sheetAt: null, route: null, linksIgnored: false });
+    save();
     return;
   }
   if (line === 'shell input keyevent BACK') {
@@ -203,9 +223,16 @@ async function answer() {
       device.sheetAgain = true;
       device.sheetAt = Date.now();
     }
+    if (switches.errorAfter?.[serial] === device.screencaps && !device.errorAgain) {
+      device.errorAgain = true;
+      device.error = true;
+      device.sheetAt = null;
+    }
     device.screencaps += 1;
     save();
-    process.stdout.write(await png(width, height, routeColour(route), sheetUp()));
+    process.stdout.write(
+      device.error ? await png(width, height, CLIENT_ERROR_COLOUR, false) : await png(width, height, routeColour(route), sheetUp()),
+    );
     return;
   }
   fail(`fake adb: unexpected ${line}`);

@@ -20,7 +20,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createEmulator, displaySize } from './lib/emulator.mjs';
 import { createLog, createResults, minutes, onStop, shortReason, shotFile, sleep, withTimeout } from './lib/lane.mjs';
-import { WELCOME_DISTANCE, distance, looksLikeSheet, pngSize, thumbnail } from './lib/png.mjs';
+import { WELCOME_DISTANCE, distance, looksLikeClientError, looksLikeSheet, pngSize, thumbnail } from './lib/png.mjs';
 import { start, tools } from './lib/proc.mjs';
 import { PARENT, orderScreens, routeToOpen, safeRoute } from './lib/routes.mjs';
 
@@ -47,8 +47,14 @@ const START_BACKS = 5;
 const QUIET_POLLS = 2;
 // For a shot that looks like a sheet: at most this many Back presses, each followed by a new shot.
 const SHOT_BACKS = 2;
+// Expo Go's error screen: an app start that ends on it (or, with the preset, shows no sheet) is tried again
+// this many times before the emulator is left out; a pass starts the app again for it this many times.
+const APP_RESTARTS = 3;
+const PASS_RESTARTS = 2;
 
 class UsageError extends Error {}
+// Thrown when Expo Go keeps failing to load the app: the emulator leaves the lane.
+class AppNotLoading extends Error {}
 const usage = (message) => {
   throw new UsageError(message);
 };
@@ -263,6 +269,7 @@ async function main() {
       appRunning: call('appRunning'),
       openUrl: call('openUrl'),
       back: call('back'),
+      forceStop: call('forceStop'),
       screencap: call('screencap'),
       wait: async (ms) => {
         check();
@@ -272,52 +279,108 @@ async function main() {
     };
   };
 
+  // Per emulator: was Expo Go preset, and has its sheet been seen since. With the preset, the full menu opens
+  // once, at the first start that loads the app: until it has been seen, a start without it did not load.
+  const expoGo = new Map();
+
   // After an app start, Expo Go's sheet may come up at any moment: a screenshot every poll, and Back for each
   // one that shows the sheet. Ends when a closed sheet stayed away for QUIET_POLLS polls, or when no sheet came
-  // in sheetWaitMs since the start. Back only for a sheet that was seen: on Welcome it would leave the app.
+  // in sheetWaitMs since the start. Back only for a sheet that was seen: on Welcome it would leave the app. A
+  // screenshot of Expo Go's error screen ends it at once. Returns 'closed', 'stuck', 'none' or 'error'.
   async function closeSheet(device, startedAt) {
     let presses = 0;
     let closed = false;
     let quiet = 0;
+    // null for the error screen, else whether the shot looks like the sheet.
+    const look = async () => {
+      const data = await device.screencap();
+      return (await looksLikeClientError(data)) ? null : looksLikeSheet(data);
+    };
     for (;;) {
-      let sheet = await looksLikeSheet(await device.screencap());
+      let sheet = await look();
+      if (sheet === null) return 'error';
       if (sheet) {
         quiet = 0;
         while (sheet && presses < START_BACKS) {
           presses += 1;
           await device.back();
           await device.wait(options.backWaitMs);
-          sheet = await looksLikeSheet(await device.screencap());
+          sheet = await look();
+          if (sheet === null) return 'error';
         }
         if (sheet) {
           log(`${device.serial}: the sheet is still up after ${START_BACKS} Back presses`);
-          return;
+          return 'stuck';
         }
         closed = true;
       } else if (closed) {
         quiet += 1;
         if (quiet >= QUIET_POLLS) {
           log(`${device.serial}: the sheet was seen and closed (${presses} Back${presses === 1 ? '' : 's'})`);
-          return;
+          return 'closed';
         }
       } else if (Date.now() - startedAt >= options.sheetWaitMs) {
         log(`${device.serial}: no sheet seen in ${Math.round(options.sheetWaitMs / 1000)} s after the app start`);
-        return;
+        return 'none';
       }
       await device.wait(options.sheetPollMs);
     }
   }
 
-  // Opens the app, closes the sheet that comes with the start, and gives the app at least coldWaitMs.
+  // Opens the app, closes the sheet that comes with the start, and gives the app at least coldWaitMs. When the
+  // start ends on Expo Go's error screen, or shows no sheet where one must come, Expo Go is stopped and the app
+  // opened again, up to APP_RESTARTS times; then it throws AppNotLoading.
   async function startApp(device) {
-    const startedAt = Date.now();
-    await device.openUrl(appUrl);
-    log(`${device.serial}: app opened`);
-    await closeSheet(device, startedAt);
-    await device.wait(Math.max(0, options.coldWaitMs - (Date.now() - startedAt)));
+    const state = expoGo.get(device.serial) ?? { preset: false, sheetSeen: false };
+    expoGo.set(device.serial, state);
+    for (let restarts = 0; ; restarts += 1) {
+      const startedAt = Date.now();
+      await device.openUrl(appUrl);
+      log(`${device.serial}: app opened`);
+      const outcome = await closeSheet(device, startedAt);
+      if (outcome === 'closed' || outcome === 'stuck') state.sheetSeen = true;
+      let why = null;
+      if (outcome === 'error') why = 'Expo Go shows its error screen';
+      else if (outcome === 'none' && state.preset && !state.sheetSeen) {
+        why = 'no sheet came though Expo Go was preset, so the app did not load';
+      }
+      if (!why) {
+        await device.wait(Math.max(0, options.coldWaitMs - (Date.now() - startedAt)));
+        return;
+      }
+      if (restarts === APP_RESTARTS) throw new AppNotLoading('Expo Go could not load the app');
+      log(`${device.serial}: ${why}; starting the app again (${restarts + 1} of ${APP_RESTARTS})`);
+      await device.forceStop();
+    }
   }
 
-  // One pass on one emulator. Returns false when the emulator stopped answering.
+  // The first app start on any emulator goes alone: the others wait until it ended, so the emulators do not
+  // all ask Metro for the first bundle at the same moment (in a real run one of three got Expo Go's error).
+  let firstStart = null;
+  async function firstAppStart(device) {
+    if (firstStart) {
+      await firstStart;
+      await startApp(device);
+      return;
+    }
+    let release;
+    firstStart = new Promise((resolve) => {
+      release = resolve;
+    });
+    const began = Date.now();
+    try {
+      await startApp(device);
+      log(`Metro: first bundle ready after ${seconds(began)}`);
+    } catch (error) {
+      if (!stopper.stopping) log(`Metro: the first app start, on ${device.serial}, failed; the other emulators try theirs`);
+      throw error;
+    } finally {
+      release();
+    }
+  }
+
+  // One pass on one emulator. Returns null, or why the emulator leaves (it stopped answering, or its Expo Go
+  // cannot load the app).
   async function shootPass(emulator, pass) {
     const where = `${pass.id} on ${emulator.serial}`;
     const began = Date.now();
@@ -340,7 +403,7 @@ async function main() {
     const recordRest = (reason) => {
       for (const screen of ordered) if (left.has(screen.index)) record({ screenIndex: screen.index, missing: reason });
     };
-    let alive = true;
+    let leaves = null;
 
     async function capture(device) {
       const data = await device.screencap();
@@ -349,16 +412,19 @@ async function main() {
       return data;
     }
 
-    // A shot that looks like Expo Go's sheet (back after a restart, or late) gets Back and is taken again, at
-    // most SHOT_BACKS times; one that still looks like a sheet is kept, and the log says so.
-    async function captureWithoutSheet(device, route) {
+    // A shot of Expo Go's error screen gives null. A shot that looks like Expo Go's sheet (back after a restart,
+    // or late) gets Back and is taken again, at most SHOT_BACKS times; one that still looks like a sheet is
+    // kept, and the log says so.
+    async function captureChecked(device, route) {
       let data = await capture(device);
+      if (await looksLikeClientError(data)) return null;
       let sheet = await looksLikeSheet(data);
       for (let presses = 0; sheet && presses < SHOT_BACKS; presses += 1) {
         log(`${where}: ${route}: a sheet in the shot; Back, shooting again`);
         await device.back();
         await device.wait(options.backWaitMs);
         data = await capture(device);
+        if (await looksLikeClientError(data)) return null;
         sheet = await looksLikeSheet(data);
       }
       if (sheet) log(`${where}: ${route}: still looks like a sheet; kept`);
@@ -367,6 +433,7 @@ async function main() {
 
     // Opens the route (its parent first) and shoots it; a shot that looks like Welcome (the link did not
     // take, which happens on an app that has just started) is opened and taken again, up to WELCOME_TRIES times.
+    // Returns { clientError: true } for Expo Go's error screen, else { data, stillWelcome }.
     async function shootRoute(route, welcome, check) {
       const device = on(emulator, check);
       const parent = PARENT[route.split('?')[0]];
@@ -376,28 +443,45 @@ async function main() {
       }
       await device.openUrl(routeUrl(route));
       await device.wait(options.routeWaitMs);
-      let data = await captureWithoutSheet(device, route);
+      let data = await captureChecked(device, route);
+      if (!data) return { clientError: true };
       const likeWelcome = async () =>
         route !== '/' && welcome && distance(await thumbnail(data), welcome) <= WELCOME_DISTANCE;
       for (let tries = 0; tries < WELCOME_TRIES && (await likeWelcome()); tries += 1) {
         log(`${where}: ${route}: looks like Welcome; opening it again`);
         await device.openUrl(routeUrl(route));
         await device.wait(options.routeWaitMs);
-        data = await captureWithoutSheet(device, route);
+        data = await captureChecked(device, route);
+        if (!data) return { clientError: true };
       }
-      if (await likeWelcome()) log(`${where}: ${route}: still looks like Welcome; kept`);
-      return data;
+      return { data, stillWelcome: Boolean(await likeWelcome()) };
     }
 
     async function body(passCheck) {
       const device = on(emulator, passCheck);
+      let restarts = 0; // for the error screen, at most PASS_RESTARTS in a pass
+      let welcomeRestarted = false;
+
+      // Stops Expo Go and starts the app again (startApp's own restarts included).
+      const restartApp = async () => {
+        await device.forceStop();
+        await startApp(device);
+      };
+
       await device.setDisplay({ ...want, density: pass.density });
       await device.wait(options.settleMs);
       if (!(await device.appRunning())) {
         log(`${where}: the app is not running; starting it again`);
         await startApp(device);
       }
-      const probe = pngSize(await device.screencap());
+      let probeData = await device.screencap();
+      if ((await looksLikeClientError(probeData)) && restarts < PASS_RESTARTS) {
+        restarts += 1;
+        log(`${where}: Expo Go shows its error screen; starting the app again (${restarts} of ${PASS_RESTARTS})`);
+        await restartApp();
+        probeData = await device.screencap();
+      }
+      const probe = pngSize(probeData);
       if (!sameSize(probe, want)) {
         const swapped = probe.width === want.height && probe.height === want.width;
         recordRest(
@@ -413,18 +497,44 @@ async function main() {
       const stillAnswering = async () => {
         passCheck();
         if (await emulator.alive()) return true;
-        alive = false;
+        leaves = 'it stopped answering';
         recordRest('the emulator stopped answering');
         return false;
       };
 
+      // The Welcome thumbnail from a shot of /, or null: never from Expo Go's error screen. When retry is
+      // set, an error screen gets a restart (from the pass's budget) and one more try.
+      const baseline = async (retry) => {
+        for (;;) {
+          const shot = await bounded(options.screenTimeoutMs, (check) => shootRoute('/', null, check), passCheck);
+          passCheck();
+          if (!shot.clientError) return thumbnail(shot.data);
+          if (!retry || restarts >= PASS_RESTARTS) {
+            log(`${where}: /: Expo Go shows its error screen; no Welcome baseline`);
+            return null;
+          }
+          restarts += 1;
+          log(`${where}: /: Expo Go shows its error screen; starting the app again (${restarts} of ${PASS_RESTARTS})`);
+          await restartApp();
+        }
+      };
+
+      const hasWelcome = ordered.some((screen) => screen.route === '/');
       let welcome = null;
-      if (!ordered.some((screen) => screen.route === '/')) {
+      const newBaseline = async () => {
         try {
-          welcome = await thumbnail(
-            await bounded(options.screenTimeoutMs, (check) => shootRoute('/', null, check), passCheck),
-          );
-        } catch {
+          welcome = await baseline(false);
+        } catch (error) {
+          if (error instanceof AppNotLoading) throw error;
+          welcome = null;
+          passCheck();
+        }
+      };
+      if (!hasWelcome) {
+        try {
+          welcome = await baseline(true);
+        } catch (error) {
+          if (error instanceof AppNotLoading) throw error;
           // No baseline: the shots are kept as they come. A pass out of time stops here.
           if (!(await stillAnswering())) return;
         }
@@ -436,21 +546,38 @@ async function main() {
           record({ screenIndex: screen.index, missing: 'the route has characters the shooter does not open' });
           continue;
         }
-        try {
-          const data = await bounded(
-            options.screenTimeoutMs,
-            (check) => shootRoute(screen.route, welcome, check),
-            passCheck,
-          );
+        for (;;) {
+          let shot;
+          try {
+            shot = await bounded(options.screenTimeoutMs, (check) => shootRoute(screen.route, welcome, check), passCheck);
+          } catch (error) {
+            passCheck();
+            record({ screenIndex: screen.index, missing: shortReason(error) });
+            if (!(await stillAnswering())) return;
+            break;
+          }
           passCheck();
-          if (screen.route === '/') welcome = await thumbnail(data);
-          const file = shotFile('android', pass.id, screen.slug);
-          writeFileSync(path.join(outDir, file), data);
-          record({ screenIndex: screen.index, file });
-        } catch (error) {
-          passCheck();
-          record({ screenIndex: screen.index, missing: shortReason(error) });
-          if (!(await stillAnswering())) return;
+          if (shot.clientError) {
+            if (restarts >= PASS_RESTARTS) {
+              record({ screenIndex: screen.index, missing: 'Expo Go shows its error screen' });
+              break;
+            }
+            restarts += 1;
+            log(`${where}: ${screen.route}: Expo Go shows its error screen; starting the app again (${restarts} of ${PASS_RESTARTS})`);
+          } else if (shot.stillWelcome && !welcomeRestarted) {
+            welcomeRestarted = true;
+            log(`${where}: ${screen.route}: still looks like Welcome; starting the app again`);
+          } else {
+            if (shot.stillWelcome) log(`${where}: ${screen.route}: still looks like Welcome; kept`);
+            if (screen.route === '/') welcome = await thumbnail(shot.data);
+            const file = shotFile('android', pass.id, screen.slug);
+            writeFileSync(path.join(outDir, file), shot.data);
+            record({ screenIndex: screen.index, file });
+            break;
+          }
+          // Start the app again, take a new baseline when the pass has one, and shoot the screen again.
+          await restartApp();
+          if (welcome) await newBaseline();
         }
       }
     }
@@ -458,22 +585,23 @@ async function main() {
     try {
       await bounded(options.passTimeoutMs, body, stopCheck);
     } catch (error) {
-      if (stopper.stopping) return false;
+      if (stopper.stopping) return null;
       recordRest(
         error instanceof OutOfTime
           ? `the pass timed out after ${Math.round(options.passTimeoutMs / 1000)} s`
           : shortReason(error),
       );
-      if (alive) alive = await emulator.alive();
+      if (error instanceof AppNotLoading) leaves = shortReason(error);
+      else if (!leaves && !(await emulator.alive())) leaves = 'it stopped answering';
     }
-    if (stopper.stopping) return false;
+    if (stopper.stopping) return null;
     passResults.finish();
     passesDone += 1;
     log(
       `${where}: done, ${taken} of ${screens.length} in ${minutes(Date.now() - began)} ` +
         `(${passesDone} of ${passes.length} passes, ${results.taken()} of ${totalShots} shots)`,
     );
-    return alive;
+    return leaves;
   }
 
   try {
@@ -513,22 +641,24 @@ async function main() {
           log(`${serial}: Expo Go installed`);
           const reasons = [];
           const preset = await emulator.presetExpoGo({ onFailure: (reason) => reasons.push(reason) });
+          expoGo.set(serial, { preset, sheetSeen: false });
           stopCheck();
           log(
             preset
               ? `${serial}: Expo Go preset`
               : `${serial}: Expo Go not preset (${reasons.join('; ')}); its sheet is closed with Back`,
           );
-          await startApp(on(emulator, stopCheck));
+          await firstAppStart(on(emulator, stopCheck));
         } catch (error) {
           if (!stopper.stopping) await leaveOut(serial, emulator, error, logFile);
           return;
         }
         ready += 1;
         while (queue.length > 0 && !stopper.stopping) {
-          if (!(await shootPass(emulator, queue.shift()))) {
+          const leaves = await shootPass(emulator, queue.shift());
+          if (leaves || stopper.stopping) {
             if (!stopper.stopping) {
-              log(`${serial} stopped answering and leaves; ${queue.length} passes left in the queue for the others`);
+              log(`${serial} leaves (${leaves}); ${queue.length} passes left in the queue for the others`);
               await retire(emulator);
             }
             return;

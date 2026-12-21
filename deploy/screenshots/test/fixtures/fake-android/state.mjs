@@ -10,9 +10,16 @@
 //   sheetAfter: n           the sheet comes up once more at the screencap after the first n of that serial
 //   stickySheet: true       Back never lowers the sheet
 //   rootRefused: true       `adb root` is refused, as on a production build, so Expo Go cannot be preset
+//   errorStarts: { serial: n }   the first n app starts of that serial end on Expo Go's error screen
+//   errorStays: [serial]    every app start of that serial ends on the error screen
+//   silentStarts: { serial: n }  the first n app starts of that serial load nothing: no sheet, no error
+//   errorAfter: { serial: n }    the error screen comes once, at the screencap after the first n of that serial
+//   errorRoutes: [route]    opening that route ends on the error screen
+//   linksIgnoredFirstStart: [serial]  after the first app start of that serial, links do not take (Welcome
+//                           stays) until the app is started again
 // As the real Expo Go does: its sheet comes up at every app start until the onboarding flag is in its
-// preferences, and once more at the first start when it is (preset); Back lowers it, and Back with no sheet
-// up leaves the app (counted in strayBacks). uiautomator cannot dump while the app is in front and no sheet
+// preferences, and once more at the first start that loads the app when it is (preset); Back lowers it, and Back with no sheet
+// up leaves the app (counted in strayBacks). The error screen stays until `am force-stop`. uiautomator cannot dump while the app is in front and no sheet
 // is up ("could not get idle state").
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -52,3 +59,6 @@ export function routeColour(route) {
 
 // The sheet as a picture: white over the bottom third of the screen, as Expo Go's is.
 export const SHEET_COLOUR = [255, 255, 255];
+
+// Expo Go's error screen ("Something went wrong"): one flat blue, as measured on the real one.
+export const CLIENT_ERROR_COLOUR = [27, 115, 180];
