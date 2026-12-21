@@ -14,7 +14,7 @@ Agreed on 21 Dec 2026. Status is one of: Not started, Next, In progress, Done.
 
 | # | Feature | Issue | Status | PRs |
 |---|---|---|---|---|
-| 1 | Identity, profile and starting a crawl | [#38](https://github.com/Stari89/izi-crawler/issues/38) | Next | |
+| 1 | Identity, profile and starting a crawl | [#38](https://github.com/Stari89/izi-crawler/issues/38) | In progress | slice 1: PR_PLACEHOLDER |
 | 2 | Joining, inviting, leaving and ending | [#39](https://github.com/Stari89/izi-crawler/issues/39) | Not started | |
 | 3 | Check-in and stops | [#40](https://github.com/Stari89/izi-crawler/issues/40) | Not started | |
 | 4 | Chat | [#41](https://github.com/Stari89/izi-crawler/issues/41) | Not started | |
@@ -34,7 +34,7 @@ Why this order:
 - The map is MapLibre with OpenFreeMap tiles (decided 21 Dec 2026, [#56](https://github.com/Stari89/izi-crawler/issues/56)). Feature 6 starts with a throwaway screen that proves the map library builds with our Expo version on Android and iOS.
 - Venues come from OpenStreetMap, loaded into our own PostGIS (decided 21 Dec 2026, [#55](https://github.com/Stari89/izi-crawler/issues/55)). Feature 12 no longer waits for anything; it stays last because the app works without venue search.
 
-Before feature 1 is built: the throwaway browser test of SQLite, the first slice in [#38](https://github.com/Stari89/izi-crawler/issues/38).
+Feature 1 is built in seven slices, listed on [#38](https://github.com/Stari89/izi-crawler/issues/38). The throwaway browser test of SQLite is done. After slice 1 is deployed to staging, the database is checked in real Safari on the Mac and the iPhone before slice 2 starts.
 
 ## Done before the features
 
@@ -71,3 +71,4 @@ What each step left behind, as it was written at the time:
 - Joining by approval and the admins are decided (21 Dec 2026), in the docs only: the spec is at v0.19 and `docs/screens.md` at v0.3. Nobody joins straight from an invite: joining sends a request that an admin answers, or any member when the crawl's "Who lets people in" says so. A crawl can have several equal admins, and a member can become one when every admin has been silent for 30 minutes and none answers in 10. An admin can remove a member; someone who left keeps the crawl and gets the montage, someone who was removed gets neither. The author and the admins can remove a chat message. This settled [#51](https://github.com/Stari89/izi-crawler/issues/51). It is built with feature 2 ([#39](https://github.com/Stari89/izi-crawler/issues/39)), and removing a message with feature 4 ([#41](https://github.com/Stari89/izi-crawler/issues/41)).
 - The same place checked in twice is decided (21 Dec 2026), in the docs only: the spec is at v0.20 and `docs/screens.md` at v0.4. Two members who check in at one place without knowing about each other make two stops; the app never merges by itself. The later stop gets the hint "Same place as <name>?", and the member who checked in or an admin can merge the two, undo the merge, or say it is a different place. This settled [#54](https://github.com/Stari89/izi-crawler/issues/54) and is built with feature 3 ([#40](https://github.com/Stari89/izi-crawler/issues/40)).
 - The venue data and the map are decided (21 Dec 2026), in the docs only: the spec is at v0.21 and `docs/screens.md` at v0.5. Venues are OpenStreetMap's pubs, bars, beer gardens, nightclubs and cafes, loaded into our own PostGIS by a worker; a stop keeps its own copy of the venue. The map is MapLibre on Android, iOS and the web with one dark style and OpenFreeMap tiles; the map component gets the second approved `.web.tsx` file. This settled [#55](https://github.com/Stari89/izi-crawler/issues/55) and [#56](https://github.com/Stari89/izi-crawler/issues/56).
+- Feature 1 is designed and its first slice is built (21 Dec 2026). The design round moved the profile photo to feature 4 and "End the crawl" into feature 1, and chose a key pair for the device's identity, plain SQL behind our own database interface, and "the newest tab wins" for a second browser tab. Slice 1 is the device database (`apps/mobile/src/data/`): one interface over `expo-sqlite` on the phones and in the browser and `node:sqlite` under Jest, migrations, a live query hook, fixtures behind a build switch, a swappable clock and IDs, signing, and Dev → Database. The web is served with two isolation headers from here on. No screen reads the database yet.
