@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { createEmulator, displaySize, tapTarget } from './lib/emulator.mjs';
+import { EXPO_GO, createEmulator, displaySize, tapTarget, uiNodes } from './lib/emulator.mjs';
 import { createResults, onStop, shortReason, shotFile, sleep, withTimeout } from './lib/lane.mjs';
 import { WELCOME_DISTANCE, distance, pngSize, thumbnail } from './lib/png.mjs';
 import { start, tools } from './lib/proc.mjs';
@@ -35,7 +35,15 @@ const EMULATOR_LOG_LINES = 20;
 const DIALOG_TAPS = 3;
 const DIALOG_WAIT_MS = 800;
 const EXPO_GO_FILE = /^Expo-Go-\d+\.\d+\.\d+\.apk$/;
-const CONTINUE = { text: 'Continue' }; // Expo Go's developer-menu sheet
+// Expo Go's developer-menu sheet: its own text ("This is the developer menu...") and the Continue button after
+// it. The app has Continue buttons of its own, so only a Continue that follows that text is tapped.
+const CONTINUE = { text: 'Continue' };
+const DEV_MENU_TEXT = /developer menu/i;
+function sheetButton(xml) {
+  const nodes = uiNodes(xml);
+  const at = nodes.findIndex((node) => node.package === EXPO_GO && DEV_MENU_TEXT.test(node.text ?? ''));
+  return at === -1 ? null : tapTarget(nodes.slice(at + 1), CONTINUE);
+}
 const NOT_RESPONDING = { resourceId: 'android:id/aerr_wait' }; // "... isn't responding": Wait
 
 class UsageError extends Error {}
@@ -252,10 +260,18 @@ async function main() {
       };
     };
 
+    // A dump that cannot be read throws (uiDump tries a few times): the pass fails with that reason rather
+    // than being shot under a sheet nobody saw.
     async function closeDialogs(device) {
+      let saidSo = false;
       for (let taps = 0; ; taps += 1) {
         const dump = await device.uiDump();
-        const target = tapTarget(dump, CONTINUE) ?? tapTarget(dump, NOT_RESPONDING);
+        const sheet = sheetButton(dump);
+        if (!sheet && tapTarget(dump, CONTINUE) && !saidSo) {
+          console.error(`shoot-android: ${pass.id}: a Continue button without Expo Go's developer menu; not tapped`);
+          saidSo = true;
+        }
+        const target = sheet ?? tapTarget(dump, NOT_RESPONDING);
         if (!target) return true;
         if (taps === DIALOG_TAPS) return false;
         await device.tap(target.x, target.y);

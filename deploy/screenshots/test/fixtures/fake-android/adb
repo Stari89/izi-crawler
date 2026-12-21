@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Fake `adb -s emulator-<p> ...`, one emulator's state per serial (see state.mjs for the switches). Every
 // call is appended to calls.log as `<serial> <the arguments after -s <serial>>`.
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  APP_CONTINUE_BOUNDS,
   CONTINUE_BOUNDS,
   MAGENTA,
   WELCOME_ROUTES,
@@ -109,16 +110,30 @@ async function answer() {
     console.log('Starting: Intent { act=android.intent.action.VIEW }');
     return;
   }
+  if (line === 'shell rm -f /sdcard/u.xml') {
+    rmSync(path.join(stateDir, `${serial}-u.xml`), { force: true });
+    return;
+  }
   if (line === 'shell uiautomator dump /sdcard/u.xml') {
-    const [x1, y1, x2, y2] = CONTINUE_BOUNDS;
+    device.dumps = (device.dumps ?? 0) + 1;
+    save();
+    if (device.dumps <= (switches.dumpFails ?? 0)) {
+      console.log('ERROR: could not get idle state.'); // what Android prints, with exit code 0 and no file
+      return;
+    }
+    const node = (text, [x1, y1, x2, y2], cls = 'android.widget.TextView') =>
+      `<node index="1" text="${text}" resource-id="" class="${cls}" package="host.exp.exponent" ` +
+      `bounds="[${x1},${y1}][${x2},${y2}]" />`;
     const sheet = device.sheet
-      ? `<node index="1" text="Continue" resource-id="" class="android.widget.Button" bounds="[${x1},${y1}][${x2},${y2}]" />`
+      ? node('This is the developer menu. It gives you access to useful tools in Expo Go.', [0, 600, 1080, 780]) +
+        node('Continue', CONTINUE_BOUNDS, 'android.widget.Button')
       : '';
+    const app = switches.appContinue ? node('Continue', APP_CONTINUE_BOUNDS, 'android.widget.Button') : '';
     writeFileSync(
       path.join(stateDir, `${serial}-u.xml`),
       `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">` +
-        `<node index="0" text="" resource-id="" class="android.widget.FrameLayout" bounds="[0,0][1080,2340]" />` +
-        `${sheet}</hierarchy>`,
+        `<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="host.exp.exponent" ` +
+        `bounds="[0,0][1080,2340]" />${app}${sheet}</hierarchy>`,
     );
     console.log('UI hierchary dumped to: /sdcard/u.xml');
     return;

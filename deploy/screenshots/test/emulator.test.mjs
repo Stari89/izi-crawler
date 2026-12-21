@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createEmulator, displaySize, tapTarget } from '../lib/emulator.mjs';
+import { createEmulator, displaySize, tapTarget, uiNodes } from '../lib/emulator.mjs';
 
 const skip = process.platform === 'win32' ? 'process groups and shebang files need Linux or macOS' : false;
 
@@ -91,6 +91,63 @@ test('an adb call that hangs rejects as timed out', { skip }, async () => {
     await emulator.kill();
     rmSync(fake.dir, { recursive: true, force: true });
   }
+});
+
+// adb whose uiautomator dump fails the first $FAILS times the way Android does: the error on stdout, exit
+// code 0, no file written. `exec-out` passes no exit code either: cat of a missing file is text on stdout.
+function dumpingAdb(fails) {
+  return `echo "$*" >> "$LOG"
+D=$(dirname "$LOG")
+case "$*" in
+  *"shell rm -f /sdcard/u.xml") rm -f "$D/u.xml" ;;
+  *"shell uiautomator dump /sdcard/u.xml")
+    n=$(cat "$D/dumps" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$D/dumps"
+    if [ "$n" -le ${fails} ]; then echo "ERROR: could not get idle state."; exit 0; fi
+    echo '<hierarchy rotation="0"><node text="Fresh" bounds="[0,0][10,10]" /></hierarchy>' > "$D/u.xml"
+    echo "UI hierchary dumped to: /sdcard/u.xml" ;;
+  *"exec-out cat /sdcard/u.xml") cat "$D/u.xml" 2>/dev/null || echo "cat: /sdcard/u.xml: No such file or directory" ;;
+esac
+exit 0`;
+}
+
+const dumpCalls = (lines) =>
+  lines.flatMap((line) => /(rm|uiautomator|exec-out) (?:-f|dump|cat) \/sdcard\/u\.xml$/.exec(line)?.[1] ?? []);
+
+test('uiDump removes the old dump and tries again when the dump fails', { skip }, async () => {
+  const fake = fakeTools(dumpingAdb(1));
+  writeFileSync(path.join(fake.dir, 'u.xml'), '<hierarchy><node text="Stale" bounds="[0,0][1,1]" /></hierarchy>');
+  const emulator = await createEmulator({ port: 5554, logFile: fake.logFile, tools: fake.tools });
+  try {
+    const xml = await emulator.uiDump();
+    assert.match(xml, /text="Fresh"/);
+    assert.deepEqual(dumpCalls(fake.logLines()), ['rm', 'uiautomator', 'rm', 'uiautomator', 'exec-out']);
+  } finally {
+    await emulator.kill();
+    rmSync(fake.dir, { recursive: true, force: true });
+  }
+});
+
+test('uiDump rejects with the reason when every try fails, never returning an old dump', { skip }, async () => {
+  const fake = fakeTools(dumpingAdb(99));
+  writeFileSync(path.join(fake.dir, 'u.xml'), '<hierarchy><node text="Stale" bounds="[0,0][1,1]" /></hierarchy>');
+  const emulator = await createEmulator({ port: 5554, logFile: fake.logFile, tools: fake.tools });
+  try {
+    await assert.rejects(emulator.uiDump(), /^Error: uiautomator dump failed: ERROR: could not get idle state\.$/);
+    assert.deepEqual(dumpCalls(fake.logLines()), ['rm', 'uiautomator', 'rm', 'uiautomator', 'rm', 'uiautomator']);
+  } finally {
+    await emulator.kill();
+    rmSync(fake.dir, { recursive: true, force: true });
+  }
+});
+
+test('uiNodes reads every node with its attributes', () => {
+  const xml =
+    '<hierarchy><node text="This is the developer menu" package="host.exp.exponent" bounds="[0,0][1,1]" />' +
+    '<node text="A &amp; B" package="x" bounds="[0,0][1,1]" /></hierarchy>';
+  assert.deepEqual(
+    uiNodes(xml).map((node) => [node.text, node.package]),
+    [['This is the developer menu', 'host.exp.exponent'], ['A & B', 'x']],
+  );
 });
 
 test('createEmulator rejects when the AVD cannot be created', { skip }, async () => {

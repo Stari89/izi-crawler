@@ -6,6 +6,8 @@
 //   welcomeFirst: [route]   the first screencap after the first opening of that route in a pass shows Welcome
 //   hangAfter: { serial: n } after n screencaps every adb call for that serial sleeps for ever
 //   stickySheet: true       taps never lower the developer-menu sheet
+//   dumpFails: n            the first n uiautomator dumps of each serial fail as Android's do (exit 0, no file)
+//   appContinue: true       the app shows a Continue button of its own (not the developer menu's)
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -14,6 +16,8 @@ export const switches = JSON.parse(process.env.FAKE_ANDROID || '{}');
 
 // Where the developer-menu sheet's Continue button sits in the fake's screen.
 export const CONTINUE_BOUNDS = [100, 800, 300, 900];
+// Where the app's own Continue button sits (appContinue).
+export const APP_CONTINUE_BOUNDS = [500, 1500, 700, 1600];
 
 export function readJson(name, fallback) {
   const file = path.join(stateDir, name);

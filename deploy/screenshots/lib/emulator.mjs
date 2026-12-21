@@ -13,6 +13,9 @@ const INSTALL_TIMEOUT_MS = 180000;
 const SCREENCAP_TIMEOUT_MS = 20000;
 const QUICK_TIMEOUT_MS = 5000;
 const BOOT_POLL_MS = 2000;
+const UI_DUMP_FILE = '/sdcard/u.xml';
+const UI_DUMP_TRIES = 3;
+const UI_DUMP_RETRY_MS = 1000;
 
 // The pass's numbers are portrait; a landscape pass swaps them.
 export function displaySize(pass) {
@@ -24,11 +27,19 @@ export function displaySize(pass) {
 const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const unescapeXml = (text) => text.replace(/&(amp|lt|gt|quot|apos);/g, (_, name) => XML_ENTITIES[name]);
 
-// The centre of the first node of a uiautomator dump whose text or resource-id is the given value.
-export function tapTarget(xml, { text, resourceId } = {}) {
-  for (const [tag] of String(xml).matchAll(/<node\b[^>]*>/g)) {
+// The nodes of a uiautomator dump, each as its attributes (text, resource-id, package, bounds, ...).
+export function uiNodes(xml) {
+  return [...String(xml).matchAll(/<node\b[^>]*>/g)].map(([tag]) => {
     const attributes = {};
     for (const [, name, value] of tag.matchAll(/([\w:-]+)="([^"]*)"/g)) attributes[name] = unescapeXml(value);
+    return attributes;
+  });
+}
+
+// The centre of the first node of a uiautomator dump (its text, or its nodes from uiNodes) whose text or
+// resource-id is the given value.
+export function tapTarget(dump, { text, resourceId } = {}) {
+  for (const attributes of Array.isArray(dump) ? dump : uiNodes(dump)) {
     const matches =
       (text !== undefined && attributes.text === text) ||
       (resourceId !== undefined && attributes['resource-id'] === resourceId);
@@ -147,9 +158,23 @@ export async function createEmulator({ port, logFile, tools, adbTimeoutMs = ADB_
       return result.stdout.toString().trim() !== '';
     },
 
+    // uiautomator can answer "ERROR: could not get idle state.", exit 0 and write no file, and `exec-out`
+    // passes no exit code: so the old dump goes first, the dump must say it dumped, and what comes back must
+    // be a hierarchy. A few tries, then the reason.
     async uiDump() {
-      await emulator.shell(['uiautomator', 'dump', '/sdcard/u.xml']);
-      return (await checked(['exec-out', 'cat', '/sdcard/u.xml'], ['exec-out', 'cat'])).toString();
+      let said = '';
+      for (let attempt = 1; attempt <= UI_DUMP_TRIES; attempt += 1) {
+        if (attempt > 1) await sleep(UI_DUMP_RETRY_MS);
+        await emulator.shell(['rm', '-f', UI_DUMP_FILE]);
+        const dump = await adb(['shell', 'uiautomator', 'dump', UI_DUMP_FILE]);
+        if (dump.timedOut) throw new Error('adb uiautomator dump timed out');
+        said = firstLine(dump.stdout) || firstLine(dump.stderr) || `exit code ${dump.code}`;
+        if (dump.code !== 0 || !dump.stdout.toString().includes('dumped to')) continue;
+        const xml = (await checked(['exec-out', 'cat', UI_DUMP_FILE], ['exec-out', 'cat'])).toString();
+        if (xml.includes('<hierarchy')) return xml;
+        said = firstLine(xml) || 'the dump is empty';
+      }
+      throw new Error(`uiautomator dump failed: ${said}`);
     },
 
     async tap(x, y) {

@@ -311,6 +311,49 @@ test('a dialog that will not close fails the pass with a reason', { skip }, asyn
   }
 });
 
+test('a failed screen dump is tried again, and the sheet still closed', { skip }, async () => {
+  const run = await shoot({ switches: { dumpFails: 1 } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
+  for (const file of run.results.shots.map((shot) => path.join(run.out, shot.file))) {
+    const { width, height } = pngSize(readFileSync(file));
+    assert.notDeepEqual(await pixel(file, Math.floor(width / 2), height - 1), [255, 0, 255], `${file} shows the sheet`);
+  }
+  for (const [serial, lines] of Object.entries(callsBySerial(run))) {
+    lines.forEach((line, i) => {
+      if (line === 'shell uiautomator dump /sdcard/u.xml') {
+        assert.equal(lines[i - 1], 'shell rm -f /sdcard/u.xml', `${serial}: a dump without removing the old one`);
+      }
+    });
+  }
+});
+
+test('a screen dump that keeps failing fails the pass with the reason', { skip }, async () => {
+  const run = await shoot({ switches: { dumpFails: 1000 } });
+  assert.equal(run.code, 1, run.stderr);
+  assert.equal(run.results.shots.length, 20);
+  for (const shot of run.results.shots) {
+    assert.equal(shot.missing, 'uiautomator dump failed: ERROR: could not get idle state.', JSON.stringify(shot));
+  }
+  for (const [id, lines] of Object.entries(callsByPass(run))) {
+    assert.equal(lines.filter((line) => line === 'shell uiautomator dump /sdcard/u.xml').length, 3, id);
+    assert.equal(lines.filter((line) => line.startsWith('shell input tap ')).length, 0, id);
+    assert.equal(lines.filter((line) => line === 'exec-out screencap -p').length, 0, id);
+  }
+});
+
+test("the app's own Continue button is never tapped", { skip }, async () => {
+  const run = await shoot({ switches: { appContinue: true } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.results.shots.filter((shot) => shot.file).length, 20, JSON.stringify(run.results.shots));
+  const taps = Object.values(callsBySerial(run))
+    .flat()
+    .filter((line) => line.startsWith('shell input tap '));
+  assert.ok(taps.length >= PASSES.length, `${taps.length} taps`);
+  for (const tap of taps) assert.equal(tap, 'shell input tap 200 850'); // the sheet's, never the app's (600 1550)
+  assert.match(run.stderr, /a Continue button without Expo Go's developer menu; not tapped/);
+});
+
 test('retries once a shot that looks like Welcome', { skip }, async () => {
   const run = await shoot({ switches: { welcomeFirst: ['/crawls'] } });
   assert.equal(run.code, 0, run.stderr);
