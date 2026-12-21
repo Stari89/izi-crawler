@@ -111,7 +111,9 @@ function readOptions() {
   }
   const number = (name, min, max = Number.MAX_SAFE_INTEGER) => {
     const value = Number(values[name]);
-    if (!Number.isInteger(value) || value < min || value > max) usage(`--${name} must be a whole number from ${min}`);
+    if (!Number.isInteger(value) || value < min || value > max) {
+      usage(`--${name} must be a whole number from ${min}${max < Number.MAX_SAFE_INTEGER ? ` to ${max}` : ''}`);
+    }
     return value;
   };
   return {
@@ -199,7 +201,7 @@ async function main() {
   const logDir = mkdtempSync(path.join(tmpdir(), 'shoot-android-'));
   const toolFiles = tools();
   const lane = { metro: null, emulators: new Set() };
-  // Metro first and at once: it is one kill. The emulators each ask adb to quit, then lose their group.
+  // Metro first and at once: it is one kill. Each emulator asks adb to quit and loses its group at once.
   const killAll = async () => {
     lane.metro?.stop();
     await Promise.all([...lane.emulators].map((emulator) => emulator.kill()));
@@ -218,9 +220,10 @@ async function main() {
   const appUrl = `exp://${HOST}:${options.metroPort}?__expo_disable_fab=1`;
   const routeUrl = (route) => `exp://${HOST}:${options.metroPort}/--${routeToOpen(route)}`;
 
+  // Out of the list only once it is killed: a stop that comes meanwhile still kills it too.
   async function retire(emulator) {
-    lane.emulators.delete(emulator);
     await emulator.kill();
+    lane.emulators.delete(emulator);
   }
 
   // One pass on one emulator. Returns false when the emulator stopped answering.

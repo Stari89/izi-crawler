@@ -189,11 +189,12 @@ export async function createEmulator({ port, logFile, tools, adbTimeoutMs = ADB_
       return data;
     },
 
-    // Asks the emulator to quit, then kills its process group whatever it answered. Never rejects.
+    // Asks the emulator to quit and kills its process group at the same moment: a hung adb does not delay
+    // the kill. Waits for both (each has its limit). Never rejects.
     async kill() {
-      await adb(['emu', 'kill'], { timeoutMs: quickMs }).catch(() => {});
+      const asked = adb(['emu', 'kill'], { timeoutMs: quickMs }).catch(() => {});
       child.stop();
-      await withTimeout(child.exited, QUICK_TIMEOUT_MS).catch(() => {});
+      await Promise.all([asked, withTimeout(child.exited, QUICK_TIMEOUT_MS).catch(() => {})]);
     },
   };
   return emulator;

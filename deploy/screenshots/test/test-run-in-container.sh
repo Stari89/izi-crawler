@@ -206,6 +206,17 @@ rc=$?
 rm -f "$T/emubin/stat"
 [ "$rc" -eq 2 ] && grep -qF "cannot read the group of /dev/kvm" "$T/out" && [ ! -e "$STUB_ARGV" ] \
   && ok "emulator refuses a group id that is not a number" || fail "emulator with a bad group id: exit $rc"
+# Group 0 is root's: --group-add 0 would give branch code root's group.
+cat >"$T/emubin/stat" <<'STAT_EOF'
+#!/usr/bin/env bash
+echo 0
+STAT_EOF
+chmod +x "$T/emubin/stat"
+run emulator izi-emu-1 "$BRANCH" "$WORK" -- true
+rc=$?
+rm -f "$T/emubin/stat"
+[ "$rc" -eq 2 ] && grep -qF "/dev/kvm belongs to group 0" "$T/out" && [ ! -e "$STUB_ARGV" ] \
+  && ok "emulator refuses KVM in group 0" || fail "emulator with KVM in group 0: exit $rc ($(cat "$T/out"))"
 STUB_NPROC=abc bad "emulator refuses a CPU count that is not a number" emulator izi-emu-1 "$BRANCH" "$WORK" -- true
 : >"$T/kvm,x"
 IZI_KVM_DEVICE="$T/kvm,x" bad "emulator refuses a KVM path with ','" emulator izi-emu-1 "$BRANCH" "$WORK" -- true
@@ -223,6 +234,10 @@ has izi-crawler-screenshots:local && ! grep -qF -- --device "$STUB_ARGV" && ! gr
   && ok "fetch uses the screenshots image, no KVM" || fail "fetch: wrong image or KVM passed"
 tail -n 4 "$STUB_ARGV" | tr '\n' ' ' | grep -qxF 'node /tools/fetch-expo-go.mjs --x y ' \
   && ok "fetch passes the fetcher's arguments" || fail "fetch: command not passed as given"
+has_pair --pull never && has --rm && has --init && has_pair --name izi-fetch-1 && has_pair --label izi-screenshots \
+  && has_pair --cap-drop ALL && has_pair --security-opt no-new-privileges && has_pair -w /work \
+  && has "$BRANCH:/branch:ro" && ! has "$BRANCH:/branch" && has "$WORK:/work" \
+  && ok "fetch keeps the fixed flags" || fail "fetch: a fixed flag is missing"
 bad "fetch runs only the fetcher: bash" fetch izi-fetch-1 "$BRANCH" "$WORK" -- bash -c true
 bad "fetch runs only the fetcher: another script" fetch izi-fetch-1 "$BRANCH" "$WORK" -- node /work/src/x.mjs
 bad "fetch runs only the fetcher: node alone" fetch izi-fetch-1 "$BRANCH" "$WORK" -- node

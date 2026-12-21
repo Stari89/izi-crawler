@@ -64,6 +64,8 @@ if [ "$mode" = emulator ]; then
   [ -e "$KVM" ] || die "/dev/kvm is missing: the Android lane needs KVM on this host"
   kvm_gid="$(stat -c %g "$KVM" 2>/dev/null || true)"
   [[ "$kvm_gid" =~ ^[0-9]+$ ]] || die "cannot read the group of /dev/kvm"
+  # --group-add would hand branch code root's group.
+  [ "$kvm_gid" -ne 0 ] || die "/dev/kvm belongs to group 0 (root): give it a kvm group on this host"
   cpus="$(nproc 2>/dev/null || true)"
   [[ "$cpus" =~ ^[1-9][0-9]*$ ]] || die "cannot read the number of CPUs"
   [ "$cpus" -le 12 ] || cpus=12

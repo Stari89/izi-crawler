@@ -453,6 +453,15 @@ test('refuses an out folder that exists', { skip }, async () => {
   assert.equal(existsSync(path.join(setup.state, 'metro.json')), false);
 });
 
+test('refuses more emulators than it can run, naming the maximum', { skip }, async () => {
+  const setup = prepare();
+  const { done } = await launch(setup, { args: ['--emulators', '17'] });
+  const run = await done;
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /^error: --emulators must be a whole number from 1 to 16$/m);
+  assert.equal(existsSync(setup.out), false);
+});
+
 test('SIGTERM keeps the results and leaves no process', { skip }, async () => {
   const setup = prepare();
   const { child, done } = await launch(setup, { args: ['--route-wait-ms', '300'] });

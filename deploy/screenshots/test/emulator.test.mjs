@@ -150,6 +150,31 @@ test('uiNodes reads every node with its attributes', () => {
   );
 });
 
+test('kill stops the emulator at once, without waiting for adb to answer', { skip }, async () => {
+  // adb's `emu kill` hangs; the emulator writes its pid.
+  const fake = fakeTools('echo "$*" >> "$LOG"\ncase "$*" in *"emu kill") exec sleep 60 ;; esac\nexit 0');
+  const pidFile = path.join(fake.dir, 'emulator.pid');
+  writeFileSync(fake.tools.emulator, `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 60\n`);
+  const emulator = await createEmulator({ port: 5554, logFile: fake.logFile, tools: fake.tools, adbTimeoutMs: 3000 });
+  try {
+    for (let i = 0; i < 40 && !existsSync(pidFile); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    const killing = emulator.kill();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    let alive = true;
+    try {
+      process.kill(pid, 0);
+    } catch {
+      alive = false;
+    }
+    assert.equal(alive, false, 'the emulator still runs while adb has not answered');
+    assert.ok(fake.logLines().some((line) => line.endsWith('emu kill')), 'adb was not asked');
+    await killing;
+  } finally {
+    rmSync(fake.dir, { recursive: true, force: true });
+  }
+});
+
 test('createEmulator rejects when the AVD cannot be created', { skip }, async () => {
   const fake = fakeTools(RECORD);
   writeFileSync(fake.tools.avdmanager, '#!/bin/sh\necho "Error: no such package" >&2\nexit 1\n');

@@ -85,6 +85,14 @@ test('run returns when the child exits and a background process holds its output
   assert.equal(result.timedOut, false);
 });
 
+// The child exits in time; its time limit passes only while the output is still held open. That is no timeout.
+test('a child that exited before its limit is not reported as timed out', { skip }, async () => {
+  const result = await run('sh', ['-c', 'sleep 3 & echo hi; exit 4'], { timeoutMs: 400 });
+  assert.equal(result.timedOut, false);
+  assert.equal(result.code, 4);
+  assert.equal(result.stdout.toString(), 'hi\n');
+});
+
 test('run reports a file that cannot be started', { skip }, async () => {
   const result = await run('/no/such/file', [], { timeoutMs: 1000 });
   assert.equal(result.code, null);

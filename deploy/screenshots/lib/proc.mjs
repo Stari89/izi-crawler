@@ -91,6 +91,8 @@ export function run(file, args, { timeoutMs, input, env, cwd } = {}) {
     });
     child.on('exit', (exitCode) => {
       code = exitCode;
+      // It ended in time: the limit no longer applies while its output closes.
+      clearTimeout(timer);
       grace = setTimeout(() => {
         child.stdout.destroy();
         child.stderr.destroy();
