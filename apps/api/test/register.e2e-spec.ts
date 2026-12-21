@@ -24,6 +24,12 @@ describe('POST /devices', () => {
     return Number(rows[0]!.n);
   };
 
+  it('a second boot in the same file works', async () => {
+    const second = await bootTestApp();
+    await second.app.close();
+    expect(second.ds.options.database).toBe(process.env.DB_NAME);
+  });
+
   it('a good signature creates the device and its person', async () => {
     const device = makeDevice();
     const res = await register(app, device);

@@ -45,26 +45,39 @@ export async function bootTestApp(
 ): Promise<{ app: INestApplication; ds: DataSource; clock: FakeClock }> {
   const testDbName = process.env.DB_NAME_TEST;
   if (!testDbName) throw new Error('DB_NAME_TEST must be set in the root .env');
-  if (testDbName === process.env.DB_NAME) throw new Error('DB_NAME_TEST must differ from DB_NAME');
+  // After a first boot DB_NAME already holds the test name: compare with the remembered original.
+  const realDbName = changed ? originalDbName : process.env.DB_NAME;
+  if (testDbName === realDbName) throw new Error('DB_NAME_TEST must differ from DB_NAME');
   if (!changed) originalDbName = process.env.DB_NAME;
   process.env.DB_NAME = testDbName;
   changed = true;
 
-  const clock = options.clock ?? new FakeClock();
-  // ConfigModule.forRoot() reads process.env when app.module is first evaluated,
-  // so the module graph is imported fresh after the environment is set.
-  vi.resetModules();
-  const { AppModule } = await import('../../src/app.module.js');
-  const { Clock } = await import('../../src/common/clock.js');
-  const { DataSource: AppDataSource } = await import('typeorm');
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(Clock)
-    .useValue(clock)
-    .compile();
-  const app = moduleRef.createNestApplication();
-  await app.init();
-  const ds = app.get(AppDataSource);
-  await ds.runMigrations({ transaction: 'all' });
-  await clearData(ds);
-  return { app, ds, clock };
+  let app: INestApplication | undefined;
+  try {
+    const clock = options.clock ?? new FakeClock();
+    // ConfigModule.forRoot() reads process.env when app.module is first evaluated,
+    // so the module graph is imported fresh after the environment is set.
+    vi.resetModules();
+    const { AppModule } = await import('../../src/app.module.js');
+    const { Clock } = await import('../../src/common/clock.js');
+    const { DataSource: AppDataSource } = await import('typeorm');
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(Clock)
+      .useValue(clock)
+      .compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    const ds = app.get(AppDataSource);
+    // Never migrate or clear a database other than the test one.
+    if (ds.options.database !== testDbName) {
+      throw new Error(`The test app connected to ${String(ds.options.database)}, not DB_NAME_TEST`);
+    }
+    await ds.runMigrations({ transaction: 'all' });
+    await clearData(ds);
+    return { app, ds, clock };
+  } catch (error) {
+    await app?.close();
+    restoreDbName();
+    throw error;
+  }
 }
