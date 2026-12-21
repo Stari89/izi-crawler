@@ -16,6 +16,9 @@ export interface Queries {
 
 export interface Database extends Queries {
   // Runs work inside BEGIN IMMEDIATE ... COMMIT. A throw rolls back and rethrows.
+  // Two traps. Inside `work`, use only the `tx` it is given: a db.run/all/get there is queued
+  // behind this transaction and waits for ever (nothing detects it at run time). And `tx` is dead
+  // once `work` has settled: a call on it later (an un-awaited tx.run) rejects, so await every tx call.
   transaction<T>(work: (tx: Queries) => Promise<T>): Promise<T>;
   // Called once after each commit that wrote, with the tables written. Returns the unsubscribe.
   onChange(listener: (tables: ReadonlySet<string>) => void): () => void;

@@ -10,11 +10,12 @@ describe('writtenTable', () => {
     ['  \n\tInSeRt   into   crawls (id) VALUES (?)'],
     ['update CRAWLS set x = 1'],
   ])('returns the table for %s', (sql) => {
-    expect(writtenTable(sql)?.toLowerCase()).toBe('crawls');
+    expect(writtenTable(sql)).toBe('crawls');
   });
 
-  it('returns the table name as written, without quotes', () => {
+  it('returns the table name in lower case, without quotes', () => {
     expect(writtenTable('insert or replace into "crawls" (id) VALUES (?)')).toBe('crawls');
+    expect(writtenTable('INSERT INTO "Crawls" (id) VALUES (?)')).toBe('crawls');
   });
 
   it.each([

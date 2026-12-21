@@ -1,7 +1,9 @@
 import { createTestDatabase } from '../db/testing/test-database';
 import { migrate } from '../db/migrate';
 import { migrations } from '../db/migrations';
-import { fixtures } from './index';
+import { fixtureLibrary } from './index';
+
+const { fixtures } = fixtureLibrary;
 
 describe('fixtures', () => {
   it('every fixture loads on a migrated database', async () => {
@@ -16,6 +18,10 @@ describe('fixtures', () => {
       await expect(db.transaction((tx) => fixture.load(tx))).resolves.toBeUndefined();
       await db.close();
     }
+  });
+
+  it('carries the marker the image check looks for', () => {
+    expect(fixtureLibrary.marker).toBe('izi-fixture-marker');
   });
 
   it('counter sets the counter to 41', async () => {

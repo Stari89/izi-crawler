@@ -19,22 +19,45 @@ function countingIds(): () => string {
   };
 }
 
-// The same steps on any engine, for tests. With a fixture: migrate, load it in one
-// transaction, pin the clock and the IDs. Without: migrate and pin nothing.
-export async function prepareDatabase(engine: Engine, fixture: Fixture | null): Promise<Database> {
+// Migrates, and loads the fixture in one transaction. Pins nothing.
+async function buildDatabase(engine: Engine, fixture: Fixture | null): Promise<Database> {
   const database = createDatabase(engine);
   try {
     await migrate(database, migrations);
-    if (fixture) {
-      await database.transaction((tx) => fixture.load(tx));
-      const pinned = new Date(fixture.clock);
-      setClock(() => new Date(pinned));
-      setIdSource(countingIds());
-    }
+    if (fixture) await database.transaction((tx) => fixture.load(tx));
   } catch (error) {
     await database.close().catch(() => undefined);
     throw error;
   }
+  return database;
+}
+
+// The clock and the ID source are process-wide, so a fixture's pin is owned by one open database:
+// only the owner's close, or another open, takes it away.
+let pinOwner: symbol | null = null;
+
+function pin(fixture: Fixture): symbol {
+  const owner = Symbol(fixture.name);
+  pinOwner = owner;
+  const pinned = new Date(fixture.clock);
+  setClock(() => new Date(pinned));
+  setIdSource(countingIds());
+  return owner;
+}
+
+function unpin(owner: symbol | null): void {
+  if (owner !== null && pinOwner !== owner) return;
+  pinOwner = null;
+  resetClock();
+  resetIdSource();
+}
+
+// The same steps on any engine, for tests: migrate, and with a fixture load it and pin the clock
+// and the IDs (nothing unpins them; a test resets them). openAppDatabase does not use this: it
+// pins only once its open has succeeded and was not given up, and unpins on close.
+export async function prepareDatabase(engine: Engine, fixture: Fixture | null): Promise<Database> {
+  const database = await buildDatabase(engine, fixture);
+  if (fixture) pin(fixture);
   return database;
 }
 
@@ -51,7 +74,10 @@ function findFixture(name: string | null | undefined): Fixture | null {
   // false. Keep it equal to fixtures/enabled.ts.
   if (__DEV__ || process.env.EXPO_PUBLIC_FIXTURES === '1') {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { fixtures } = require('./fixtures') as typeof import('./fixtures');
+    const { fixtureLibrary } = require('./fixtures') as typeof import('./fixtures');
+    // The marker is read here, so the fixtures cannot be in a bundle without it.
+    const { marker, fixtures } = fixtureLibrary;
+    if (!marker) return null;
     return Object.hasOwn(fixtures, name) ? fixtures[name]! : null;
   }
   return null;
@@ -72,11 +98,18 @@ function inChain<T>(fileName: string, job: () => Promise<T>): Promise<T> {
 }
 
 // The database with a close that is part of its file's chain, and that closes once.
-function chained(fileName: string, database: Database): Database {
+function chained(fileName: string, database: Database, pinned: symbol | null): Database {
   let closing: Promise<void> | undefined;
   return {
     ...database,
-    close: () => (closing ??= inChain(fileName, () => database.close())),
+    close: () =>
+      (closing ??= inChain(fileName, async () => {
+        try {
+          await database.close();
+        } finally {
+          if (pinned) unpin(pinned);
+        }
+      })),
   };
 }
 
@@ -103,17 +136,25 @@ export async function openAppDatabase(
     let database: Database;
     if (fixture) {
       await engine.deleteExpoDatabase(fileName);
-      database = await prepareDatabase(await engine.openExpoEngine(fileName), fixture);
+      database = await buildDatabase(await engine.openExpoEngine(fileName), fixture);
     } else {
-      database = await prepareDatabase(await engine.openExpoEngine(fileName), null);
-      // A fixture visited earlier pinned the clock and the IDs; the real database gets the real ones.
-      resetClock();
-      resetIdSource();
+      database = await buildDatabase(await engine.openExpoEngine(fileName), null);
     }
     if (signal?.aborted) {
       await database.close().catch(() => undefined);
       signal.throwIfAborted();
     }
-    return { database: chained(fileName, database), fixture: fixture ? fixture.name : null };
+    // Only now, with the open done and not given up: an open that is aborted pins nothing.
+    let pinned: symbol | null = null;
+    if (fixture) {
+      pinned = pin(fixture);
+    } else {
+      // A fixture visited earlier pinned the clock and the IDs; the real database gets the real ones.
+      unpin(null);
+    }
+    return {
+      database: chained(fileName, database, pinned),
+      fixture: fixture ? fixture.name : null,
+    };
   });
 }

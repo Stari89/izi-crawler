@@ -99,14 +99,14 @@ describe('openAppDatabase', () => {
   });
 });
 
-describe('openAppDatabase, one file at a time', () => {
-  function deferred() {
-    let resolve!: () => void;
-    const promise = new Promise<void>((r) => (resolve = r));
-    return { promise, resolve };
-  }
-  const tick = () => new Promise((r) => setTimeout(r, 10));
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve };
+}
+const tick = () => new Promise((r) => setTimeout(r, 10));
 
+describe('openAppDatabase, one file at a time', () => {
   it('waits for a pending close of the same file before it opens', async () => {
     const { database } = await openAppDatabase();
     const gate = deferred();
@@ -183,6 +183,61 @@ describe('openAppDatabase, one file at a time', () => {
     expect(Date.parse(nowIso())).toBeGreaterThanOrEqual(before);
     expect(newId()).not.toMatch(/^00000000-0000-7000-8000-/);
     await database.close();
+  });
+
+  it('an aborted fixture open leaves the clock and the IDs unpinned', async () => {
+    const gate = deferred();
+    mockOpen.mockImplementationOnce(async () => {
+      await gate.promise;
+      return createNodeEngine();
+    });
+    const controller = new AbortController();
+    const opening = openAppDatabase('counter', { signal: controller.signal });
+    await tick();
+    controller.abort();
+    gate.resolve();
+    await expect(opening).rejects.toThrow();
+    const before = Date.now();
+    expect(Date.parse(nowIso())).toBeGreaterThanOrEqual(before);
+    expect(newId()).not.toMatch(/^00000000-0000-7000-8000-/);
+  });
+
+  it('closing a fixture database unpins the clock and the IDs', async () => {
+    const { database } = await openAppDatabase('counter');
+    expect(nowIso()).toBe('2026-12-18T21:40:00.000Z');
+    expect(newId()).toMatch(/^00000000-0000-7000-8000-/);
+    await database.close();
+    const before = Date.now();
+    expect(Date.parse(nowIso())).toBeGreaterThanOrEqual(before);
+    expect(newId()).not.toMatch(/^00000000-0000-7000-8000-/);
+  });
+
+  it('a fixture open that is given up after izi.db opened does not pin its session', async () => {
+    const gate = deferred();
+    mockOpen.mockImplementationOnce(async () => {
+      await gate.promise;
+      return createNodeEngine();
+    });
+    const controller = new AbortController();
+    const fixtureOpening = openAppDatabase('counter', { signal: controller.signal });
+    await tick();
+    const real = await openAppDatabase();
+    controller.abort();
+    gate.resolve();
+    await expect(fixtureOpening).rejects.toThrow();
+    const before = Date.now();
+    expect(Date.parse(nowIso())).toBeGreaterThanOrEqual(before);
+    expect(newId()).not.toMatch(/^00000000-0000-7000-8000-/);
+    await real.database.close();
+  });
+
+  it('closing a fixture database does not unpin what another fixture pinned since', async () => {
+    const first = await openAppDatabase('counter');
+    const second = await openAppDatabase('empty');
+    await first.database.close();
+    expect(nowIso()).toBe('2026-12-18T21:40:00.000Z');
+    expect(newId()).toMatch(/^00000000-0000-7000-8000-/);
+    await second.database.close();
   });
 
   it('keeps a clock set by a test when no fixture and no open is involved', () => {

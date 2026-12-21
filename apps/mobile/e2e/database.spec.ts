@@ -1,9 +1,20 @@
-import type { Page } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
 
 import { expect, test } from './problems';
 
-// Set when the tests run against a built image or a dev server (the image has no fixtures).
-const external = !!process.env.WEB_BASE_URL;
+// Whether this build has fixtures, as the page itself says on Dev → Database ("Fixtures: on|off").
+// The environment cannot tell: a dev server has fixtures, the built web image has none.
+async function fixturesOn(browser: Browser, baseURL: string | undefined): Promise<boolean> {
+  const page = await browser.newPage({ baseURL });
+  try {
+    await page.goto('/dev/database');
+    const line = page.getByText(/^Fixtures: (on|off)$/);
+    await expect(line).toBeVisible();
+    return (await line.textContent()) === 'Fixtures: on';
+  } finally {
+    await page.close();
+  }
+}
 
 async function counterOf(page: Page): Promise<number> {
   // Waits for a real number: "Counter: -" shows until the live query answers.
@@ -42,15 +53,18 @@ test('leaving the screen and coming back opens the database again', async ({ pag
   await expect(page.getByText(/^Could not open/)).toHaveCount(0);
 });
 
-test('the counter fixture shows 41', async ({ page }) => {
-  test.skip(external, 'the built image has no fixtures');
+test('the counter fixture shows 41', async ({ page, browser, baseURL }) => {
+  test.skip(!(await fixturesOn(browser, baseURL)), 'this build has no fixtures');
   await page.goto('/dev/database?fixture=counter');
   await expect(page.getByText('Fixture: counter', { exact: true })).toBeVisible();
   await expect(page.getByText('Counter: 41', { exact: true })).toBeVisible();
 });
 
-test('without fixtures the parameter is ignored', async ({ page }) => {
-  test.skip(!external, 'only the build without fixtures ignores the parameter');
+test('without fixtures the parameter is ignored', async ({ page, browser, baseURL }) => {
+  test.skip(
+    await fixturesOn(browser, baseURL),
+    'only a build without fixtures ignores the parameter',
+  );
   await page.goto('/dev/database?fixture=counter');
   await expect(page.getByText(/^Open: /)).toBeVisible();
   await expect(page.getByText('Fixture: none', { exact: true })).toBeVisible();

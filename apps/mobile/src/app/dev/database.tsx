@@ -18,6 +18,7 @@ import {
 } from '@/data/device-check';
 import type { Database } from '@/data/db/types';
 import { DatabaseProvider } from '@/data/DatabaseProvider';
+import { fixturesEnabled } from '@/data/fixtures/enabled';
 import { openAppDatabase } from '@/data/open';
 import { fonts, colors } from '@/theme/tokens';
 
@@ -138,6 +139,8 @@ function DatabaseView({ fixtureName }: { fixtureName: string | null }) {
       {state.kind === 'open' && (
         <>
           <Text variant="muted">{`Fixture: ${state.fixture ?? 'none'}`}</Text>
+          {/* Display only: never a guard for a require or import (see open.ts). */}
+          <Text variant="muted">{`Fixtures: ${fixturesEnabled ? 'on' : 'off'}`}</Text>
           <DatabaseProvider database={state.database}>
             <Counter database={state.database} />
           </DatabaseProvider>

@@ -1,11 +1,27 @@
 import { createTestDatabase } from './testing/test-database';
-import type { Database } from './types';
+import type { Database, Queries } from './types';
 
 async function setup(): Promise<Database> {
   const db = createTestDatabase();
   await db.run('CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT) STRICT');
   await db.run('CREATE TABLE u (id INTEGER PRIMARY KEY, body TEXT) STRICT');
   return db;
+}
+
+// Keeps the tx of a finished transaction and uses it for each of the three calls.
+async function tx_after(db: Database): Promise<void> {
+  let kept!: Queries;
+  await db.transaction(async (tx) => {
+    kept = tx;
+  });
+  const results = await Promise.allSettled([
+    kept.run('INSERT INTO t (id, body) VALUES (9, ?)', ['z']),
+    kept.all('SELECT * FROM t'),
+    kept.get('SELECT * FROM t'),
+  ]);
+  const failed = results.filter((r) => r.status === 'rejected');
+  if (failed.length !== 3) throw new Error('a call on an ended tx did not reject');
+  throw (failed[0] as PromiseRejectedResult).reason;
 }
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -43,6 +59,14 @@ describe('Database', () => {
     });
     expect(listener).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenCalledWith(new Set(['t', 'u']));
+  });
+
+  it('names a table in lower case whatever case the SQL wrote', async () => {
+    const db = await setup();
+    const listener = jest.fn();
+    db.onChange(listener);
+    await db.run('INSERT INTO T (id, body) VALUES (1, ?)', ['a']);
+    expect(listener).toHaveBeenCalledWith(new Set(['t']));
   });
 
   it('a read notifies nothing', async () => {
@@ -103,6 +127,25 @@ describe('Database', () => {
       .then(() => order.push('outside done'));
     await Promise.all([running, outside]);
     expect(order).toEqual(['transaction done', 'outside done']);
+  });
+
+  it('a tx used after the transaction ended rejects and writes nothing', async () => {
+    const db = await setup();
+    const listener = jest.fn();
+    db.onChange(listener);
+    let late: Promise<void> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.run('INSERT INTO t (id, body) VALUES (1, ?)', ['a']);
+      late = (async () => {
+        await tick();
+        await tx.run('INSERT INTO t (id, body) VALUES (2, ?)', ['b']);
+      })();
+      late.catch(() => undefined);
+    });
+    await expect(late).rejects.toThrow(/transaction has ended/);
+    await expect(tx_after(db)).rejects.toThrow(/transaction has ended/);
+    expect(await db.all('SELECT id FROM t')).toEqual([{ id: 1 }]);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it('onChange returns an unsubscribe that stops the calls', async () => {

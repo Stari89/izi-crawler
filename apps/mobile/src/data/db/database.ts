@@ -41,6 +41,27 @@ export function createDatabase(engine: Engine): Database {
     };
   }
 
+  // The tx handed to `work`: every call on it rejects once `work` has settled.
+  function endable(inner: Queries): { tx: Queries; end: () => void } {
+    let ended = false;
+    const guard =
+      <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+      (...args: A): Promise<R> =>
+        ended
+          ? Promise.reject(new Error('The transaction has ended: this tx can no longer be used'))
+          : call(...args);
+    return {
+      tx: {
+        run: guard(inner.run),
+        all: guard(inner.all) as Queries['all'],
+        get: guard(inner.get) as Queries['get'],
+      },
+      end: () => {
+        ended = true;
+      },
+    };
+  }
+
   async function inQueue<T>(work: (q: Queries) => Promise<T>): Promise<T> {
     const written = new Set<string>();
     const result = await work(queries(written));
@@ -56,9 +77,14 @@ export function createDatabase(engine: Engine): Database {
       enqueue(async () => {
         const written = new Set<string>();
         await engine.run('BEGIN IMMEDIATE', []);
+        const { tx, end } = endable(queries(written));
         let result: Awaited<ReturnType<typeof work>>;
         try {
-          result = await work(queries(written));
+          try {
+            result = await work(tx);
+          } finally {
+            end();
+          }
           await engine.run('COMMIT', []);
         } catch (error) {
           try {
