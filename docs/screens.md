@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.4)
+# Izi Crawler: Screens (draft v0.5)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -138,7 +138,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - **SOS banner:** while someone else's SOS is open, a red bar sits under the header on every screen that has one (for members; observers get none), with the sender and the distance. A tap opens the SOS receiver screen. The sender sees no banner, because their only screen is "SOS sent". Dev has a "Sample SOS" switch (Off, Theirs, Mine) to show it.
 
 ### Map tab
-- The map fills the screen, with the crew strip floating over its top.
+- The map fills the screen, with the crew strip floating over its top. It is dark, in the app's colours, and the same on Android, iOS and the web. A small "© OpenStreetMap contributors" line sits in its corner, as on every map in the app.
 - Members who share their location.
 - With a route: the route line, split into done and still ahead, and the stops as numbered pins.
 - Without a route: the check-ins so far, joined by a line.
@@ -195,9 +195,9 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - **No connection:** checking in works. The list holds the venues of the crawl's route and of its earlier stops, with the next stop first; "Somewhere else" offers only "Not listed?". The check-in shows at once as waiting to send.
 
 ### Pick a place ("Somewhere else")
-- Search the venue data source, pick from the "Nearby" list, or use "Not listed?": enter a name, with a pin at the user's location. The screen says "The pin goes where you are standing."
+- Search the venues (pubs, bars, beer gardens, nightclubs and cafes from OpenStreetMap), pick from the "Nearby" list, or use "Not listed?": enter a name, with a pin at the user's location. The screen says "The pin goes where you are standing."
 - The same picker adds stops to a route.
-- Until the venue data source is chosen, only self-entered places and places the crawl already used are offered.
+- Until venue search is built (feature 12), only self-entered places and places the crawl already used are offered.
 - With no connection the search field is disabled, with the line "Needs a connection". "Not listed?" works.
 
 ### Stop
@@ -282,7 +282,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - **Not signed in:** a card, "Keep your crawls", with "Sign in to keep your crawls and routes if you lose this phone, and to use them on your other devices." and the buttons "Sign in" and "Create an account". This is the only place the app makes that offer.
 - **Not signed in:** also a plain "Delete my data" at the bottom.
 - **Signed in:** "Sign-in methods" (email, Google, Apple) as rows: "Linked" on a linked method, "Link" on the others. Then an "Account" group with plain "Sign out" and "Delete account". What "Sign out" does to the crawls and routes on the device is **(open)**.
-- A small "Dev" link at the bottom.
+- A small muted line, "Map and venue data © OpenStreetMap contributors", and a small "Dev" link at the bottom.
 
 ## Not found
 

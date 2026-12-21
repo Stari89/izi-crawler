@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.20)
+# Izi Crawler: Product Spec (draft v0.21)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -24,7 +24,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 | **Observer** | Someone who follows a crawl without taking part, through the crawl's observer link. They see what the observer permissions allow. They cannot check in, and cannot send or receive an SOS. The only thing they can do is write in the chat, when an admin allows it. Everyone on the web is an observer. |
 | **Observer link** | The one link a crawl has for observers. All observers who open it get the same permissions. |
 | **Observer permissions** | One set of rules per crawl, controlled by the admins, saying which kinds of crawl data observers can see. |
-| **Venue** | A place the crawl can stop at. It comes from an external data source (to be decided) or is entered by a user. |
+| **Venue** | A place the crawl can stop at. It comes from OpenStreetMap or is entered by a user. |
 | **Route** | A reusable, ordered list of venues with a name. It belongs to its author and has no date and no members. It is private, shared by link, or public. |
 | **Crawl route** | A crawl's own ordered list of planned venues. It is optional, and is copied from a route or built in the crawl. |
 | **Check-in** | A member marking the crawl as being at a venue: the venue, a timestamp and a location. |
@@ -153,7 +153,11 @@ The crew does not see each other with no connection. Each device shows its own a
 
 ### Venue data
 - Users can always enter their own venues, with a name and a location.
-- The external data source still needs a thorough investigation (see Investigations). The design must not depend on any one provider, so the source can be swapped or combined with others later.
+- **The source is OpenStreetMap,** kept in our own database. A worker loads the pubs, bars, beer gardens, nightclubs and cafes of the configured regions from OpenStreetMap extracts into PostGIS and refreshes them weekly. Venue search and "the nearest venue" are our own queries; nothing outside is called when a member searches or checks in. Any other place is entered by hand.
+- **Why:** it is free, strong on pubs and bars in Europe, and its licence allows storing the data, which a stop needs. Google Places allows storing only an ID and must be shown on a Google map.
+- **A stop keeps its own copy** of the venue's name and place from the moment of the check-in, and so does a route's stop. A later change or removal in OpenStreetMap does not change a crawl's history.
+- **The source can be swapped or added to.** A venue has a source and that source's ID, so a second source can be added beside OpenStreetMap, for example Overture Places for regions where OpenStreetMap is thin. The design must not depend on any one provider.
+- **What OpenStreetMap asks for:** the line "© OpenStreetMap contributors" where its data shows, and the venues that came from it stay under its licence (ODbL), so that table is given to whoever asks. Our own data (crawls, check-ins, routes, places entered by hand) is separate and stays ours.
 
 ### SOS
 - **Recipients:** an SOS goes to every other member of the crawl.
@@ -271,6 +275,8 @@ The crew does not see each other with no connection. Each device shows its own a
 - **Real-time:** WebSockets (a NestJS gateway with Socket.IO). Each crawl has a room, and the server filters observer events by the observer permissions.
 - **Push notifications:** Expo Push Service (FCM and APNs). SOS repeats are sent by a server-side worker. On iOS they are time-sensitive notifications; critical alerts are not in v1.
 - **Background location:** `expo-location` + `expo-task-manager`, sending updates over HTTP while the app is in the background.
+- **Map:** MapLibre on all three platforms (`@maplibre/maplibre-react-native` on Android and iOS, MapLibre's browser library on the web), with one dark style file of our own for all of them. Tiles come from OpenFreeMap; the tile source is one address in the configuration, so tiles of our own or a paid provider are a configuration change. Google's and Apple's maps were not chosen: two different looks, and no web.
+- **Venues:** OpenStreetMap extracts loaded into PostGIS by a worker (see "Venue data").
 - **Photos:** S3-compatible object storage, uploaded directly from the app with presigned URLs. Garage in development, staging and beta (MinIO's free edition was discontinued).
 - **Exposure:** subdomains of `izi-crawler.dko.si` (wildcard DNS to the mini PC's static IP, router port forwarding 80/443, Caddy on the host for TLS and reverse proxy). The detailed infrastructure design is kept locally (git-ignored, `docs/superpowers/`) and isn't in the repo.
 - **Data on the device:** a SQLite database on the device (and in the browser) that every screen reads from. It holds a copy of what the server sent and an outbox of the member's own unsent actions. The app sends the outbox to the API and asks the API for what changed since its last sync; the WebSocket carries the same changes live. The server stays the single truth and keeps every rule, the observer permissions included. The detailed design is kept locally (`docs/superpowers/`).
@@ -289,9 +295,7 @@ The crew does not see each other with no connection. Each device shows its own a
 
 Each is a GitHub issue with the details.
 
-1. **External venue data source** ([#55](https://github.com/Stari89/izi-crawler/issues/55)).
-2. **Map provider** ([#56](https://github.com/Stari89/izi-crawler/issues/56)).
-3. **Production hosting** ([#57](https://github.com/Stari89/izi-crawler/issues/57)).
+1. **Production hosting** ([#57](https://github.com/Stari89/izi-crawler/issues/57)).
 
 ## To define later
 
