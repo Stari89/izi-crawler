@@ -73,6 +73,15 @@ has_pair --network none && ok "nonet uses --network none" || fail "nonet: no --n
 ! grep -qF "/cache/npm" "$STUB_ARGV" && ok "nonet has no cache mount" || fail "nonet: cache mounted"
 ! grep -qF "npm_config_cache" "$STUB_ARGV" && ok "nonet has no npm_config_cache" || fail "nonet: npm_config_cache set"
 
+# read-only branch mount
+IZI_BRANCH_READONLY=1 run nonet izi-shot-2 "$BRANCH" "$WORK" -- echo hi
+rc=$?
+[ "$rc" -eq 0 ] || fail "read-only: exit $rc, wanted 0"
+has "$BRANCH:/branch:ro" && ok "IZI_BRANCH_READONLY=1 mounts the branch read-only" || fail "read-only: no $BRANCH:/branch:ro"
+has "$WORK:/work" && ok "IZI_BRANCH_READONLY=1 keeps the work dir writable" || fail "read-only: work mount changed"
+IZI_BRANCH_READONLY=0 run nonet izi-shot-2 "$BRANCH" "$WORK" -- echo hi
+has "$BRANCH:/branch" && ok "IZI_BRANCH_READONLY=0 mounts the branch writable" || fail "IZI_BRANCH_READONLY=0: no $BRANCH:/branch"
+
 # no branch dir
 run net izi-shot-3 - "$WORK" -- echo hi
 rc=$?
@@ -119,6 +128,14 @@ bad "missing --" net izi-shot-7 "$BRANCH" "$WORK" true
 bad "no command after --" net izi-shot-7 "$BRANCH" "$WORK" --
 bad "relative branch dir" net izi-shot-7 branch "$WORK" -- true
 bad "no arguments"
+IZI_BRANCH_READONLY=yes bad "IZI_BRANCH_READONLY other than 1 or 0" nonet izi-shot-7 "$BRANCH" "$WORK" -- true
+# Folders that exist (where the file system allows a colon), so only the character can make these fail.
+mkdir -p "$T/a,b"
+mkdir -p "$T/a:b" 2>/dev/null || true
+bad "branch dir with ':'" nonet izi-shot-7 "$T/a:b" "$WORK" -- true
+bad "branch dir with ','" nonet izi-shot-7 "$T/a,b" "$WORK" -- true
+bad "work dir with ':'" nonet izi-shot-7 "$BRANCH" "$T/a:b" -- true
+bad "work dir with ','" nonet izi-shot-7 "$BRANCH" "$T/a,b" -- true
 
 # INT removes the container
 rm -f "$STUB_RM" "$STUB_ARGV"

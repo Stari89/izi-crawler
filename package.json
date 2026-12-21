@@ -22,7 +22,8 @@
     "db:migrate": "npm run migration:run -w @izi-crawler/api",
     "test:www": "node --test \"deploy/www/*.test.mjs\"",
     "test:screenshots": "node --test \"deploy/screenshots/test/*.test.mjs\"",
-    "test:scripts": "node --test \"scripts/test/*.test.mjs\""
+    "test:scripts": "node --test \"scripts/test/*.test.mjs\"",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "overrides": {
     "react": "19.3.0"
