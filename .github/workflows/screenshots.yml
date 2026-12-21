@@ -1,0 +1,412 @@
+name: Screenshots
+
+# Shoots every dev-list screen of a branch or tag at the window sizes in deploy/screenshots/devices.json and
+# publishes one page per branch at https://izi-crawler.dko.si/screenshots/. Start it with `npm run screenshots`
+# (from the branch to shoot), or here with "Use workflow from" main and the branch as `ref`.
+#
+# This is the one workflow that runs branch code on the host, so:
+# - It runs from main only (the guard on every job): the steps and every script the host runs come from the
+#   main checkout at the workspace root, never from branch/.
+# - Branch code (the dev list, npm ci and its install scripts, the export) runs only in containers started by
+#   deploy/screenshots/run-in-container.sh, which get the branch checkout READ-ONLY and at most a work folder,
+#   never a secret, a token, /srv/izi-crawler or the Docker socket. Only the export has a network:
+#   izi-screenshots, fenced off from the host and the LAN, and check-fence.sh proves the fence right before.
+# - Branch code never writes branch/: it holds the checkout's .git, where git (checkout's post step, the next
+#   checkout) would run whatever a hook or a config line said, on the host. The export copies the source
+#   without .git into its own work folder and builds there. The host runs git only in the workspace root and
+#   in branch/, both written by actions/checkout alone.
+# - Each job starts by removing what an earlier run left (branch/ and its work folder) and fails if it
+#   cannot, and ends the same way (clean-work.sh: it undoes 000/555 folders a container left).
+# - Inputs reach scripts only through env and quoted variables. The only secret is DISCORD_WEBHOOK_URL, in the
+#   notify steps, which start no container. The prepare job's ref lookup uses the job's read-only token (the
+#   repo is private), in that step only, before the branch is checked out.
+# - What branch code wrote is data: the web job's artifact goes only into build-page.mjs in a container
+#   without a network. Nothing from the branch goes into $GITHUB_ENV or $GITHUB_OUTPUT, and the step summary
+#   shows it only inside a code block.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch or tag to shoot'
+        type: string
+        default: main
+      only:
+        description: 'Only screens whose title or route contains this text'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# One run at a time: every real run is dispatched from main, so they share one group. A running run is never
+# cancelled, but GitHub keeps only one pending run per group: starting a third while one runs and one waits
+# cancels the waiting one. The group names the ref so a dispatch from another branch (skipped by the guard)
+# cannot take the pending slot of a main run.
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REF: ${{ inputs.ref }}
+  ONLY: ${{ inputs.only }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  IZI_ROOT: /srv/izi-crawler
+
+jobs:
+  prepare:
+    # Only main may run this, so a branch's own copy of this file never runs on the host.
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, mini-pc]
+    # The first run pulls the large base image of the screenshots image.
+    timeout-minutes: 20
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      # Before any checkout, so clean-work.sh is not on disk yet: the same steps, inline. A leftover branch/
+      # must go before actions/checkout runs git in or around it.
+      - name: Remove leftovers
+        run: |
+          for dir in "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-prepare"; do
+            if [ -d "$dir" ] && [ ! -L "$dir" ]; then chmod -R u+rwX -- "$dir" 2>/dev/null || true; fi
+            rm -rf -- "$dir"
+            if [ -e "$dir" ] || [ -L "$dir" ]; then
+              echo "::error::could not remove $dir: remove it on the host"
+              exit 1
+            fi
+          done
+
+      - name: Create the work folder
+        run: |
+          work="$RUNNER_TEMP/screenshots-prepare"
+          mkdir -p "$work/plan"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The token reaches git through GIT_CONFIG_* for this step only (as actions/checkout passes it), never a
+      # file. resolve-ref.sh validates the name and accepts only a branch or tag of this repo.
+      - name: Resolve the ref
+        id: resolve
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          basic="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          sha="$(deploy/screenshots/resolve-ref.sh "$REF")"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "error: resolve-ref.sh printed something other than a commit" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "$REF is $sha"
+
+      - name: Build the screenshots image
+        run: |
+          docker build -f deploy/screenshots/Dockerfile --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
+            -t izi-crawler-screenshots:local .
+          docker image prune -f
+
+      - name: Check the fence
+        run: |
+          if ! deploy/screenshots/check-fence.sh; then
+            echo "::error::the screenshots network is not fenced: run sudo /srv/izi-crawler/deploy/host/install.sh"
+            exit 1
+          fi
+
+      # No credentials kept, no submodules, no LFS (actions/checkout sets GIT_LFS_SKIP_SMUDGE); git runs no hook
+      # from the repo's content.
+      - name: Check out the branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.resolve.outputs.sha }}
+          path: branch
+          persist-credentials: false
+
+      # Branch code: the dev list is imported. It gets the branch read-only and no work folder of the host
+      # (- : /work is the container's own, gone with it); only its stdout is kept, as data for build-plan.mjs.
+      - name: Read the dev list
+        run: |
+          exec deploy/screenshots/run-in-container.sh nonet izi-shots-read "$GITHUB_WORKSPACE/branch" - -- \
+            node /tools/read-screens.mjs /branch/apps/mobile >"$WORK/plan/screens.json"
+
+      - name: Build the plan
+        env:
+          SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          only=()
+          if [ -n "$ONLY" ]; then only=("--only=$ONLY"); fi
+          exec deploy/screenshots/run-in-container.sh nonet izi-shots-plan - "$WORK/plan" -- \
+            node /tools/build-plan.mjs --screens /work/screens.json --devices /tools/devices.json --out /work/plan.json \
+            "--ref=$REF" "--sha=$SHA" "--run-id=$GITHUB_RUN_ID" "--run-url=$RUN_URL" --platforms web "${only[@]}"
+
+      - name: Keep the plan
+        uses: actions/upload-artifact@v7
+        with:
+          name: plan
+          path: ${{ runner.temp }}/screenshots-prepare/plan/plan.json
+          # Only carries the plan to the next jobs; the page keeps what matters.
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          . deploy/screenshots/lib.sh
+          what="$REF"
+          valid_ref_name "$REF" || what="a ref that is not a valid name"
+          deploy/scripts/notify-discord.sh "Screenshots of $what failed: $RUN_URL"
+
+      - name: Clean up
+        if: always()
+        run: |
+          docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
+          deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-prepare"
+
+  web:
+    needs: prepare
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, mini-pc]
+    # The export and the shoot have their own limits (15 + 20 minutes), which end well before this one, so
+    # when either runs out the job still checks and uploads what was shot and cleans up, and publish builds
+    # the partial page. This limit is only for a job stuck anywhere else.
+    timeout-minutes: 50
+    steps:
+      # export/ is the export's work folder: branch code writes there (src/, the copy it builds, and site/).
+      # shoot/ is the shooter's, which branch code never gets: it holds the plan and the screenshots that are
+      # uploaded. The shooter sees export/ read-only.
+      # Before any checkout, so clean-work.sh is not on disk yet: the same steps, inline. A leftover branch/
+      # must go before actions/checkout runs git in or around it.
+      - name: Remove leftovers
+        run: |
+          for dir in "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-web"; do
+            if [ -d "$dir" ] && [ ! -L "$dir" ]; then chmod -R u+rwX -- "$dir" 2>/dev/null || true; fi
+            rm -rf -- "$dir"
+            if [ -e "$dir" ] || [ -L "$dir" ]; then
+              echo "::error::could not remove $dir: remove it on the host"
+              exit 1
+            fi
+          done
+
+      - name: Create the work folder
+        run: |
+          work="$RUNNER_TEMP/screenshots-web"
+          mkdir -p "$work/export" "$work/shoot"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Again: prepare checked it minutes ago, and the export relies on it.
+      - name: Check the fence
+        run: |
+          if ! deploy/screenshots/check-fence.sh; then
+            echo "::error::the screenshots network is not fenced: run sudo /srv/izi-crawler/deploy/host/install.sh"
+            exit 1
+          fi
+
+      - name: Check out the branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: branch
+          persist-credentials: false
+
+      - name: Get the plan
+        uses: actions/download-artifact@v8
+        with:
+          name: plan
+          path: ${{ runner.temp }}/screenshots-web/shoot
+
+      # Branch code with the internet: npm ci (install scripts included) and the export, on the fenced network.
+      # The branch is read-only; the source is copied without .git (never copied, so never there to write) into
+      # /work/src, which is where npm ci and the export run.
+      # exec: on cancel or timeout the runner signals the step's shell, so run-in-container.sh must be that
+      # process for its traps to remove the container.
+      - name: Export the web app
+        timeout-minutes: 15
+        run: |
+          exec deploy/screenshots/run-in-container.sh net izi-shots-export "$GITHUB_WORKSPACE/branch" "$WORK/export" -- \
+            env IZI_SCREENSHOTS=1 CI=1 bash -c \
+            'set -euo pipefail
+            mkdir /work/src
+            tar -C /branch --exclude=./.git -cf - . | tar -C /work/src -xf -
+            cd /work/src
+            npm ci --no-audit --no-fund
+            cd apps/mobile
+            exec npx expo export --platform web --output-dir /work/site'
+
+      # The exported site is mounted read-only as /branch; the work folder is the shooter's own.
+      # results-web.json is rewritten after every pass. When the limit is reached the runner signals the step;
+      # run-in-container.sh stops the container with a SIGTERM first, and shoot-web.mjs writes what it shot so
+      # far; the steps below still upload it (the step fails, so they run on always()).
+      - name: Shoot the web
+        timeout-minutes: 20
+        run: |
+          exec deploy/screenshots/run-in-container.sh nonet izi-shots-web "$WORK/export" "$WORK/shoot" -- \
+            node /tools/shoot-web.mjs --plan /work/plan.json --site /branch/site --out /work/out
+
+      # upload-artifact follows links on the host: only plain files and folders may go up. shoot-web.mjs is
+      # the only writer of out/, but this does not rely on it.
+      - name: Check the screenshots are plain files
+        id: files
+        if: always()
+        run: |
+          out="$WORK/shoot/out"
+          [ -e "$out" ] || exit 0
+          odd="$(find "$out" ! -type f ! -type d | head -n 5)"
+          if [ -n "$odd" ]; then
+            echo "::error::out/ holds something other than files and folders; nothing is uploaded"
+            exit 1
+          fi
+
+      - name: Keep the screenshots
+        if: always() && steps.files.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots-web
+          path: ${{ runner.temp }}/screenshots-web/shoot/out/
+          # Only carries the screenshots to publish; the page keeps the PNGs.
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          deploy/scripts/notify-discord.sh "Screenshots of $REF failed: $RUN_URL"
+
+      - name: Clean up
+        if: always()
+        run: |
+          docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
+          deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-web"
+
+  publish:
+    needs: [prepare, web]
+    # Also after a failed web job, so a partial run is still published; not after a cancel.
+    if: github.ref == 'refs/heads/main' && !cancelled() && needs.prepare.result == 'success'
+    runs-on: [self-hosted, mini-pc]
+    timeout-minutes: 15
+    env:
+      SHA: ${{ needs.prepare.outputs.sha }}
+    steps:
+      # Before any checkout, so clean-work.sh is not on disk yet: the same steps, inline. A leftover branch/
+      # must go before actions/checkout runs git in or around it.
+      - name: Remove leftovers
+        run: |
+          for dir in "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-publish"; do
+            if [ -d "$dir" ] && [ ! -L "$dir" ]; then chmod -R u+rwX -- "$dir" 2>/dev/null || true; fi
+            rm -rf -- "$dir"
+            if [ -e "$dir" ] || [ -L "$dir" ]; then
+              echo "::error::could not remove $dir: remove it on the host"
+              exit 1
+            fi
+          done
+
+      - name: Create the work folder
+        run: |
+          work="$RUNNER_TEMP/screenshots-publish"
+          mkdir -p "$work/plan" "$work/in"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The plan has its own folder, so no lane's artifact can replace it.
+      - name: Get the plan
+        uses: actions/download-artifact@v8
+        with:
+          name: plan
+          path: ${{ runner.temp }}/screenshots-publish/plan
+
+      - name: Get the screenshots
+        uses: actions/download-artifact@v8
+        with:
+          pattern: shots-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/screenshots-publish/in
+
+      # The lanes' files are untrusted data: they go only into build-page.mjs, without a network. It exits 1,
+      # writing nothing, when there is no screenshot at all.
+      - name: Build the page
+        id: page
+        run: |
+          exec deploy/screenshots/run-in-container.sh nonet izi-shots-page - "$WORK" -- \
+            node /tools/build-page.mjs --plan /work/plan/plan.json --in /work/in --out /work/page
+
+      - name: Say why nothing was published
+        if: failure() && steps.page.outcome == 'failure'
+        run: |
+          echo "::error::no page was built (see Build the page), so nothing was published"
+          echo "No page was built, so nothing was published. The Build the page step says why." >> "$GITHUB_STEP_SUMMARY"
+
+      # Titles and reasons come from the branch: control characters and backticks become spaces, so the list
+      # cannot leave its code block.
+      - name: List the missing shots
+        run: |
+          jq -r '
+            def clean: tostring | gsub("[[:cntrl:]`]"; " ");
+            (.screens | map({key: (.index | tostring), value: .title}) | from_entries) as $titles
+            | (.passes | map({key: .id, value: .name}) | from_entries) as $names
+            | ((.platforms // {}) | to_entries[] | select(.value.state != "shot")
+                | "\(.key | clean): \(.value.state | clean)\(if .value.reason then " (\(.value.reason | clean))" else "" end)"),
+              ((.shots // {}) | to_entries[] | .key as $pass | .value | to_entries[] | select(.value.missing)
+                | "\($names[$pass] // $pass | clean) | \($titles[.key] // .key | clean): \(.value.missing | clean)")
+          ' "$WORK/page/run.json" >"$WORK/missing.txt"
+
+      - name: Publish the page
+        run: |
+          path="$(deploy/screenshots/publish-page.sh "$WORK/page" "$REF" "$SHA" "$RUN_URL")"
+          if ! [[ "$path" =~ ^screenshots/[a-z0-9._-]+/$ ]]; then
+            echo "error: publish-page.sh printed an unexpected path" >&2
+            exit 1
+          fi
+          echo "https://izi-crawler.dko.si/$path" >"$WORK/link"
+
+      - name: Write the summary
+        run: |
+          link="$(cat "$WORK/link")"
+          count="$(wc -l <"$WORK/missing.txt")"
+          {
+            echo "Screenshots of \`$REF\` (${SHA:0:7}): $link"
+            echo
+            if [ "$count" -eq 0 ]; then
+              echo "Every screen was shot."
+            else
+              echo "Missing ($count):"
+              echo
+              echo '````text'
+              head -n 300 "$WORK/missing.txt"
+              if [ "$count" -gt 300 ]; then echo "... and $((count - 300)) more"; fi
+              echo '````'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Discord on success
+        if: success()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          deploy/scripts/notify-discord.sh "📸 Screenshots of $REF: $(cat "$WORK/link")"
+
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          deploy/scripts/notify-discord.sh "Screenshots of $REF failed: $RUN_URL"
+
+      - name: Clean up
+        if: always()
+        run: |
+          docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
+          deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-publish"

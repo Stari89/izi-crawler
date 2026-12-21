@@ -1,0 +1,266 @@
+#!/bin/bash
+# Creates the Docker network the screenshot containers use for the internet (izi-screenshots: a bridge
+# named izi-shots0, IPv6 off) and fences it off from the LAN and from this host. Installed root-owned at
+# /usr/local/sbin/izi-screenshots-net and run by izi-screenshots-net.service at boot, on every install,
+# and whenever Docker is restarted.
+# Takes no arguments; safe to run again.
+#
+# The rules, all matching packets that come in from the containers (-i izi-shots0), all DROP:
+#   iptables DOCKER-USER -d <range>, for the five ranges in RANGES: the LAN, the NAS, Docker's other
+#     networks, and other containers' published ports (Docker's DNAT turns those into a private address
+#     before DOCKER-USER sees them).
+#   iptables DOCKER-USER -d <entry>, for each entry of the optional host file EXTRA_FILE (see below).
+#   iptables INPUT: this host itself, on every one of its addresses (the bridge gateway, the LAN address,
+#     the other bridges' gateways).
+#   ip6tables raw PREROUTING: any IPv6 at all (the network has none; this also covers link-local).
+# Replies to the containers' own internet connections come in on other interfaces, so no rule sees them.
+# Docker's embedded DNS (127.0.0.11) answers inside the container's own namespace and forwards to the
+# host's resolvers from the host's namespace, so name lookups keep working.
+#
+# EXTRA_FILE (/etc/izi-crawler/screenshots-fence-extra, optional, never committed) lists more addresses
+# to fence off, such as the public address, which the router would send back to this host's forwarded
+# ports. One IPv4 address or CIDR in network form per line; '#' comments and blank lines are allowed.
+# The file and its folder must be root-owned and not writable by group or others. The file is the source
+# of truth: a rule for an entry no longer listed is removed, and a missing file means no extra rules. The
+# file is read and checked in full first. A bad file leaves the extra rules exactly as they are (none
+# added, none removed) while the fixed rules and the network go in as always, and the script then fails
+# naming the problem.
+#
+# Each rule is checked with -C before it is inserted (-I) at the top of its chain. A rule that something
+# else has since been put ahead of (ufw re-inserting its jumps, say) is moved back to the top: a new copy
+# goes in first and the old one comes out after, so the fence is never open. The rules are not removed
+# when the service stops. check-fence.sh (deploy/screenshots) proves the fence from a container before
+# every screenshots run.
+set -euo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# IZI_IPTABLES, IZI_IP6TABLES, IZI_DOCKER, IZI_SKIP_ROOT_CHECK, IZI_FENCE_EXTRA_FILE and
+# IZI_FENCE_EXTRA_OWNER are for tests only. systemd starts this with a clean environment and sudo's
+# env_reset strips them; never set them through sudo (`sudo -E`, a SETENV rule).
+IPTABLES="${IZI_IPTABLES:-iptables}"
+IP6TABLES="${IZI_IP6TABLES:-ip6tables}"
+DOCKER="${IZI_DOCKER:-docker}"
+EXTRA_FILE="${IZI_FENCE_EXTRA_FILE:-/etc/izi-crawler/screenshots-fence-extra}"
+EXTRA_OWNER="${IZI_FENCE_EXTRA_OWNER:-0}"
+
+NETWORK=izi-screenshots
+BRIDGE=izi-shots0
+TAG=izi-screenshots-fence
+# The other tags contain TAG, so their rules count as fence rules too. A moving copy is TAG-moving.
+EXTRA_TAG=izi-screenshots-fence-extra
+RANGES=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10)
+
+die() {
+  echo "izi-screenshots-net: $*" >&2
+  exit 1
+}
+
+if [ "$#" -ne 0 ]; then
+  echo "izi-screenshots-net: takes no arguments" >&2
+  exit 2
+fi
+if [ "${IZI_SKIP_ROOT_CHECK:-}" != 1 ] && [ "$(id -u)" -ne 0 ]; then
+  die "must run as root"
+fi
+
+# canonical_cidr <text>: prints the entry as a CIDR (a bare address gets /32), or fails. Octets without
+# leading zeros, and no host bits set (10.0.0.0/8, not 10.1.2.3/8): what iptables -S prints back.
+canonical_cidr() {
+  local re='^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(/([0-9]{1,2}))?$'
+  [[ "$1" =~ $re ]] || return 1
+  local -a o=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}")
+  local bits="${BASH_REMATCH[6]:-32}" v ip=0 mask
+  for v in "${o[@]}" "$bits"; do
+    [[ "$v" =~ ^(0|[1-9][0-9]*)$ ]] || return 1
+  done
+  for v in "${o[@]}"; do
+    [ "$v" -le 255 ] || return 1
+    ip=$((ip * 256 + v))
+  done
+  [ "$bits" -le 32 ] || return 1
+  mask=$(((0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF))
+  [ $((ip & ~mask & 0xFFFFFFFF)) -eq 0 ] || return 1
+  echo "${o[0]}.${o[1]}.${o[2]}.${o[3]}/$bits"
+}
+
+# read_extra: fills EXTRAS from EXTRA_FILE. On a problem it leaves EXTRAS empty, puts the reason in
+# EXTRA_ERROR and fails. Changes nothing.
+EXTRAS=()
+EXTRA_ERROR=
+read_extra() {
+  local p mode n=0 line entry c
+  local -a found=()
+  if [ ! -e "$EXTRA_FILE" ] && [ ! -L "$EXTRA_FILE" ]; then return 0; fi
+  if [ -L "$EXTRA_FILE" ] || [ ! -f "$EXTRA_FILE" ]; then
+    EXTRA_ERROR="$EXTRA_FILE must be a regular file, not a link"
+    return 1
+  fi
+  for p in "$EXTRA_FILE" "$(dirname "$EXTRA_FILE")"; do
+    if [ "$(stat -c %u "$p")" != "$EXTRA_OWNER" ]; then
+      EXTRA_ERROR="$p must be owned by root"
+      return 1
+    fi
+    mode="$(stat -c %a "$p")"
+    if [ $((8#$mode & 8#022)) -ne 0 ]; then
+      EXTRA_ERROR="$p must not be writable by group or others (mode $mode)"
+      return 1
+    fi
+  done
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    entry="${line%%#*}"
+    entry="${entry#"${entry%%[![:space:]]*}"}"
+    entry="${entry%"${entry##*[![:space:]]}"}"
+    [ -n "$entry" ] || continue
+    if ! c="$(canonical_cidr "$entry")"; then
+      EXTRA_ERROR="line $n of $EXTRA_FILE is not an IPv4 address or CIDR in network form: $line"
+      return 1
+    fi
+    found+=("$c")
+  done <"$EXTRA_FILE"
+  EXTRAS=("${found[@]}")
+}
+
+# rule <tag> <match...>: prints the rule's arguments, one per line, in iptables -S order.
+rule() {
+  local tag="$1"
+  shift
+  printf '%s\n' "$@" -m comment --comment "$tag" -j DROP
+}
+
+# fence_on_top <cmd> <table> <chain> <tag>...: true when no rule carrying one of the tags (or its moving
+# copy) comes after a rule that is not a fence rule. Fence rules of other tags (an extra rule kept while
+# the extra file is bad, say) neither count nor block.
+fence_on_top() {
+  local cmd="$1" table="$2" chain="$3" rules line other=0 tag t mine
+  shift 3
+  rules="$("$cmd" -w -t "$table" -S "$chain")" || return 2
+  while IFS= read -r line; do
+    case "$line" in "-A $chain "*) ;; *) continue ;; esac
+    if [[ "$line" != *"$TAG"* ]]; then
+      other=1
+      continue
+    fi
+    [[ "$line" =~ --comment\ \"?([^\"\ ]+) ]] || continue
+    tag="${BASH_REMATCH[1]%-moving}"
+    mine=0
+    for t in "$@"; do [ "$t" != "$tag" ] || mine=1; done
+    if [ "$mine" -eq 1 ] && [ "$other" -eq 1 ]; then return 1; fi
+  done <<<"$rules"
+}
+
+# The rules below are given as entries: "<tag> <match words...>".
+
+# insert_all <cmd> <table> <chain> <tag suffix> <entry>...: inserts each rule at the top of the chain
+# unless it is already there. Prints what it adds.
+insert_all() {
+  local cmd="$1" table="$2" chain="$3" suffix="$4" entry
+  local -a words args
+  shift 4
+  for entry in "$@"; do
+    read -ra words <<<"$entry"
+    mapfile -t args < <(rule "${words[0]}$suffix" "${words[@]:1}")
+    if ! "$cmd" -w -t "$table" -C "$chain" "${args[@]}" 2>/dev/null; then
+      "$cmd" -w -t "$table" -I "$chain" 1 "${args[@]}"
+      echo "izi-screenshots-net: added $cmd -t $table $chain ${args[*]}"
+    fi
+  done
+}
+
+# delete_all <cmd> <table> <chain> <tag suffix> <entry>...: deletes every copy of each rule.
+delete_all() {
+  local cmd="$1" table="$2" chain="$3" suffix="$4" entry
+  local -a words args
+  shift 4
+  for entry in "$@"; do
+    read -ra words <<<"$entry"
+    mapfile -t args < <(rule "${words[0]}$suffix" "${words[@]:1}")
+    while "$cmd" -w -t "$table" -C "$chain" "${args[@]}" 2>/dev/null; do
+      "$cmd" -w -t "$table" -D "$chain" "${args[@]}"
+    done
+  done
+}
+
+# fence <cmd> <table> <chain> <entry>...: makes sure the rules exist and come first in the chain.
+fence() {
+  local cmd="$1" table="$2" chain="$3" rc=0 entry
+  local -a tags=()
+  shift 3
+  for entry in "$@"; do tags+=("${entry%% *}"); done
+  insert_all "$cmd" "$table" "$chain" "" "$@"
+  fence_on_top "$cmd" "$table" "$chain" "${tags[@]}" || rc=$?
+  [ "$rc" -ne 2 ] || die "cannot list $cmd -t $table $chain"
+  if [ "$rc" -eq 1 ]; then
+    echo "izi-screenshots-net: moving the fence rules back to the top of $cmd -t $table $chain"
+    # A full set of moving copies goes on top before the old copies come out, then back again.
+    insert_all "$cmd" "$table" "$chain" -moving "$@"
+    delete_all "$cmd" "$table" "$chain" "" "$@"
+    insert_all "$cmd" "$table" "$chain" "" "$@"
+    delete_all "$cmd" "$table" "$chain" -moving "$@"
+    fence_on_top "$cmd" "$table" "$chain" "${tags[@]}" || die "the fence rules are still not first in $cmd -t $table $chain"
+  fi
+}
+
+# remove_unlisted_extras: removes the extra rules (and any moving copies) whose address is no longer in
+# EXTRAS. Never touches the fixed rules: they carry another tag.
+remove_unlisted_extras() {
+  local rules line d e listed t
+  local -a args
+  rules="$("$IPTABLES" -w -t filter -S DOCKER-USER)"
+  while IFS= read -r line; do
+    [[ "$line" == "-A DOCKER-USER "* && "$line" == *"$EXTRA_TAG"* ]] || continue
+    [[ "$line" =~ -d\ ([0-9./]+) ]] || continue
+    d="${BASH_REMATCH[1]}"
+    listed=0
+    for e in "${EXTRAS[@]}"; do [ "$e" != "$d" ] || listed=1; done
+    [ "$listed" -eq 0 ] || continue
+    for t in "$EXTRA_TAG" "$EXTRA_TAG-moving"; do
+      mapfile -t args < <(rule "$t" -d "$d" -i "$BRIDGE")
+      while "$IPTABLES" -w -t filter -C DOCKER-USER "${args[@]}" 2>/dev/null; do
+        "$IPTABLES" -w -t filter -D DOCKER-USER "${args[@]}"
+        echo "izi-screenshots-net: removed DOCKER-USER ${args[*]} (no longer listed in $EXTRA_FILE)"
+      done
+    done
+  done <<<"$rules"
+}
+
+# A bad extra file must not cost the fixed rules (they are not kept over a reboot): the fixed rules and
+# the network go in as always, the extra rules are left exactly as they are, and the script fails at the
+# end naming the problem.
+extra_ok=1
+read_extra || extra_ok=0
+
+# Docker creates DOCKER-USER and sends forwarded traffic through it first. A chain made here would not be
+# consulted, so a missing one is an error (Docker not running, iptables off, or the nftables backend).
+if ! "$IPTABLES" -w -t filter -S DOCKER-USER >/dev/null 2>&1; then
+  die "the DOCKER-USER chain does not exist: Docker must be running with its iptables rules (iptables on, the iptables firewall backend); nothing changed"
+fi
+
+# Unlisted extra rules go first, so a stale one below another rule cannot hold up the order check.
+if [ "$extra_ok" -eq 1 ]; then remove_unlisted_extras; fi
+forward=()
+for r in "${RANGES[@]}"; do forward+=("$TAG -d $r -i $BRIDGE"); done
+for e in "${EXTRAS[@]}"; do forward+=("$EXTRA_TAG -d $e -i $BRIDGE"); done
+fence "$IPTABLES" filter DOCKER-USER "${forward[@]}"
+fence "$IPTABLES" filter INPUT "$TAG -i $BRIDGE"
+if "$IP6TABLES" -w -t raw -S PREROUTING >/dev/null 2>&1; then
+  fence "$IP6TABLES" raw PREROUTING "$TAG -i $BRIDGE"
+elif [ -e /proc/net/if_inet6 ]; then
+  die "cannot use ip6tables -t raw, but this kernel has IPv6"
+else
+  echo "izi-screenshots-net: IPv6 is off in this kernel, no IPv6 rule needed"
+fi
+
+# The rules match the bridge by name, so the network must use exactly that name. An existing network
+# with another bridge name would be unfenced: refuse it rather than adopt it.
+want="bridge $BRIDGE false"
+if have="$("$DOCKER" network inspect --format '{{.Driver}} {{index .Options "com.docker.network.bridge.name"}} {{.EnableIPv6}}' "$NETWORK" 2>/dev/null)"; then
+  [ "$have" = "$want" ] || die "network $NETWORK exists as '$have' (driver, bridge, IPv6), expected '$want'; the fence would not cover it. Remove it (docker network rm $NETWORK) and run this again"
+else
+  "$DOCKER" network create --driver bridge --opt "com.docker.network.bridge.name=$BRIDGE" --ipv6=false "$NETWORK" >/dev/null
+  echo "izi-screenshots-net: created network $NETWORK (bridge $BRIDGE)"
+fi
+if [ "$extra_ok" -eq 0 ]; then
+  die "$EXTRA_ERROR; the fixed rules and the network are in place, the extra rules were left as they were"
+fi
+echo "izi-screenshots-net: fence in place"

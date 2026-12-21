@@ -28,6 +28,8 @@ izi-crawler.dko.si {
 		# APKs: right type for the Android installer; no-cache so a new build replaces the old at once.
 		header /apk/* Content-Type application/vnd.android.package-archive
 		header /apk/* Cache-Control no-cache
+		# Screenshot pages keep their file names from run to run: no-cache so a new run shows at once.
+		header /screenshots/* Cache-Control no-cache
 		file_server
 	}
 }

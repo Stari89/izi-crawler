@@ -1,0 +1,16 @@
+[Unit]
+Description=Izi Crawler screenshots network and its firewall fence
+# PartOf: a restart of Docker restarts this too, so the script checks the network and the rules again.
+# Stopping this unit removes nothing: the rules stay in the kernel until the next boot.
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+ExecStart=/usr/local/sbin/izi-screenshots-net
+
+[Install]
+WantedBy=multi-user.target

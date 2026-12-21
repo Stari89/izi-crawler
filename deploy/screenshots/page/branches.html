@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Screenshots</title>
+    <link rel="icon" href="data:," />
+    <!-- Self-contained: this page sits in /screenshots/, beside the branch folders, not inside one. -->
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #161614;
+        --fg: #ececec;
+        --muted: #9a9a94;
+        --line: #333330;
+        --focus: #fbbf24;
+        --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      }
+      main {
+        max-width: 48rem;
+        margin: 0 auto;
+        padding: 1.5rem 1rem;
+      }
+      h1 {
+        margin: 0 0 0.25rem;
+        font-size: 1.5rem;
+        line-height: 1.2;
+      }
+      a {
+        color: inherit;
+      }
+      :focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      code {
+        font-family: var(--mono);
+      }
+      .lead,
+      .empty {
+        margin: 0 0 1.5rem;
+        color: var(--muted);
+      }
+      .list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        border-top: 1px solid var(--line);
+      }
+      .item {
+        padding: 0.75rem 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .name {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .detail {
+        margin: 0.15rem 0 0;
+        color: var(--muted);
+        font-size: 0.875rem;
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Screenshots</h1>
+      <p class="lead" id="lead">Loading the branches&hellip;</p>
+      <ul class="list" id="list" hidden></ul>
+      <noscript><p class="empty">This page needs JavaScript to list the branches.</p></noscript>
+    </main>
+    <script>
+      // Refs are branch and tag names: attacker-influenced text. They are only ever set with textContent,
+      // and a link is built from the folder name (checked against the slug rule), never from the ref.
+      const SAFE_NAME = /^[a-z0-9_][a-z0-9._-]*$/;
+
+      function plural(count, word) {
+        // branch -> branches, pass -> passes, screen -> screens.
+        return count + ' ' + (count === 1 ? word : /(s|sh|ch|x)$/.test(word) ? word + 'es' : word + 's');
+      }
+
+      function text(tag, content, className) {
+        const node = document.createElement(tag);
+        node.textContent = content;
+        if (className) node.className = className;
+        return node;
+      }
+
+      function whenText(value) {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return null;
+        return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+      }
+
+      function render(entries) {
+        const list = document.getElementById('list');
+        const rows = [];
+        for (const entry of entries) {
+          if (!entry || typeof entry.name !== 'string' || !SAFE_NAME.test(entry.name)) continue;
+          const item = document.createElement('li');
+          item.className = 'item';
+
+          const link = document.createElement('a');
+          link.href = encodeURIComponent(entry.name) + '/';
+          link.textContent = typeof entry.ref === 'string' ? entry.ref : entry.name;
+          item.append(text('span', '', 'name'));
+          item.firstChild.append(link);
+
+          const detail = document.createElement('p');
+          detail.className = 'detail';
+          const parts = [];
+          if (typeof entry.sha === 'string') parts.push(text('code', entry.sha.slice(0, 7)));
+          const when = typeof entry.publishedAt === 'string' ? whenText(entry.publishedAt) : null;
+          if (when) {
+            const time = text('time', when);
+            time.setAttribute('datetime', entry.publishedAt);
+            parts.push(time);
+          }
+          if (Number.isInteger(entry.screens) && Number.isInteger(entry.passes)) {
+            parts.push(
+              document.createTextNode(
+                plural(entry.screens, 'screen') +
+                  ', ' +
+                  plural(entry.passes, 'pass') +
+                  ', ' +
+                  plural(entry.shots ?? 0, 'shot') +
+                  (entry.missing ? ', ' + entry.missing + ' missing' : ''),
+              ),
+            );
+          }
+          if (typeof entry.runUrl === 'string' && entry.runUrl.startsWith('https://')) {
+            const run = text('a', 'the run');
+            run.href = entry.runUrl;
+            run.rel = 'noopener';
+            parts.push(run);
+          }
+          parts.forEach((part, index) => {
+            if (index > 0) detail.append(' · ');
+            detail.append(part);
+          });
+          item.append(detail);
+          rows.push(item);
+        }
+        const lead = document.getElementById('lead');
+        if (rows.length === 0) {
+          lead.textContent = 'No screenshots published yet.';
+          return;
+        }
+        lead.textContent = plural(rows.length, 'branch') + ', newest first.';
+        list.replaceChildren(...rows);
+        list.hidden = false;
+      }
+
+      async function load() {
+        try {
+          const response = await fetch('index.json', { cache: 'no-store' });
+          if (response.status === 404) return render([]);
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          const entries = await response.json();
+          render(Array.isArray(entries) ? entries : []);
+        } catch (error) {
+          document.getElementById('lead').textContent = 'Could not load the list: ' + error.message;
+        }
+      }
+
+      load();
+    </script>
+  </body>
+</html>

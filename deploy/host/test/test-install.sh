@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests deploy/host/install.sh in an ubuntu:24.04 container (with sudo for visudo and systemd for
 # systemd-analyze), using DESTDIR so nothing outside a temp root is touched and systemctl is skipped.
-# Also runs systemd-analyze verify on the six units, installed into that root. Needs Docker; never
+# Also runs systemd-analyze verify on the seven units, installed into that root. Needs Docker; never
 # touches the host's files.
 set -euo pipefail
 
@@ -41,7 +41,7 @@ install_run() { DESTDIR="$T/root" "$T/srv/deploy/host/install.sh" >"$T/out" 2>"$
 R=$T/root
 # manifest <path> <owner:group> <mode>
 expected() {
-  for f in izi-caddy-apply izi-backup izi-backup-predeploy izi-restore-test izi-restore; do
+  for f in izi-caddy-apply izi-backup izi-backup-predeploy izi-restore-test izi-restore izi-screenshots-net; do
     echo "$R/usr/local/sbin/$f root:root 755"
   done
   echo "$R/usr/local/lib/izi-crawler/backup-lib.sh root:root 644"
@@ -49,7 +49,7 @@ expected() {
   echo "$R/usr/local/lib/izi-crawler/notify-discord.sh root:root 755"
   echo "$R/usr/local/lib/izi-crawler/healthcheck.sh root:root 755"
   echo "$R/etc/sudoers.d/izi-crawler root:root 440"
-  for u in izi-backup.service izi-backup.timer izi-restore-test.service izi-restore-test.timer izi-healthcheck.service izi-healthcheck.timer; do
+  for u in izi-backup.service izi-backup.timer izi-restore-test.service izi-restore-test.timer izi-healthcheck.service izi-healthcheck.timer izi-screenshots-net.service; do
     echo "$R/etc/systemd/system/$u root:root 644"
   done
   echo "$R/srv/izi-crawler/ops gha-runner:gha-runner 750"
@@ -110,11 +110,16 @@ install_run
 cp /etc/passwd /etc/group "$R/etc/" 2>/dev/null
 mkdir -p "$R/usr/lib/systemd"
 cp -a /usr/lib/systemd/system "$R/usr/lib/systemd/"
+# izi-screenshots-net.service requires docker.service; a stand-in as the docker.io package would install it.
+printf '[Unit]\nDescription=Docker stand-in\n[Service]\nExecStart=/bin/true\n' >"$R/usr/lib/systemd/system/docker.service"
+check "install: the screenshots network unit is installed" test -f "$R/etc/systemd/system/izi-screenshots-net.service"
+check "install: the screenshots network unit runs the installed script" \
+  grep -qx 'ExecStart=/usr/local/sbin/izi-screenshots-net' "$R/etc/systemd/system/izi-screenshots-net.service"
 if systemd-analyze verify --root="$R" "$R"/etc/systemd/system/izi-*.service "$R"/etc/systemd/system/izi-*.timer >"$T/verify" 2>&1; then
-  pass "systemd-analyze verify: six units clean"
+  pass "systemd-analyze verify: seven units clean"
 else
   cat "$T/verify" >&2
-  fail "systemd-analyze verify: six units clean"
+  fail "systemd-analyze verify: seven units clean"
 fi
 if [ -s "$T/verify" ]; then echo "verify output:"; cat "$T/verify"; fi
 
