@@ -1,5 +1,6 @@
 import type { HealthCheckStatus } from '@izi-crawler/shared';
 import { Logger } from '@nestjs/common';
+import type { CheckOutcome } from './check-timeout.js';
 import { HealthService } from './health.service.js';
 
 const fake = (result: HealthCheckStatus | Promise<HealthCheckStatus>) => ({
@@ -33,7 +34,7 @@ describe('HealthService', () => {
 
   it('marks a check that never resolves as down within the timeout', async () => {
     vi.useFakeTimers();
-    const hang = { check: () => new Promise<HealthCheckStatus>(() => {}) };
+    const hang = { check: () => new Promise<CheckOutcome>(() => {}) };
     const service = new HealthService(fake('up'), hang, env);
     const pending = service.get();
     await vi.advanceTimersByTimeAsync(2500);

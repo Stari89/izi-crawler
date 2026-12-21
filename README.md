@@ -31,7 +31,7 @@ The product and technology decisions are in `docs/spec.md`.
 
    The mobile app needs no config in development: it calls port 3000 on the PC that runs the Expo dev server. To point it at another API, set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` (see `apps/mobile/.env.example`).
 
-   If `.env` already exists, `npm run dev:setup` leaves it alone except for adding the keys it lacks (never changing a line); run it again after a pull that adds a key to `.env.example`.
+   If `.env` already exists, `npm run dev:setup` leaves it alone except for adding the keys it lacks (never changing a line); run it again after a pull that adds a key to `.env.example`. The API now needs `AUTH_TOKEN_SECRET` (it signs the access tokens) and refuses to start without it, so run it after pulling the API slice of feature 1.
 
 3. Start PostgreSQL and Garage in Docker, then create the database schema:
 
@@ -94,12 +94,14 @@ The image is the same in every environment: the page finds its API from its own 
 
 ```
 npm test
+npm test -w @izi-crawler/api
+npm test -w @izi-crawler/shared
 npm run test:e2e -w @izi-crawler/api
 npm run lint
 npm run typecheck -w @izi-crawler/mobile
 ```
 
-The e2e tests need the dev infrastructure running (`npm run dev:infra`).
+`npm test -w @izi-crawler/api` needs no services. The e2e tests need the dev infrastructure running and the schema migrated (`npm run dev:infra`, `npm run db:migrate`); every test that writes data runs on `DB_NAME_TEST`, not on your dev database (the health and CORS tests boot the app on `DB_NAME` and only read).
 
 ## Screenshots of a branch
 

@@ -43,7 +43,7 @@ docker compose -f docker-compose.dev.yml up -d --wait
 # APP_VERSION is deliberately not passed: the image's own value is under test.
 env_args=(
   -e DB_PORT -e DB_USERNAME -e DB_PASSWORD -e DB_NAME
-  -e S3_REGION -e S3_BUCKET -e S3_ACCESS_KEY -e S3_SECRET_KEY
+  -e S3_REGION -e S3_BUCKET -e S3_ACCESS_KEY -e S3_SECRET_KEY -e AUTH_TOKEN_SECRET
   -e DB_HOST=postgres -e S3_ENDPOINT=http://garage:3900 -e PORT=3000
 )
 

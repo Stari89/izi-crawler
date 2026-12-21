@@ -69,3 +69,21 @@ test('a fresh run still writes .env with generated secrets', () => {
   assert.match(value, /^[0-9a-f]{48}$/);
   assert.equal(port, 'PORT=3000');
 });
+
+test('an empty AUTH_TOKEN_SECRET in the example becomes 64 hex characters in a new .env', () => {
+  const dir = sandbox('AUTH_TOKEN_SECRET=\nPORT=3000\n');
+  const result = run(dir);
+  assert.equal(result.status, 0, result.stderr);
+  const [generated] = readFileSync(join(dir, '.env'), 'utf8').split('\n');
+  assert.match(generated, /^AUTH_TOKEN_SECRET=[0-9a-f]{64}$/);
+});
+
+test('AUTH_TOKEN_SECRET is added to an existing .env that lacks it, without printing it', () => {
+  const dir = sandbox('AUTH_TOKEN_SECRET=\nPORT=3000\n', 'PORT=3000\n');
+  const result = run(dir);
+  assert.equal(result.status, 0, result.stderr);
+  const lines = readFileSync(join(dir, '.env'), 'utf8').split('\n');
+  assert.equal(lines[0], 'PORT=3000');
+  assert.match(lines[1], /^AUTH_TOKEN_SECRET=[0-9a-f]{64}$/);
+  assert.doesNotMatch(result.stdout + result.stderr, /[0-9a-f]{64}/);
+});
