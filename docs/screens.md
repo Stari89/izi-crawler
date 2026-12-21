@@ -1,8 +1,8 @@
-# Izi Crawler: Screens (draft v0.3)
+# Izi Crawler: Screens (draft v0.4)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
-The screens were agreed flow by flow on 11 Dec 2026, from wireframes. On 21 Dec 2026 signing in became optional and the app got its behaviour with no connection (see "No connection"), and joining by approval, several admins, removing a member and removing a message were added. Items marked **(open)** are not decided.
+The screens were agreed flow by flow on 11 Dec 2026, from wireframes. On 21 Dec 2026 signing in became optional and the app got its behaviour with no connection (see "No connection"), and joining by approval, several admins, removing a member and removing a message were added, and then merging two stops that are the same place. Items marked **(open)** are not decided.
 
 ## Screen map
 
@@ -151,6 +151,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - "Add a stop" opens the place picker.
 - Off-route check-ins appear where they happened.
 - A check-in that is waiting to send shows its stop dimmed, with a clock icon and "Waiting to send". A check-in that arrives late from another member appears at the time it happened, so a stop can appear earlier in the list.
+- A stop that may be the same place as the one before it has the line "Same place as <name>?" under its name. The rule for when is in `docs/spec.md` ("Check-in trigger"). Observers do not see the line.
 
 ### Chat tab
 - Text messages and photos from members.
@@ -203,6 +204,10 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - Opened from the Stops tab. Shows "Arrived", "Stayed" ("So far" on the current stop), who checked in, and the photos sent during the stop (at most six tiles). It names the member who made the check-in.
 - "Change venue" and "Undo check-in", for the member who made the check-in and for any admin. A stop that was not visited yet has neither. Both need a connection.
 - A stop whose check-in is waiting to send has "Discard" in their place.
+- **Same place?** A stop with the hint shows "Same place as <name>?" with "Merge" and "No, different place", for the member who made the check-in and for any admin. Everyone else sees the line only. "Merge" does not ask to confirm, because it can be undone: the stop disappears from the Stops tab and the app opens the stop it was merged into. "No, different place" removes the hint for everyone. The hint sends no push notification and writes no chat line. A member who made the check-in and has since left the crawl has no actions; an admin handles it.
+- **A merged stop** has the line "Includes <the other name>" with "Undo merge", for the same people. Undoing brings the other stop back exactly as it was; the hint does not come back. There is no time limit.
+- A merged stop is one stop: "Change venue" changes it as a whole, and "Undo check-in" removes one check-in. The chat log line of the merged-in check-in stays where it is and names this stop.
+- All three need a connection.
 
 ### Crawl settings
 - **Admin:** the name, "Who lets people in" with the two options "Only admins" and "Any member" (one is always selected; "Only admins" at first), one collapsible "Observer permissions" row, closed at first, with a summary line. Opened, it shows "Can see" (one toggle per kind of data: route, check-ins, photos, chat, members, live locations, SOS events) and "Can do" (the switch "Observers can write in the chat"). Then the "Me" group with "Mute notifications", and a group "The crawl" with the four actions "Save as a route", "Stop being an admin", "Leave the crawl" and "End the crawl". The actions have no colour.
@@ -245,7 +250,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 |---|---|---|
 | Map | route, check-ins or live locations | It shows whichever of the three are allowed. |
 | Stops | route or check-ins | The route gives the stops ahead, the check-ins give the stops visited. |
-| Chat | chat | Photos need the photos kind too. Each log line follows its own kind: check-in lines need check-ins, SOS lines need SOS events, and the joined, left, was removed, admin and heading-home lines need members. "Message removed" shows with the chat kind. |
+| Chat | chat | Photos need the photos kind too. Observers never see the "Same place as <name>?" hint. Each log line follows its own kind: check-in lines need check-ins, SOS lines need SOS events, and the joined, left, was removed, admin and heading-home lines need members. "Message removed" shows with the chat kind. |
 | Crew | members | Distance, position and battery need live locations too. |
 
 - **Writing in the chat:** a separate switch for the admins, off by default, which needs the chat kind. The observer enters a name before the first message. Their messages are marked "observer" and are text only. With the switch off, the field is replaced by the line "Observers can't write in this crawl."
@@ -266,7 +271,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - Members, and those who left the crawl, see everything. Anyone else who opens the montage link, someone who was removed included, sees only the kinds observers were allowed when the crawl ended.
 
 ### Past crawl
-- Opened from "Past crawls" on Home. Read-only. It opens with no connection, from the copy on the device.
+- Opened from "Past crawls" on Home. Read-only, with one exception: a stop here still offers "Merge", "No, different place" and "Undo merge", because a check-in made with no connection can arrive after the crawl ended. The montage is recomputed. It opens with no connection, from the copy on the device.
 - A crawl the user left is listed here too. Until that crawl ends it shows what it held when they left, with "You left this crawl" in place of "Watch the montage"; the montage arrives when the crawl ends. A crawl the user was removed from is not listed.
 - An "Ended" card with the summary and "Watch the montage", a map of the stops, and the stops as a numbered timeline (time, duration and photos under each name). A stop opens with its photos.
 
