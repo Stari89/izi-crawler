@@ -9,11 +9,10 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { PREVIEW_MAX_WIDTH } from './page/page-model.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_FILES = ['index.html', 'page.js', 'page-model.js', 'style.css'];
-// Twice the widest drawn cell (320 CSS px), so previews stay sharp on 2x screens; never upscaled.
-const PREVIEW_WIDTH = 640;
 const CONCURRENCY = 4;
 // Lane-relative PNG paths: plain segments only, so nothing can point outside <in> or <out>.
 const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*\.png$/;
@@ -137,7 +136,7 @@ try {
     await mkdir(path.dirname(full), { recursive: true });
     await mkdir(path.dirname(preview), { recursive: true });
     await copyFile(source, full);
-    await sharp(source).resize({ width: PREVIEW_WIDTH, withoutEnlargement: true }).webp({ quality: 80 }).toFile(preview);
+    await sharp(source).resize({ width: PREVIEW_MAX_WIDTH, withoutEnlargement: true }).webp({ quality: 80 }).toFile(preview);
   });
   const run = { ...plan, platforms, shots };
   await writeFile(path.join(outDir, 'run.json'), `${JSON.stringify(run)}\n`);

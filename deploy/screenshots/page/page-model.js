@@ -5,9 +5,16 @@ const KIND_ORDER = ['phone', 'foldable', 'tablet', 'window'];
 const ORIENTATION_ORDER = ['portrait', 'landscape'];
 const KEYS = ['platforms', 'kinds', 'orientations', 'devices', 'groups'];
 
-// The row's widest pass is drawn this many CSS pixels wide; no cell is drawn narrower than the floor.
-export const ROW_WIDEST = 320;
-export const CELL_FLOOR = 90;
+// Per preview size: the row's widest pass is drawn `widest` CSS pixels wide, and no cell narrower than `floor`.
+export const SIZES = {
+  small: { widest: 200, floor: 56 },
+  medium: { widest: 320, floor: 90 },
+  large: { widest: 560, floor: 160 },
+};
+export const DEFAULT_SIZE = 'medium';
+// Previews are at most this wide (build-page.mjs makes them, never upscaled): twice a medium row's widest
+// cell, so they stay sharp on 2x screens. A cell drawn wider than a preview covers gets the full PNG.
+export const PREVIEW_MAX_WIDTH = 640;
 
 const unique = (values) => [...new Set(values)];
 
@@ -26,7 +33,7 @@ export function choices(run) {
 }
 
 export function defaultFilter(run) {
-  return { ...choices(run), search: '' };
+  return { ...choices(run), size: DEFAULT_SIZE, search: '' };
 }
 
 function decode(text) {
@@ -49,6 +56,9 @@ export function parseFilter(query, run) {
     const value = at === -1 ? '' : pair.slice(at + 1);
     if (key === 'search') {
       filter.search = decode(value) ?? '';
+    } else if (key === 'size') {
+      const size = decode(value);
+      if (Object.hasOwn(SIZES, size)) filter.size = size;
     } else if (KEYS.includes(key)) {
       const wanted = new Set(value === '' ? [] : value.split(',').map(decode));
       filter[key] = all[key].filter((v) => wanted.has(v));
@@ -67,6 +77,7 @@ export function serializeFilter(filter, run) {
     if (kept.length === all[key].length) continue;
     parts.push(`${key}=${kept.map(encodeURIComponent).join(',')}`);
   }
+  if (filter.size !== DEFAULT_SIZE && Object.hasOwn(SIZES, filter.size)) parts.push(`size=${filter.size}`);
   const search = (filter.search ?? '').trim();
   if (search !== '') parts.push(`search=${encodeURIComponent(search)}`);
   return parts.join('&');
@@ -104,6 +115,11 @@ export function cellFor(run, pass, screen) {
   }
   if (recorded && typeof recorded.missing === 'string') return { missing: recorded.missing };
   return { missing: run.platforms?.[pass.platform]?.reason ?? 'not shot' };
+}
+
+// The width of a shot's preview, for its srcset.
+export function previewWidth(shot) {
+  return Math.min(shot.width, PREVIEW_MAX_WIDTH);
 }
 
 export function passLabel(pass) {
@@ -150,15 +166,16 @@ function round(value) {
   return Math.round(value * 100) / 100;
 }
 
-// Drawn sizes for the passes of one row, at one common scale: the widest is ROW_WIDEST wide,
-// no cell narrower than CELL_FLOOR. Returns Map passId -> { width, height } in whole CSS pixels.
-export function rowSizes(run, passes) {
+// Drawn sizes for the passes of one row, at one common scale: the widest is the size's `widest`,
+// no cell narrower than its `floor`. Returns Map passId -> { width, height } in whole CSS pixels.
+export function rowSizes(run, passes, size = DEFAULT_SIZE) {
+  const { widest: target, floor } = SIZES[size] ?? SIZES[DEFAULT_SIZE];
   const shapes = passes.map((pass) => [pass.id, passShape(run, pass)]);
   const widest = Math.max(...shapes.map(([, shape]) => shape.width));
-  const k = ROW_WIDEST / widest;
+  const k = target / widest;
   const sizes = new Map();
   for (const [id, shape] of shapes) {
-    const width = Math.max(CELL_FLOOR, Math.round(shape.width * k));
+    const width = Math.max(floor, Math.round(shape.width * k));
     sizes.set(id, { width, height: Math.round((width * shape.height) / shape.width) });
   }
   return sizes;

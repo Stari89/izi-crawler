@@ -7,6 +7,8 @@ import {
   cellFor,
   passLabel,
   rowSizes,
+  previewWidth,
+  SIZES,
 } from './page-model.js';
 
 const PLATFORM_NAMES = { android: 'Android', ios: 'iOS', web: 'Web' };
@@ -15,6 +17,8 @@ const DIMENSIONS = [
   { key: 'kinds', legend: 'Kind', label: capitalize },
   { key: 'orientations', legend: 'Orientation', label: capitalize },
 ];
+
+const SIZE_NAMES = { small: 'Small', medium: 'Medium', large: 'Large' };
 
 function capitalize(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -134,6 +138,22 @@ function renderFilters(run, all) {
 
   form.append(
     el(
+      'fieldset',
+      { class: 'group sizes' },
+      el('legend', {}, 'Size'),
+      ...Object.keys(SIZES).map((size) =>
+        el(
+          'label',
+          { class: 'check' },
+          el('input', { type: 'radio', name: 'size', value: size }),
+          el('span', {}, SIZE_NAMES[size] ?? capitalize(size)),
+        ),
+      ),
+    ),
+  );
+
+  form.append(
+    el(
       'label',
       { class: 'search' },
       el('span', { class: 'visually-hidden' }, 'Search the screens'),
@@ -143,7 +163,7 @@ function renderFilters(run, all) {
 }
 
 function renderScreens(run, all) {
-  const startSizes = sizesByPass(run, run.passes);
+  const startSizes = sizesByPass(run, run.passes, 'medium');
   const sections = run.screens.map((screen) => {
     const rows = all.platforms.map((platform) => {
       const passes = run.passes.filter((p) => p.platform === platform);
@@ -191,16 +211,22 @@ function renderCell(run, pass, screen, size) {
   if ('missing' in cell) {
     shot = el('div', { class: 'shot missing' }, el('span', {}, cell.missing));
   } else {
+    // When the full PNG is wider than its preview, srcset offers both and `sizes` (kept at the drawn width)
+    // lets the browser fetch the full PNG only where the preview would be stretched.
+    const fullerThanPreview = cell.width > previewWidth(cell);
     shot = el(
       'a',
       { class: 'shot', href: cell.file, target: '_blank', rel: 'noopener' },
+      // `loading` and `sizes` come before the sources: an image whose source is set first may start loading.
       el('img', {
-        src: cell.preview,
-        alt: `${screen.title} on ${label}`,
-        width: size.width,
-        height: size.height,
         loading: 'lazy',
         decoding: 'async',
+        width: size.width,
+        height: size.height,
+        alt: `${screen.title} on ${label}`,
+        sizes: fullerThanPreview ? `${size.width}px` : null,
+        srcset: fullerThanPreview ? `${cell.preview} ${previewWidth(cell)}w, ${cell.file} ${cell.width}w` : null,
+        src: cell.preview,
       }),
     );
   }
@@ -208,10 +234,10 @@ function renderCell(run, pass, screen, size) {
 }
 
 // Drawn sizes for the given passes, one common scale per platform row.
-function sizesByPass(run, passes) {
+function sizesByPass(run, passes, size) {
   const sizes = new Map();
   for (const platform of new Set(passes.map((p) => p.platform))) {
-    for (const [id, size] of rowSizes(run, passes.filter((p) => p.platform === platform))) sizes.set(id, size);
+    for (const [id, drawn] of rowSizes(run, passes.filter((p) => p.platform === platform), size)) sizes.set(id, drawn);
   }
   return sizes;
 }
@@ -219,9 +245,8 @@ function sizesByPass(run, passes) {
 const quote = (value) => `"${CSS.escape(value)}"`;
 
 // One stylesheet carries every pass's size and visibility, so a filter change rewrites a few dozen rules
-// instead of touching each of the ~1,500 cells, and images that stay visible are left alone.
-function sizeRules(run, passes) {
-  const sizes = sizesByPass(run, passes);
+// instead of rebuilding the ~1,500 cells, and images that stay visible are left alone.
+function sizeRules(run, passes, sizes) {
   const rules = [];
   for (const pass of run.passes) {
     const selector = `.cell[data-pass=${quote(pass.id)}]`;
@@ -241,6 +266,7 @@ function syncControls(filter, all) {
   for (const input of form.querySelectorAll('input[type=checkbox]')) {
     input.checked = filter[input.name].includes(input.value);
   }
+  for (const input of form.querySelectorAll('input[name=size]')) input.checked = input.value === filter.size;
   const search = form.querySelector('input[name=search]');
   if (search.value !== filter.search) search.value = filter.search;
   for (const key of ['devices', 'groups']) {
@@ -258,6 +284,7 @@ function readControls(filter) {
     const boxes = [...form.querySelectorAll(`input[type=checkbox][name=${key}]`)];
     if (boxes.length > 0) next[key] = boxes.filter((b) => b.checked).map((b) => b.value);
   }
+  next.size = form.querySelector('input[name=size]:checked')?.value ?? filter.size;
   next.search = form.querySelector('input[name=search]').value;
   return next;
 }
@@ -268,7 +295,14 @@ function start(run) {
   renderFilters(run, all);
   const sections = renderScreens(run, all);
   let filter = parseFilter(window.location.search, run);
-  let lastPassKey = null;
+  let lastLayoutKey = null;
+  // The images that offer a full PNG, by pass: their `sizes` follows the drawn width.
+  const fullerImages = new Map();
+  for (const img of document.querySelectorAll('img[srcset]')) {
+    const passId = img.closest('.cell').dataset.pass;
+    if (!fullerImages.has(passId)) fullerImages.set(passId, []);
+    fullerImages.get(passId).push(img);
+  }
 
   function apply() {
     const query = serializeFilter(filter, run);
@@ -279,10 +313,17 @@ function start(run) {
     syncControls(filter, all);
 
     const passes = visiblePasses(run, filter);
-    const passKey = passes.map((p) => p.id).join(',');
-    if (passKey !== lastPassKey) {
-      $('sizes').textContent = sizeRules(run, passes);
-      lastPassKey = passKey;
+    const layoutKey = `${filter.size}:${passes.map((p) => p.id).join(',')}`;
+    if (layoutKey !== lastLayoutKey) {
+      const sizes = sizesByPass(run, passes, filter.size);
+      $('sizes').textContent = sizeRules(run, passes, sizes);
+      for (const [passId, images] of fullerImages) {
+        const drawn = sizes.get(passId);
+        if (!drawn) continue;
+        const value = `${drawn.width}px`;
+        for (const img of images) if (img.getAttribute('sizes') !== value) img.setAttribute('sizes', value);
+      }
+      lastLayoutKey = layoutKey;
     }
     const screens = passes.length === 0 ? [] : visibleScreens(run, filter);
     const shown = new Set(screens.map((s) => s.index));

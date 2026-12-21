@@ -11,6 +11,7 @@ import {
   cssScale,
   passShape,
   rowSizes,
+  previewWidth,
 } from '../page/page-model.js';
 
 const welcomeShot = {
@@ -63,6 +64,7 @@ test('the default filter selects everything the run contains', () => {
     orientations: ['portrait', 'landscape'],
     devices: ['web-360x640', 's22', 'ipad'],
     groups: ['Entry', 'Join and start'],
+    size: 'medium',
     search: '',
   });
 });
@@ -183,4 +185,39 @@ test('rowSizes draws the widest pass 320 wide, the rest at the same scale with a
 test('rowSizes with one pass draws it 320 wide', () => {
   const sizes = rowSizes(run, [run.passes[1]]);
   assert.deepEqual(sizes.get('s22-portrait'), { width: 320, height: 693 });
+});
+
+test('size=large round-trips; medium is the default and is left out', () => {
+  const large = { ...defaultFilter(run), size: 'large' };
+  assert.equal(serializeFilter(large, run), 'size=large');
+  assert.deepEqual(parseFilter('size=large', run), large);
+  assert.equal(parseFilter('size=small&search=who', run).size, 'small');
+  assert.equal(serializeFilter({ ...defaultFilter(run), size: 'medium' }, run), '');
+  assert.equal(serializeFilter({ ...defaultFilter(run), size: 'small', search: 'who' }, run), 'size=small&search=who');
+});
+
+test('an unknown size is dropped', () => {
+  assert.equal(parseFilter('size=huge', run).size, 'medium');
+  assert.equal(parseFilter('size=', run).size, 'medium');
+});
+
+test('rowSizes is larger for large and smaller for small, in the same proportions', () => {
+  const window = (w, h) => ({ id: `web-${w}x${h}`, deviceId: `web-${w}x${h}`, name: `${w} × ${h}`, platform: 'web', kind: 'window', orientation: null, width: w, height: h, scale: 1 });
+  const passes = [window(2560, 1440), window(1366, 768), window(1024, 768)];
+  const r = { ...run, passes };
+  const widths = (size) => passes.map((p) => rowSizes(r, passes, size).get(p.id).width);
+  assert.deepEqual(widths('medium'), [320, 171, 128]);
+  assert.deepEqual(widths('large'), [560, 299, 224]);
+  assert.deepEqual(widths('small'), [200, 107, 80]);
+  assert.deepEqual(rowSizes(r, passes), rowSizes(r, passes, 'medium'));
+  // The floor scales too: a 360-wide phone next to the 2560 window.
+  const phone = { ...window(360, 640), id: 'web-360x640', deviceId: 'web-360x640' };
+  const withPhone = { ...run, passes: [...passes, phone] };
+  const floor = (size) => rowSizes(withPhone, withPhone.passes, size).get('web-360x640').width;
+  assert.ok(floor('small') < floor('medium') && floor('medium') < floor('large'));
+});
+
+test('previewWidth is the shot width, at most 640', () => {
+  assert.equal(previewWidth({ width: 2560 }), 640);
+  assert.equal(previewWidth({ width: 200 }), 200);
 });
