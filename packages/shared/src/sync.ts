@@ -7,9 +7,10 @@ import { crawlChangeSchema, personChangeSchema } from './records';
 const afterSchema = z.number().int().nonnegative();
 
 /**
- * A device stamps `sentAt` fresh on every send attempt, a retry included: the server shifts every
- * time in the batch by the gap between `sentAt` and its own now, so an old `sentAt` on a resent
- * body would move every time forward by the delay.
+ * A device stamps `sentAt` fresh on every send attempt, a retry included: when the gap between
+ * `sentAt` and the server's now is more than `CLOCK_TOLERANCE_SECONDS`, the server shifts every
+ * time in the batch by it, so an old `sentAt` on a resent body would move every time forward by
+ * the delay.
  */
 export const pushRequestSchema = z.object({
   sentAt: timeSchema,
