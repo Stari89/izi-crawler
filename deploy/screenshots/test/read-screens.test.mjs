@@ -19,6 +19,13 @@ test('reads a fixture app, with the react stub and the @/ alias', () => {
   assert.equal(result.stderr, '');
 });
 
+test('built-ins, relative and @/ imports and a type-only package import still pass', () => {
+  const result = run(fixture('app-allowed-imports'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [{ title: 'Welcome1', group: 'Entry', route: '/' }]);
+  assert.equal(result.stderr, '');
+});
+
 for (const name of ['app-syntax-error', 'app-missing-import']) {
   test(`${name} exits 1 with the cannot-read message`, () => {
     const result = run(fixture(name));

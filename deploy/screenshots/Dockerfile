@@ -15,11 +15,13 @@ ARG GID=1000
 
 # ping, for check-fence.sh's ICMP probe. It runs without capabilities: Docker opens ICMP echo sockets to
 # every user in a container (net.ipv4.ping_group_range). Its file capability goes: a container with all
-# capabilities dropped could not even start a binary that carries one.
+# capabilities dropped could not even start a binary that carries one. setcap -r fails when there is none
+# to remove; the build fails if one is left.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends iputils-ping \
     && rm -rf /var/lib/apt/lists/* \
-    && setcap -r /usr/bin/ping
+    && (setcap -r /usr/bin/ping 2>/dev/null || true) \
+    && test -z "$(getcap /usr/bin/ping)"
 
 # The image's own users hold 1000 or nearby; drop them so any UID/GID (including 1000) works.
 RUN (userdel -r ubuntu 2>/dev/null || true) \

@@ -102,7 +102,8 @@ if [ -e "$EXTRA_FILE" ]; then
   fi
 fi
 
-# 2 to 4 run in one container: lookups and connection attempts in parallel, one line per failed check.
+# 2 to 7 run in one container: lookups, connection attempts, pings and datagrams in parallel, one line per
+# failed check.
 # The probe prints "probe done" last, so a container that did not run cannot pass.
 read -r -d '' PROBE <<'JS' || true
 const net = require('node:net');
@@ -177,15 +178,20 @@ const udp = async () => {
   const port = Number(process.env.FENCE_UDP_PORT);
   const hosts = targets(process.env.FENCE_HOST);
   if (!port || hosts.length === 0) return null; // check-fence.sh reports these
+  // A datagram that cannot be sent proves nothing: say so rather than pass.
   const s = dgram.createSocket('udp4');
-  s.on('error', () => {});
+  const unsent = new Set();
+  s.on('error', () => unsent.add('the socket'));
   for (let round = 0; round < 3; round++) {
-    await Promise.all(hosts.map(([label, host]) => new Promise((r) => s.send(`fence ${label}`, port, host, () => r()))));
+    await Promise.all(hosts.map(([label, host]) => new Promise((r) => s.send(`fence ${label}`, port, host, (e) => {
+      if (e) unsent.add(label);
+      r();
+    }))));
     await new Promise((r) => setTimeout(r, 200));
   }
   await new Promise((r) => setTimeout(r, 500));
   s.close();
-  return null;
+  return unsent.size ? `6: not checked, could not send to ${[...unsent].join(', ')}` : null;
 };
 const ipv6 = async () => {
   let inet6;
@@ -203,15 +209,27 @@ const ipv6 = async () => {
   try { routes = fs.readFileSync('/proc/net/ipv6_route', 'utf8'); } catch {}
   if (routes.split('\n').map((l) => l.trim().split(/\s+/)).some((f) => f.length >= 10 && /^0{32}$/.test(f[0]) &&
     f[1] === '00' && f[9] !== 'lo' && (parseInt(f[8], 16) & 0x200) === 0)) problems.push('the probe has a default IPv6 route');
-  const global = await attempt('2606:4700:4700::1111', 443);
-  if (global === 'connected' || global === 'ECONNREFUSED') problems.push(`a global IPv6 address answered (${global})`);
-  if (addrs.some((f) => f[5] === 'eth0')) {
-    const mine = new Set(own('IPv6').map((a) => a.toLowerCase()));
+  // The neighbours, when eth0 has IPv6: control first (the probe's own link-local address must answer),
+  // then all nodes. In parallel with a connection to a global address.
+  const neighbours = async () => {
+    if (!addrs.some((f) => f[5] === 'eth0')) return null;
+    // A new address is tentative (flag 0x40) until duplicate detection ends, about a second; nothing
+    // reaches it until then. Wait for eth0's link-local address to settle, at most 4 seconds.
+    const settled = () => fs.readFileSync('/proc/net/if_inet6', 'utf8').split('\n').map((l) => l.trim().split(/\s+/))
+      .some((f) => f[5] === 'eth0' && f[3] === '20' && (parseInt(f[4], 16) & 0x40) === 0);
+    for (let i = 0; i < 40 && !settled(); i++) await new Promise((r) => setTimeout(r, 100));
+    const mine = own('IPv6').map((a) => a.toLowerCase());
+    const local = mine.find((a) => a.startsWith('fe80:'));
+    const control = local ? await ping(['-6', '-c', '1', '-W', '2', `${local}%eth0`]) : { code: -1 };
+    if (control.code !== 0) return 'not checked, ping -6 does not work in the probe';
     // A user may ping a multicast address once a second at most.
     const r = await ping(['-6', '-c', '2', '-w', '3', 'ff02::1%eth0']);
-    const others = [...r.out.matchAll(/from ([0-9a-f:]*[0-9a-f])(%\S+)?:/gi)].map((m) => m[1].toLowerCase()).filter((a) => !mine.has(a));
-    if (others.length) problems.push('another node on the link answered an IPv6 echo request');
-  }
+    const others = [...r.out.matchAll(/from ([0-9a-f:]*[0-9a-f])(%\S+)?:/gi)].map((m) => m[1].toLowerCase()).filter((a) => !mine.includes(a));
+    return others.length ? 'another node on the link answered an IPv6 echo request' : null;
+  };
+  const [global, near] = await Promise.all([attempt('2606:4700:4700::1111', 443), neighbours()]);
+  if (global === 'connected' || global === 'ECONNREFUSED') problems.push(`a global IPv6 address answered (${global})`);
+  if (near) problems.push(near);
   return problems.length ? `7: ${problems.join('; ')}` : null;
 };
 (async () => {
@@ -280,7 +298,7 @@ if [ "$net_ok" -eq 1 ]; then
     done
   fi
   out="$("$DOCKER" run --pull never --rm --init --name "$name" --label izi-screenshots --network "$NETWORK" \
-    --cap-drop ALL --security-opt no-new-privileges \
+    --cap-drop ALL --security-opt no-new-privileges --memory 512m --pids-limit 256 \
     -e FENCE_HOST="${host_targets[*]}" -e FENCE_LAN="${lan_targets[*]}" \
     -e FENCE_EXTRA="${extra_targets[*]}" -e FENCE_UDP_PORT="$udp_port" \
     "$IMAGE" node -e "$PROBE" 2>&1)" || true
