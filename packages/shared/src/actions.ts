@@ -1,10 +1,15 @@
 import { z } from 'zod';
 import { idSchema, timeSchema } from './ids';
 import { nameSchema } from './identity';
+import { ACTION_TYPE_MAX_LENGTH } from './limits';
+import { isStorableText } from './text';
 
 export const actionEnvelopeSchema = z.looseObject({
   id: idSchema,
-  type: z.string(),
+  type: z
+    .string()
+    .max(ACTION_TYPE_MAX_LENGTH)
+    .refine(isStorableText, 'The type has a character that cannot be stored'),
   happenedAt: timeSchema,
   dependsOn: z.array(idSchema).optional(),
 });

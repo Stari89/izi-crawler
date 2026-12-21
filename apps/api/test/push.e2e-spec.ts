@@ -315,4 +315,60 @@ describe('POST /sync/push', () => {
     expect(stored).toEqual([{ person_id: a.personId, status: 'accepted' }]);
     expect(await profileChanges(b.personId)).toHaveLength(1);
   });
+
+  it('of two set-name actions that get the same time, the later one in the batch wins', async () => {
+    const device = await registeredDevice(app);
+    const ahead = (seconds: number) => new Date(clock.now().getTime() + seconds * 1000);
+    const first = setName('First', { happenedAt: iso(ahead(3)) });
+    const second = setName('Second', { happenedAt: iso(ahead(4)) });
+    const res = await push(device, [first, second], ahead(5));
+    expect(res.body).toEqual({ results: [accepted(first), accepted(second)] });
+    expect((await person(device.personId)).name).toBe('Second');
+    expect((await profileChanges(device.personId)).at(-1)?.name).toBe('Second');
+  });
+
+  it('a name with a lone surrogate is refused with invalid_action and the others are handled', async () => {
+    const device = await registeredDevice(app);
+    const first = setName('Ana');
+    const middle = setName(`Ana${String.fromCharCode(0xd83d)}`);
+    const third = setName('Bea', { happenedAt: iso(new Date(clock.now().getTime() + 1)) });
+    clock.advance(1);
+    const res = await push(device, [first, middle, third]);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      results: [
+        accepted(first),
+        refused(middle, 'invalid_action', 'This could not be read'),
+        accepted(third),
+      ],
+    });
+    expect((await person(device.personId)).name).toBe('Bea');
+  });
+
+  it('a name with a NUL character is refused with invalid_action', async () => {
+    const device = await registeredDevice(app);
+    const action = setName(`Ana${String.fromCharCode(0)}`);
+    const res = await push(device, [action]);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      results: [refused(action, 'invalid_action', 'This could not be read')],
+    });
+  });
+
+  it('a name of 40 emoji is accepted and stored', async () => {
+    const device = await registeredDevice(app);
+    const name = String.fromCodePoint(0x1f37a).repeat(40);
+    const action = setName(name);
+    const res = await push(device, [action]);
+    expect(res.body).toEqual({ results: [accepted(action)] });
+    expect((await person(device.personId)).name).toBe(name);
+  });
+
+  it('a NUL character in an action type is 400', async () => {
+    const device = await registeredDevice(app);
+    const action = { ...setName('Ana'), type: `set-name${String.fromCharCode(0)}` };
+    const res = await push(device, [action]);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ statusCode: 400, code: 'invalid_request' });
+  });
 });

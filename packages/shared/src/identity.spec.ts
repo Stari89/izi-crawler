@@ -12,6 +12,18 @@ describe('nameSchema', () => {
     expect(nameSchema.safeParse('').success).toBe(false);
     expect(nameSchema.safeParse('   ').success).toBe(false);
   });
+  it('counts code points: accepts 40 emoji and refuses 41', () => {
+    const beer = String.fromCodePoint(0x1f37a);
+    expect(nameSchema.safeParse(beer.repeat(40)).success).toBe(true);
+    expect(nameSchema.safeParse(beer.repeat(41)).success).toBe(false);
+  });
+  it('refuses a NUL character', () => {
+    expect(nameSchema.safeParse(`Ana${String.fromCharCode(0)}`).success).toBe(false);
+  });
+  it('refuses a lone surrogate, high or low', () => {
+    expect(nameSchema.safeParse(`Ana${String.fromCharCode(0xd83d)}`).success).toBe(false);
+    expect(nameSchema.safeParse(`${String.fromCharCode(0xdc00)}Ana`).success).toBe(false);
+  });
 });
 
 describe('messages', () => {

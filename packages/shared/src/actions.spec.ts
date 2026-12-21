@@ -31,6 +31,18 @@ describe('actionEnvelopeSchema', () => {
     });
     expect(parsed).toMatchObject({ type: 'dance', steps: 3 });
   });
+  it('accepts a 64 character type and refuses 65', () => {
+    const envelope = (type: string) =>
+      actionEnvelopeSchema.safeParse({ id: id(), type, happenedAt });
+    expect(envelope('a'.repeat(64)).success).toBe(true);
+    expect(envelope('a'.repeat(65)).success).toBe(false);
+  });
+  it('refuses a type with a NUL character or a lone surrogate', () => {
+    const envelope = (type: string) =>
+      actionEnvelopeSchema.safeParse({ id: id(), type, happenedAt });
+    expect(envelope(`set-name${String.fromCharCode(0)}`).success).toBe(false);
+    expect(envelope(`set-name${String.fromCharCode(0xd83d)}`).success).toBe(false);
+  });
 });
 
 describe('REFUSALS', () => {
