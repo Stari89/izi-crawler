@@ -19,8 +19,9 @@ const uuidSchema = z.uuid();
 const crawlNotFound = () => apiError(404, 'crawl_not_found', 'No such crawl');
 
 /**
- * Starting and ending crawls. A person is in at most one active crawl. Transactions that lock
- * rows lock persons before crawls, each in ascending ID order.
+ * Starting and ending crawls. A person is in at most one active crawl. Transactions lock persons
+ * first, then crawls: ending and a person leaving take crawls in ascending ID, a push in the order
+ * of its actions.
  */
 @Injectable()
 export class CrawlsService implements OnModuleInit {
