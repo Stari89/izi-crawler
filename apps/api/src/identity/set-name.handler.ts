@@ -1,6 +1,7 @@
 import { type RefusalCode, type SetNameAction, setNameActionSchema } from '@izi-crawler/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import type { z } from 'zod';
+import { PersonEvents } from '../common/person-events.js';
 import { FeedService } from '../feeds/feed.service.js';
 import type { ActionContext, ActionHandler, ActionOutcome } from '../sync/action-handler.js';
 import { Person } from './person.entity.js';
@@ -11,7 +12,10 @@ export class SetNameHandler implements ActionHandler<SetNameAction> {
   readonly type = 'set-name';
   readonly schema = setNameActionSchema;
 
-  constructor(@Inject(FeedService) private readonly feeds: FeedService) {}
+  constructor(
+    @Inject(FeedService) private readonly feeds: FeedService,
+    @Inject(PersonEvents) private readonly events: PersonEvents,
+  ) {}
 
   invalidCode(error: z.ZodError): RefusalCode {
     const badLength = error.issues.some(
@@ -37,6 +41,7 @@ export class SetNameHandler implements ActionHandler<SetNameAction> {
       id: ctx.personId,
       record: { personId: ctx.personId, name: action.name },
     });
+    await this.events.nameChanged(ctx.tx, ctx.personId, action.name);
     return { status: 'accepted' };
   }
 }

@@ -27,7 +27,13 @@ export class SyncService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(ACTION_HANDLERS) handlers: ActionHandler<unknown>[],
   ) {
-    this.handlers = new Map(handlers.map((handler) => [handler.type, handler]));
+    this.handlers = new Map();
+    for (const handler of handlers) {
+      if (this.handlers.has(handler.type)) {
+        throw new Error(`Two action handlers for ${handler.type}`);
+      }
+      this.handlers.set(handler.type, handler);
+    }
   }
 
   /**

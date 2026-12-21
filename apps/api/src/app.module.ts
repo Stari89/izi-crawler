@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { validateEnv, type Env } from './config/env.schema.js';
 import { CommonModule } from './common/common.module.js';
+import { CrawlsModule } from './crawls/crawls.module.js';
 import { buildDataSourceOptions } from './database/data-source.options.js';
 import { HealthModule } from './health/health.module.js';
 import { IdentityModule } from './identity/identity.module.js';
@@ -32,6 +33,7 @@ import { SyncModule } from './sync/sync.module.js';
     CommonModule,
     HealthModule,
     IdentityModule,
+    CrawlsModule,
     SyncModule,
   ],
 })

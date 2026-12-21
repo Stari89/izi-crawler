@@ -21,7 +21,7 @@ describe('POST /sync/push', () => {
     restoreDbName();
   });
   beforeEach(async () => {
-    await ds.query('TRUNCATE persons CASCADE');
+    await ds.query('TRUNCATE persons, crawls CASCADE');
   });
 
   const iso = (date: Date) => date.toISOString();
@@ -186,12 +186,20 @@ describe('POST /sync/push', () => {
 
   it('an action depending on a refused one is refused with depends_on_refused', async () => {
     const device = await registeredDevice(app);
-    const tooLong = setName('x'.repeat(41));
-    const after = setName('Ana', { dependsOn: [tooLong.id] });
-    const res = await push(device, [tooLong, after]);
+    const startCrawl = () => ({
+      id: uuidV7(),
+      type: 'start-crawl',
+      happenedAt: iso(clock.now()),
+      crawlId: uuidV7(),
+    });
+    const first = startCrawl();
+    const second = startCrawl();
+    const after = setName('Ana', { dependsOn: [second.id] });
+    const res = await push(device, [first, second, after]);
     expect(res.body).toEqual({
       results: [
-        refused(tooLong, 'name_length', 'A name is 1 to 40 characters'),
+        accepted(first),
+        refused(second, 'already_in_crawl', 'You are already in a crawl'),
         refused(after, 'depends_on_refused', 'Something this depended on was not sent'),
       ],
     });
