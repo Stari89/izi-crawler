@@ -23,7 +23,7 @@ Host layout, under `IZI_ROOT` (default `/srv/izi-crawler`):
 <IZI_ROOT>/<env>/
   compose.yml      copy of deploy/compose.yml
   garage.toml      copy of deploy/garage/garage.toml
-  .env             secrets, host ports and CORS_ORIGINS, mode 600, never committed
+  .env             secrets (including AUTH_TOKEN_SECRET), host ports and CORS_ORIGINS, mode 600, never committed
   deployed.env     IMAGE_TAG=<tag> and WEB_IMAGE_TAG=<tag>, written by the deploy after it succeeds
   data/postgres/   PostgreSQL data
   data/garage/     Garage data
@@ -51,6 +51,8 @@ Two `.env` keys belong to the web, and `init-env.sh` fills both for a new enviro
 
 An `.env` from before the web lacks both. `deploy.sh` adds them with those defaults (the values above), without changing any other line, and logs only the key names.
 
+`AUTH_TOKEN_SECRET` is the API's token signing secret. `init-env.sh` generates it for a new environment, and `deploy.sh` adds a generated one to an older `.env` in the same way.
+
 ## Deploying (`scripts/deploy.sh`)
 
 ```sh
@@ -60,7 +62,7 @@ deploy/scripts/deploy.sh staging sha-1a2b3c4   # tag: main, sha-<7 hex> or vX.Y.
 Run from a checkout of the repo; needs `jq`. One deploy brings up the API and the web at one tag. A deploy:
 
 1. Validates the environment name, the tag, the env's `.env` (exists, mode 600, `API_HOST_PORT` a number, `WEB_HOST_PORT` a number if present) and that both images, `izi-crawler-api:<tag>` and `izi-crawler-web:<tag>`, exist in the registry. Any failure exits 2. Beta's pre-deploy backup runs after this, and a failure there exits 1; in both cases the deploy stops before it copies a file or pulls an image.
-2. Adds `WEB_HOST_PORT` and `CORS_ORIGINS` to `.env` if they are missing (after the backup, so a failed backup leaves `.env` untouched), copies `compose.yml` and `garage.toml` into the env directory and creates `data/`.
+2. Adds `WEB_HOST_PORT`, `CORS_ORIGINS` and `AUTH_TOKEN_SECRET` to `.env` if they are missing (after the backup, so a failed backup leaves `.env` untouched), copies `compose.yml` and `garage.toml` into the env directory and creates `data/`.
 3. Pulls the new images (`api`, `migrate`, `web`), then checks that the two are the same build: the API image's `APP_VERSION` must equal the `version` in the web image's `/srv/version.json`. If either cannot be read or they differ, it logs `the API image (<a>) and the web image (<w>) of <tag> are not the same build; CI may still be pushing one of them, retry when both image jobs are green` and exits 1 before anything starts, migrates, is swapped or is recorded (only step 2's `.env` keys and file copies have happened). For `main` this happens while CI's two image jobs are out of step or when the web job failed; retry when both image jobs are green.
 4. Starts PostgreSQL and Garage and runs the migrations with the new image while the old API keeps running. If the migration fails the script exits 1 and the running API is untouched.
 5. Swaps the API (`up -d --wait --wait-timeout 120`), then polls `/health` for up to 60 s. For `sha-...` and `vX.Y.Z` tags the reported version must equal the tag; for `main` any `sha-...` version is accepted. Otherwise it exits 1 (the new API is left as it is; roll back by deploying the previous tag).
