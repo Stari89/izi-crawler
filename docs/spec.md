@@ -90,9 +90,11 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - A check-in counts for the whole crawl. The first check-in at a venue creates a stop. A member who checks in at the current stop is added to it.
 - There is no check-out. A stop lasts until the next check-in elsewhere.
 - **The same place checked in twice.** Two members with no connection can each check in at the same place without knowing about the other, by entering it by hand or by picking it differently. That makes two stops. The app never merges stops by itself: it does not change the crawl's history on a guess.
-- Instead the later stop gets a hint, "Same place as <name>?", when its check-in was made without knowing about the stop before it, the two places are within 50 m of each other, and no other stop lies between them.
-- The member who made that check-in, and any admin, can then merge the two or say "No, different place". Merging makes the later stop part of the first: its check-ins count as "I'm here too", its photos belong to the first stop, and the first stop keeps its name. Saying no removes the hint for everyone.
-- A merge can be undone at any time, by the same people. The later stop comes back exactly as it was. Nothing is deleted by a merge.
+- Instead the later stop gets a hint, "Same place as <name>?", when its check-in was made without knowing about the stop before it, that stop is at a different venue, the two places are within 50 m of each other, and no other stop lies between them. The hint sends no push notification and writes no chat line, and observers do not see it.
+- The member who made that check-in, while still a member of the crawl, and any admin can then merge the two or say "No, different place". Merging makes the later stop part of the first: its check-ins count as "I'm here too", its photos belong to the first stop, and the first stop keeps its name and its place. The chat log line of the later check-in stays where it is and names the first stop. The crawl, and its montage, count one stop. Saying no removes the hint for everyone.
+- A merge can be undone at any time, by the same people. The later stop comes back exactly as it was, and the hint does not return. Nothing is deleted by a merge.
+- A merged stop is one stop. Changing its venue changes it as a whole. Undoing a check-in removes that one check-in, and the stop lasts as long as one check-in is left in it.
+- With three such check-ins there are two hints, and each is merged on its own. A hint always names the stop that is before it now.
 - All of this also works after the crawl has ended, because such check-ins often arrive late. The montage is recomputed.
 
 ### Routes
@@ -125,7 +127,7 @@ Bars are where the signal is worst, so the app keeps working there.
 - **The device keeps a copy** of the member's crawls (stops, chat, crew, route), routes, past crawls and montages. Screens open from that copy at once, show the last known state with no connection, and update live with one.
 - **A member's own actions work with no connection:** starting an ad-hoc crawl, checking in, sending a message or a photo, "heading home" and "home safe". Each shows on the member's device at once, is kept there, and is sent when the connection returns. The crew sees it then.
 - **A member's own settings** work the same way: name, photo, muting a crawl and the location sharing choice.
-- **Everything else needs a connection:** planning a crawl, starting a planned crawl, creating, editing, copying or sharing a route, invites, venue search, public routes, live location, crawl settings and observer permissions, editing a crawl's route, changing or undoing a check-in, leaving or ending a crawl, asking to join, cancelling or answering a request, removing a member, making a member an admin, stepping down as an admin, asking to become an admin and answering it, removing a message, merging two stops and undoing a merge, signing in, and everything an observer does. With no connection the app says so plainly and keeps nothing for later.
+- **Everything else needs a connection:** planning a crawl, starting a planned crawl, creating, editing, copying or sharing a route, invites, venue search, public routes, live location, crawl settings and observer permissions, editing a crawl's route, changing or undoing a check-in, leaving or ending a crawl, asking to join, cancelling or answering a request, removing a member, making a member an admin, stepping down as an admin, asking to become an admin and answering it, removing a message, merging two stops, undoing a merge and "No, different place", signing in, and everything an observer does. With no connection the app says so plainly and keeps nothing for later.
 - **Checking in with no connection:** the member picks from the venues of the crawl's route, the venues of earlier stops, or enters their own. Venue search needs a connection.
 - **A crawl started with no connection** gets its invite link and code when the start reaches the server.
 
@@ -137,7 +139,7 @@ Rules for what arrives late:
 4. Sending something twice never makes two of it.
 5. Something not sent yet is marked "waiting to send" and survives closing the app. If the server refuses it, it stays, with the reason and a way to discard it. Nothing disappears silently.
 6. A waiting item can be discarded before it is sent.
-7. After a crawl ends, something that happened before the end is accepted whenever it arrives, and the montage is recomputed. Something done after the end is refused.
+7. After a crawl ends, something that happened before the end is accepted whenever it arrives, and the montage is recomputed. Something done after the end is refused, except merging two stops, undoing a merge and "No, different place".
 8. Something that depends on a refused item is refused too.
 9. What a removed member had not sent yet for that crawl is not sent. It goes with the crawl, and the line "You were removed from this crawl" covers it. What a member made before leaving is accepted when it arrives.
 

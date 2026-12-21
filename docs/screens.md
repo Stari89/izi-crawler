@@ -204,8 +204,9 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - Opened from the Stops tab. Shows "Arrived", "Stayed" ("So far" on the current stop), who checked in, and the photos sent during the stop (at most six tiles). It names the member who made the check-in.
 - "Change venue" and "Undo check-in", for the member who made the check-in and for any admin. A stop that was not visited yet has neither. Both need a connection.
 - A stop whose check-in is waiting to send has "Discard" in their place.
-- **Same place?** A stop with the hint shows "Same place as <name>?" with "Merge" and "No, different place", for the member who made the check-in and for any admin. Everyone else sees the line only. "Merge" does not ask to confirm, because it can be undone: the stop disappears from the Stops tab and the app opens the stop it was merged into. "No, different place" removes the hint for everyone.
+- **Same place?** A stop with the hint shows "Same place as <name>?" with "Merge" and "No, different place", for the member who made the check-in and for any admin. Everyone else sees the line only. "Merge" does not ask to confirm, because it can be undone: the stop disappears from the Stops tab and the app opens the stop it was merged into. "No, different place" removes the hint for everyone. The hint sends no push notification and writes no chat line. A member who made the check-in and has since left the crawl has no actions; an admin handles it.
 - **A merged stop** has the line "Includes <the other name>" with "Undo merge", for the same people. Undoing brings the other stop back exactly as it was; the hint does not come back. There is no time limit.
+- A merged stop is one stop: "Change venue" changes it as a whole, and "Undo check-in" removes one check-in. The chat log line of the merged-in check-in stays where it is and names this stop.
 - All three need a connection.
 
 ### Crawl settings
@@ -249,7 +250,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 |---|---|---|
 | Map | route, check-ins or live locations | It shows whichever of the three are allowed. |
 | Stops | route or check-ins | The route gives the stops ahead, the check-ins give the stops visited. |
-| Chat | chat | Photos need the photos kind too. Each log line follows its own kind: check-in lines need check-ins, SOS lines need SOS events, and the joined, left, was removed, admin and heading-home lines need members. "Message removed" shows with the chat kind. |
+| Chat | chat | Photos need the photos kind too. Observers never see the "Same place as <name>?" hint. Each log line follows its own kind: check-in lines need check-ins, SOS lines need SOS events, and the joined, left, was removed, admin and heading-home lines need members. "Message removed" shows with the chat kind. |
 | Crew | members | Distance, position and battery need live locations too. |
 
 - **Writing in the chat:** a separate switch for the admins, off by default, which needs the chat kind. The observer enters a name before the first message. Their messages are marked "observer" and are text only. With the switch off, the field is replaced by the line "Observers can't write in this crawl."

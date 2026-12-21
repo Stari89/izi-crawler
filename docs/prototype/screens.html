@@ -565,6 +565,7 @@ const screens = {
     ${strip}
     <div class="log">Maja joined the crawl</div>
     <div class="log" data-go="stop"><u>Ana checked the crew in at Lajbah</u> &middot; 21:40</div>
+    <div class="log" data-go="stop-hint"><u>Maja checked the crew in at Lajbah bar</u> &middot; 21:44</div>
     <div class="msg"><b>Ana</b>upstairs, by the window</div>
     <div class="box" style="height: 80px; width: 60%;">photo by Luka</div>
     <div class="msg me">ordering, who wants what?</div>
@@ -718,7 +719,7 @@ const screens = {
     <div class="grow"></div>` },
 
   'stop-hint': { name: 'Stop (same place?)', notes: [
-    'The hint shows when this check-in was made without knowing about the stop before it, the two places are within 50 m, and no stop lies between them.',
+    'The hint shows when this check-in was made without knowing about the stop before it, that stop is at a different venue, the two places are within 50 m, and no stop lies between them.',
     '"Merge" and "No, different place" are for the member who made the check-in and for any admin. Everyone else sees the line only.',
     '"Merge" does not ask to confirm, because it can be undone.',
     '"No, different place" removes the hint for everyone.',
@@ -727,7 +728,7 @@ const screens = {
     <div class="bar"><span data-go="crawl-stops">&larr; Lajbah bar</span><span></span></div>
     <div class="hint">Arrived 21:44 &middot; So far 20 min</div>
     <div class="item" style="flex-direction: column; align-items: stretch;">
-      <span>Same place as Lajbah?<small>Maja checked in here 4 minutes after Ana checked in at Lajbah, 20 m away.</small></span>
+      <span>Same place as Lajbah?</span>
       <div class="row fill"><div class="btn primary small" data-go="stop-merged">Merge</div><div class="btn small" data-go="crawl-stops">No, different place</div></div>
     </div>
     <div class="box" style="height: 110px;">Small map</div>
@@ -738,7 +739,8 @@ const screens = {
 
   'stop-merged': { name: 'Stop (merged)', notes: [
     'After "Merge": one stop. Maja counts as "I\'m here too", the photos of both belong here, and the stop keeps its name.',
-    '"Undo merge" brings "Lajbah bar" back exactly as it was. The hint does not come back. There is no time limit.',
+    '"Undo merge" brings "Lajbah bar" back exactly as it was. The hint does not come back (this prototype shows it again). There is no time limit.',
+    'It is one stop now: "Change venue" changes it as a whole, and "Undo check-in" removes one check-in.',
     'Nothing is deleted by a merge.',
   ], html: `
     <div class="bar"><span data-go="crawl-stops">&larr; Lajbah</span><span></span></div>
@@ -1029,7 +1031,7 @@ const screens = {
     <div class="btn" data-go="routes-mine">Save the route</div>` },
 
   'past': { name: 'Past crawl', notes: [
-    'Opened from "Past crawls" on Home. Read-only.',
+    'Opened from "Past crawls" on Home.',
     'A stop opens with its photos.',
     'Read-only, except that a stop still offers "Merge", "No, different place" and "Undo merge".',
     'A crawl you left is listed here too. Until it ends it shows what it held when you left, with "You left this crawl" in place of the montage button. A crawl you were removed from is not listed.',
