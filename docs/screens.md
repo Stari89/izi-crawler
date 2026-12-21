@@ -44,14 +44,14 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
   - otherwise: "Start a crawl", in one tap.
 - The card's text in each state:
   - active: the label "Live now" with a live dot, the crawl name, the crawl's crew line (for example "Crew is at Lajbah"), and "Back to crawl";
-  - waiting: the label "Waiting", the crawl name, "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". A tap opens "Waiting to be let in";
+  - waiting: the label "Waiting", the crawl name, "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". A tap opens "Waiting to be let in". Someone who was removed always sees the admin line. When the request was declined while the app was closed, the card says "You were not let in", with "Ask again" and a close button. When the crawl ends first, the card disappears;
   - today: the label "Today · <time>", the crawl name, a line with the stops and the crew, then "Start the crawl" and "Open" for an admin, or "Open" alone for a member;
   - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
 - A group of crawls with no rows loses its heading: "Planned" and "Past" show only when they hold a crawl. With neither, one line says "Planned and past crawls will show up here."
 - **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl".
 - **Routes tab:** see Routes.
 - While the user is in an active crawl, the app opens straight to it.
-- A crawl the user was removed from disappears from Home. One plain line says so, once: "You were removed from this crawl".
+- A crawl the user was removed from disappears from Home. One plain line says so, once: "You were removed from this crawl". Anything of theirs that was not sent yet goes with it.
 - Starting a crawl for the first time opens "Who are you?" before Location.
 
 ## Joining and inviting
@@ -68,11 +68,12 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - There is no sign-in on this screen.
 
 ### Waiting to be let in
-- Opened by "Ask to join". It shows the crawl card again, the line "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". Nothing else of the crawl shows.
+- Opened by "Ask to join". It shows the crawl card again, the line "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". Under it: "You will get a notification." Nothing else of the crawl shows. Someone who was removed always sees the admin line.
 - The app can be closed while waiting: the request stays, and shows as the card on Home.
 - Let in: the screen moves on to Location, with no tap.
 - Declined: the line becomes "You were not let in", with "Ask again" and "Back to Crawls". It names nobody.
 - "Cancel" withdraws the request and goes back to Home.
+- When the crawl ends while the request is open, the line becomes "This crawl has ended", with "Back to Crawls".
 - Asking, cancelling and the answer all need a connection.
 
 ### Location
@@ -83,7 +84,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 
 ### Invite
 - Opened from the Crew tab of a crawl, and from the title row of a planned crawl. Any member can open it.
-- Join section: the QR code, the short code and "Share join link".
+- Join section: the QR code, the short code and "Share join link". An invite lets nobody in by itself: whoever uses it asks to join.
 - Observer section: "Share observer link", with a line on what observers see now.
 
 ## Routes
@@ -122,7 +123,7 @@ A route is a reusable list of stops with a name. It has no date and no members.
 ### Planned crawl
 - Opened from "Planned" on Home, by the admins and by members who were let in.
 - Shows one card with the date, the member count and "Invite", then the route on a map and in a list.
-- A "Wants to join" group sits under the card, the same as on the Crew tab. The member count opens the list of members, with the same member's sheet.
+- A "Wants to join" group sits under the card, the same as on the Crew tab. The member count opens the list of members, with the same member's sheet without "Show on the map". "Become an admin" is for an active crawl only.
 - An admin has "Start the crawl". Nothing starts or notifies on its own at the planned time.
 - The settings open from a gear in the header. They hold the name, the date, the route, "Who lets people in" and the observer permissions (both the same as the active crawl's), "Save as a route", "Stop being an admin" and "Delete". "Delete" has no colour.
 
@@ -158,7 +159,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - All photos of the crawl are sent here. A photo belongs to the stop the crawl was at when it was taken.
 - New messages and check-ins send a push notification. Each member can mute a crawl.
 - A message, photo or check-in line made with no connection appears at once, dimmed, with a clock icon and "Waiting to send". It is sent when the connection returns. A long press offers "Discard".
-- A long press on a sent message or photo offers "Remove" to its author and to admins. A grey line, "Message removed", stays in its place for everyone, observers included. It does not say what was there or who removed it. A removed photo also leaves its stop and the montage. Log lines have no "Remove". It needs a connection.
+- A long press on a sent message or photo offers "Remove" to the member who sent it and to admins. An observer cannot remove a message. A grey line, "Message removed", stays in its place for everyone, observers included. It does not say what was there or who removed it. A removed photo also leaves its stop and the montage. Log lines have no "Remove". It needs a connection.
 - An item the server refused stays in place with "Not sent: <reason>" (for example "Not sent: the crawl has ended") and "Discard". It is not red.
 - With no connection, an observer's message field is replaced by the line "Needs a connection".
 
@@ -167,14 +168,14 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - **Me:** the location sharing toggle, with the line on what observers see.
 - **Wants to join:** shown above the members, to whoever may answer (admins, or every member when the crawl says "Any member"), and only while there are requests. One row per request: the photo or initial, the name, "Let in" and "Decline". The first answer counts and the row disappears for everyone. The request of someone who was removed earlier shows to admins only, with the small label "Removed earlier".
 - **Members:** one status line each: with the crew, how far away, not sharing, or gone home. Each has their photo or initial. Admin and low battery show as small labels next to the name. A button shows the member on the Map tab. "Invite" sits next to the heading. Several members can have the Admin label.
-- **A member's sheet:** tapping a member opens a sheet with "Show on the map". An admin also gets "Make admin" and "Remove from the crawl", each with a confirmation. Neither shows on another admin. The actions have no colour.
-- **Become an admin:** when no admin has been connected for 30 minutes, a row under the heading says "No admin has been around for a while" with "Become an admin". After a tap it reads "<Name> asked to become an admin. Waiting for an admin, 10 min" for everyone. An admin sees a prompt on every screen of the crawl, "<Name> wants to become an admin", with "I'm still here"; a tap ends the request. With no answer in 10 minutes the member becomes an admin. The silent admins stay admins.
+- **A member's sheet:** tapping a member opens a sheet with "Show on the map". An admin also gets "Make admin" and "Remove from the crawl", each with a confirmation. Neither shows on another admin. Whoever made someone an admin stays one. The actions have no colour.
+- **Become an admin:** when no admin has been connected for 30 minutes, a row under the heading says "No admin has been around for a while" with "Become an admin". After a tap it reads "<Name> asked to become an admin. Waiting for an admin, 10 min" for everyone. An admin sees a prompt on every screen of the crawl, "<Name> wants to become an admin", with "I'm still here"; a tap ends the request. With no answer in 10 minutes the member becomes an admin, with the chat log line "<Name> is now an admin". The silent admins stay admins.
 - The distance and the battery level show only for members who share their location. Both are built together with live location.
 - **Bottom:** "I'm heading home" and a gear button (labelled "Crawl settings") that opens Crawl settings.
 - With no connection the location sharing toggle still works (it is the member's own setting); positions and distances are the last known ones. "Invite" still opens, except for a crawl started with no connection that has not reached the server: it has no code yet, and the screen says "The invite appears when you are back online."
 
 ### Heading home
-- "I'm heading home" tells the crew the member left for home. The member stays in the crawl and can still read the chat. It is not "Leave the crawl".
+- "I'm heading home" tells the crew the member left for home. The member stays in the crawl, can still read the chat and gets the montage. It is not "Leave the crawl".
 - It offers to share the member's location on the way, on by default, for the trip only.
 - The button then becomes "Home safe".
 - Both steps appear on the Crew tab and as log lines in the chat.
@@ -244,7 +245,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 |---|---|---|
 | Map | route, check-ins or live locations | It shows whichever of the three are allowed. |
 | Stops | route or check-ins | The route gives the stops ahead, the check-ins give the stops visited. |
-| Chat | chat | Photos need the photos kind too. Each log line follows its own kind: check-in lines need check-ins, SOS lines need SOS events, joined and heading-home lines need members. |
+| Chat | chat | Photos need the photos kind too. Each log line follows its own kind: check-in lines need check-ins, SOS lines need SOS events, and the joined, left, was removed, admin and heading-home lines need members. "Message removed" shows with the chat kind. |
 | Crew | members | Distance, position and battery need live locations too. |
 
 - **Writing in the chat:** a separate switch for the admins, off by default, which needs the chat kind. The observer enters a name before the first message. Their messages are marked "observer" and are text only. With the switch off, the field is replaced by the line "Observers can't write in this crawl."
@@ -262,11 +263,11 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - Every card but the last says "Tap for the next card".
 - The last card has "Share the montage", "Watch again" and "Save the route".
 - "Save the route" turns the stops actually visited into a route. It needs a connection.
-- Members see everything. Anyone else who opens the montage link sees only the kinds observers were allowed when the crawl ended.
+- Members, and those who left the crawl, see everything. Anyone else who opens the montage link, someone who was removed included, sees only the kinds observers were allowed when the crawl ended.
 
 ### Past crawl
 - Opened from "Past crawls" on Home. Read-only. It opens with no connection, from the copy on the device.
-- A crawl the user left is listed here too. Until that crawl ends it shows what it held when they left, with "You left this crawl" in place of "Watch the montage"; the montage arrives when the crawl ends.
+- A crawl the user left is listed here too. Until that crawl ends it shows what it held when they left, with "You left this crawl" in place of "Watch the montage"; the montage arrives when the crawl ends. A crawl the user was removed from is not listed.
 - An "Ended" card with the summary and "Watch the montage", a map of the stops, and the stops as a numbered timeline (time, duration and photos under each name). A stop opens with its photos.
 
 ## Profile

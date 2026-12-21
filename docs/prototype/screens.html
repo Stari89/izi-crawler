@@ -503,11 +503,14 @@ const screens = {
 
   'planned': { name: 'Planned crawl', notes: [
     'Members who joined see it too, without the start button.',
-    'The admin starts it by hand. Nothing happens on its own at the planned time.',
-    'Settings open from the gear in the header. They hold the name, the date, the route, the observer permissions, "Save as a route" and "Delete".',
+    'An admin starts it by hand. Nothing happens on its own at the planned time.',
+    '"Wants to join" shows here as on the Crew tab. The member count opens the members, with the same sheet without "Show on the map".',
+    'Settings open from the gear in the header. They hold the name, the date, the route, "Who lets people in", the observer permissions, "Save as a route", "Stop being an admin" and "Delete".',
   ], html: `
     <div class="bar"><span data-go="home">&larr; Birthday crawl</span><span data-go="settings">&#9881;</span></div>
-    <div class="item"><span>Sat 19 Dec, 20:00<small>4 members</small></span><span data-go="invite"><u>Invite</u></span></div>
+    <div class="item"><span>Sat 19 Dec, 20:00<small data-go="member">4 members</small></span><span data-go="invite"><u>Invite</u></span></div>
+    <div class="lbl">Wants to join</div>
+    <div class="item"><span>Tine</span><span class="row"><span class="btn primary small" data-go="planned">Let in</span><span class="btn small" data-go="planned">Decline</span></span></div>
     <div class="box" style="height: 130px;">Map of the route</div>
     <div class="lbl">Route &middot; from "Old town classic"</div>
     <div class="item"><span>1. Pivnica Union</span></div>
@@ -581,6 +584,7 @@ const screens = {
     'The target button shows that member on the map.',
     'The location toggle, "Invite" and the crawl settings live here.',
     '"Wants to join" shows to whoever may let people in: admins, or every member when the crawl says "Any member". The first answer counts.',
+    'The request of someone who was removed earlier shows to admins only, with the label "Removed earlier".',
     'A crawl can have several admins. Tapping a member opens their sheet.',
   ], html: `
     ${crawlTop}
@@ -592,9 +596,9 @@ const screens = {
     <div class="lbl">Wants to join</div>
     <div class="item"><span>Tine</span><span class="row"><span class="btn primary small" data-go="crawl-crew">Let in</span><span class="btn small" data-go="crawl-crew">Decline</span></span></div>
     <div class="row" style="justify-content: space-between;"><span class="lbl">Members (5)</span><u data-go="invite">Invite</u></div>
-    <div class="item" data-go="member"><span>Ana<span class="tag">admin</span><small>with the crew</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="item"><span>Ana<span class="tag">admin</span><small>with the crew</small></span><span data-go="crawl-map">&#9678;</span></div>
     <div class="item" data-go="member"><span>Luka<span class="tag warn">battery 8%</span><small>600 m away</small></span><span data-go="crawl-map">&#9678;</span></div>
-    <div class="item" data-go="member"><span>Maja<small>not sharing</small></span></div>
+    <div class="item"><span>Maja<span class="tag">admin</span><small>not sharing</small></span></div>
     <div class="item" data-go="member"><span>Nik<small>heading home since 23:50</small></span><span data-go="crawl-map">&#9678;</span></div>
     <div class="row fill">
       <span class="btn small" data-go="heading-home">I'm heading home</span>
@@ -624,6 +628,7 @@ const screens = {
     '"Become an admin" does not give the role at once. Every admin gets a notification and can answer "I\'m still here".',
     'With no answer in 10 minutes, the member becomes an admin. The silent admins stay admins.',
     'A phone in a pocket is silent too. That is why the request waits for an answer.',
+    'After the tap the row reads "<Name> asked to become an admin. Waiting for an admin, 10 min" for everyone. The admins see the prompt "<Name> wants to become an admin".',
   ], html: `
     ${crawlTop}
     <div class="strip">
@@ -633,8 +638,8 @@ const screens = {
     <div class="item"><span>Share my location<small>crew only &middot; observers can't see it</small></span><span class="tog">OFF</span></div>
     <div class="row" style="justify-content: space-between;"><span class="lbl">Members (5)</span><u data-go="invite">Invite</u></div>
     <div class="item"><span>No admin has been around for a while</span><span class="btn small" data-go="crawl-crew">Become an admin</span></div>
-    <div class="item"><span>Damjan<span class="tag">admin</span><small>not sharing</small></span></div>
-    <div class="item"><span>Ana<small>with the crew</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="item"><span>Ana<span class="tag">admin</span><small>last seen 22:40</small></span></div>
+    <div class="item"><span>Maja<span class="tag">admin</span><small>not sharing</small></span></div>
     <div class="item"><span>Luka<span class="tag warn">battery 8%</span><small>600 m away</small></span><span data-go="crawl-map">&#9678;</span></div>
     <div class="row fill">
       <span class="btn small" data-go="heading-home">I'm heading home</span>
@@ -717,7 +722,7 @@ const screens = {
     '"End the crawl" asks for confirmation, ends it for everyone and opens the montage.',
     'The observer permissions are one collapsible row, closed at first, with a summary line. A planned crawl has the same row in its settings.',
     '"Who lets people in" has two values. Someone who was removed can only be let back in by an admin.',
-    'A crawl can have several admins, all equal. "Stop being an admin" is disabled for the only admin.',
+    'A crawl can have several admins, all equal. "Stop being an admin" is disabled for the only admin, with the line "You are the only admin".',
     'Someone who leaves keeps the crawl in their past crawls and gets the montage when it ends.',
     'When the last admin leaves, the member who has been in the crawl longest becomes an admin, with a chat log line.',
     'Open: the default toggles.',
