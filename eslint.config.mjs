@@ -11,7 +11,15 @@ const browserGlobals = {
   clearTimeout: 'readonly',
   setInterval: 'readonly',
 };
-const nodeGlobals = { process: 'readonly', console: 'readonly', URL: 'readonly' };
+const nodeGlobals = {
+  process: 'readonly',
+  console: 'readonly',
+  URL: 'readonly',
+  fetch: 'readonly',
+  AbortSignal: 'readonly',
+  setTimeout: 'readonly',
+  clearTimeout: 'readonly',
+};
 
 export default tseslint.config(
   {

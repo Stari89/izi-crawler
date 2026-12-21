@@ -73,6 +73,7 @@ function shortReason(error) {
   return line.length > 120 ? `${line.slice(0, 117)}...` : line;
 }
 
+/* global document -- only inside the page.evaluate callbacks below, which run in the browser */
 async function shootScreen(context, url, file, timeoutMs) {
   const page = await context.newPage();
   try {
