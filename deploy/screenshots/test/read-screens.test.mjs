@@ -33,6 +33,18 @@ test('a bare package that is not stubbed fails with its name', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /cannot read the dev list/);
   assert.match(result.stderr, /some-missing-package/);
+  assert.match(result.stderr, /ts-loader\.mjs/);
+});
+
+// CI's check job has the app's node_modules installed, and the tools have their own: Node could load a
+// package from either, so only the loader can make the run in CI fail as it would in the container.
+test('a package Node could load is still refused, naming it and what to do', () => {
+  const result = run(fixture('app-installed-package'));
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /cannot read the dev list/);
+  assert.match(result.stderr, /'semver'/);
+  assert.match(result.stderr, /installed\.ts/);
+  assert.match(result.stderr, /STUBS in deploy\/screenshots\/lib\/ts-loader\.mjs on main/);
 });
 
 test('a path that does not exist exits 1', () => {
