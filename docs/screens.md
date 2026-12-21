@@ -285,9 +285,11 @@ The rules are in `docs/spec.md` ("Without a connection"). On the screens:
 
 ## Open
 
-1. **Default observer permissions.** The wireframes showed route, check-ins and photos on, with chat, live locations and SOS events off.
-2. **Removing a member, and handing the admin role to someone else by hand.** Neither is drawn.
-   The same goes for the admin removing a chat message.
-3. **Public routes:** how reports are handled, and what the Nearby tab shows where there are no public routes (seeded routes, or the tab is hidden).
-4. **Build order.** Suggested: the crawl with private routes and link sharing first, public routes late.
-5. **Signing out:** what happens to the crawls and routes on the device.
+Each is a GitHub issue with the details. New ones are opened as issues with the label `decision`, not added here.
+
+1. **Default observer permissions** ([#50](https://github.com/Stari89/izi-crawler/issues/50)).
+2. **Removing a member, handing the admin role over by hand, removing a chat message** ([#51](https://github.com/Stari89/izi-crawler/issues/51)). None is drawn.
+3. **Public routes: reports, and an empty Nearby tab** ([#52](https://github.com/Stari89/izi-crawler/issues/52)).
+4. **Signing out** ([#53](https://github.com/Stari89/izi-crawler/issues/53)).
+
+The build order is in `docs/roadmap.md`.
