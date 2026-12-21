@@ -9,6 +9,7 @@ import { DevicesController } from './devices.controller.js';
 import { Device } from './device.entity.js';
 import { IdentityService } from './identity.service.js';
 import { Person } from './person.entity.js';
+import { SetNameHandler } from './set-name.handler.js';
 import { TokenService } from './token.service.js';
 
 @Module({
@@ -18,8 +19,9 @@ import { TokenService } from './token.service.js';
     IdentityService,
     TokenService,
     AuthService,
+    SetNameHandler,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
-  exports: [IdentityService],
+  exports: [IdentityService, SetNameHandler],
 })
 export class IdentityModule {}

@@ -7,6 +7,7 @@ import { CommonModule } from './common/common.module.js';
 import { buildDataSourceOptions } from './database/data-source.options.js';
 import { HealthModule } from './health/health.module.js';
 import { IdentityModule } from './identity/identity.module.js';
+import { SyncModule } from './sync/sync.module.js';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { IdentityModule } from './identity/identity.module.js';
     CommonModule,
     HealthModule,
     IdentityModule,
+    SyncModule,
   ],
 })
 export class AppModule {}
