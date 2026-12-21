@@ -14,27 +14,24 @@
 // the first start; after every app start the shooter watches for it and closes it with Back, and every shot
 // that still looks like a sheet (looksLikeSheet) gets Back and is taken again. Back is never sent when no
 // sheet is seen: on Welcome it would leave the app.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createEmulator, displaySize } from './lib/emulator.mjs';
-import {
-  OutOfTime, bounded, createLog, createResults, minutes, onStop, seconds, shortReason, shotFile, sleep, withTimeout,
-} from './lib/lane.mjs';
-import { metroReady, startMetro, tail } from './lib/metro.mjs';
-import { UsageError, parseOptions, readJson, usage } from './lib/options.mjs';
+import { OutOfTime, bounded, createLog, createResults, onStop, seconds, shortReason, shotFile, sleep } from './lib/lane.mjs';
+import { tail } from './lib/metro.mjs';
+import { parseOptions, readJson, usage } from './lib/options.mjs';
 import {
   WELCOME_DISTANCE, looksLikeClientError, looksLikeSheet, pngSize, sameSize, sizeText, thumbnail, welcomeDistance,
 } from './lib/png.mjs';
 import { tools } from './lib/proc.mjs';
-import { PARENT, orderScreens, routeToOpen, safeRoute } from './lib/routes.mjs';
+import { PARENT, routeToOpen, safeRoute } from './lib/routes.mjs';
+import { createRecorder, runLane, runMain, temporaryFolder } from './lib/shooter.mjs';
 
 const LATER_START_MS = 12000;
 const WELCOME_TRIES = 2;
 // The emulator's address of the container's loopback, where Metro listens.
 const HOST = '10.0.2.2';
 const FIRST_PORT = 5554;
-const METRO_LOG_LINES = 40;
 const EMULATOR_LOG_LINES = 20;
 const EXPO_GO_FILE = /^Expo-Go-\d+\.\d+\.\d+\.apk$/;
 // After an app start: at most this many Back presses for sheets, and the watch ends once a closed sheet has
@@ -98,7 +95,7 @@ async function main() {
   }
 
   const results = createResults('android', outDir);
-  const logDir = mkdtempSync(path.join(tmpdir(), 'shoot-android-'));
+  const logDir = temporaryFolder('shoot-android-');
   const toolFiles = tools();
   const lane = { metro: null, emulators: new Set() };
   // Metro first and at once: it is one kill. Each emulator asks adb to quit and loses its group at once.
@@ -112,22 +109,12 @@ async function main() {
   };
 
   const emulatorCount = Math.min(options.emulators, passes.length);
-  const totalShots = passes.length * screens.length;
-  let passesDone = 0;
   log(
-    `plan: ${passes.length} passes of ${screens.length} screens (${totalShots} shots) on ${emulatorCount} ` +
-      `emulators, Expo Go ${path.basename(apk)}`,
+    `plan: ${passes.length} passes of ${screens.length} screens (${passes.length * screens.length} shots) ` +
+      `on ${emulatorCount} emulators, Expo Go ${path.basename(apk)}`,
   );
 
-  // How a screen is named in the log: its route when the route is safe, else its slug (main's own).
-  const screenName = (screen) => (safeRoute(screen.route) ? screen.route : screen.slug);
-
-  const recordAll = (pass, reason) => {
-    log(`${pass.id}: not shot: ${reason}`);
-    const passResults = results.begin(pass.id);
-    for (const screen of screens) passResults.record({ screenIndex: screen.index, missing: reason });
-    passResults.finish();
-  };
+  const recorder = createRecorder({ results, screens, passes, log });
 
   const appUrl = `exp://${HOST}:${options.metroPort}?__expo_disable_fab=1`;
   const routeUrl = (route) => `exp://${HOST}:${options.metroPort}/--${routeToOpen(route)}`;
@@ -269,26 +256,8 @@ async function main() {
   // cannot load the app).
   async function shootPass(emulator, pass) {
     const where = `${pass.id} on ${emulator.serial}`;
-    const began = Date.now();
-    log(`${where}: started`);
-    const passResults = results.begin(pass.id);
     const want = displaySize(pass);
-    const ordered = orderScreens(screens);
-    const left = new Set(ordered.map((screen) => screen.index));
-    let taken = 0;
-    const record = (entry) => {
-      left.delete(entry.screenIndex);
-      passResults.record(entry);
-      if (entry.file) {
-        taken += 1;
-      } else {
-        const screen = screens.find((one) => one.index === entry.screenIndex);
-        log(`${where}: ${screenName(screen)} missing: ${entry.missing}`);
-      }
-    };
-    const recordRest = (reason) => {
-      for (const screen of ordered) if (left.has(screen.index)) record({ screenIndex: screen.index, missing: reason });
-    };
+    const { ordered, record, recordRest, finish } = recorder.begin(pass, where);
     let leaves = null;
 
     async function capture(device) {
@@ -481,124 +450,90 @@ async function main() {
       else if (!leaves && !(await emulator.alive())) leaves = 'it stopped answering';
     }
     if (stopper.stopping) return null;
-    passResults.finish();
-    passesDone += 1;
-    log(
-      `${where}: done, ${taken} of ${screens.length} in ${minutes(Date.now() - began)} ` +
-        `(${passesDone} of ${passes.length} passes, ${results.taken()} of ${totalShots} shots)`,
-    );
+    finish();
     return leaves;
   }
 
-  try {
-    // Metro.
-    const metroLog = path.join(logDir, 'metro.log');
-    log('Metro: starting');
-    const metroBegan = Date.now();
-    lane.metro = startMetro({
-      npx: toolFiles.npx,
-      port: options.metroPort,
-      project: options.project,
-      hostname: HOST,
-      logFile: metroLog,
-    });
-    const metroDown = await metroReady(options.metroPort, lane.metro);
-    if (stopper.stopping) return null;
-    if (metroDown) {
-      log(`Metro: did not start: ${metroDown}`);
-      console.error(`shoot-android: the end of Metro's log:\n${tail(metroLog, METRO_LOG_LINES)}`);
-      for (const pass of passes) recordAll(pass, 'Metro did not start');
-    } else {
-      log(`Metro: ready after ${seconds(metroBegan)}`);
-      // The emulators: created one after the other, then each boots and takes passes on its own.
-      const queue = [...passes];
-      let ready = 0;
-      const leaveOut = async (serial, emulator, error, logFile) => {
-        log(`${serial} left out: ${shortReason(error)}; the other emulators take the passes in the queue`);
-        console.error(`shoot-android: the end of ${serial}'s log:\n${tail(logFile, EMULATOR_LOG_LINES)}`);
-        if (emulator) await retire(emulator);
-      };
-      const work = async (emulator, logFile, createdAt) => {
-        const serial = emulator.serial;
-        try {
-          await emulator.waitForBoot(options.bootTimeoutMs);
-          stopCheck();
-          log(`${serial}: booted after ${seconds(createdAt)}`);
-          await emulator.install(apk);
-          stopCheck();
-          log(`${serial}: Expo Go installed`);
-          const reasons = [];
-          const preset = await emulator.presetExpoGo({ onFailure: (reason) => reasons.push(reason) });
-          expoGo.set(serial, { preset, sheetSeen: false });
-          stopCheck();
-          log(
-            preset
-              ? `${serial}: Expo Go preset`
-              : `${serial}: Expo Go not preset (${reasons.join('; ')}); its sheet is closed with Back`,
-          );
-          await firstAppStart(on(emulator, stopCheck));
-        } catch (error) {
-          if (!stopper.stopping) await leaveOut(serial, emulator, error, logFile);
+  const shootPasses = async () => {
+    // The emulators: created one after the other, then each boots and takes passes on its own.
+    const queue = [...passes];
+    let ready = 0;
+    const leaveOut = async (serial, emulator, error, logFile) => {
+      log(`${serial} left out: ${shortReason(error)}; the other emulators take the passes in the queue`);
+      console.error(`shoot-android: the end of ${serial}'s log:\n${tail(logFile, EMULATOR_LOG_LINES)}`);
+      if (emulator) await retire(emulator);
+    };
+    const work = async (emulator, logFile, createdAt) => {
+      const serial = emulator.serial;
+      try {
+        await emulator.waitForBoot(options.bootTimeoutMs);
+        stopCheck();
+        log(`${serial}: booted after ${seconds(createdAt)}`);
+        await emulator.install(apk);
+        stopCheck();
+        log(`${serial}: Expo Go installed`);
+        const reasons = [];
+        const preset = await emulator.presetExpoGo({ onFailure: (reason) => reasons.push(reason) });
+        expoGo.set(serial, { preset, sheetSeen: false });
+        stopCheck();
+        log(
+          preset
+            ? `${serial}: Expo Go preset`
+            : `${serial}: Expo Go not preset (${reasons.join('; ')}); its sheet is closed with Back`,
+        );
+        await firstAppStart(on(emulator, stopCheck));
+      } catch (error) {
+        if (!stopper.stopping) await leaveOut(serial, emulator, error, logFile);
+        return;
+      }
+      ready += 1;
+      while (queue.length > 0 && !stopper.stopping) {
+        const leaves = await shootPass(emulator, queue.shift());
+        if (leaves || stopper.stopping) {
+          if (!stopper.stopping) {
+            log(`${serial} leaves (${leaves}); ${queue.length} passes left in the queue for the others`);
+            await retire(emulator);
+          }
           return;
         }
-        ready += 1;
-        while (queue.length > 0 && !stopper.stopping) {
-          const leaves = await shootPass(emulator, queue.shift());
-          if (leaves || stopper.stopping) {
-            if (!stopper.stopping) {
-              log(`${serial} leaves (${leaves}); ${queue.length} passes left in the queue for the others`);
-              await retire(emulator);
-            }
-            return;
-          }
-        }
-      };
-
-      const workers = [];
-      for (let i = 0; i < emulatorCount && !stopper.stopping; i += 1) {
-        const port = FIRST_PORT + 2 * i;
-        const logFile = path.join(logDir, `emulator-${port}.log`);
-        try {
-          const createdAt = Date.now();
-          const emulator = await createEmulator({ port, logFile, tools: toolFiles, adbTimeoutMs: options.adbTimeoutMs });
-          lane.emulators.add(emulator);
-          log(`${emulator.serial}: created`);
-          if (stopper.stopping) await emulator.kill(); // the stop handler did not see this one
-          else workers.push(work(emulator, logFile, createdAt));
-        } catch (error) {
-          await leaveOut(`emulator-${port}`, null, error, logFile);
-        }
-        if (i < emulatorCount - 1) await sleep(options.launchGapMs);
       }
-      await Promise.all(workers);
-      if (stopper.stopping) return null;
-      for (const pass of queue) recordAll(pass, ready === 0 ? 'no emulator started' : 'no emulator left');
-    }
-  } finally {
-    if (!stopper.stopping) {
-      results.write(); // also when something above broke
-      await killAll();
-      await withTimeout(lane.metro?.exited ?? Promise.resolve(), 5000).catch(() => {});
-    }
-  }
-  if (stopper.stopping) return null; // onStop exits
+    };
 
-  results.write();
-  rmSync(logDir, { recursive: true, force: true });
-  const taken = results.taken();
-  console.log(`android: ${taken} of ${results.soFar().length} screenshots taken`);
-  return taken > 0 ? 0 : 1;
+    const workers = [];
+    for (let i = 0; i < emulatorCount && !stopper.stopping; i += 1) {
+      const port = FIRST_PORT + 2 * i;
+      const logFile = path.join(logDir, `emulator-${port}.log`);
+      try {
+        const createdAt = Date.now();
+        const emulator = await createEmulator({ port, logFile, tools: toolFiles, adbTimeoutMs: options.adbTimeoutMs });
+        lane.emulators.add(emulator);
+        log(`${emulator.serial}: created`);
+        if (stopper.stopping) await emulator.kill(); // the stop handler did not see this one
+        else workers.push(work(emulator, logFile, createdAt));
+      } catch (error) {
+        await leaveOut(`emulator-${port}`, null, error, logFile);
+      }
+      if (i < emulatorCount - 1) await sleep(options.launchGapMs);
+    }
+    await Promise.all(workers);
+    if (stopper.stopping) return;
+    for (const pass of queue) recorder.recordAll(pass, ready === 0 ? 'no emulator started' : 'no emulator left');
+  };
+
+  const metro = {
+    npx: toolFiles.npx,
+    port: options.metroPort,
+    project: options.project,
+    hostname: HOST,
+    logFile: path.join(logDir, 'metro.log'),
+  };
+  return runLane(
+    { platform: 'android', metro, lane, passes, recorder, results, stop: killAll, stopper, log },
+    shootPasses,
+  );
 }
 
 // Set once the out folder exists; until then a signal ends the process the default way.
 let stopper = { stopping: false };
 
-// Once a signal came, onStop decides the exit: what breaks while the emulators are killed does not.
-main().then(
-  (code) => stopper.stopping || process.exit(code),
-  (error) => {
-    if (stopper.stopping) return;
-    console.error(error instanceof UsageError ? `error: ${error.message}` : `shoot-android: ${shortReason(error)}`);
-    process.exit(1);
-  },
-);
+runMain('shoot-android', main, () => stopper.stopping);

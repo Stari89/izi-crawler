@@ -32,9 +32,12 @@ export const simulatorName = (deviceType) => `${NAME_PREFIX}${deviceType.split('
 
 const firstLine = (text) => String(text).trim().split('\n')[0].trim();
 
+// A simctl or plutil call that did not end in its time.
+export class CallTimedOut extends Error {}
+
 // A result that must be a success: throws naming the call.
 function must(result, name) {
-  if (result.timedOut) throw new Error(`${name} timed out`);
+  if (result.timedOut) throw new CallTimedOut(`${name} timed out`);
   if (result.code !== 0) throw new Error(`${name} failed: ${firstLine(result.stderr) || `exit code ${result.code}`}`);
   return result;
 }
@@ -96,8 +99,14 @@ function simulator({ udid, name, created, tools, simctlTimeoutMs }) {
       must(result, 'simctl bootstatus');
     },
 
+    // null when it is shut down, else why not. Never rejects.
     async shutdown() {
-      await stop();
+      try {
+        must(await stop(), 'simctl shutdown');
+        return null;
+      } catch (error) {
+        return error.message;
+      }
     },
 
     // On a booted simulator. The version is the caller's to compare with expoGoVersion().

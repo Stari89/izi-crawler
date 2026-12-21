@@ -2,6 +2,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -145,8 +146,8 @@ function killLeftovers(setup) {
 }
 
 // Starts the shooter with the fakes; returns the child, and `done` with code, stdout, stderr, seconds.
-async function launch(setup, { switches = {}, args = [], env = {} } = {}) {
-  const port = await freePort();
+async function launch(setup, { switches = {}, args = [], env = {}, port: wanted } = {}) {
+  const port = wanted ?? (await freePort());
   const child = spawn(
     process.execPath,
     [
@@ -429,6 +430,8 @@ test("Expo Go's own screen at the start: started again, and given up after three
   assertFiles(always, shotsOf(always, 'iphone-17'));
   assertFiles(always, shotsOf(always, 'ipad'));
   assert.equal(count(callsOf(always, DUO), isAppStart), 3);
+  assert.match(always.stderr, /^shoot-ios: the end of Metro's log:\nfake Metro on \d+$/m);
+  assert.doesNotMatch(once.stderr, /the end of Metro's log/);
 });
 
 test("a screen that keeps showing Expo Go's own screen is missing, its picture never kept", { skip }, async () => {
@@ -551,6 +554,23 @@ test('Metro that does not start fails the lane with a reason', { skip }, async (
   assert.deepEqual(calls(run), []);
 });
 
+test('a port that is taken fails the lane: another Metro would serve another app', { skip }, async () => {
+  const foreign = http.createServer((request, response) => response.end('packager-status:running'));
+  await new Promise((resolve) => foreign.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = foreign.address();
+    const run = await shoot({ port });
+    assert.equal(run.code, 1);
+    assert.equal(run.results.shots.length, 35);
+    assertMissing(run.results.shots, 'Metro did not start');
+    assert.ok(logLines(run).includes(`Metro: did not start: port ${port} is in use`), run.stderr);
+    assert.deepEqual(readdirSync(run.state), [], 'something was started');
+  } finally {
+    foreign.closeAllConnections();
+    foreign.close();
+  }
+});
+
 test('starts Metro for a screenshot run', { skip }, async () => {
   const run = await shoot({
     screens: [SCREENS[1]],
@@ -588,6 +608,59 @@ test('a hung simulator fails its group and the others carry on', { skip }, async
   assertFiles(run, [...shotsOf(run, 'iphone-17'), ...shotsOf(run, 'iphone-duo')]);
 });
 
+test('a simulator whose system hangs while simctl still lists it: given up after two timeouts', { skip }, async () => {
+  const run = await shoot({
+    passes: PASSES.slice(5),
+    switches: { guestHangsAfter: { [IPAD]: 3 } },
+    args: ['--simctl-timeout-ms', '2000'],
+  });
+  const timeouts = run.results.shots.filter((shot) => /timed out/.test(shot.missing));
+  assert.equal(timeouts.length, 2, JSON.stringify(run.results.shots));
+  const rest = run.results.shots.filter((shot) => !shot.file && !timeouts.includes(shot));
+  assert.ok(rest.length >= 6, JSON.stringify(run.results.shots));
+  assertMissing(rest, 'the simulator stopped answering');
+  assert.deepEqual(simulators(run).map((sim) => sim.state), ['Shutdown']);
+});
+
+test('a shutdown that fails is logged and tried again before the next group', { skip }, async () => {
+  const passes = [PASSES[0], PASSES[5]];
+  const options = { passes, screens: [SCREENS[1]], args: ['--simulators', '1'] };
+  const failed = `${PHONE}: shutdown failed after 0 s: simctl shutdown failed: the simulator is busy`;
+  const done = new RegExp(`^${PHONE}: shut down after \\d+ s$`);
+
+  const once = await shoot({ ...options, switches: { shutdownFails: { [PHONE]: 1 } } });
+  assert.equal(once.code, 0, once.stderr);
+  const log = logLines(once);
+  assert.equal(count(log, (line) => line === failed), 1, once.stderr);
+  assert.ok(log.findIndex((line) => done.test(line)) < log.findIndex((line) => line.startsWith(`${IPAD}: booted`)));
+
+  // Twice: the lane goes on, and the end of the run tries again.
+  const twice = await shoot({ ...options, switches: { shutdownFails: { [PHONE]: 2 } } });
+  assert.equal(twice.code, 0, twice.stderr);
+  assert.equal(taken(twice.results.shots), 2);
+  assert.equal(count(logLines(twice), (line) => line === failed), 2, twice.stderr);
+  assert.deepEqual(simulators(twice).map((sim) => sim.state), ['Shutdown', 'Shutdown']);
+});
+
+test('results that cannot be written: the lane still stops Metro and every simulator', { skip }, async () => {
+  const setup = prepare({ screens: [SCREENS[1]] });
+  const { done } = await launch(setup);
+  // A folder where the results' temporary file goes: every write fails.
+  while (!existsSync(setup.out)) await new Promise((resolve) => setTimeout(resolve, 10));
+  mkdirSync(path.join(setup.out, 'results-ios.json.tmp'));
+  const run = await done;
+  try {
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /ios: cannot write the results: EISDIR/);
+    assert.match(run.stderr, /^shoot-ios: EISDIR/m);
+    assert.deepEqual(simulators(setup).map((sim) => sim.state), ['Shutdown', 'Shutdown', 'Shutdown']);
+    assert.ok(gone(metroPid(setup)), 'Metro is left behind');
+    assert.deepEqual(readdirSync(setup.tmp), [], 'temporary files left behind');
+  } finally {
+    killLeftovers(setup);
+  }
+});
+
 test('a simulator that does not boot or cannot be made is left out', { skip }, async () => {
   const run = await shoot({
     switches: { createFails: [`${TYPE}iPad-A16`], noBoot: [PHONE] },
@@ -617,6 +690,7 @@ async function stopWhen(setup, options, ready) {
     assert.match(run.stderr, /stopped by SIGTERM; kept \d+ screenshots/);
     await new Promise((resolve) => setTimeout(resolve, 1000));
     assert.ok(gone(metroPid(setup)), 'Metro is left behind');
+    assert.deepEqual(readdirSync(setup.tmp).filter((name) => name.startsWith('shoot-ios-')), []);
     return run;
   } finally {
     child.kill('SIGKILL');

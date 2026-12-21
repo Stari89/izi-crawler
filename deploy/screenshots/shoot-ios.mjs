@@ -15,27 +15,23 @@
 // passes before its open ones. Nothing can tap in a simulator, so Expo Go's developer-menu sheet cannot be
 // closed: Expo Go is preset so it does not come, on every simulator in every run, and when it comes anyway the
 // simulator is preset once more. A shot of the sheet or of Expo Go's own screens is never kept.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DEVICE_TYPE } from './lib/devices.mjs';
 import { buildHinge, setHinge } from './lib/hinge.mjs';
-import {
-  OutOfTime, bounded, createLog, createResults, minutes, onStop, seconds, shortReason, shotFile, sleep, withTimeout,
-} from './lib/lane.mjs';
-import { metroReady, startMetro, tail } from './lib/metro.mjs';
-import { UsageError, parseOptions, readJson, usage } from './lib/options.mjs';
+import { OutOfTime, bounded, createLog, createResults, onStop, seconds, shortReason, shotFile, sleep } from './lib/lane.mjs';
+import { parseOptions, readJson, usage } from './lib/options.mjs';
 import {
   WELCOME_DISTANCE, looksBlack, looksLikeIosClientScreen, looksLikeIosSheet, pngSize, sameSize, sizeText, thumbnail,
   welcomeDistance,
 } from './lib/png.mjs';
 import { killRunning, tools } from './lib/proc.mjs';
-import { PARENT, orderScreens, routeToOpen, safeRoute } from './lib/routes.mjs';
-import { findOrCreate } from './lib/simulator.mjs';
+import { PARENT, routeToOpen, safeRoute } from './lib/routes.mjs';
+import { createRecorder, printMetroLog, runLane, runMain, temporaryFolder } from './lib/shooter.mjs';
+import { CallTimedOut, findOrCreate } from './lib/simulator.mjs';
 
 // The simulators share the Mac's loopback, where Metro listens.
 const HOST = '127.0.0.1';
-const METRO_LOG_LINES = 40;
 const EXPO_GO_FILE = /^Exponent-(\d+\.\d+\.\d+)\.app$/;
 const WELCOME_TRIES = 2;
 // While the app starts: a screenshot this often.
@@ -48,6 +44,8 @@ const PASS_RESTARTS = 2;
 const NEW_SIMULATOR_SETTLES = 3;
 // After the hinge test: this many looks, a settle time apart, for a display that is no longer black.
 const HINGE_LOOKS = 3;
+// This many timeouts in a row and the simulator is given up: simctl can still list one whose system hangs.
+const TIMEOUTS_IN_A_ROW = 2;
 
 const SHEET_STAYS = "Expo Go's sheet would not go away";
 const CLIENT_SCREEN = 'Expo Go shows its own screen';
@@ -55,6 +53,8 @@ const STOPPED_ANSWERING = 'the simulator stopped answering';
 
 // Ends the simulator's remaining passes; the message is their reason.
 class GroupEnds extends Error {}
+// The same, when Expo Go never got the app from Metro: Metro's log may say why.
+class AppNotLoading extends GroupEnds {}
 // Ends the remaining passes of this hinge state only.
 class CannotUnfold extends Error {}
 
@@ -95,6 +95,7 @@ function groupPasses(passes) {
   return [...byType].map(([deviceType, all]) => ({
     deviceType,
     presetAgain: false,
+    timeouts: 0, // in a row, screens and probes
     stages: [all.filter((pass) => pass.hinge !== 'open'), all.filter((pass) => pass.hinge === 'open')]
       .filter((stage) => stage.length > 0)
       .map((stage) => ({ hinge: stage[0].hinge, display: stage[0].display, passes: stage })),
@@ -129,16 +130,25 @@ async function main() {
   }
 
   const results = createResults('ios', outDir);
-  const logDir = mkdtempSync(path.join(tmpdir(), 'shoot-ios-'));
+  const metroLog = path.join(temporaryFolder('shoot-ios-'), 'metro.log');
   const toolFiles = tools();
-  // Every simulator the lane has had, also the ones already shut down: a shutdown that failed gets another go
-  // at the end, and one that is shut down does not mind.
+  // The simulators that may be booted: out of the list only once their shutdown is confirmed.
   const lane = { metro: null, simulators: new Set() };
-  const shutDownAll = () => Promise.all([...lane.simulators].map((simulator) => simulator.shutdown()));
+  const shutDown = async (simulator) => {
+    const began = Date.now();
+    const why = await simulator.shutdown();
+    if (why) {
+      log(`${simulator.name}: shutdown failed after ${seconds(began)}: ${shortReason(why)}`);
+      return false;
+    }
+    log(`${simulator.name}: shut down after ${seconds(began)}`);
+    lane.simulators.delete(simulator);
+    return true;
+  };
   const stopAll = () => {
     lane.metro?.stop();
     killRunning(); // a hinge test or a boot in progress would outlive the lane
-    return shutDownAll();
+    return Promise.all([...lane.simulators].map(shutDown));
   };
   stopper = onStop({ name: 'shoot-ios', results, stop: stopAll, graceMs: 5000 });
   const stopCheck = () => {
@@ -147,23 +157,12 @@ async function main() {
 
   const groups = groupPasses(passes);
   const workerCount = Math.min(options.simulators, groups.length);
-  const totalShots = passes.length * screens.length;
-  let passesDone = 0;
   log(
-    `plan: ${passes.length} passes of ${screens.length} screens (${totalShots} shots) on ${groups.length} ` +
-      `simulators, ${workerCount} at a time, Expo Go ${expoGo.version}`,
+    `plan: ${passes.length} passes of ${screens.length} screens (${passes.length * screens.length} shots) ` +
+      `on ${groups.length} simulators, ${workerCount} at a time, Expo Go ${expoGo.version}`,
   );
 
-  // How a screen is named in the log: its route when the route is safe, else its slug (main's own).
-  const screenName = (screen) => (safeRoute(screen.route) ? screen.route : screen.slug);
-
-  const recordAll = (pass, reason) => {
-    log(`${pass.id}: not shot: ${reason}`);
-    const passResults = results.begin(pass.id);
-    for (const screen of screens) passResults.record({ screenIndex: screen.index, missing: reason });
-    passResults.finish();
-    passesDone += 1;
-  };
+  const recorder = createRecorder({ results, screens, passes, log });
 
   const appUrl = `exp://${HOST}:${options.metroPort}?__expo_disable_fab=1`;
   const routeUrl = (route) => `exp://${HOST}:${options.metroPort}/--${routeToOpen(route)}`;
@@ -258,7 +257,7 @@ async function main() {
         await presetAgain(group, stage, device);
         continue;
       }
-      if (starts === APP_STARTS) throw new GroupEnds('Expo Go could not load the app');
+      if (starts === APP_STARTS) throw new AppNotLoading('Expo Go could not load the app');
       starts += 1;
       const why = look === 'black' ? 'the display is black' : CLIENT_SCREEN;
       log(`${device.name}: ${why}; starting the app again (start ${starts} of ${APP_STARTS})`);
@@ -288,28 +287,16 @@ async function main() {
     }
   }
 
+  // After a failure: is the simulator gone? `timedOut`: it failed by a screen's or a call's time limit.
+  async function stoppedAnswering(group, simulator, timedOut) {
+    group.timeouts = timedOut ? group.timeouts + 1 : 0;
+    return group.timeouts >= TIMEOUTS_IN_A_ROW || !(await simulator.alive());
+  }
+
   // One pass. Returns null, or the error that ends more than this pass (GroupEnds or CannotUnfold).
   async function shootPass(simulator, group, stage, pass) {
     const where = `${pass.id} on ${simulator.name}`;
-    const began = Date.now();
-    log(`${where}: started`);
-    const passResults = results.begin(pass.id);
-    const ordered = orderScreens(screens);
-    const left = new Set(ordered.map((screen) => screen.index));
-    let taken = 0;
-    const record = (entry) => {
-      left.delete(entry.screenIndex);
-      passResults.record(entry);
-      if (entry.file) {
-        taken += 1;
-      } else {
-        const screen = screens.find((one) => one.index === entry.screenIndex);
-        log(`${where}: ${screenName(screen)} missing: ${entry.missing}`);
-      }
-    };
-    const recordRest = (reason) => {
-      for (const screen of ordered) if (left.has(screen.index)) record({ screenIndex: screen.index, missing: reason });
-    };
+    const { ordered, record, recordRest, finish } = recorder.begin(pass, where);
 
     async function body(passCheck) {
       const device = on(simulator, passCheck);
@@ -394,13 +381,15 @@ async function main() {
       const shoot = async (route, welcome) => {
         const shot = await bounded(options.screenTimeoutMs, (check) => shootRoute(route, welcome, check), passCheck);
         passCheck();
+        group.timeouts = 0;
         return shot;
       };
 
-      // After a failure: is the simulator still there? When not, the rest of the group goes with it.
-      const mustAnswer = async () => {
+      // After a screen that failed: when the simulator is gone, the rest of the group goes with it.
+      const mustAnswer = async (error) => {
         passCheck();
-        if (!(await simulator.alive())) throw new GroupEnds(STOPPED_ANSWERING);
+        const timedOut = error instanceof OutOfTime || error instanceof CallTimedOut;
+        if (await stoppedAnswering(group, simulator, timedOut)) throw new GroupEnds(STOPPED_ANSWERING);
       };
 
       // The Welcome thumbnail from a shot of /. Without one (null) the shots are kept as they come.
@@ -414,7 +403,7 @@ async function main() {
           else log(`${where}: /: ${CLIENT_SCREEN}; no Welcome baseline`);
         } catch (error) {
           if (error instanceof GroupEnds || error instanceof CannotUnfold) throw error;
-          await mustAnswer();
+          await mustAnswer(error);
           log(`${where}: /: ${shortReason(error)}; no Welcome baseline`);
         }
       };
@@ -433,7 +422,7 @@ async function main() {
           } catch (error) {
             passCheck();
             record({ screenIndex: screen.index, missing: shortReason(error) });
-            await mustAnswer();
+            await mustAnswer(error);
             break;
           }
           if (shot.look !== 'app') {
@@ -472,19 +461,14 @@ async function main() {
           : shortReason(error),
       );
       if (error instanceof GroupEnds || error instanceof CannotUnfold) ends = error;
-      else if (!(await simulator.alive())) ends = new GroupEnds(STOPPED_ANSWERING);
+      else if (await stoppedAnswering(group, simulator, error instanceof CallTimedOut)) ends = new GroupEnds(STOPPED_ANSWERING);
     }
     if (stopper.stopping) return null;
     // Not left sideways for the next pass, or the next run. The next pass turns it upright too, so a failure
     // here shows there.
     if (pass.orientation === 'landscape' && !ends) await simulator.rotate('portrait').catch(() => {});
     if (stopper.stopping) return null;
-    passResults.finish();
-    passesDone += 1;
-    log(
-      `${where}: done, ${taken} of ${screens.length} in ${minutes(Date.now() - began)} ` +
-        `(${passesDone} of ${passes.length} passes, ${results.taken()} of ${totalShots} shots)`,
-    );
+    finish();
     return ends;
   }
 
@@ -508,7 +492,7 @@ async function main() {
   async function shootGroup(group) {
     const left = new Set(group.stages.flatMap((stage) => stage.passes));
     const giveUp = (gone, reason) => {
-      for (const pass of gone.filter((one) => left.delete(one))) recordAll(pass, reason);
+      for (const pass of gone.filter((one) => left.delete(one))) recorder.recordAll(pass, reason);
     };
     let simulator;
     try {
@@ -541,77 +525,54 @@ async function main() {
         }
       }
     } catch (error) {
-      if (!stopper.stopping) giveUp([...left], shortReason(error));
+      if (stopper.stopping) return;
+      if (error instanceof AppNotLoading) printMetroLog('shoot-ios', metroLog);
+      giveUp([...left], shortReason(error));
     } finally {
-      if (!stopper.stopping) await simulator?.shutdown();
+      // Once more when it fails: the next group's simulator would come on top of this one.
+      if (simulator && !stopper.stopping && !(await shutDown(simulator)) && !stopper.stopping) await shutDown(simulator);
     }
   }
 
-  try {
-    const metroLog = path.join(logDir, 'metro.log');
-    log('Metro: starting');
-    const metroBegan = Date.now();
-    lane.metro = startMetro({
-      npx: toolFiles.npx,
-      port: options.metroPort,
-      project: options.project,
-      hostname: HOST,
-      logFile: metroLog,
-    });
-    const metroDown = await metroReady(options.metroPort, lane.metro);
-    if (stopper.stopping) return null;
-    if (metroDown) {
-      log(`Metro: did not start: ${metroDown}`);
-      console.error(`shoot-ios: the end of Metro's log:\n${tail(metroLog, METRO_LOG_LINES)}`);
-      for (const pass of passes) recordAll(pass, 'Metro did not start');
-    } else {
-      log(`Metro: ready after ${seconds(metroBegan)}`);
-      if (passes.some((pass) => pass.hinge)) {
-        const hingeBegan = Date.now();
-        try {
-          hinge.build = await buildHinge({
-            projectDir: options.hingeProject,
-            cacheDir: options.hingeCache,
-            tools: toolFiles,
-          });
-          log(`the hinge test: ready after ${seconds(hingeBegan)}`);
-        } catch (error) {
-          hinge = { error };
-          if (!stopper.stopping) log(shortReason(error));
-        }
+  const shootGroups = async () => {
+    if (passes.some((pass) => pass.hinge)) {
+      const began = Date.now();
+      try {
+        hinge.build = await buildHinge({
+          projectDir: options.hingeProject,
+          cacheDir: options.hingeCache,
+          tools: toolFiles,
+        });
+        log(`the hinge test: ready after ${seconds(began)}`);
+      } catch (error) {
+        hinge = { error };
+        if (!stopper.stopping) log(shortReason(error));
       }
-      const queue = [...groups];
-      const work = async () => {
-        while (queue.length > 0 && !stopper.stopping) await shootGroup(queue.shift());
-      };
-      await Promise.all(Array.from({ length: workerCount }, work));
     }
-  } finally {
-    if (!stopper.stopping) {
-      results.write(); // also when something above broke
-      lane.metro?.stop();
-      await shutDownAll();
-      await withTimeout(lane.metro?.exited ?? Promise.resolve(), 5000).catch(() => {});
-    }
-  }
-  if (stopper.stopping) return null; // onStop exits
+    const queue = [...groups];
+    const work = async () => {
+      while (queue.length > 0 && !stopper.stopping) await shootGroup(queue.shift());
+    };
+    // All of them to their end, also when one breaks: each shuts its simulator down.
+    const ended = await Promise.allSettled(Array.from({ length: workerCount }, work));
+    const broken = ended.find((one) => one.status === 'rejected');
+    if (broken) throw broken.reason;
+  };
 
-  results.write();
-  rmSync(logDir, { recursive: true, force: true });
-  const taken = results.taken();
-  console.log(`ios: ${taken} of ${results.soFar().length} screenshots taken`);
-  return taken > 0 ? 0 : 1;
+  const metro = {
+    npx: toolFiles.npx,
+    port: options.metroPort,
+    project: options.project,
+    hostname: HOST,
+    logFile: metroLog,
+  };
+  return runLane(
+    { platform: 'ios', metro, lane, passes, recorder, results, stop: stopAll, stopper, log },
+    shootGroups,
+  );
 }
 
 // Set once the out folder exists; until then a signal ends the process the default way.
 let stopper = { stopping: false };
 
-// Once a signal came, onStop decides the exit: what breaks while the simulators are shut down does not.
-main().then(
-  (code) => stopper.stopping || process.exit(code),
-  (error) => {
-    if (stopper.stopping) return;
-    console.error(error instanceof UsageError ? `error: ${error.message}` : `shoot-ios: ${shortReason(error)}`);
-    process.exit(1);
-  },
-);
+runMain('shoot-ios', main, () => stopper.stopping);

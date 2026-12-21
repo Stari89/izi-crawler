@@ -72,6 +72,11 @@ async function answer() {
     return;
   }
   if (command === 'shutdown') {
+    if (sim.screenshots > 0 && (sim.shutdownsFailed ?? 0) < (switches.shutdownFails?.[sim.name] ?? 0)) {
+      sim.shutdownsFailed = (sim.shutdownsFailed ?? 0) + 1;
+      writeSim(sim);
+      fail('the simulator is busy', 1);
+    }
     if (sim.state !== 'Booted') fail('Unable to shutdown device in current state: Shutdown', 149);
     Object.assign(sim, { state: 'Shutdown', app: false, route: null, sheet: false, error: false });
     writeSim(sim);
@@ -79,6 +84,8 @@ async function answer() {
   }
   // Everything below needs a booted simulator, as on the Mac.
   if (sim.state !== 'Booted') fail('An error was encountered processing the command: Connection interrupted', 53);
+  const guestCall = ['spawn', 'openurl', 'terminate', 'io'].includes(command);
+  if (guestCall && sim.screenshots >= (switches.guestHangsAfter?.[sim.name] ?? Infinity)) return sleepForEver();
   const appDir = containerDir(sim.udid, 'app');
   const installed = existsSync(path.join(appDir, 'Info.plist'));
 

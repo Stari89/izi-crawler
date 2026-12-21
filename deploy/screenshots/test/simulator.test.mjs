@@ -177,8 +177,8 @@ test('a preset on a booted simulator would not hold', { skip }, () =>
 test('a shutdown of a simulator that is shut down is no error', { skip }, () =>
   withMac({}, async () => {
     const simulator = await findOrCreate({ deviceType: PHONE, tools: FAKE_TOOLS });
-    await simulator.shutdown();
-    await simulator.shutdown();
+    assert.equal(await simulator.shutdown(), null);
+    assert.equal(await simulator.shutdown(), null);
   }));
 
 test('terminating an app that does not run is no error', { skip }, () =>
@@ -242,7 +242,7 @@ test('a simctl call that hangs rejects as timed out', { skip }, () =>
     await assert.rejects(simulator.screenshot(), { message: 'simctl io timed out' });
     assert.equal(await simulator.alive(), false);
     assert.ok(Date.now() - began < 3000, `took ${Date.now() - began} ms`);
-    await simulator.shutdown(); // hangs too, and still does not reject
+    assert.equal(await simulator.shutdown(), 'simctl shutdown timed out'); // hangs too, and still does not reject
   }));
 
 test('a preset whose shutdown fails writes nothing', { skip }, () =>

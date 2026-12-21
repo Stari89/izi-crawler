@@ -7,6 +7,9 @@
 //   portraitOnly: true      landscape is shot as portrait (a branch without the rotation unlock)
 //   welcomeFirst: [route]   the first screenshot after the first opening of that route shows Welcome
 //   hangAfter: { name: n }  after n screenshots every simctl call for that simulator sleeps for ever
+//   guestHangsAfter: { name: n }  the same, but only for the calls that reach into the simulator (spawn, openurl,
+//                           terminate, io): list, boot and shutdown answer
+//   shutdownFails: { name: n }  that simulator's first n shutdowns after its first screenshot fail
 //   stickySheet: true       the preset does not stop Expo Go's sheet
 //   sheetOnce: [name]       that simulator's first app start shows the sheet, preset or not
 //   sheetAfter: { name: n } the sheet comes up on that simulator after n screenshots, once

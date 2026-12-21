@@ -1,5 +1,6 @@
 // Metro for the native lanes: serves the branch's app to Expo Go.
 import { readFileSync } from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { sleep } from './lane.mjs';
 import { start } from './proc.mjs';
@@ -23,7 +24,25 @@ export function startMetro({ npx, port, project, hostname, logFile }) {
   return start(npx, args, { env, cwd: path.join(project, 'apps', 'mobile'), logFile });
 }
 
-// null when Metro answers, else why not.
+// Whether something accepts connections on this port of the loopback, IPv4 or IPv6. Asked by connecting: on
+// macOS a second server can bind a port that is taken on one address only. No answer counts as taken.
+export async function portInUse(port) {
+  const accepts = (host) =>
+    new Promise((resolve) => {
+      const socket = net.connect({ host, port });
+      const done = (taken) => {
+        socket.destroy();
+        resolve(taken);
+      };
+      socket.setTimeout(POLL_MS, () => done(true));
+      socket.once('connect', () => done(true));
+      socket.once('error', () => done(false));
+    });
+  const taken = await Promise.all(['127.0.0.1', '::1'].map(accepts));
+  return taken.includes(true);
+}
+
+// null when Metro answers while its process runs, else why not. An answer after it exited is another server's.
 export async function metroReady(port, metro) {
   let exited = false;
   metro.exited.then(() => {
@@ -33,7 +52,7 @@ export async function metroReady(port, metro) {
   while (!exited && Date.now() < deadline) {
     try {
       const response = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(POLL_MS) });
-      if ((await response.text()).includes('running')) return null;
+      if ((await response.text()).includes('running') && !exited) return null;
     } catch {
       // not listening yet
     }
