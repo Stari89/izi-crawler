@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useDatabase } from './DatabaseProvider';
-import type { Row, SqlValue } from './db/types';
+import type { Database, Row, SqlValue } from './db/types';
 
 function keyOf(values: readonly unknown[]): string {
   return JSON.stringify(values, (_k, v) => (v instanceof Uint8Array ? Array.from(v) : v));
@@ -23,10 +23,14 @@ export function useQuery<T extends Row = Row>(
     latestParams.current = params;
     latestTables.current = tables;
   });
-  const [result, setResult] = useState<{ rows: T[] | undefined; error: Error | undefined }>({
-    rows: undefined,
-    error: undefined,
-  });
+  // The answer is kept with the query it belongs to: a different query has no answer yet.
+  const [result, setResult] = useState<{
+    database: Database;
+    sql: string;
+    paramsKey: string;
+    rows: T[] | undefined;
+    error: Error | undefined;
+  }>();
 
   useEffect(() => {
     let active = true;
@@ -37,11 +41,17 @@ export function useQuery<T extends Row = Row>(
       const mine = ++latest;
       database.all<T>(sql, latestParams.current).then(
         (rows) => {
-          if (active && mine === latest) setResult({ rows, error: undefined });
+          if (active && mine === latest) setResult({ database, sql, paramsKey, rows, error: undefined });
         },
         (error: unknown) => {
           if (active && mine === latest) {
-            setResult({ rows: undefined, error: error instanceof Error ? error : new Error(String(error)) });
+            setResult({
+              database,
+              sql,
+              paramsKey,
+              rows: undefined,
+              error: error instanceof Error ? error : new Error(String(error)),
+            });
           }
         },
       );
@@ -62,5 +72,8 @@ export function useQuery<T extends Row = Row>(
     };
   }, [database, sql, paramsKey, tablesKey]);
 
-  return result;
+  if (!result || result.database !== database || result.sql !== sql || result.paramsKey !== paramsKey) {
+    return { rows: undefined, error: undefined };
+  }
+  return { rows: result.rows, error: result.error };
 }

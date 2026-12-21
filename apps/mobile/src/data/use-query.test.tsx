@@ -1,3 +1,4 @@
+import React from 'react';
 import { act, render, screen } from '@testing-library/react-native';
 import { Text } from '../components/ui/text';
 
@@ -126,33 +127,73 @@ test('stops listening and sets no state after unmount', async () => {
   await seed(database);
   const gate = deferred();
   state.gates.push(gate);
-  const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+  // Count the state setters called once the component is gone.
+  const original = React.useState;
+  let unmounted = false;
+  let setsAfterUnmount = 0;
+  const spy = jest.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+    const [value, set] = original(initial as never) as [unknown, (v: unknown) => void];
+    return [
+      value,
+      (v: unknown) => {
+        if (unmounted) setsAfterUnmount += 1;
+        set(v);
+      },
+    ];
+  }) as typeof React.useState);
   const view = await render(wrap(database, <Rows sql="SELECT name FROM pub" tables={['pub']} />));
   expect(state.listeners).toBe(1);
   await view.unmount();
+  unmounted = true;
   expect(state.listeners).toBe(0);
   await act(async () => {
     gate.release();
     await database.all('SELECT 1');
   });
-  expect(errors).not.toHaveBeenCalled();
-  errors.mockRestore();
+  spy.mockRestore();
+  expect(setsAfterUnmount).toBe(0);
 });
 
 test('a slow older query does not overwrite a newer answer', async () => {
   const resolvers: ((rows: Row[]) => void)[] = [];
+  let fire!: (tables: ReadonlySet<string>) => void;
   const database = {
     all: () => new Promise<Row[]>((resolve) => resolvers.push(resolve)),
-    onChange: () => () => {},
+    onChange: (listener: (tables: ReadonlySet<string>) => void) => {
+      fire = listener;
+      return () => {};
+    },
   } as unknown as Database;
-  const sql = 'SELECT name FROM pub WHERE id = ?';
-  const view = await render(wrap(database, <Rows sql={sql} params={[1]} tables={['pub']} />));
-  await view.rerender(wrap(database, <Rows sql={sql} params={[2]} tables={['pub']} />));
-  expect(resolvers).toHaveLength(2);
-  await act(async () => resolvers[1]!([{ name: 'New' }]));
-  await act(async () => resolvers[0]!([{ name: 'Old' }]));
+  await render(wrap(database, <Rows sql="SELECT name FROM pub" tables={['pub']} />));
+  await act(async () => {
+    fire(new Set(['pub']));
+    fire(new Set(['pub']));
+  });
+  expect(resolvers).toHaveLength(3);
+  await act(async () => resolvers[2]!([{ name: 'New' }]));
+  await act(async () => {
+    resolvers[1]!([{ name: 'Old' }]);
+    resolvers[0]!([{ name: 'Older' }]);
+  });
   expect(screen.getByText('New')).toBeTruthy();
   expect(screen.queryByText('Old')).toBeNull();
+  expect(screen.queryByText('Older')).toBeNull();
+});
+
+test('has no rows for new params until their answer arrives', async () => {
+  const { database, state } = setup();
+  await seed(database);
+  await database.run("INSERT INTO pub VALUES (2, 'Bock')");
+  const sql = 'SELECT name FROM pub WHERE id = ?';
+  const view = await render(wrap(database, <Rows sql={sql} params={[1]} tables={['pub']} />));
+  await screen.findByText('Ale');
+  const gate = deferred();
+  state.gates.push(gate);
+  await view.rerender(wrap(database, <Rows sql={sql} params={[2]} tables={['pub']} />));
+  expect(screen.getByText('loading')).toBeTruthy();
+  expect(screen.queryByText('Ale')).toBeNull();
+  await act(async () => gate.release());
+  expect(await screen.findByText('Bock')).toBeTruthy();
 });
 
 test('useDatabase throws outside a provider', async () => {
