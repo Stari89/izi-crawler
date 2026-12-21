@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.5)
+# Izi Crawler: Screens (draft v0.6)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -47,8 +47,9 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
   - waiting: the label "Waiting", the crawl name, "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". A tap opens "Waiting to be let in". Someone who was removed always sees the admin line. When the request was declined while the app was closed, the card says "You were not let in", with "Ask again" and a close button. When the crawl ends first, the card disappears;
   - today: the label "Today · <time>", the crawl name, a line with the stops and the crew, then "Start the crawl" and "Open" for an admin, or "Open" alone for a member;
   - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
+- A crawl whose start the server refused is not a crawl the user is in. It shows as a row above "Planned", with its name, "Not sent: <reason>" and "Discard". It does not block a new start, and the app does not open to it.
 - A group of crawls with no rows loses its heading: "Planned" and "Past" show only when they hold a crawl. With neither, one line says "Planned and past crawls will show up here."
-- **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl".
+- **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl". While the user is in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl".
 - **Routes tab:** see Routes.
 - While the user is in an active crawl, the app opens straight to it.
 - A crawl the user was removed from disappears from Home. One plain line says so, once: "You were removed from this crawl". Anything of theirs that was not sent yet goes with it.
@@ -61,7 +62,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - An invite link skips this screen.
 
 ### Who are you?
-- Asks for a name and an optional photo, once: the first time the user starts or joins a crawl, or makes a route public. The photo is a round button with a camera icon; skipping it is fine.
+- Asks for a name and an optional photo, once: the first time the user starts or joins a crawl, or makes a route public. The name is required, 1 to 40 characters; the button stays disabled without one. The photo is a round button with a camera icon; skipping it is fine.
 - When joining, it shows the crawl first: its name, who started it and the member count. The status is the label on the crawl card ("Live now", or "Planned" with the date). The button is "Ask to join": nobody joins without being let in.
 - When starting, there is no crawl to show. The button is "Continue".
 - A user who already has a name sees only the crawl and "Ask to join" when joining, and skips this screen when starting.
@@ -218,6 +219,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - A toggle takes effect for observers at once.
 - "End the crawl" asks for confirmation, ends the crawl for everyone and opens the montage.
 - When the last admin leaves and others remain, the member who has been in the crawl longest becomes an admin, with the chat log line "<Name> is now an admin". When the last member leaves, the crawl ends.
+- A crawl started with no connection that has not reached the server yet has "Discard" in place of "End the crawl". It works with no connection and removes the crawl from the device.
 - With no connection, "Mute notifications" still works. Everything else on the screen is disabled, with the line "Needs a connection".
 
 ## SOS
@@ -287,6 +289,10 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ## Not found
 
 - Shown when a crawl, route or other page does not exist (or the link is wrong): a compass icon, "<What> not found", "It may have ended, or the link is wrong." and "Back to Crawls". Observers get no link.
+
+## Open in another tab
+
+- On the web only one tab holds the app's data, and the newest tab wins. A tab that lost it shows one full-screen message: "Izi Crawler is open in another tab", with the button "Use it here", which takes it back and stops the other tab.
 
 ## No connection
 
