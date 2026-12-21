@@ -5,7 +5,7 @@ type Config = ExpoConfig & {
   extra: { eas?: { projectId: string } };
 };
 
-const KEYS = ['APP_VARIANT', 'APP_VERSION', 'ANDROID_VERSION_CODE', 'EAS_PROJECT_ID'] as const;
+const KEYS = ['APP_VARIANT', 'APP_VERSION', 'ANDROID_VERSION_CODE', 'EAS_PROJECT_ID', 'IZI_SCREENSHOTS'] as const;
 
 // Fresh module per call: app.config.ts reads process.env at import time.
 function load(env: Partial<Record<(typeof KEYS)[number], string>> = {}) {
@@ -62,6 +62,18 @@ describe('app.config', () => {
 
   it('keeps the development variant by default', () => {
     expect(load().name).toBe('Izi Crawler Dev');
+  });
+
+  it('locks the app to portrait', () => {
+    expect(load().orientation).toBe('portrait');
+  });
+
+  it('leaves rotation free for screenshot runs', () => {
+    expect(load({ IZI_SCREENSHOTS: '1' }).orientation).toBe('default');
+  });
+
+  it.each(['0', 'true', ''])('stays portrait with IZI_SCREENSHOTS=%s', (v) => {
+    expect(load({ IZI_SCREENSHOTS: v }).orientation).toBe('portrait');
   });
 
   it('configures the web build', () => {

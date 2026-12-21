@@ -35,10 +35,31 @@ test('the committed list is valid', () => {
   assert.deepEqual(validateDevices(committed()), []);
 });
 
-test('the committed list has the seven web windows in order', () => {
+test('the committed list has the Android devices, then the web windows, in order', () => {
   assert.deepEqual(
     committed().map((d) => d.id),
-    ['web-360x640', 'web-430x800', 'web-800x360', 'web-768x1024', 'web-1366x768', 'web-1920x1080', 'web-2560x1440'],
+    [
+      'flip7-cover', 's22', 'flip7-open', 's26-ultra', 'fold8-open', 'tab-a11', 'tab-s11', 'tab-s10-ultra',
+      'web-360x640', 'web-430x800', 'web-800x360', 'web-768x1024', 'web-1366x768', 'web-1920x1080', 'web-2560x1440',
+    ],
+  );
+});
+
+test('the Android list is 16 passes, 12 without phone landscape', () => {
+  const ids = (skip) => expandPasses(committed(), { platforms: ['android'], skipPhoneLandscape: skip }).map((p) => p.id);
+  assert.equal(ids(false).length, 16);
+  assert.deepEqual(ids(true), [
+    'flip7-cover-portrait', 's22-portrait', 'flip7-open-portrait', 's26-ultra-portrait',
+    'fold8-open-portrait', 'fold8-open-landscape', 'tab-a11-portrait', 'tab-a11-landscape',
+    'tab-s11-portrait', 'tab-s11-landscape', 'tab-s10-ultra-portrait', 'tab-s10-ultra-landscape',
+  ]);
+});
+
+test('an Android pass keeps the portrait numbers', () => {
+  const pass = expandPasses(committed(), { platforms: ['android'], skipPhoneLandscape: false }).find((p) => p.id === 'fold8-open-landscape');
+  assert.deepEqual(
+    { width: pass.width, height: pass.height, density: pass.density, kind: pass.kind, orientation: pass.orientation },
+    { width: 1848, height: 2448, density: 420, kind: 'foldable', orientation: 'landscape' },
   );
 });
 
@@ -75,7 +96,7 @@ test('rejects kind window on android', () => {
 });
 
 test('a web device is one pass', () => {
-  const [device] = committed();
+  const device = committed().find((d) => d.id === 'web-360x640');
   const passes = expandPasses([device], { platforms: ['web'], skipPhoneLandscape: false });
   assert.equal(passes.length, 1);
   assert.equal(passes[0].id, 'web-360x640');
