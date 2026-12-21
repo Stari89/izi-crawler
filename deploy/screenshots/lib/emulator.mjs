@@ -202,6 +202,11 @@ export async function createEmulator({ port, logFile, tools, adbTimeoutMs = ADB_
       await emulator.shell(['input', 'keyevent', 'BACK']);
     },
 
+    // Stops Expo Go (and the app in it), so the next openUrl starts it afresh.
+    async forceStop() {
+      await emulator.shell(['am', 'force-stop', EXPO_GO]);
+    },
+
     // Stores Expo Go's "onboarding done" flag before its first start, so its developer-menu sheet shows only
     // once and not at every start (closing it with Back does not store the flag). Needs root, which the
     // google_apis image allows. Best effort: returns true when the flag was written, false otherwise (the

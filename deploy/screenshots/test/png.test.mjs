@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import sharp from 'sharp';
-import { WELCOME_DISTANCE, distance, looksLikeSheet, pngSize, thumbnail } from '../lib/png.mjs';
+import { WELCOME_DISTANCE, distance, looksLikeClientError, looksLikeSheet, pngSize, thumbnail } from '../lib/png.mjs';
 
 const solid = (width, height, background) =>
   sharp({ create: { width, height, channels: 4, background } }).png().toBuffer();
@@ -29,6 +29,24 @@ test('looksLikeSheet: a white sheet over the bottom of a dimmed app', async () =
     [0.6, 0.84, 0.35, 0.12, '#3060d0'],
   ]);
   assert.equal(await looksLikeSheet(form), true);
+});
+
+test("looksLikeClientError: Expo Go's blue error screen, with its text and icons", async () => {
+  assert.equal(await looksLikeClientError(await solid(1080, 2340, '#1b73b4')), true);
+  const withText = await screen(948, 1048, '#1b73b4', [
+    [0.1, 0.3, 0.8, 0.08, '#ffffff'],
+    [0.2, 0.75, 0.1, 0.06, '#ffffff'],
+    [0.7, 0.75, 0.1, 0.06, '#ffffff'],
+  ]);
+  assert.equal(await looksLikeClientError(withText), true);
+  assert.equal(await looksLikeClientError(await solid(1080, 2340, '#2a83c4')), true); // within 25 per channel
+});
+
+test("looksLikeClientError: the app's screens are not Expo Go's error screen", async () => {
+  assert.equal(await looksLikeClientError(await solid(1080, 2340, '#120a18')), false);
+  assert.equal(await looksLikeClientError(await solid(1080, 2340, '#3c73b4')), false); // red 33 off
+  // Blue over 70 % of the screen only.
+  assert.equal(await looksLikeClientError(await screen(1080, 2340, '#1b73b4', [[0, 0.7, 1, 0.3, '#120a18']])), false);
 });
 
 test("looksLikeSheet: the app's own screens are not a sheet", async () => {

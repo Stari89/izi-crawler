@@ -175,12 +175,14 @@ test('kill stops the emulator at once, without waiting for adb to answer', { ski
   }
 });
 
-test('back sends the Back key', { skip }, async () => {
+test('back sends the Back key, forceStop stops Expo Go', { skip }, async () => {
   const fake = fakeTools(RECORD);
   const emulator = await createEmulator({ port: 5554, logFile: fake.logFile, tools: fake.tools });
   try {
     await emulator.back();
     assert.equal(fake.logLines().at(-1), '-s emulator-5554 shell input keyevent BACK');
+    await emulator.forceStop();
+    assert.equal(fake.logLines().at(-1), '-s emulator-5554 shell am force-stop host.exp.exponent');
   } finally {
     await emulator.kill();
     rmSync(fake.dir, { recursive: true, force: true });

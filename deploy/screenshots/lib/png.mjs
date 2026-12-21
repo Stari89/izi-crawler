@@ -1,4 +1,4 @@
-// PNG size, the Welcome thumbnail the native lanes compare shots with, and the sheet test.
+// PNG size, the Welcome thumbnail the native lanes compare shots with, and the sheet and error-screen tests.
 import { Buffer } from 'node:buffer';
 import sharp from 'sharp';
 
@@ -51,4 +51,23 @@ export async function looksLikeSheet(data) {
     return count / (rows * SHEET_SIDE);
   };
   return white(SHEET_SIDE - rows) >= SHEET_BOTTOM_MIN && white(0) <= SHEET_TOP_MAX;
+}
+
+// Expo Go's error screen on Android ("Something went wrong. Sorry about that. You can go back to Expo home or try
+// to reload the project.", a home and a reload icon): one flat blue. Measured on a real shot scaled to 64 x 64:
+// 93 % of the pixels within 25 per channel of RGB (27, 115, 180), 80 % exactly that. iOS's Expo Go may draw its
+// error screen differently: measure it before the iOS lane uses this.
+const CLIENT_ERROR_COLOUR = [27, 115, 180];
+const CLIENT_ERROR_TOLERANCE = 25;
+export const CLIENT_ERROR_SHARE = 0.8;
+
+export async function looksLikeClientError(data) {
+  const raw = await sharp(data).resize(SHEET_SIDE, SHEET_SIDE, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+  let count = 0;
+  for (let at = 0; at < raw.length; at += 3) {
+    if (CLIENT_ERROR_COLOUR.every((value, channel) => Math.abs(raw[at + channel] - value) <= CLIENT_ERROR_TOLERANCE)) {
+      count += 1;
+    }
+  }
+  return count / (raw.length / 3) >= CLIENT_ERROR_SHARE;
 }
