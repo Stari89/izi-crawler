@@ -9,6 +9,11 @@
 	root * /srv
 	encode gzip
 
+	# Cross-origin isolation, on every response (including errors, below): the device database
+	# needs SharedArrayBuffer in the browser.
+	header Cross-Origin-Opener-Policy "same-origin"
+	header Cross-Origin-Embedder-Policy "require-corp"
+
 	# The export names every bundle and asset with a content hash, so they never change.
 	@hashed path /_expo/static/* /assets/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"
@@ -31,6 +36,8 @@
 	# An error (a missing file) is never cached, whatever its path.
 	handle_errors {
 		header Cache-Control "no-store"
+		header Cross-Origin-Opener-Policy "same-origin"
+		header Cross-Origin-Embedder-Policy "require-corp"
 		respond "{err.status_code} {err.status_text}"
 	}
 }

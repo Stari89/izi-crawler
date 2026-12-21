@@ -1,30 +1,10 @@
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { resolveApiUrl } from '../src/api/api-url';
 import { hrefPath } from '../src/dev/href-path';
 import { screenList } from '../src/dev/screen-list';
 
-// Every test collects page errors and console errors and warnings, and fails if there was any.
-// The arguments are included because React's messages are format strings ("%s prop ...") with the names in the arguments.
-const test = base.extend<{ problems: void }>({
-  problems: [
-    async ({ page }, use) => {
-      const pending: Promise<string>[] = [];
-      page.on('pageerror', (error) => pending.push(Promise.resolve(`pageerror: ${error.message}`)));
-      page.on('console', (message) => {
-        if (message.type() !== 'error' && message.type() !== 'warning') return;
-        pending.push(
-          Promise.all(message.args().map((arg) => arg.jsonValue().catch(() => '?'))).then(
-            (args) => `console ${message.type()}: ${args.length ? args.join(' ') : message.text()}`,
-          ),
-        );
-      });
-      await use();
-      expect(await Promise.all(pending)).toEqual([]);
-    },
-    { auto: true },
-  ],
-});
+import { expect, test } from './problems';
 
 async function settle(page: Page) {
   await page.evaluate(() => document.fonts.ready);
