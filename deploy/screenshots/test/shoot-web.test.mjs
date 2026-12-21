@@ -105,6 +105,21 @@ test('shoots every screen of every pass and records the hung one', { skip }, asy
     assert.notDeepEqual(routeColour('/'), routeColour('/a?x=1'));
     assertColour(await pixel(path.join(out, 'web/web-360x640/00-home.png')), routeColour('/'), '00-home');
     assertColour(await pixel(path.join(out, 'web/web-1366x768/01-a.png')), routeColour('/a?x=1'), '01-a');
+    // The progress log: the plan, each pass as it starts and ends, each missing screen with its reason.
+    const lines = result.stderr
+      .trim()
+      .split('\n')
+      .map((line) => {
+        assert.match(line, /^\[\d\d:\d\d:\d\d \+\d\d+:\d\d\] web: /, 'a line without the log format');
+        return line.replace(/^\[[^\]]+\] web: /, '');
+      });
+    assert.equal(lines[0], 'plan: 2 passes of 3 screens (6 shots)');
+    for (const [n, id] of ['web-360x640', 'web-1366x768'].entries()) {
+      const mine = lines.filter((line) => line.startsWith(`${id}: `));
+      assert.equal(mine[0], `${id}: started`);
+      assert.match(mine[1], new RegExp(`^${id}: /hang missing: \\S`));
+      assert.match(mine[2], new RegExp(`^${id}: done, 2 of 3 in \\d+:\\d\\d \\(${n + 1} of 2 passes, ${2 * (n + 1)} of 6 shots\\)$`));
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
