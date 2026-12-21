@@ -1,0 +1,24 @@
+import { z } from 'zod';
+
+export const API_ERROR_CODES = [
+  'invalid_request',
+  'signature_invalid',
+  'challenge_failed',
+  'token_missing',
+  'token_invalid',
+  'token_expired',
+  'not_admin',
+  'device_unknown',
+  'crawl_not_found',
+  'device_exists',
+  'person_exists',
+] as const;
+
+export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+
+export const apiErrorSchema = z.object({
+  statusCode: z.number().int(),
+  code: z.enum(API_ERROR_CODES),
+  message: z.string(),
+});
+export type ApiError = z.infer<typeof apiErrorSchema>;

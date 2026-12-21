@@ -33,7 +33,7 @@ value_for() {
   case "$1" in
     DB_PASSWORD | GARAGE_ADMIN_TOKEN) openssl rand -hex 24 ;;
     S3_ACCESS_KEY) printf 'GK%s\n' "$(openssl rand -hex 12)" ;;
-    S3_SECRET_KEY | GARAGE_RPC_SECRET) openssl rand -hex 32 ;;
+    S3_SECRET_KEY | GARAGE_RPC_SECRET | AUTH_TOKEN_SECRET) openssl rand -hex 32 ;;
     API_HOST_PORT | GARAGE_HOST_PORT | WEB_HOST_PORT | CORS_ORIGINS) env_default "$env_name" "$1" ;;
     *) echo "error: no generator for $1" >&2; return 1 ;;
   esac

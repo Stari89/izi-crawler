@@ -53,6 +53,18 @@ describe('CORS', () => {
       expect(res.headers['access-control-allow-origin']).toBe('http://localhost:8098');
     });
 
+    it('answers a preflight for a closed route without a token', async () => {
+      const res = await request(app!.getHttpServer())
+        .options('/sync/pull')
+        .set('Origin', 'http://localhost:8098')
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'authorization,content-type');
+      expect(res.status).toBeGreaterThanOrEqual(200);
+      expect(res.status).toBeLessThan(300);
+      expect(res.headers['access-control-allow-origin']).toBe('http://localhost:8098');
+      expect(res.headers['access-control-allow-headers']?.toLowerCase()).toContain('authorization');
+    });
+
     it.each(['http://localhost:8081', 'https://localhost:8098', 'http://localhost:8099'])(
       'gives %s no allow-origin header',
       async (origin) => {

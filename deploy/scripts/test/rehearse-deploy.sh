@@ -44,8 +44,9 @@ cleanup() {
   local code=$?
   set +e
   if [ -f "$ENV_DIR/compose.yml" ] && [ -f "$ENV_DIR/.env" ]; then
-    # down interpolates the whole file; the .env may lack the newer keys at this point, so pass them too.
-    IMAGE_TAG="$GOOD" API_HOST_PORT=3100 WEB_HOST_PORT=8100 CORS_ORIGINS='' "$COMPOSE" staging down -v --remove-orphans >/dev/null 2>&1
+    # down interpolates the whole file; the .env may lack the newer keys at this point, so pass them too
+    # (the secret as a dummy made here, never a literal).
+    IMAGE_TAG="$GOOD" API_HOST_PORT=3100 WEB_HOST_PORT=8100 CORS_ORIGINS='' AUTH_TOKEN_SECRET="$(printf 'x%.0s' $(seq 1 32))" "$COMPOSE" staging down -v --remove-orphans >/dev/null 2>&1
   fi
   rehearse_purge "$ENV_DIR"
   rm -rf "$IZI_ROOT" "$WORK" 2>/dev/null
@@ -173,15 +174,20 @@ not_same_build "deploy of main with mismatched images" main
 
 echo "== .env without the new keys"
 envf="$ENV_DIR/.env"
-grep -vE '^(WEB_HOST_PORT|CORS_ORIGINS)=' "$envf" >"$WORK/env.stripped"
+grep -vE '^(WEB_HOST_PORT|CORS_ORIGINS|AUTH_TOKEN_SECRET)=' "$envf" >"$WORK/env.stripped"
 # Rewritten in place (same file, same mode), and without its final newline.
 printf '%s' "$(cat "$WORK/env.stripped")" >"$envf"
 out="$("$DEPLOY" staging "$GOOD" 2>&1)" || fail "deploy with an old .env failed: $out"
 grep -qx 'WEB_HOST_PORT=8100' "$envf" || fail "WEB_HOST_PORT=8100 was not added"
 grep -qx 'CORS_ORIGINS=https://staging.izi-crawler.dko.si' "$envf" || fail "CORS_ORIGINS was not added"
-grep -vE '^(WEB_HOST_PORT|CORS_ORIGINS)=' "$envf" | cmp -s - "$WORK/env.stripped" ||
+grep -qE '^AUTH_TOKEN_SECRET=[0-9a-f]{64}$' "$envf" || fail "AUTH_TOKEN_SECRET was not added as 64 hex characters"
+grep -vE '^(WEB_HOST_PORT|CORS_ORIGINS|AUTH_TOKEN_SECRET)=' "$envf" | cmp -s - "$WORK/env.stripped" ||
   fail "the other lines of .env changed"
 grep -q "added WEB_HOST_PORT to $envf" <<<"$out" || fail "no log line for WEB_HOST_PORT"
+grep -q "added AUTH_TOKEN_SECRET to $envf" <<<"$out" || fail "no log line for AUTH_TOKEN_SECRET"
+auth_secret="$(grep -E '^AUTH_TOKEN_SECRET=' "$envf" | cut -d= -f2-)"
+if grep -qF -- "$auth_secret" <<<"$out"; then fail "the deploy printed the generated AUTH_TOKEN_SECRET"; fi
+auth_line="$(grep -E '^AUTH_TOKEN_SECRET=' "$envf")"
 secret="$(grep -E '^DB_PASSWORD=' "$envf" | cut -d= -f2-)"
 if grep -qF -- "$secret" <<<"$out"; then fail "the deploy printed a secret"; fi
 rm -f "$WORK/env.stripped"
@@ -193,6 +199,7 @@ esac
 env_sum="$(rehearse_checksum "$envf")"
 "$DEPLOY" staging "$GOOD" >/dev/null 2>&1 || fail "deploy with a complete .env failed"
 [ "$env_sum" = "$(rehearse_checksum "$envf")" ] || fail "a deploy changed a complete .env"
+[ "$auth_line" = "$(grep -E '^AUTH_TOKEN_SECRET=' "$envf")" ] || fail "a second deploy changed AUTH_TOKEN_SECRET"
 
 echo "== malformed WEB_HOST_PORT"
 cp "$envf" "$WORK/env.good"

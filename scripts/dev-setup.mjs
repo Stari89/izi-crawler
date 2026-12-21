@@ -19,6 +19,7 @@ const generators = {
   S3_SECRET_KEY: () => hex(32),
   GARAGE_RPC_SECRET: () => hex(32),
   GARAGE_ADMIN_TOKEN: () => hex(32),
+  AUTH_TOKEN_SECRET: () => hex(32),
 };
 
 const generateLine = (line, missing) => {
