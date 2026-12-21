@@ -1,28 +1,40 @@
 name: Screenshots
 
-# Shoots every dev-list screen of a branch or tag at the window sizes in deploy/screenshots/devices.json and
-# publishes one page per branch at https://izi-crawler.dko.si/screenshots/. Start it with `npm run screenshots`
-# (from the branch to shoot), or here with "Use workflow from" main and the branch as `ref`.
+# Shoots every dev-list screen of a branch or tag on Android and on the web, at the device and window sizes in
+# deploy/screenshots/devices.json, and publishes one page per branch at https://izi-crawler.dko.si/screenshots/.
+# Start it with `npm run screenshots` (from the branch to shoot), or here with "Use workflow from" main and the
+# branch as `ref`. The inputs android and web switch a lane off; a lane switched off is not on the page.
 #
 # This is the one workflow that runs branch code on the host, so:
 # - It runs from main only (the guard on every job): the steps and every script the host runs come from the
 #   main checkout at the workspace root, never from branch/.
-# - Branch code (the dev list, npm ci and its install scripts, the export) runs only in containers started by
-#   deploy/screenshots/run-in-container.sh, which get the branch checkout READ-ONLY and at most a work folder,
-#   never a secret, a token, /srv/izi-crawler or the Docker socket. Only the export has a network:
-#   izi-screenshots, fenced off from the host and the LAN, and check-fence.sh proves the fence right before.
+# - Branch code (the dev list, npm ci and its install scripts, the web export, Metro and the app in the
+#   emulator) runs only in containers started by deploy/screenshots/run-in-container.sh, which get the branch
+#   checkout READ-ONLY and at most a work folder, never a secret, a token, /srv/izi-crawler or the Docker
+#   socket. Three steps have a network, izi-screenshots, fenced off from the host and the LAN (check-fence.sh
+#   proves the fence right before): the web export, the Android install, and the Expo Go fetch, which runs no
+#   branch code (main's fetch-expo-go.mjs reads the branch's apps/mobile/package.json as text) and is the only
+#   writer of the Expo Go cache. Metro and the app run in the emulator container with no network and the
+#   cache read-only.
+# - Both lanes bundle the app with IZI_SCREENSHOTS=1 (rotation unlocked) and EXPO_PUBLIC_FIXTURES=1 (example
+#   data), literals from main: in the web export step below and in shoot-android.mjs for Metro.
 # - Branch code never writes branch/: it holds the checkout's .git, where git (checkout's post step, the next
-#   checkout) would run whatever a hook or a config line said, on the host. The export copies the source
-#   without .git into its own work folder and builds there. The host runs git only in the workspace root and
-#   in branch/, both written by actions/checkout alone.
+#   checkout) would run whatever a hook or a config line said, on the host. The web export and the Android
+#   install copy the source without .git into their own work folder and work there. The host runs git only
+#   in the workspace root and in branch/, both written by actions/checkout alone.
 # - Each job starts by removing what an earlier run left (branch/ and its work folder) and fails if it
 #   cannot, and ends the same way (clean-work.sh: it undoes 000/555 folders a container left).
 # - Inputs reach scripts only through env and quoted variables. The only secret is DISCORD_WEBHOOK_URL, in the
 #   notify steps, which start no container. The prepare job's ref lookup uses the job's read-only token (the
 #   repo is private), in that step only, before the branch is checked out.
-# - What branch code wrote is data: the web job's artifact goes only into build-page.mjs in a container
-#   without a network. Nothing from the branch goes into $GITHUB_ENV or $GITHUB_OUTPUT, and the step summary
-#   shows it only inside a code block.
+# - Every container runs under no-commands.sh, which switches workflow commands off for its output: a line
+#   branch code prints (::error::, ::add-mask::, ...) stays a line in the log.
+# - What branch code wrote is data: the lanes' artifacts go only into build-page.mjs in a container without a
+#   network. In the Android lane branch code shares the shooter's container (Metro runs beside it), so it can
+#   write out/: the job uploads plain files only, and build-page.mjs treats them as untrusted, as the web
+#   lane's. Nothing from the branch goes into $GITHUB_ENV or $GITHUB_OUTPUT, and the step summary shows it
+#   only inside a code block.
+# - One runner: web and android run one after the other, in either order.
 on:
   workflow_dispatch:
     inputs:
@@ -30,6 +42,18 @@ on:
         description: 'Branch or tag to shoot'
         type: string
         default: main
+      android:
+        description: 'Shoot Android'
+        type: boolean
+        default: true
+      web:
+        description: 'Shoot the web'
+        type: boolean
+        default: true
+      skip_phone_landscape:
+        description: 'Leave out landscape on phones'
+        type: boolean
+        default: true
       only:
         description: 'Only screens whose title or route contains this text'
         type: string
@@ -49,6 +73,10 @@ concurrency:
 env:
   REF: ${{ inputs.ref }}
   ONLY: ${{ inputs.only }}
+  # The strings true and false.
+  ANDROID: ${{ inputs.android }}
+  WEB: ${{ inputs.web }}
+  SKIP_PHONE_LANDSCAPE: ${{ inputs.skip_phone_landscape }}
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
   IZI_ROOT: /srv/izi-crawler
 
@@ -62,6 +90,13 @@ jobs:
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
+      - name: Check the inputs
+        run: |
+          if [ "$ANDROID" != true ] && [ "$WEB" != true ]; then
+            echo "::error::choose at least one platform"
+            exit 1
+          fi
+
       # Before any checkout, so clean-work.sh is not on disk yet: the same steps, inline. A leftover branch/
       # must go before actions/checkout runs git in or around it.
       - name: Remove leftovers
@@ -128,10 +163,13 @@ jobs:
 
       # Branch code: the dev list is imported. It gets the branch read-only and no work folder of the host
       # (- : /work is the container's own, gone with it); only its stdout is kept, as data for build-plan.mjs.
+      # exec, here and at every container: on cancel or timeout the runner signals the step's shell, so
+      # no-commands.sh must be that process to pass the signal on to run-in-container.sh.
       - name: Read the dev list
         run: |
-          exec deploy/screenshots/run-in-container.sh nonet izi-shots-read "$GITHUB_WORKSPACE/branch" - -- \
-            node /tools/read-screens.mjs /branch/apps/mobile >"$WORK/plan/screens.json"
+          exec deploy/screenshots/no-commands.sh --stdout "$WORK/plan/screens.json" -- \
+            deploy/screenshots/run-in-container.sh nonet izi-shots-read "$GITHUB_WORKSPACE/branch" - -- \
+            node /tools/read-screens.mjs /branch/apps/mobile
 
       - name: Build the plan
         env:
@@ -139,9 +177,17 @@ jobs:
         run: |
           only=()
           if [ -n "$ONLY" ]; then only=("--only=$ONLY"); fi
-          exec deploy/screenshots/run-in-container.sh nonet izi-shots-plan - "$WORK/plan" -- \
+          platforms=()
+          if [ "$ANDROID" = true ]; then platforms+=(android); fi
+          if [ "$WEB" = true ]; then platforms+=(web); fi
+          list="$(IFS=,; echo "${platforms[*]}")"
+          flags=()
+          if [ "$SKIP_PHONE_LANDSCAPE" = true ]; then flags+=(--skip-phone-landscape); fi
+          exec deploy/screenshots/no-commands.sh -- \
+            deploy/screenshots/run-in-container.sh nonet izi-shots-plan - "$WORK/plan" -- \
             node /tools/build-plan.mjs --screens /work/screens.json --devices /tools/devices.json --out /work/plan.json \
-            "--ref=$REF" "--sha=$SHA" "--run-id=$GITHUB_RUN_ID" "--run-url=$RUN_URL" --platforms web "${only[@]}"
+            "--ref=$REF" "--sha=$SHA" "--run-id=$GITHUB_RUN_ID" "--run-url=$RUN_URL" --platforms "$list" "${flags[@]}" \
+            "${only[@]}"
 
       - name: Keep the plan
         uses: actions/upload-artifact@v7
@@ -170,7 +216,7 @@ jobs:
 
   web:
     needs: prepare
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.web
     runs-on: [self-hosted, mini-pc]
     # The export and the shoot have their own limits (15 + 20 minutes), which end well before this one, so
     # when either runs out the job still checks and uploads what was shot and cleans up, and publish builds
@@ -226,14 +272,16 @@ jobs:
 
       # Branch code with the internet: npm ci (install scripts included) and the export, on the fenced network.
       # The branch is read-only; the source is copied without .git (never copied, so never there to write) into
-      # /work/src, which is where npm ci and the export run.
-      # exec: on cancel or timeout the runner signals the step's shell, so run-in-container.sh must be that
-      # process for its traps to remove the container.
+      # /work/src, which is where npm ci and the export run. The export shows example data because of
+      # EXPO_PUBLIC_FIXTURES=1.
+      # exec: on cancel or timeout the runner signals the step's shell, so no-commands.sh must be that process
+      # to pass the signal on to run-in-container.sh, whose traps remove the container.
       - name: Export the web app
         timeout-minutes: 15
         run: |
-          exec deploy/screenshots/run-in-container.sh net izi-shots-export "$GITHUB_WORKSPACE/branch" "$WORK/export" -- \
-            env IZI_SCREENSHOTS=1 CI=1 bash -c \
+          exec deploy/screenshots/no-commands.sh -- \
+            deploy/screenshots/run-in-container.sh net izi-shots-export "$GITHUB_WORKSPACE/branch" "$WORK/export" -- \
+            env IZI_SCREENSHOTS=1 EXPO_PUBLIC_FIXTURES=1 CI=1 bash -c \
             'set -euo pipefail
             mkdir /work/src
             tar -C /branch --exclude=./.git -cf - . | tar -C /work/src -xf -
@@ -249,7 +297,8 @@ jobs:
       - name: Shoot the web
         timeout-minutes: 20
         run: |
-          exec deploy/screenshots/run-in-container.sh nonet izi-shots-web "$WORK/export" "$WORK/shoot" -- \
+          exec deploy/screenshots/no-commands.sh -- \
+            deploy/screenshots/run-in-container.sh nonet izi-shots-web "$WORK/export" "$WORK/shoot" -- \
             node /tools/shoot-web.mjs --plan /work/plan.json --site /branch/site --out /work/out
 
       # upload-artifact follows links on the host: only plain files and folders may go up. shoot-web.mjs is
@@ -289,14 +338,169 @@ jobs:
           docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
           deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-web"
 
+  android:
+    needs: prepare
+    if: github.ref == 'refs/heads/main' && inputs.android
+    runs-on: [self-hosted, mini-pc]
+    # The image build and the three container steps have limits of 8 + 4 + 6 + 30 = 48 minutes, so when one
+    # runs out the job still checks and uploads what was shot and cleans up, and publish builds the partial
+    # page. The other steps have small limits of their own; this one is for a job stuck anywhere else.
+    timeout-minutes: 55
+    steps:
+      # plan/ holds the plan and expo-go.json, which only the host and main's fetcher write; the shoot gets it
+      # read-only. app/ is branch code's: the install copies the source to src/ and installs there, and in the
+      # shoot Metro (branch code) and the shooter share the container, so out/ is checked before it goes up.
+      # Before any checkout, so clean-work.sh is not on disk yet: the same steps, inline. A leftover branch/
+      # must go before actions/checkout runs git in or around it.
+      - name: Remove leftovers
+        timeout-minutes: 2
+        run: |
+          for dir in "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-android"; do
+            if [ -d "$dir" ] && [ ! -L "$dir" ]; then chmod -R u+rwX -- "$dir" 2>/dev/null || true; fi
+            rm -rf -- "$dir"
+            if [ -e "$dir" ] || [ -L "$dir" ]; then
+              echo "::error::could not remove $dir: remove it on the host"
+              exit 1
+            fi
+          done
+
+      - name: Create the work folder
+        timeout-minutes: 1
+        run: |
+          work="$RUNNER_TEMP/screenshots-android"
+          mkdir -p "$work/plan" "$work/app"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+
+      # From main's Dockerfile.android, FROM the screenshots image prepare built minutes ago: with warm layers
+      # this does nothing. The first build on a host takes about 5 minutes.
+      - name: Build the Android image
+        timeout-minutes: 8
+        run: |
+          docker build -f deploy/screenshots/Dockerfile.android -t izi-crawler-screenshots-android:local .
+          docker image prune -f
+
+      # Again: prepare checked it minutes ago, and the install and the fetch rely on it.
+      - name: Check the fence
+        timeout-minutes: 2
+        run: |
+          if ! deploy/screenshots/check-fence.sh; then
+            echo "::error::the screenshots network is not fenced: run sudo /srv/izi-crawler/deploy/host/install.sh"
+            exit 1
+          fi
+
+      - name: Check out the branch
+        timeout-minutes: 2
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: branch
+          persist-credentials: false
+
+      - name: Get the plan
+        timeout-minutes: 2
+        uses: actions/download-artifact@v8
+        with:
+          name: plan
+          path: ${{ runner.temp }}/screenshots-android/plan
+
+      # Main's tool only (run-in-container.sh's fetch mode runs nothing else), on the fenced network: it reads
+      # one file of the branch as text, puts Expo Go for the branch's SDK in the cache (the only writer of it)
+      # and names it in plan/expo-go.json.
+      - name: Fetch Expo Go
+        timeout-minutes: 4
+        run: |
+          exec deploy/screenshots/no-commands.sh -- \
+            deploy/screenshots/run-in-container.sh fetch izi-shots-expo-go "$GITHUB_WORKSPACE/branch" "$WORK/plan" -- \
+            node /tools/fetch-expo-go.mjs --package /branch/apps/mobile/package.json --cache /cache/expo-go --out /work/expo-go.json
+
+      # Branch code with the internet: npm ci (install scripts included), on the fenced network, on a copy of
+      # the source without .git in app/src.
+      - name: Install the app
+        timeout-minutes: 6
+        run: |
+          exec deploy/screenshots/no-commands.sh -- \
+            deploy/screenshots/run-in-container.sh net izi-shots-android-install "$GITHUB_WORKSPACE/branch" "$WORK/app" -- \
+            env CI=1 bash -c \
+            'set -euo pipefail
+            mkdir /work/src
+            tar -C /branch --exclude=./.git -cf - . | tar -C /work/src -xf -
+            cd /work/src
+            exec npm ci --no-audit --no-fund'
+
+      # Branch code with no network: Metro and the app in the emulators. plan/ is mounted read-only as /branch,
+      # the Expo Go cache read-only; shoot-android.mjs sets IZI_SCREENSHOTS=1 and EXPO_PUBLIC_FIXTURES=1 for
+      # Metro itself. results-android.json is rewritten after every pass. This limit is longer than any of the
+      # shooter's own (a pass: 10 minutes); when it is reached the runner signals the step, run-in-container.sh
+      # stops the container with a SIGTERM first, and shoot-android.mjs writes what it shot so far.
+      - name: Shoot Android
+        timeout-minutes: 30
+        run: |
+          exec deploy/screenshots/no-commands.sh -- \
+            deploy/screenshots/run-in-container.sh emulator izi-shots-android "$WORK/plan" "$WORK/app" -- \
+            node /tools/shoot-android.mjs --plan /branch/plan.json --expo-go /branch/expo-go.json --expo-go-dir /cache/expo-go \
+            --project /work/src --out /work/out
+
+      # upload-artifact follows links on the host: only plain files and folders may go up. Branch code shared
+      # the shooter's container and could write app/out/, or put a link there in its place.
+      - name: Check the screenshots are plain files
+        id: files
+        if: always()
+        timeout-minutes: 2
+        run: |
+          out="$WORK/app/out"
+          if [ -L "$out" ]; then
+            echo "::error::out/ is a link; nothing is uploaded"
+            exit 1
+          fi
+          [ -e "$out" ] || exit 0
+          odd="$(find "$out" ! -type f ! -type d | head -n 5)"
+          if [ -n "$odd" ]; then
+            echo "::error::out/ holds something other than files and folders; nothing is uploaded"
+            exit 1
+          fi
+
+      - name: Keep the screenshots
+        if: always() && steps.files.outcome == 'success'
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots-android
+          path: ${{ runner.temp }}/screenshots-android/app/out/
+          # Only carries the screenshots to publish; the page keeps the PNGs.
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Notify Discord on failure
+        if: failure()
+        timeout-minutes: 2
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          deploy/scripts/notify-discord.sh "Screenshots of $REF failed: $RUN_URL"
+
+      - name: Clean up
+        if: always()
+        timeout-minutes: 3
+        run: |
+          docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
+          deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-android"
+
   publish:
-    needs: [prepare, web]
-    # Also after a failed web job, so a partial run is still published; not after a cancel.
+    needs: [prepare, web, android]
+    # Also after a failed or switched-off lane, so a partial run is still published; not after a cancel.
     if: github.ref == 'refs/heads/main' && !cancelled() && needs.prepare.result == 'success'
     runs-on: [self-hosted, mini-pc]
-    timeout-minutes: 15
+    # The page builder makes previews of up to 920 pictures.
+    timeout-minutes: 25
     env:
       SHA: ${{ needs.prepare.outputs.sha }}
+      WEB_RESULT: ${{ needs.web.result }}
+      ANDROID_RESULT: ${{ needs.android.result }}
     steps:
       # Before any checkout, so clean-work.sh is not on disk yet: the same steps, inline. A leftover branch/
       # must go before actions/checkout runs git in or around it.
@@ -336,12 +540,22 @@ jobs:
           path: ${{ runner.temp }}/screenshots-publish/in
 
       # The lanes' files are untrusted data: they go only into build-page.mjs, without a network. It exits 1,
-      # writing nothing, when there is no screenshot at all.
+      # writing nothing, when there is no screenshot at all. A lane whose job did not succeed gets a reason in
+      # fixed words, picked by GitHub's result for the job (never text from the branch); build-page.mjs shows
+      # it only when that lane left no results file. A lane switched off is skipped, and not in the plan.
       - name: Build the page
         id: page
         run: |
-          exec deploy/screenshots/run-in-container.sh nonet izi-shots-page - "$WORK" -- \
-            node /tools/build-page.mjs --plan /work/plan/plan.json --in /work/in --out /work/page
+          reasons=()
+          for lane in "web=$WEB_RESULT" "android=$ANDROID_RESULT"; do
+            case "${lane#*=}" in
+              failure) reasons+=("--reason=${lane%%=*}=the lane failed before it shot anything") ;;
+              cancelled) reasons+=("--reason=${lane%%=*}=the lane was stopped before it shot anything") ;;
+            esac
+          done
+          exec deploy/screenshots/no-commands.sh -- \
+            deploy/screenshots/run-in-container.sh nonet izi-shots-page - "$WORK" -- \
+            node /tools/build-page.mjs --plan /work/plan/plan.json --in /work/in --out /work/page "${reasons[@]}"
 
       - name: Say why nothing was published
         if: failure() && steps.page.outcome == 'failure'
