@@ -208,6 +208,8 @@ Both lanes bundle the app with two variables that the workflow's own files set, 
 
 Android is Expo Go, not a build of the branch: Metro serves the branch's JavaScript to Expo Go in each emulator. There is no network, so Dev → API health shows its error state, as on the web.
 
+Expo Go shows its developer-menu sheet over the app when it starts. Before the first start the shooter stores Expo Go's "onboarding done" flag (as root, which it then drops), so the sheet comes only once; after every app start it takes a screenshot every 2 seconds and presses Back for each one that looks like the sheet (white over the bottom fifth of the screen, nothing white over the top fifth), and every shot of a screen gets the same check, with Back and a new shot up to twice. Back is never pressed when no sheet is seen, because on Welcome it would leave the app.
+
 ### The page and where it lives
 
 Under `$IZI_ROOT/www/screenshots/` (served by Caddy as `/screenshots/`):
@@ -297,7 +299,7 @@ Only the fetch container writes the cache. The emulator container, which runs br
 - `$IZI_ROOT/screenshots/cache/npm`: the npm cache of the web export and the Android install, safe to delete (the next install is slower). Branch code writes it (`npm ci` runs with it), so the host never runs anything from it and only the containers that run `npm ci` mount it; delete it if a branch is suspected of tampering. Before each install the owner gets rwx back on it (as `clean-work.sh` does), so folders an install left as 000 cannot break the next one.
 - `$IZI_ROOT/screenshots/cache/expo-go`: one APK per Expo Go client version (about 220 MB each), see "The Expo Go cache" above. Safe to delete (the next Android run downloads it again).
 - The image `izi-crawler-screenshots:local`, rebuilt by every run (Docker's layer cache makes it quick; `docker image prune -f` runs after), and its base, `mcr.microsoft.com/playwright:<tag>`.
-- The image `izi-crawler-screenshots-android:local`, built on the host from `main`'s `Dockerfile.android` by every Android run, never pushed or pulled. It is the screenshots image plus the Android SDK's emulator and platform tools and one system image (`system-images;android-35;google_apis;x86_64`), pinned in the Dockerfile; the first build on a host takes about 5 minutes. Its SDK stage uses `ubuntu:24.04` as its base: the clean-up leaves that image alone, because the host's other workloads may use it.
+- The image `izi-crawler-screenshots-android:local`, built on the host from `main`'s `Dockerfile.android` by every Android run, never pushed or pulled. It is the screenshots image plus the Android SDK's emulator and platform tools and one system image (`system-images;android-35;google_apis;x86_64`), pinned in the Dockerfile; the first build on the mini PC took 4 min 13 s. Its SDK stage uses `ubuntu:24.04` as its base: the clean-up leaves that image alone, because the host's other workloads may use it.
 - The pages under `www/screenshots/`, as above.
 
 The emulators, their AVDs and Metro live inside the shoot container and go with it.
@@ -329,6 +331,7 @@ Every failed job posts `Screenshots of <ref> failed: <run url>` to Discord.
 - **Metro does not start, or no emulator boots:** "Shoot Android" fails, and every Android cell says `Metro did not start` or `no emulator started`. The step's log has the last lines of Metro's or the emulator's log.
 - **One emulator dies:** the run is green or partly missing. The pass it held says `the emulator stopped answering`, and the other emulators finish the queue.
 - **Landscape cells say `this branch does not unlock rotation`:** the branch is older than the `app.config.ts` change that reads `IZI_SCREENSHOTS`. Merge `main` into it.
+- **A log line says `still looks like a sheet; kept`:** a shot still looked like Expo Go's sheet after two Back presses, and it was kept as it was. Look at that cell: it shows the sheet, or a screen of the app with a white bottom and a dark top, which the check takes for a sheet. A line `the sheet is still up after 5 Back presses` after an app start means the same for the start.
 - **"Shoot Android" runs out of time:** it fails after 30 minutes. What was shot is uploaded and published, the rest marked missing, as on the web. Use `only`, or leave out the phones' landscape (`skip_phone_landscape`, on by default).
 
 ### Tests
@@ -337,7 +340,9 @@ Every failed job posts `Screenshots of <ref> failed: <run url>` to Discord.
 
 The Android lane adds Node tests (`proc.test.mjs`, `emulator.test.mjs`, `expo-go.test.mjs`, `lane.test.mjs`, `routes.test.mjs`, `png.test.mjs`, `shoot-android.test.mjs`) and the bash test `test-no-commands.sh`; `test-run-in-container.sh` and `test-clean-host.sh` cover the new modes and the new clean-up part. Those that start processes (`proc.test.mjs`, `shoot-android.test.mjs`) skip on Windows, which has no process groups or shebang files; run them on Linux or macOS. `shoot-android.mjs` is tested against fake executables in `test/fixtures/fake-android/` (`adb`, `emulator`, `avdmanager`, `npx`), so no emulator is needed. A real emulator runs only in CI: the `android` job of "Screenshots image" (`.github/workflows/screenshots-image.yml`) builds the Android image on GitHub's runner, checks its tools, runs `emulator -accel-check` through `run-in-container.sh emulator` (a real KVM check), and then `test/smoke-emulator.mjs` boots a real emulator in that container and checks that one screenshot has the size it set.
 
-Android timings on the mini PC are not measured yet: they get filled in after the first real runs. Before them, three emulators took about 3.4 seconds a shot in a test on the host.
+Both shooters log their progress to the step's log as `[HH:MM:SS +mm:ss] android: <text>` (or `web:`; the clock in UTC, then the time since the shooter started): the plan, Metro, each emulator (booted, Expo Go installed and preset, sheets closed), each pass as it starts and ends (`s22-portrait on emulator-5554: done, 42 of 42 in 2:10 (5 of 12 passes, 210 of 504 shots)`), and each missing screen with its reason as it happens.
+
+Android timings on the mini PC, from the first real run (21 Dec 2026, 42 screens, 12 passes, three emulators): the whole run took 20 minutes. Building the Android image the first time took 4 min 13 s, fetching Expo Go 16 s, the install 11 s, the Android shoot 9 min 42 s, the web lane 4 minutes and the publish 30 s. With three emulators running, 13 GB of the host's 30 GB of memory were still available.
 
 Still to come: the iOS lane (plan 3).
 
