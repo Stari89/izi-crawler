@@ -105,3 +105,13 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/kvm-work"
           deploy/screenshots/run-in-container.sh emulator izi-shots-kvm - "$RUNNER_TEMP/kvm-work" -- emulator -accel-check
+
+      # A real boot and one screenshot at a set size, through the same script and flags as the mini PC.
+      - name: An emulator boots and is shot at a set size
+        timeout-minutes: 12
+        env:
+          IZI_ROOT: ${{ runner.temp }}/izi
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke-work"
+          deploy/screenshots/run-in-container.sh emulator izi-shots-smoke - "$RUNNER_TEMP/smoke-work" -- \
+            node /tools/test/smoke-emulator.mjs
