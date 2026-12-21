@@ -39,6 +39,7 @@ STATUS_DIR="$IZI_ROOT/www/status"
 DEPLOY="$DEPLOY_DIR/scripts/deploy.sh"
 COMPOSE="$DEPLOY_DIR/scripts/compose.sh"
 
+made_node_modules=0
 cleanup() {
   local code=$?
   set +e
@@ -48,6 +49,7 @@ cleanup() {
   fi
   rehearse_purge "$ENV_DIR"
   rm -rf "$IZI_ROOT" "$WORK" 2>/dev/null
+  if [ "$made_node_modules" -eq 1 ]; then rmdir "$DEPLOY_DIR/screenshots/node_modules"; fi
   docker rmi "$IMAGE:$GOOD" "$IMAGE:$BAD" "$IMAGE:$NO_WEB" "$IMAGE:$OTHER_WEB" "$IMAGE:main" >/dev/null 2>&1
   docker rmi "$WEB_IMAGE:$GOOD" "$WEB_IMAGE:$BAD" "$WEB_IMAGE:$OTHER_WEB" "$WEB_IMAGE:main" >/dev/null 2>&1
   if [ "$code" -eq 0 ]; then echo "PASS"; else echo "rehearsal failed (exit $code)" >&2; fi
@@ -260,6 +262,11 @@ done
 
 echo "== host step (sudo stubbed)"
 mkdir -p "$WORK/bin" "$STATUS_DIR/../apk"
+# A checkout where npm ci ran in deploy/screenshots has node_modules there; CI's has not, so make one.
+if [ ! -e "$DEPLOY_DIR/screenshots/node_modules" ]; then
+  mkdir "$DEPLOY_DIR/screenshots/node_modules"
+  made_node_modules=1
+fi
 # printf, not echo: the recorded args start with -n.
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/sudo.log"\n' "$WORK" >"$WORK/bin/sudo"
 chmod +x "$WORK/bin/sudo"
@@ -271,6 +278,10 @@ cmp -s "$DEPLOY_DIR/caddy/izi-crawler.caddy" "$IZI_ROOT/deploy/caddy/izi-crawler
 [ -f "$IZI_ROOT/deploy/scripts/lib.sh" ] || fail "scripts/lib.sh missing next to builder/"
 [ ! -e "$IZI_ROOT/deploy/builder/test" ] || fail "deploy/builder/test was copied"
 [ ! -e "$IZI_ROOT/deploy/scripts/test" ] || fail "deploy/scripts/test was copied"
+[ -x "$IZI_ROOT/deploy/screenshots/check-fence.sh" ] || fail "screenshots/check-fence.sh was not copied or is not executable"
+[ -f "$IZI_ROOT/deploy/screenshots/lib.sh" ] || fail "screenshots/lib.sh was not copied"
+[ ! -e "$IZI_ROOT/deploy/screenshots/test" ] || fail "deploy/screenshots/test was copied"
+[ ! -e "$IZI_ROOT/deploy/screenshots/node_modules" ] || fail "deploy/screenshots/node_modules was copied"
 [ "$(cat "$IZI_ROOT/www/apk/marker")" = keep ] || fail "www/apk was touched"
 [ -f "$STATUS_DIR/staging.json" ] || fail "www/status was touched"
 grep -qx -- '-n /usr/local/sbin/izi-caddy-apply' "$WORK/sudo.log" || fail "sudo -n izi-caddy-apply was not called"

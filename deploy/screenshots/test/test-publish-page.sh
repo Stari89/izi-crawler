@@ -155,6 +155,46 @@ if [ "$RC" -eq 0 ] && [ -f "$S/keep-me/run.json" ] && [ -f "$S/other-ref/run.jso
 pub fourth/ref
 if [ "$RC" -eq 0 ] && [ "$(runs)" = 2 ] && [ ! -e "$S/keep-me" ] && [ ! -L "$S/keep-me" ] && [ -f "$S/third-ref/run.json" ] && [ -f "$S/fourth-ref/run.json" ]; then ok "the next normal run sweeps the unlisted folders and links"; else fail "sweep: runs=$(runs) $(ls -A "$S")"; fi
 
+# 7b. Prune only (the weekly cleanup): the same retention and sweep, with no new page.
+# prune [now]: sets OUT, ERR, RC.
+prune() {
+  OUT="$(IZI_ROOT="$ROOT" IZI_NOW="${1:-$NOW0}" bash "$SCRIPT" --prune 2>"$T/err")"
+  RC=$?
+  ERR="$(cat "$T/err")"
+}
+ROOT="$T/root-prune"
+mkdir -p "$ROOT"
+S="$ROOT/www/screenshots"
+INDEX="$S/index.json"
+prune
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ ! -e "$S" ]; then ok "prune with nothing published does nothing"; else fail "prune of nothing rc=$RC out='$OUT' err='$ERR'"; fi
+for i in $(seq -w 1 21); do
+  pub "keep/n$i" m "2026-12-01T10:00:${i}Z"
+done
+pub young/one m "2026-12-20T10:00:00Z"
+# Publishing keeps 20 itself; put the oldest back by hand, as an older version of this script might have left it.
+jq -c '. + [{ref: "keep/n00", name: "keep-n00", sha: "x", publishedAt: "2026-12-01T10:00:00Z"}]' "$INDEX" >"$T/list" && mv "$T/list" "$INDEX"
+mkdir -p "$S/.runs/keep-n00-20261201T100000Z"
+ln -s .runs/keep-n00-20261201T100000Z "$S/keep-n00"
+prune "2026-12-21T10:00:00Z"
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$(idx length)" = 20 ] && [ "$(idx '.[0].name')" = young-one ] &&
+  [ -e "$S/keep-n21" ] && [ ! -L "$S/keep-n00" ] && [ ! -e "$S/.runs/keep-n00-20261201T100000Z" ] && [ "$(runs)" = 20 ]; then ok "prune keeps the newest 20"; else fail "prune by count rc=$RC $(idx 'map(.name) | join(" ")') runs=$(runs) err=$ERR"; fi
+mkdir -p "$S/.runs/leftover-20261201T000000Z"
+prune "2027-01-01T10:00:00Z"
+if [ "$RC" -eq 0 ] && [ "$(idx length)" = 1 ] && [ "$(idx '.[0].name')" = young-one ] && [ ! -L "$S/keep-n21" ] &&
+  [ ! -e "$S/.runs/leftover-20261201T000000Z" ] && [ "$(runs)" = 1 ] &&
+  [ -f "$S/young-one/run.json" ]; then ok "prune drops entries older than 30 days and unlisted folders"; else fail "prune by age rc=$RC $(cat "$INDEX") runs=$(runs) err=$ERR"; fi
+before="$(snapshot)"
+prune "2027-01-01T10:00:00Z"
+if [ "$RC" -eq 0 ] && [ "$(snapshot)" = "$before" ]; then ok "a second prune changes nothing"; else fail "second prune changed something"; fi
+echo '{not json' >"$INDEX"
+before="$(snapshot)"
+prune "2027-03-01T10:00:00Z"
+if [ "$RC" -eq 0 ] && [ "$(snapshot)" = "$before" ] && grep -q 'nothing pruned' <<<"$ERR"; then ok "prune with a corrupt list deletes nothing"; else fail "prune of a corrupt list rc=$RC err=$ERR"; fi
+OUT="$(IZI_ROOT="$ROOT" bash "$SCRIPT" --prune extra 2>/dev/null)"
+RC=$?
+if [ "$RC" -eq 2 ] && [ "$(snapshot)" = "$before" ]; then ok "prune with an argument exits 2"; else fail "prune with an argument rc=$RC"; fi
+
 fi
 
 # 8. Refusals exit 2 and change nothing.

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Rehearses the screenshots fence with real Docker and iptables on a throwaway Linux machine with
 # passwordless sudo (CI's Ubuntu runner). It builds the screenshots image, runs izi-screenshots-net through
-# sudo and proves that deploy/screenshots/check-fence.sh passes, and that it fails naming the right check
-# once a rule is gone. It also restarts Docker, re-creates the network and turns ufw on, reloads and resets
+# sudo and proves that deploy/screenshots/check-fence.sh passes, and that it fails naming the right checks
+# once a rule is gone: TCP (3, 4), ICMP (5), UDP (6), IPv6 (7), and an ACCEPT put ahead of DOCKER-USER in
+# FORWARD (4, 5). It also restarts Docker, re-creates the network and turns ufw on, reloads and resets
 # it, to show what each does to the fence. It prints the rules and every check's output for the CI log.
 #
 # A network namespace with an address in 192.168.0.0/16 stands in for a LAN machine (the runner's own
-# gateway may drop these ports whatever the rules say), and is added to check 4 with IZI_FENCE_EXTRA_LAN.
+# gateway may drop these ports whatever the rules say), and is added to checks 4 and 5 with
+# IZI_FENCE_EXTRA_LAN; its kernel refuses TCP and answers pings.
 # The extra fence file (/etc/izi-crawler/screenshots-fence-extra) is rehearsed with github.com's address,
 # which answers on 443: listed it is closed, its rule deleted by hand fails check 4, taken out its rule
 # goes. The file is removed again at the end.
@@ -72,6 +74,7 @@ cleanup() {
   local code=$?
   set +e
   docker rm -f izi-fence-web >/dev/null 2>&1
+  sudo iptables -w -D FORWARD -i izi-shots0 -j ACCEPT >/dev/null 2>&1
   if [ "$ufw_touched" -eq 1 ]; then sudo ufw --force reset >/dev/null 2>&1; fi
   docker network rm "$NETWORK" >/dev/null 2>&1
   remove_tagged iptables filter DOCKER-USER
@@ -123,16 +126,21 @@ expect_pass() {
   [ "$FENCE_RC" -eq 0 ] || fail "$1: check-fence.sh failed"
   ok "$1: check-fence.sh passes"
 }
-expect_fail() { # expect_fail <label> <check number>
+expect_fail() { # expect_fail <label> <check number>...: fails naming each of them, as a failure (not "not checked")
+  local label="$1" n
+  shift
   fence_check
-  [ "$FENCE_RC" -eq 1 ] || fail "$1: check-fence.sh exited $FENCE_RC, wanted 1"
-  printf '%s\n' "$FENCE_OUT" | grep -q "^$2: " || fail "$1: check-fence.sh did not name check $2"
-  ok "$1: check-fence.sh fails, naming check $2"
+  [ "$FENCE_RC" -eq 1 ] || fail "$label: check-fence.sh exited $FENCE_RC, wanted 1"
+  for n in "$@"; do
+    printf '%s\n' "$FENCE_OUT" | grep -q "^$n: " || fail "$label: check-fence.sh did not name check $n"
+    if printf '%s\n' "$FENCE_OUT" | grep -q "^$n: not checked"; then fail "$label: check $n was not checked"; fi
+  done
+  ok "$label: check-fence.sh fails, naming checks $*"
 }
-expect_fenced() { # the fence holds (checks 1, 3 and 4), whatever check 2 says
+expect_fenced() { # the fence holds (checks 1 and 3 to 7), whatever check 2 says
   fence_check
-  if printf '%s\n' "$FENCE_OUT" | grep -q '^[134]: '; then fail "$1: the fence does not hold"; fi
-  ok "$1: the fence holds (checks 1, 3 and 4)"
+  if printf '%s\n' "$FENCE_OUT" | grep -q '^[134567]: '; then fail "$1: the fence does not hold"; fi
+  ok "$1: the fence holds (checks 1 and 3 to 7)"
 }
 
 # probe <host> <port>: what a container on the network sees: timeout, connected, or an error code.
@@ -195,6 +203,8 @@ sudo ip netns exec "$LAN_NS" ip link set lo up
 # Nothing listens there, so a packet that arrives is refused at once: the stand-in always answers.
 if out="$(timeout 5 bash -c "exec 3<>/dev/tcp/$LAN_PEER/80" 2>&1)"; then fail "something listens on the stand-in"; fi
 case "$out" in *refused*) ok "the stand-in answers (connection refused) from the host" ;; *) fail "the stand-in did not answer: $out" ;; esac
+ping -n -c 1 -W 2 "$LAN_PEER" >/dev/null || fail "the stand-in does not answer a ping from the host"
+ok "the stand-in answers a ping from the host"
 
 step "first run of izi-screenshots-net"
 net_script || fail "izi-screenshots-net failed"
@@ -230,21 +240,40 @@ if [ -n "$bridge_ll" ] && [ -n "$ctr_v6" ]; then
   echo "-- the host's link-local $bridge_ll port 22, from a container: $r"
   [ "$r" = timeout ] || fail "IPv6 to the host got an answer: $r"
   ok "IPv6 to the host gets no answer"
+  step "without the IPv6 rule, check 7 fails"
+  rule6=(-i izi-shots0 -m comment --comment "$TAG" -j DROP)
+  sudo ip6tables -w -t raw -D PREROUTING "${rule6[@]}"
+  expect_fail "no IPv6 rule" 7
+  net_script || fail "izi-screenshots-net failed"
+  expect_pass "IPv6 rule restored"
 else
   ok "no IPv6 path: bridge link-local '${bridge_ll:-none}', container IPv6 addresses: $([ -n "$ctr_v6" ] && echo some || echo none)"
+  echo "note: with no IPv6 on the link, deleting the IPv6 rule changes nothing; check 7 is proven by the IPv6 network below"
 fi
 
-step "without the INPUT rule, check 3 fails"
+step "an IPv6 network under the same name: checks 1 and 7 fail"
+docker network rm "$NETWORK" >/dev/null
+docker network create --driver bridge --opt com.docker.network.bridge.name=izi-shots0 --ipv6 \
+  --subnet fd00:1a2b:3c4d::/64 "$NETWORK" >/dev/null
+expect_fail "an IPv6 network" 1 7
+docker network rm "$NETWORK" >/dev/null
+net_script || fail "izi-screenshots-net failed"
+expect_pass "network made again without IPv6"
+
+step "without the INPUT rule, checks 3, 5 and 6 fail"
 del_rule INPUT -i izi-shots0
-expect_fail "no INPUT rule" 3
+expect_fail "no INPUT rule" 3 5 6
+printf '%s\n' "$FENCE_OUT" | grep -q '^6: datagrams reached the host at: .*network-gateway' ||
+  fail "check 6 did not name the network's gateway"
 net_script || fail "izi-screenshots-net failed"
 expect_pass "INPUT rule restored"
 
-step "without the 192.168.0.0/16 and 10.0.0.0/8 rules, check 4 fails"
+step "without the 192.168.0.0/16 and 10.0.0.0/8 rules, checks 4 and 5 fail"
 gw="$(ip -4 route show default | awk '$2 == "via" { print $3; exit }')"
 del_rule DOCKER-USER -d 192.168.0.0/16 -i izi-shots0
 del_rule DOCKER-USER -d 10.0.0.0/8 -i izi-shots0
-expect_fail "no 192.168/10 rules" 4
+expect_fail "no 192.168/10 rules" 4 5
+printf '%s\n' "$FENCE_OUT" | grep -q '^5: .*extra-lan-1' || fail "check 5 did not name the stand-in"
 case "$gw" in
   10.* | 192.168.*)
     if printf '%s\n' "$FENCE_OUT" | grep -q '^4: .*default-gateway'; then
@@ -257,6 +286,22 @@ case "$gw" in
 esac
 net_script || fail "izi-screenshots-net failed"
 expect_pass "LAN rules restored"
+
+# check-fence.sh runs as the runner, which cannot read the rules (that needs root), so it cannot check that
+# FORWARD sends the network's traffic to DOCKER-USER before anything accepts it; checks 4 and 5 prove it by
+# behaviour, as forwarded traffic to the LAN.
+step "an ACCEPT ahead of DOCKER-USER in FORWARD: checks 4 and 5 fail"
+if PATH="$PATH:/usr/sbin:/sbin" iptables -w -S FORWARD >/dev/null 2>&1; then
+  echo "note: this user can read the rules without sudo"
+else
+  ok "without root the rules cannot be read, so check-fence.sh checks the order by behaviour"
+fi
+sudo iptables -w -I FORWARD 1 -i izi-shots0 -j ACCEPT
+echo "-- iptables -S FORWARD, with the ACCEPT first"
+sudo iptables -w -S FORWARD | head -n 5
+expect_fail "an ACCEPT ahead of DOCKER-USER" 4 5
+sudo iptables -w -D FORWARD -i izi-shots0 -j ACCEPT
+expect_pass "the ACCEPT taken out"
 
 step "other containers: a published port and a container address"
 docker run --pull never -d --name izi-fence-web -p 18080:8080 "$IMAGE" \

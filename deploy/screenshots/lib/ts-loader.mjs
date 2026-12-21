@@ -3,13 +3,16 @@
 // The source root is the absolute path of apps/mobile/src, in IZI_APP_SRC.
 // Used with module.registerHooks(): synchronous hooks that run in the importing thread.
 import { existsSync, statSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 
 // Bare packages replaced by empty stand-ins. The dev list only reads constants, and the container
 // has no node_modules. Stubs win even when the real package is installed, so the result is the same
-// everywhere. Any other bare import fails on purpose: add the package here (on main).
+// everywhere. Any other bare import fails on purpose, even where Node could load it (CI has the app's
+// node_modules), so a pull request that adds one fails in CI as it would in the container: add the
+// package here (on main), or remove the import.
 const reactHooks = ['useSyncExternalStore', 'useState', 'useEffect', 'useMemo', 'useCallback', 'useRef', 'useContext', 'createContext'];
 const STUBS = {
   react: `${reactHooks.map((name) => `export const ${name} = () => {};`).join('\n')}\nexport default { ${reactHooks.join(', ')} };\n`,
@@ -23,8 +26,20 @@ function tryFile(base) {
   return null;
 }
 
+const isBare = (specifier) =>
+  !specifier.startsWith('@/') && !specifier.startsWith('./') && !specifier.startsWith('../') &&
+  !specifier.startsWith('/') && !/^[a-z][a-z0-9+.-]*:/i.test(specifier);
+
 export function resolve(specifier, context, next) {
   if (Object.hasOwn(STUBS, specifier)) return { url: STUB_PREFIX + specifier, shortCircuit: true };
+  if (isBare(specifier) && !isBuiltin(specifier)) {
+    const from = context.parentURL?.startsWith('file:') ? fileURLToPath(context.parentURL) : context.parentURL;
+    throw new Error(
+      `the dev list imports the package '${specifier}' (from ${from}), and only ${Object.keys(STUBS).join(', ')} ` +
+        'can be read without the app\'s node_modules: remove the import, or add a stand-in for the package to ' +
+        'STUBS in deploy/screenshots/lib/ts-loader.mjs on main',
+    );
+  }
   let base = null;
   if (specifier.startsWith('@/')) {
     const SRC = process.env.IZI_APP_SRC;

@@ -225,9 +225,10 @@ host_step() {
     cp -a "$entry" "$IZI_ROOT/www/" || return 1
   done
   cp "$DEPLOY_DIR/caddy/izi-crawler.caddy" "$IZI_ROOT/deploy/caddy/" || return 1
-  # Host scripts, deploy scripts and builder scripts (never their test/ directories): the root installer
-  # and init-keystore.sh run from here. builder/ sources ../scripts/lib.sh, so they stay siblings.
-  mkdir -p "$IZI_ROOT/deploy/host" "$IZI_ROOT/deploy/scripts" "$IZI_ROOT/deploy/builder" || return 1
+  # Host scripts, deploy scripts, builder and screenshots scripts (never their test/ directories, nor
+  # screenshots' node_modules): the root installer, init-keystore.sh and check-fence.sh run from here.
+  # builder/ and screenshots/ source ../scripts/lib.sh, so they stay siblings.
+  mkdir -p "$IZI_ROOT/deploy/host" "$IZI_ROOT/deploy/scripts" "$IZI_ROOT/deploy/builder" "$IZI_ROOT/deploy/screenshots" || return 1
   for entry in "$DEPLOY_DIR"/host/* "$DEPLOY_DIR"/host/.[!.]*; do
     [ -e "$entry" ] || continue
     [ "$(basename "$entry")" = test ] && continue
@@ -242,6 +243,11 @@ host_step() {
     [ -e "$entry" ] || continue
     [ "$(basename "$entry")" = test ] && continue
     cp -a "$entry" "$IZI_ROOT/deploy/builder/" || return 1
+  done
+  for entry in "$DEPLOY_DIR"/screenshots/* "$DEPLOY_DIR"/screenshots/.[!.]*; do
+    [ -e "$entry" ] || continue
+    case "$(basename "$entry")" in test | node_modules) continue ;; esac
+    cp -a "$entry" "$IZI_ROOT/deploy/screenshots/" || return 1
   done
   sudo -n /usr/local/sbin/izi-caddy-apply || return 1
 }

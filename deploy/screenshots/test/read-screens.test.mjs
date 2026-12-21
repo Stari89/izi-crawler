@@ -19,6 +19,13 @@ test('reads a fixture app, with the react stub and the @/ alias', () => {
   assert.equal(result.stderr, '');
 });
 
+test('built-ins, relative and @/ imports and a type-only package import still pass', () => {
+  const result = run(fixture('app-allowed-imports'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [{ title: 'Welcome1', group: 'Entry', route: '/' }]);
+  assert.equal(result.stderr, '');
+});
+
 for (const name of ['app-syntax-error', 'app-missing-import']) {
   test(`${name} exits 1 with the cannot-read message`, () => {
     const result = run(fixture(name));
@@ -33,6 +40,18 @@ test('a bare package that is not stubbed fails with its name', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /cannot read the dev list/);
   assert.match(result.stderr, /some-missing-package/);
+  assert.match(result.stderr, /ts-loader\.mjs/);
+});
+
+// CI's check job has the app's node_modules installed, and the tools have their own: Node could load a
+// package from either, so only the loader can make the run in CI fail as it would in the container.
+test('a package Node could load is still refused, naming it and what to do', () => {
+  const result = run(fixture('app-installed-package'));
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /cannot read the dev list/);
+  assert.match(result.stderr, /'semver'/);
+  assert.match(result.stderr, /installed\.ts/);
+  assert.match(result.stderr, /STUBS in deploy\/screenshots\/lib\/ts-loader\.mjs on main/);
 });
 
 test('a path that does not exist exits 1', () => {

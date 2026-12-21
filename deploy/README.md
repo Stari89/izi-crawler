@@ -6,9 +6,9 @@ Files that run on the host, outside the Docker images.
 - `www/`: the status page (`index.html`, `style.css`, `status.js`, `status-model.js`). `status-model.test.mjs` is tested with `npm run test:www`. The page reads `status/<env>.json`, written by `deploy.sh`. Under an environment with a `webVersion` in its file it shows a web line: a link to the web site and the live version, read from `/web/<env>` on the same host (green when it equals the API's version, `mismatch: web <v>, API <v>` when it differs, `down` when there is no answer). A file without `webVersion` (an environment deployed before the web, or by an old release tag's scripts) shows no web line.
 - `host/`: files installed on the host by hand (see below).
 - `mac/`: the Mac runner's setup scripts and the iOS build script (see "iOS builds").
-- `screenshots/`: the Screenshots workflow's image, scripts, device list and page (see "Screenshots"). Unlike `host/`, `scripts/` and `builder/`, it is not copied to the host: the workflow runs it from its own checkout of `main`.
+- `screenshots/`: the Screenshots workflow's image, scripts, device list and page (see "Screenshots"). The workflow runs them from its own checkout of `main`; the copy on the host is for running `check-fence.sh` by hand.
 
-The deploys on the self-hosted runner copy these files to the host: every deploy's host step copies `www/` (except `status/` and `apk/`) to `/srv/izi-crawler/www/`, the Caddy site file to `/srv/izi-crawler/deploy/caddy/` (applied with `izi-caddy-apply`), and `host/`, `scripts/` and `builder/` to `/srv/izi-crawler/deploy/`. The `host/` files take effect only once they are installed by hand with `sudo /srv/izi-crawler/deploy/host/install.sh` (see Host files below). The installed copies must stay identical to the files here.
+The deploys on the self-hosted runner copy these files to the host: every deploy's host step copies `www/` (except `status/` and `apk/`) to `/srv/izi-crawler/www/`, the Caddy site file to `/srv/izi-crawler/deploy/caddy/` (applied with `izi-caddy-apply`), and `host/`, `scripts/`, `builder/` and `screenshots/` to `/srv/izi-crawler/deploy/`. The `host/` files take effect only once they are installed by hand with `sudo /srv/izi-crawler/deploy/host/install.sh` (see Host files below). The installed copies must stay identical to the files here.
 
 ## Per-environment Compose projects (staging, beta)
 
@@ -66,7 +66,7 @@ Run from a checkout of the repo; needs `jq`. One deploy brings up the API and th
 5. Swaps the API (`up -d --wait --wait-timeout 120`), then polls `/health` for up to 60 s. For `sha-...` and `vX.Y.Z` tags the reported version must equal the tag; for `main` any `sha-...` version is accepted. Otherwise it exits 1 (the new API is left as it is; roll back by deploying the previous tag).
 6. Brings up the web (`up -d --wait --wait-timeout 120 web`), then polls `/version.json` for up to 60 s. The web must pass the same version rule and report the same version as the API (a backstop to the check in step 3). A failure exits 1 and leaves the new web as it is.
 7. Only after a healthy API and web: writes `deployed.env` (`IMAGE_TAG` and `WEB_IMAGE_TAG`, one line each), `www/status/<env>.json` (`env`, `version`, `webVersion`, `deployedAt`) and appends to `www/status/<env>-history.json` (last 50 entries, each with `version`, `webVersion` and `deployedAt`). Every file is written to a temp file and moved into place.
-8. Copies `deploy/www/` (except `status/` and `apk/`), the Caddy site file, and `host/`, `scripts/` and `builder/` (without their `test/` directories) to `IZI_ROOT` and runs `sudo /usr/local/sbin/izi-caddy-apply`.
+8. Copies `deploy/www/` (except `status/` and `apk/`), the Caddy site file, and `host/`, `scripts/`, `builder/` and `screenshots/` (without their `test/` directories, and without `screenshots/node_modules`) to `IZI_ROOT` and runs `sudo /usr/local/sbin/izi-caddy-apply`.
 
 `IZI_SKIP_PULL=1` and `IZI_SKIP_HOST=1` skip the pull and the host step (rehearsals only; with `IZI_SKIP_PULL=1` the image check looks for the images locally).
 
@@ -113,7 +113,7 @@ Ref guard: the job in `deploy-env.yml` has `if: github.ref == 'refs/heads/main' 
 
 Discord: on success a message `✅ <env> deployed <version>: <run url>` is posted (the version comes from `www/status/<env>.json`, falling back to the tag). On failure the run is red and `<Env> deploy of <tag> failed: <run url>` is posted (if the secret is set). If the migrations failed, the old API keeps serving and nothing is recorded. If the new API did not become healthy it is left as is: fix forward, or roll back by deploying an older tag (see above). Read the log of the failed run first.
 
-One-time setup (Task 8 of the CI plan): install and register the runner with the `mini-pc` label under the `gha-runner` user (in the `docker` group), then run the first staging deploy (its host step copies `host/`, `scripts/` and `builder/` to `/srv/izi-crawler/deploy/` but fails until the Caddy wrapper exists on a brand-new host) followed by `sudo /srv/izi-crawler/deploy/host/install.sh` (see Host files below), and add the `DISCORD_WEBHOOK_URL` repository secret.
+One-time setup (Task 8 of the CI plan): install and register the runner with the `mini-pc` label under the `gha-runner` user (in the `docker` group), then run the first staging deploy (its host step copies `host/`, `scripts/`, `builder/` and `screenshots/` to `/srv/izi-crawler/deploy/` but fails until the Caddy wrapper exists on a brand-new host) followed by `sudo /srv/izi-crawler/deploy/host/install.sh` (see Host files below), and add the `DISCORD_WEBHOOK_URL` repository secret.
 
 ## Android builds (`builder/`, `.github/workflows/build-android.yml`)
 
@@ -202,7 +202,7 @@ Under `$IZI_ROOT/www/screenshots/` (served by Caddy as `/screenshots/`):
 - `.runs/<name>-<timestamp>/`: the page folders, never linked to directly. Each holds `run.json`, the full PNGs in `shots/` and a preview of each in `previews/`.
 - `index.json` and `index.html`: the list of branches and the page that shows it.
 
-A branch's new run replaces its old page. Retention runs at every publish: an entry older than 30 days goes, then only the 20 newest stay, and a page folder no entry names is deleted. A list that is missing or not valid starts over with the new entry and cleans nothing that run.
+A branch's new run replaces its old page. Retention runs at every publish and in the weekly cleanup (below): an entry older than 30 days goes, then only the 20 newest stay, and a page folder no entry names is deleted. A publish that finds the list missing or not valid starts over with the new entry and cleans nothing that run; the cleanup then changes nothing.
 
 The page shows each screen as a row of the window sizes. The previews are WebP, at most 640 px wide, with the full PNG behind each. Filters pick the devices and the screen groups, and a search box matches title or route. A Small, Medium or Large control sets the size of the previews. File names repeat from run to run, so Caddy sends `/screenshots/*` with `Cache-Control: no-cache`, and the page adds the run's start time to every image address (`?v=`) and fetches `run.json` uncached. The page and the list are public: no login, with `noindex`. They show the app's sample content and the ref name, the commit and the run's link. Dev → API health shows its error state in every run: the shooter has no network, so the API never answers. Expect that difference between any two runs.
 
@@ -226,14 +226,19 @@ sudo systemctl restart izi-screenshots-net
 
 The file and its folder must be owned by root and not writable by group or others, and the file must be a regular file, not a link. It is the source of truth: take a line out and the next run of the script removes its rule. A bad file (wrong owner or mode, a line that is not an address) leaves the extra rules as they were, the fixed rules and the network still go in, and the script fails naming the problem. Until the file exists the fence has no rule for the public address.
 
-`screenshots/check-fence.sh` proves the fence from a throwaway container on the network, by behaviour, and reads no rules. It exits 0 when all of these hold and otherwise prints one line per failed check, starting with its number:
+`screenshots/check-fence.sh` proves the fence from a throwaway container on the network, by behaviour, and reads no rules (the runner cannot: reading them needs root). It exits 0 when all of these hold and otherwise prints one line per failed check, starting with its number:
 
 1. The network exists as a bridge named `izi-shots0` with IPv6 off.
 2. The internet works: `registry.npmjs.org` resolves and answers.
 3. The host is closed: TCP 22, 80 and 443 on the network's gateway and on each of the host's IPv4 addresses get no answer in 3 seconds.
-4. The LAN is closed: TCP 53, 80 and 443 on the host's default gateway, and TCP 22, 80 and 443 on each single address in the extra file, get no answer in 3 seconds. Wider ranges in that file are not probed, and IPv6 is not probed at all.
+4. The LAN is closed: TCP 53, 80 and 443 on the host's default gateway, and TCP 22, 80 and 443 on each single address in the extra file, get no answer in 3 seconds. Wider ranges in that file are not probed. This traffic is forwarded, so it also proves that nothing in `FORWARD` accepts it ahead of `DOCKER-USER`.
+5. ICMP is closed: pings to every address of checks 3 and 4 get no reply in 2 seconds. The probe's ping to its own address must get one, or the check fails as not checked.
+6. UDP to the host is closed: datagrams to every address of check 3 never arrive. For this the check starts a listener on the host for a few seconds: a container of the same image on the host's network, with no capabilities, on a free port. The listener must get a datagram it sends itself over loopback, and the probe one it sends itself, or the check fails as not checked.
+7. No IPv6: the probe has no global IPv6 address and no default IPv6 route, a connection to a global IPv6 address gets no answer, and no other node on the link answers a ping to all nodes (`ff02::1`). That last probe runs only when the probe has a link-local address, and its ping to that address must get a reply first, or the check fails as not checked.
 
-A refusal counts as an answer: it means the packet got through. The output names the checks, never an address. The workflow runs it twice, in `prepare` and again in `web` right before the export, and stops when it fails. It runs from the workflow's checkout of `main`, not from `/srv/izi-crawler`; to run it by hand, from a checkout of `main` on the mini PC: `sudo -u gha-runner deploy/screenshots/check-fence.sh` (the image must be built, as the workflow does). `host/install.sh` installs the script and the unit and starts it (see Host files).
+The image has `ping` for check 5, without its file capability: it runs with no capabilities at all, on the ICMP sockets Docker allows every user in a container. The whole check takes about 4 seconds (measured on Docker Desktop, on a network with and without IPv6).
+
+A refusal counts as an answer: it means the packet got through. The output names the checks and the probed addresses by label (`network-gateway`, `host-address-1`), never by address. The workflow runs it twice, in `prepare` and again in `web` right before the export, and stops when it fails. The workflow runs it from its own checkout of `main`. Every staging deploy also copies `screenshots/` (without `test/` and `node_modules/`) to `/srv/izi-crawler/deploy/screenshots/`, so to run it by hand on the mini PC: `sudo -u gha-runner /srv/izi-crawler/deploy/screenshots/check-fence.sh` (the image must exist: any Screenshots run builds it). `host/install.sh` installs the script and the unit and starts it (see Host files).
 
 ### Branch code and its containers
 
@@ -256,8 +261,14 @@ The Dev list is read by importing the branch's `src/dev/screen-list.ts` in Node 
 ### What a run leaves on the host
 
 - `$IZI_ROOT/screenshots/cache/npm`: the npm cache of the export, safe to delete (the next export is slower). Branch code writes it (`npm ci` runs with it), so the host never runs anything from it and only the export's container mounts it; delete it if a branch is suspected of tampering. Before each export the owner gets rwx back on it (as `clean-work.sh` does), so folders an install left as 000 cannot break the next one.
-- The image `izi-crawler-screenshots:local`, rebuilt by every run (Docker's layer cache makes it quick; `docker image prune -f` runs after).
+- The image `izi-crawler-screenshots:local`, rebuilt by every run (Docker's layer cache makes it quick; `docker image prune -f` runs after), and its base, `mcr.microsoft.com/playwright:<tag>`.
 - The pages under `www/screenshots/`, as above.
+
+"Screenshots cleanup" (`.github/workflows/screenshots-cleanup.yml`) trims all three every Monday at 04:30 UTC, and on demand from Actions. It runs `screenshots/clean-host.sh` from `main` in the same concurrency group as Screenshots, so never beside a run (but like any run in that group, it can cancel a Screenshots run that was waiting, or be cancelled by one). It posts `Screenshots cleanup failed: <run url>` to Discord when a part fails, and the log has one `error:` line per failed part. The parts run one after the other, each even when one before failed:
+
+1. The pages: the retention above (`publish-page.sh --prune`).
+2. The npm cache: every link in it goes (the link, never what it points at: npm keeps none there), then files neither read nor changed for 30 days, then empty folders; if it is still over 2 GiB, all of it goes. It gets the owner's rwx back first, and is left alone when the path is a link. The age comes from access times, so on a `noatime` mount a file used every week still goes after 30 days and is downloaded again.
+3. The images: every tag of `izi-crawler-screenshots` but `local`, and every `mcr.microsoft.com/playwright` image but the base `screenshots/Dockerfile` names. Nothing else: the host runs other Docker workloads, so there is no `docker image prune -a` or `docker system prune`. An image a container uses, running or stopped, is kept and named in the log, and nothing is forced.
 
 Each job removes its work folder, the branch checkout and any container labelled `izi-screenshots`, also after a failure or a cancel, with `screenshots/clean-work.sh`: it first gives the owner back the permissions on every folder in the tree, so folders a container left as 000 or 555 cannot block it (links are removed, never followed). Each job also starts by removing a leftover `branch/` and its work folder (before any checkout, so with the same steps inline) and stops if it cannot.
 
@@ -266,7 +277,7 @@ Each job removes its work folder, the branch checkout and any container labelled
 Every failed job posts `Screenshots of <ref> failed: <run url>` to Discord.
 
 - **The ref is not found:** `prepare` fails at "Resolve the ref" with `'<ref>' is not a branch or tag of this repo` (or `is not a valid branch or tag name`). Push the branch, check the spelling. A commit id is not accepted.
-- **The fence check fails:** `prepare` or `web` fails at "Check the fence", with an annotation saying to run the installer and, in the log, one line per failed check (see the list above). Nothing from the branch has run yet. Run `sudo /srv/izi-crawler/deploy/host/install.sh` after a staging deploy that has the current `host/`. If it still fails, the line says what: a missing or wrong network (1), no internet (2), or a path to the host (3) or the LAN (4) that is open.
+- **The fence check fails:** `prepare` or `web` fails at "Check the fence", with an annotation saying to run the installer and, in the log, one line per failed check (see the list above). Nothing from the branch has run yet. Run `sudo /srv/izi-crawler/deploy/host/install.sh` after a staging deploy that has the current `host/`. If it still fails, the line says what: a missing or wrong network (1), no internet (2), a path to the host (3) or the LAN (4) that is open, or one for pings (5), UDP to the host (6) or IPv6 (7). A line with `not checked` means the probe could not tell: look at its reason.
 - **The Dev list cannot be read:** `prepare` fails at "Read the dev list" with `error: cannot read the dev list (<file>): <reason>`. Look at the reason: a missing file, a syntax error, or an import the loader cannot resolve (see above).
 - **No screen matches `only`:** `prepare` fails at "Build the plan" with `error: no screen matches '<text>'`. Use text from a title or a route.
 - **The export fails:** `web` fails at "Export the web app" (`npm ci` or `expo export` failed on the branch; the log shows why). `publish` then finds no screenshot and fails at "Build the page" with `no screenshot exists at all`; nothing is published and the branch's earlier page stays as it was. Fix the branch, or run the same export locally.
@@ -276,13 +287,13 @@ Every failed job posts `Screenshots of <ref> failed: <run url>` to Discord.
 
 ### Tests
 
-`npm ci` in `screenshots/` (it is not a workspace: it has its own `package.json` and lockfile, and the image installs from them), then `npm run test:screenshots` at the repo root runs the Node tests (`screenshots/test/*.test.mjs`; the ones that need Chromium or the app's folder skip with a message when they cannot run). `screenshots/test/test-resolve-ref.sh`, `test-run-in-container.sh` and `test-publish-page.sh` are plain bash, with a stub in place of Docker, and `host/test/test-izi-screenshots-net.sh` tests the network script with stubs for `docker` and `iptables`; CI runs them all in the `deploy-scripts` job, and the Node tests in `check`. `host/test/rehearse-fence.sh` runs the real thing on CI's Ubuntu runner (real Docker, iptables and ufw, a stand-in LAN machine, the extra file) and checks that `check-fence.sh` passes and then fails naming the right check once a rule is gone. CI sets `IZI_REHEARSAL_REQUIRED=1`, which makes a runner that cannot rehearse fail the step instead of skipping. Never run the rehearsal on the mini PC: it deletes fence rules, restarts Docker and resets `ufw`. A script that is run by path needs the executable bit in git: on Windows use `git update-index --chmod=+x <file>` when you add one.
+`npm ci` in `screenshots/` (it is not a workspace: it has its own `package.json` and lockfile, and the image installs from them), then `npm run test:screenshots` at the repo root runs the Node tests (`screenshots/test/*.test.mjs`; the ones that need Chromium or the app's folder skip with a message when they cannot run). `screenshots/test/test-resolve-ref.sh`, `test-run-in-container.sh`, `test-publish-page.sh`, `test-clean-work.sh`, `test-clean-host.sh` and `test-check-fence.sh` (its bash side: the listener's lines, the not-checked paths, the merging) are plain bash, with a stub in place of Docker (`test-publish-page.sh`, `test-clean-work.sh` and `test-clean-host.sh` need Linux for their link and file-mode cases), and `host/test/test-izi-screenshots-net.sh` tests the network script with stubs for `docker` and `iptables`; CI runs them all in the `deploy-scripts` job, and the Node tests in `check`. `host/test/rehearse-fence.sh` runs the real thing on CI's Ubuntu runner (real Docker, iptables and ufw, a stand-in LAN machine, the extra file) and checks that `check-fence.sh` passes and then fails naming the right checks once a rule is gone (TCP, ICMP, UDP and IPv6), when an `ACCEPT` is put ahead of `DOCKER-USER` in `FORWARD`, and on a network with IPv6. CI sets `IZI_REHEARSAL_REQUIRED=1`, which makes a runner that cannot rehearse fail the step instead of skipping. Never run the rehearsal on the mini PC: it deletes fence rules, restarts Docker and resets `ufw`. A script that is run by path needs the executable bit in git: on Windows use `git update-index --chmod=+x <file>` when you add one.
 
 Still to come: the Android and iOS lanes (a platform checkbox each, and a landscape option) in the next two plans.
 
 ## Host files (`host/`)
 
-Installed and updated by `host/install.sh`. After a staging deploy (whose host step copies `deploy/host/`, `deploy/scripts/` and `deploy/builder/`, without their `test/` directories, to `/srv/izi-crawler/deploy/`), run:
+Installed and updated by `host/install.sh`. After a staging deploy (whose host step copies `deploy/host/`, `deploy/scripts/`, `deploy/builder/` and `deploy/screenshots/`, without their `test/` directories, to `/srv/izi-crawler/deploy/`), run:
 
 ```sh
 sudo /srv/izi-crawler/deploy/host/install.sh
