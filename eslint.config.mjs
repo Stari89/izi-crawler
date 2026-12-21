@@ -23,6 +23,8 @@ export default tseslint.config(
       'legacy/**',
       '**/node_modules/**',
       '**/coverage/**',
+      // Fixture apps for the screenshots tests; one is broken on purpose.
+      'deploy/screenshots/test/fixtures/**',
       '.claude/**',
     ],
   },
@@ -38,7 +40,7 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
-    files: ['deploy/www/**/*.mjs', 'apps/mobile/e2e/*.mjs'],
+    files: ['deploy/www/**/*.mjs', 'apps/mobile/e2e/*.mjs', 'deploy/screenshots/**/*.mjs'],
     languageOptions: { globals: nodeGlobals },
   },
   prettier,

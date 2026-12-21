@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const script = path.join(here, '..', 'read-screens.mjs');
+const fixture = (name) => path.join(here, 'fixtures', name);
+const run = (appDir) => spawnSync(process.execPath, [script, appDir], { encoding: 'utf8' });
+
+test('reads a fixture app, with the react stub and the @/ alias', () => {
+  const result = run(fixture('app-ok'));
+  assert.equal(result.status, 0, result.stderr);
+  const screens = JSON.parse(result.stdout);
+  assert.deepEqual(screens.map((s) => s.route), ['/', '/crawl/c1/who?signedIn=1']);
+  assert.equal(screens[1].variant, 'signed in');
+});
+
+for (const name of ['app-syntax-error', 'app-missing-import']) {
+  test(`${name} exits 1 with the cannot-read message`, () => {
+    const result = run(fixture(name));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /cannot read the dev list/);
+    assert.match(result.stderr, /screen-list\.ts/);
+  });
+}
+
+test('a bare package that is not stubbed fails with its name', () => {
+  const result = run(fixture('app-missing-package'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /cannot read the dev list/);
+  assert.match(result.stderr, /some-missing-package/);
+});
+
+test('a path that does not exist exits 1', () => {
+  const result = run(fixture('no-such-app'));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /cannot read the dev list/);
+});
+
+const realApp = path.resolve(here, '..', '..', '..', 'apps', 'mobile');
+test('reads the real app', { skip: existsSync(realApp) ? false : 'apps/mobile is not beside the repo root' }, () => {
+  const result = run(realApp);
+  assert.equal(result.status, 0, result.stderr);
+  const screens = JSON.parse(result.stdout);
+  assert.ok(screens.length >= 40, `only ${screens.length} screens`);
+  assert.deepEqual(screens[0], { title: 'Welcome', group: 'Entry', route: '/' });
+});
