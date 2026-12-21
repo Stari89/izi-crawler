@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.19)
+# Izi Crawler: Product Spec (draft v0.20)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -89,6 +89,11 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - When a member checks in, the app suggests the nearest venue.
 - A check-in counts for the whole crawl. The first check-in at a venue creates a stop. A member who checks in at the current stop is added to it.
 - There is no check-out. A stop lasts until the next check-in elsewhere.
+- **The same place checked in twice.** Two members with no connection can each check in at the same place without knowing about the other, by entering it by hand or by picking it differently. That makes two stops. The app never merges stops by itself: it does not change the crawl's history on a guess.
+- Instead the later stop gets a hint, "Same place as <name>?", when its check-in was made without knowing about the stop before it, the two places are within 50 m of each other, and no other stop lies between them.
+- The member who made that check-in, and any admin, can then merge the two or say "No, different place". Merging makes the later stop part of the first: its check-ins count as "I'm here too", its photos belong to the first stop, and the first stop keeps its name. Saying no removes the hint for everyone.
+- A merge can be undone at any time, by the same people. The later stop comes back exactly as it was. Nothing is deleted by a merge.
+- All of this also works after the crawl has ended, because such check-ins often arrive late. The montage is recomputed.
 
 ### Routes
 - A route is separate from a crawl. It is a named, ordered list of venues that can be used for any number of crawls.
@@ -120,14 +125,14 @@ Bars are where the signal is worst, so the app keeps working there.
 - **The device keeps a copy** of the member's crawls (stops, chat, crew, route), routes, past crawls and montages. Screens open from that copy at once, show the last known state with no connection, and update live with one.
 - **A member's own actions work with no connection:** starting an ad-hoc crawl, checking in, sending a message or a photo, "heading home" and "home safe". Each shows on the member's device at once, is kept there, and is sent when the connection returns. The crew sees it then.
 - **A member's own settings** work the same way: name, photo, muting a crawl and the location sharing choice.
-- **Everything else needs a connection:** planning a crawl, starting a planned crawl, creating, editing, copying or sharing a route, invites, venue search, public routes, live location, crawl settings and observer permissions, editing a crawl's route, changing or undoing a check-in, leaving or ending a crawl, asking to join, cancelling or answering a request, removing a member, making a member an admin, stepping down as an admin, asking to become an admin and answering it, removing a message, signing in, and everything an observer does. With no connection the app says so plainly and keeps nothing for later.
+- **Everything else needs a connection:** planning a crawl, starting a planned crawl, creating, editing, copying or sharing a route, invites, venue search, public routes, live location, crawl settings and observer permissions, editing a crawl's route, changing or undoing a check-in, leaving or ending a crawl, asking to join, cancelling or answering a request, removing a member, making a member an admin, stepping down as an admin, asking to become an admin and answering it, removing a message, merging two stops and undoing a merge, signing in, and everything an observer does. With no connection the app says so plainly and keeps nothing for later.
 - **Checking in with no connection:** the member picks from the venues of the crawl's route, the venues of earlier stops, or enters their own. Venue search needs a connection.
 - **A crawl started with no connection** gets its invite link and code when the start reaches the server.
 
 Rules for what arrives late:
 
 1. The time something happened counts, not the time it arrived. A check-in made at 22:10 and sent at 23:00 lands at 22:10, so the crew may see a stop appear in the past. A photo belongs to the stop the crawl was at when the photo was taken.
-2. Two check-ins made at different venues with no connection both stand: the crawl was at one, then at the other.
+2. Two check-ins made at different venues with no connection both stand: the crawl was at one, then at the other. When the two are really one place, they still both stand, and the crew can merge them (see "Check-in trigger").
 3. A wrong clock on a device is corrected by the server.
 4. Sending something twice never makes two of it.
 5. Something not sent yet is marked "waiting to send" and survives closing the app. If the server refuses it, it stays, with the reason and a way to discard it. Nothing disappears silently.
@@ -200,6 +205,7 @@ The crew does not see each other with no connection. Each device shows its own a
 ### 3. Check in (native)
 - Check in at a venue. The app suggests the nearest venue; the member can also pick one or enter their own.
 - Any member can check in, and the check-in counts for the whole crawl.
+- Merge two stops that are the same place, and undo the merge.
 - Photos are not part of a check-in. They go to the chat.
 
 ### 4. Montage (native and web)
@@ -292,7 +298,6 @@ Each is a GitHub issue with the details. New ones are opened as issues with the 
 1. **Default observer permissions** ([#50](https://github.com/Stari89/izi-crawler/issues/50)).
 2. **Public routes: reports, and no routes nearby** ([#52](https://github.com/Stari89/izi-crawler/issues/52)).
 3. **Signing out** ([#53](https://github.com/Stari89/izi-crawler/issues/53)).
-4. **Two members entering the same venue by hand with no connection** ([#54](https://github.com/Stari89/izi-crawler/issues/54)).
 
 ## Open questions
 
