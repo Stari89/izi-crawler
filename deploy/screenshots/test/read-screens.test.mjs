@@ -16,6 +16,7 @@ test('reads a fixture app, with the react stub and the @/ alias', () => {
   const screens = JSON.parse(result.stdout);
   assert.deepEqual(screens.map((s) => s.route), ['/', '/crawl/c1/who?signedIn=1']);
   assert.equal(screens[1].variant, 'signed in');
+  assert.equal(result.stderr, '');
 });
 
 for (const name of ['app-syntax-error', 'app-missing-import']) {
@@ -47,4 +48,5 @@ test('reads the real app', { skip: existsSync(realApp) ? false : 'apps/mobile is
   const screens = JSON.parse(result.stdout);
   assert.ok(screens.length >= 40, `only ${screens.length} screens`);
   assert.deepEqual(screens[0], { title: 'Welcome', group: 'Entry', route: '/' });
+  assert.equal(result.stderr, '');
 });

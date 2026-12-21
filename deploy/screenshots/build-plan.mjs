@@ -55,7 +55,7 @@ const all = rawScreens.map((screen, index) => ({
   group: screen.group,
   route: screen.route,
   ...(screen.variant ? { variant: screen.variant } : {}),
-  slug: `${String(index).padStart(2, '0')}-${slugify(screen.title + (screen.variant ? ` ${screen.variant}` : ''))}`,
+  slug: `${String(index).padStart(2, '0')}-${slugify(screen.title)}`,
 }));
 
 let screens = all;

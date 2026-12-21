@@ -38,7 +38,7 @@ test('writes the plan for all screens', () => {
   assert.ok(p.meta.startedAt.endsWith('Z'));
   assert.equal(p.screens.length, 2);
   assert.equal(p.screens[0].slug, '00-welcome');
-  assert.equal(p.screens[1].slug, '01-who-are-you-signed-in-signed-in');
+  assert.equal(p.screens[1].slug, '01-who-are-you-signed-in');
   assert.equal(p.passes.length, 7);
 });
 
