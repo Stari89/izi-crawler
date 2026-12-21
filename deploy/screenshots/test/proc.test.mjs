@@ -129,5 +129,12 @@ test('tools reads the test overrides', () => {
     emulator: 'emulator',
     avdmanager: 'avdmanager',
     npx: 'npx',
+    xcrun: 'xcrun',
+    xcodebuild: 'xcodebuild',
+    plutil: 'plutil',
   });
+  assert.deepEqual(
+    [tools({ IZI_XCRUN: '/x/a' }).xcrun, tools({ IZI_XCODEBUILD: '/x/b' }).xcodebuild, tools({ IZI_PLUTIL: '/x/c' }).plutil],
+    ['/x/a', '/x/b', '/x/c'],
+  );
 });

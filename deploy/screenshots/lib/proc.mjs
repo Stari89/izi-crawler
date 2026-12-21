@@ -1,4 +1,4 @@
-// The one layer that starts processes for the native lanes (adb, the emulator, Metro), always with a limit.
+// The one layer that starts processes for the native lanes (adb, the emulator, simctl, Metro), always with a limit.
 // Every child runs in its own process group, so a hung one is killed with everything it started.
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
@@ -18,6 +18,9 @@ export function tools(env = process.env) {
     emulator: env.IZI_EMULATOR || 'emulator',
     avdmanager: env.IZI_AVDMANAGER || 'avdmanager',
     npx: env.IZI_NPX || 'npx',
+    xcrun: env.IZI_XCRUN || 'xcrun',
+    xcodebuild: env.IZI_XCODEBUILD || 'xcodebuild',
+    plutil: env.IZI_PLUTIL || 'plutil',
   };
 }
 

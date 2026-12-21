@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+// Fake `xcrun simctl ...` (see state.mjs for the state, the switches and Expo Go's sheet).
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { allSims, containerDir, logCall, readJson, readSim, stateDir, switches, writeSim } from './state.mjs';
+
+const EXPO_GO = 'host.exp.Exponent';
+// Portrait pixels by device type; the Duo has two displays.
+const SIZES = {
+  'iPhone-13-mini': [1080, 2340],
+  'iPhone-17': [1206, 2622],
+  'iPhone-18-Pro-Max': [1320, 2868],
+  'iPhone-Duo': [1398, 2034],
+  'iPad-mini-A20-Pro': [1512, 2316],
+  'iPad-A16': [1640, 2360],
+  'iPad-Pro-13-inch-M5-12GB': [2064, 2752],
+};
+const DUO_INNER = [2853, 2007];
+const WELCOME_ROUTES = ['app', '/', '/?r=1'];
+
+const argv = process.argv.slice(2);
+logCall(argv.join(' '));
+if (argv[0] !== 'simctl') fail(`fake xcrun: unexpected ${argv.join(' ')}`);
+const [command, ...args] = argv.slice(1);
+const sleepForEver = () => setInterval(() => {}, 60000);
+
+function fail(message, code = 1) {
+  console.error(message);
+  process.exit(code);
+}
+
+await answer();
+
+async function answer() {
+  if (command === 'list') {
+    if (args.join(' ') !== 'devices -j') fail(`fake xcrun: unexpected list ${args.join(' ')}`);
+    const hung = allSims().some((sim) => hangs(sim));
+    if (hung) return sleepForEver();
+    const devices = {};
+    for (const sim of allSims()) {
+      (devices[sim.runtime] ??= []).push({
+        udid: sim.udid,
+        name: sim.name,
+        deviceTypeIdentifier: sim.deviceType,
+        state: sim.state,
+        isAvailable: sim.available !== false,
+      });
+    }
+    console.log(JSON.stringify({ devices }));
+    return;
+  }
+  if (command === 'create') {
+    const [name, deviceType, runtime] = args;
+    if ((switches.createFails ?? []).includes(deviceType)) fail(`Invalid device type: ${deviceType}`, 148);
+    const udid = randomUUID().toUpperCase();
+    writeSim({ udid, name, deviceType, runtime, state: 'Shutdown', orientation: 1, hinge: 'closed', screenshots: 0 });
+    console.log(udid);
+    return;
+  }
+
+  const sim = readSim(args[0]);
+  if (!sim) fail(`Invalid device: ${args[0]}`, 148);
+  if (hangs(sim)) return sleepForEver();
+
+  if (command === 'bootstatus') {
+    if ((switches.noBoot ?? []).includes(sim.name)) return sleepForEver();
+    sim.state = 'Booted';
+    writeSim(sim);
+    console.log('Monitoring boot status for the device.');
+    return;
+  }
+  if (command === 'shutdown') {
+    if (sim.state !== 'Booted') fail('Unable to shutdown device in current state: Shutdown', 149);
+    Object.assign(sim, { state: 'Shutdown', app: false, route: null, sheet: false, error: false });
+    writeSim(sim);
+    return;
+  }
+  // Everything below needs a booted simulator, as on the Mac.
+  if (sim.state !== 'Booted') fail('An error was encountered processing the command: Connection interrupted', 53);
+  const appDir = containerDir(sim.udid, 'app');
+  const installed = existsSync(path.join(appDir, 'Info.plist'));
+
+  if (command === 'install') {
+    const info = path.join(args[1], 'Info.plist');
+    if (!existsSync(info)) fail(`Failed to install the requested application: ${args[1]}`, 2);
+    mkdirSync(appDir, { recursive: true });
+    mkdirSync(containerDir(sim.udid, 'data'), { recursive: true });
+    copyFileSync(info, path.join(appDir, 'Info.plist'));
+    return;
+  }
+  if (command === 'get_app_container') {
+    const [, bundle, kind] = args;
+    if (bundle !== EXPO_GO || !installed) fail('No such file or directory', 2);
+    console.log(containerDir(sim.udid, kind));
+    return;
+  }
+  if (command === 'spawn') {
+    const [, program, ...rest] = args;
+    if (program === 'defaults' && rest[0] === 'write') return;
+    if (program === 'notifyutil' && rest[0] === '-s') {
+      sim.pendingOrientation = Number(rest[2]);
+      writeSim(sim);
+      return;
+    }
+    if (program === 'notifyutil' && rest[0] === '-p') {
+      sim.orientation = sim.pendingOrientation ?? sim.orientation;
+      writeSim(sim);
+      return;
+    }
+    fail(`fake xcrun: unexpected spawn ${args.slice(1).join(' ')}`);
+  }
+  if (command === 'openurl') {
+    if (!installed) fail('The operation could not be completed. No application to open the address.', 4);
+    const url = args[1];
+    const at = url.indexOf('/--');
+    const route = at === -1 ? 'app' : url.slice(at + 3);
+    if (!sim.app) {
+      sim.app = true;
+      appendFileSync(path.join(stateDir, 'starts.log'), `${sim.udid}\n`);
+      const starts = readFileSync(path.join(stateDir, 'starts.log'), 'utf8').trim().split('\n').length;
+      sim.error = starts <= (switches.errorFirst ?? 0);
+      sim.sheet = Boolean(switches.stickySheet) || !preset(sim);
+    }
+    sim.route = route;
+    sim.welcomePending =
+      (switches.welcomeFirst ?? []).includes(route) && !(sim.welcomeSeen ?? []).includes(route) ? route : null;
+    writeSim(sim);
+    return;
+  }
+  if (command === 'terminate') {
+    if (!sim.app) fail('Simulator device failed to terminate host.exp.Exponent.\nfound nothing to terminate', 3);
+    Object.assign(sim, { app: false, route: null, sheet: false, error: false });
+    writeSim(sim);
+    return;
+  }
+  if (command === 'io' && args[1] === 'screenshot') {
+    const file = args.at(-1);
+    // `-` is a file name to simctl, not stdout.
+    const display = Number(args.find((arg) => arg.startsWith('--display='))?.split('=')[1] ?? 1);
+    const picture = await screenshot(sim, display);
+    writeFileSync(file, picture);
+    return;
+  }
+  fail(`fake xcrun: unexpected ${command} ${args.join(' ')}`);
+}
+
+function hangs(sim) {
+  const limit = switches.hangAfter?.[sim.name];
+  return limit !== undefined && sim.screenshots >= limit;
+}
+
+// Both keys, written while the simulator was shut down.
+function preset(sim) {
+  const file = path.join(containerDir(sim.udid, 'data'), 'Library/Preferences/host.exp.Exponent.plist');
+  const plist = readJson(file, {});
+  const meta = readJson(`${file}.meta`, {});
+  return ['EXDevMenuIsOnboardingFinished', 'ExpoGoOnboardingFinished'].every(
+    (key) => plist[key] === true && meta[key] === 'Shutdown',
+  );
+}
+
+// A dark flat colour per route; the bottom 40 % light grey while the sheet is up; all white for Expo Go's
+// error screen; black for the Duo's display that is not in use. Cached: sharp is slow to encode.
+async function screenshot(sim, display) {
+  const type = sim.deviceType.split('.').pop();
+  let [width, height] = SIZES[type];
+  let off = false;
+  if (type === 'iPhone-Duo') {
+    if (display === 3) [width, height] = DUO_INNER;
+    off = (display === 3) !== (sim.hinge === 'open');
+  }
+  if (sim.orientation >= 3 && !switches.portraitOnly) [width, height] = [height, width];
+
+  let route = sim.route ?? 'app';
+  if (sim.welcomePending && sim.welcomePending === route) {
+    (sim.welcomeSeen ??= []).push(route);
+    sim.welcomePending = null;
+    route = WELCOME_ROUTES[0];
+  }
+  sim.screenshots += 1;
+  writeSim(sim);
+
+  const key = WELCOME_ROUTES.includes(route) ? 'welcome' : route;
+  let hash = 0;
+  for (const char of key) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  let colour = [hash & 255, (hash >>> 8) & 255, (hash >>> 16) & 255].map((value) => Math.round(value * 0.75));
+  if (sim.error) colour = [255, 255, 255];
+  if (off) colour = [0, 0, 0];
+  const sheet = sim.sheet && !sim.error && !off;
+
+  const cache = path.join(stateDir, `png-${width}x${height}-${colour.join('-')}-${sheet ? 1 : 0}.png`);
+  if (existsSync(cache)) return readFileSync(cache);
+  const { default: sharp } = await import('sharp');
+  const background = ([r, g, b]) => ({ r, g, b });
+  let image = sharp({ create: { width, height, channels: 3, background: background(colour) } });
+  if (sheet) {
+    const band = Math.ceil(height * 0.4);
+    const input = { create: { width, height: band, channels: 3, background: background([230, 230, 230]) } };
+    image = image.composite([{ input, top: height - band, left: 0 }]);
+  }
+  const data = await image.png().toBuffer();
+  writeFileSync(`${cache}.${process.pid}.tmp`, data);
+  renameSync(`${cache}.${process.pid}.tmp`, cache);
+  return data;
+}
