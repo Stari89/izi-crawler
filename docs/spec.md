@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.18)
+# Izi Crawler: Product Spec (draft v0.19)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -18,12 +18,12 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 | Concept | Description |
 |---|---|
 | **Crawl** | One pub crawl session. Its status is `planned`, `active` or `ended`. It has 1..n members. |
-| **Admin** | The member who controls a crawl's settings, including observer permissions. By default this is the crawl creator. |
+| **Admin** | A member who controls a crawl: its settings and observer permissions, who is let in, removing members and messages, and ending it. The crawl creator is the first admin. A crawl can have several, and they are equal. |
 | **Member** | A person taking part, with or without an account. A member has a name and an optional photo. Any number of members can use the app, from one person to the whole group. |
 | **Account** | Optional. It links a person's devices, so their crawls and routes are on all of them and survive a lost phone. Nothing in the app needs one. |
-| **Observer** | Someone who follows a crawl without taking part, through the crawl's observer link. They see what the observer permissions allow. They cannot check in, and cannot send or receive an SOS. The only thing they can do is write in the chat, when the admin allows it. Everyone on the web is an observer. |
+| **Observer** | Someone who follows a crawl without taking part, through the crawl's observer link. They see what the observer permissions allow. They cannot check in, and cannot send or receive an SOS. The only thing they can do is write in the chat, when an admin allows it. Everyone on the web is an observer. |
 | **Observer link** | The one link a crawl has for observers. All observers who open it get the same permissions. |
-| **Observer permissions** | One set of rules per crawl, controlled by the admin, saying which kinds of crawl data observers can see. |
+| **Observer permissions** | One set of rules per crawl, controlled by the admins, saying which kinds of crawl data observers can see. |
 | **Venue** | A place the crawl can stop at. It comes from an external data source (to be decided) or is entered by a user. |
 | **Route** | A reusable, ordered list of venues with a name. It belongs to its author and has no date and no members. It is private, shared by link, or public. |
 | **Crawl route** | A crawl's own ordered list of planned venues. It is optional, and is copied from a route or built in the crawl. |
@@ -43,10 +43,32 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - Signing in on a device that already has crawls and routes adds them to the account. Nothing is thrown away.
 - The app offers sign-in on the Profile screen only. It is never a step on the way to something else.
 
-### Ending and leaving a crawl
-- A crawl ends when the admin ends it for everyone, or when the last member leaves.
+### Joining a crawl
+- Nobody joins a crawl straight from an invite. Joining by link, QR code or short code sends a request, for an active and for a planned crawl, and someone in the crawl lets the person in or declines.
+- The request carries the person's name and photo, so the app asks for the name first when it has none.
+- The crawl has a setting, "Who lets people in", with two values: "Only admins" (the default) and "Any member". An admin can change it at any time. Someone who was removed from the crawl can only be let back in by an admin, whatever the setting says.
+- Whoever may answer gets a push notification. The first answer counts.
+- While waiting, the person sees only the crawl's name, who started it and the member count. They can cancel the request. A request stays until it is answered or cancelled, or the crawl ends.
+- A declined person can ask again. Nothing blocks them, and the chat gets no log line for a declined request.
+- This is why an invite in the wrong hands lets nobody in, and why there are no block lists and no replacing of invite codes.
+
+### Ending, leaving and being removed
+- A crawl ends when an admin ends it for everyone, or when the last member leaves.
 - Leaving means deliberately tapping "leave". Losing connection or a dead battery does not count as leaving.
-- When the admin leaves and others remain, the admin role passes to the member who has been in the crawl longest. The chat gets a log line.
+- **Someone who left keeps the crawl.** It moves to their past crawls, shown as it was when they left until the crawl ends, and they get the montage then. The montage covers the whole crawl, including what happened after they left. They get no more notifications from it and cannot act in it.
+- Someone who left and wants back in asks to join like anyone else, and comes back as a plain member.
+- **An admin can remove a member.** What the member did stays: check-ins, messages and photos. The chat gets the log line "<Name> was removed".
+- **Someone who was removed keeps nothing.** The crawl closes on their device with "You were removed from this crawl". It does not go to their past crawls, and they get no montage.
+- A removed person can ask to join again. Only an admin can let them back in, whatever "Who lets people in" says. A reinstalled app is a new identity and gets around this; that is accepted.
+- An admin cannot remove another admin.
+
+### Admins
+- A crawl can have several admins. The creator is the first. All admins have the same powers.
+- An admin can make any member an admin. The chat gets the log line "<Name> is now an admin". Whoever made them one stays an admin.
+- An admin can stop being one, as long as another admin remains. The chat gets "<Name> is no longer an admin".
+- Admins cannot touch each other: an admin cannot take the role from another admin or remove one from the crawl. An admin stops being one only by stepping down or leaving.
+- When the last admin leaves and members remain, the role passes to the member who has been in the crawl longest. The chat gets a log line.
+- **When every admin is silent:** nobody needs an account, so an admin's lost or dead phone could leave a crawl without anyone to end it. In an active crawl, when no admin's device has reached the server for 30 minutes, any member can ask to become an admin. The first to ask is the one who can take over. Every admin gets a push notification, "<Name> wants to become an admin", and can answer "I'm still here". If none answers in 10 minutes, the member becomes an admin and the chat gets "<Name> is now an admin". The silent admins stay admins. A phone in a pocket is silent too, which is why the request waits for an answer.
 
 ### Sign-in
 - **v1:** email and password, Sign in with Google, and Sign in with Apple.
@@ -80,14 +102,15 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - Each crawl has one chat for its members, with text and photos.
 - The app writes log lines into the chat for crawl events, such as a member joining, a check-in or an SOS. The chat is the crawl's live log.
 - All photos of a crawl are sent in the chat. A photo belongs to the stop the crawl was at when it was sent.
-- New messages and check-ins send push notifications, and each member can mute a crawl. This is the crew talking, so it doesn't break the no-nagging principle.
+- New messages and check-ins send push notifications, and each member can mute a crawl. Muting does not silence a request to join or a request to become an admin: they are few, and each needs an answer. This is the crew talking, so it doesn't break the no-nagging principle.
 - Messages and photos written without a connection are kept on the device and sent later (see Without a connection).
 - Observers can read the chat when the observer permissions allow it.
-- The admin can also let observers write in the chat. This is off by default. An observer gives a name before the first message, their messages are marked as an observer's, and they can send text only.
+- A member can remove their own message or photo, and an admin can remove anyone's, an observer's included. An observer cannot remove a message. A grey line, "Message removed", stays in its place for members and observers. It does not say what was there or who removed it. A removed photo also leaves its stop and the montage. Log lines cannot be removed.
+- An admin can also let observers write in the chat. This is off by default. An observer gives a name before the first message, their messages are marked as an observer's, and they can send text only.
 
 ### Heading home
 - A member can mark themselves as heading home, and then as home safe. The crew sees both.
-- The member stays in the crawl. Heading home is not leaving.
+- The member stays in the crawl and gets the montage. Heading home is not leaving.
 - The app offers to share the member's location for the trip.
 - The app sends no reminder to mark "home safe", and no alert when a member doesn't.
 
@@ -97,7 +120,7 @@ Bars are where the signal is worst, so the app keeps working there.
 - **The device keeps a copy** of the member's crawls (stops, chat, crew, route), routes, past crawls and montages. Screens open from that copy at once, show the last known state with no connection, and update live with one.
 - **A member's own actions work with no connection:** starting an ad-hoc crawl, checking in, sending a message or a photo, "heading home" and "home safe". Each shows on the member's device at once, is kept there, and is sent when the connection returns. The crew sees it then.
 - **A member's own settings** work the same way: name, photo, muting a crawl and the location sharing choice.
-- **Everything else needs a connection:** joining a crawl, planning a crawl, starting a planned crawl, creating, editing, copying or sharing a route, invites, venue search, public routes, live location, crawl settings and observer permissions, editing a crawl's route, changing or undoing a check-in, leaving or ending a crawl, signing in, and everything an observer does. With no connection the app says so plainly and keeps nothing for later.
+- **Everything else needs a connection:** planning a crawl, starting a planned crawl, creating, editing, copying or sharing a route, invites, venue search, public routes, live location, crawl settings and observer permissions, editing a crawl's route, changing or undoing a check-in, leaving or ending a crawl, asking to join, cancelling or answering a request, removing a member, making a member an admin, stepping down as an admin, asking to become an admin and answering it, removing a message, signing in, and everything an observer does. With no connection the app says so plainly and keeps nothing for later.
 - **Checking in with no connection:** the member picks from the venues of the crawl's route, the venues of earlier stops, or enters their own. Venue search needs a connection.
 - **A crawl started with no connection** gets its invite link and code when the start reaches the server.
 
@@ -111,6 +134,7 @@ Rules for what arrives late:
 6. A waiting item can be discarded before it is sent.
 7. After a crawl ends, something that happened before the end is accepted whenever it arrives, and the montage is recomputed. Something done after the end is refused.
 8. Something that depends on a refused item is refused too.
+9. What a removed member had not sent yet for that crawl is not sent. It goes with the crawl, and the line "You were removed from this crawl" covers it. What a member made before leaving is accepted when it arrives.
 
 The crew does not see each other with no connection. Each device shows its own actions and the crew's last known state.
 
@@ -135,18 +159,18 @@ The crew does not see each other with no connection. Each device shows its own a
 ### Platforms
 - **One app:** the web client is the same app as the native app, built from the same Expo codebase, with the same features, the same data on the device and the same behaviour with no connection. There is no separate web client.
 - **Native (iOS and Android):** the only way to take part in a crawl.
-- **Web:** the rule is that on the web a user can only be an observer, never a member. Anything that requires membership (creating, joining, checking in, SOS) is unavailable on the web, and so are admin actions, because the admin is a member. **This rule is not built yet:** the app is first built to work the same everywhere, and the rule is added on top later. "(native)" in the feature list below marks what the rule will cover.
+- **Web:** the rule is that on the web a user can only be an observer, never a member. Anything that requires membership (creating, joining, checking in, SOS) is unavailable on the web, and so are admin actions, because an admin is a member. **This rule is not built yet:** the app is first built to work the same everywhere, and the rule is added on top later. "(native)" in the feature list below marks what the rule will cover.
 - **The browser is a weaker home for data than a phone:** it has no secure storage, it may delete a site's data after a period without visits, and it sends nothing while the page is closed. Signing in matters more there.
 - **Join link:** opens the app if it is installed. If it isn't, the link goes to the app store, and on the web it offers to observe the crawl instead.
 
 ### Observers
 - **One link and one set of rules:** each crawl has exactly one observer link. Everyone who opens it sees the same thing.
 - **Sharing:** anyone can share the observer link. It is not tied to whoever shared it.
-- **Permissions:** only the admin (the crawl creator) can change what observers see.
-- **Live changes:** permissions can change at any point during the crawl, and the change takes effect for observers straight away. To shut observers out completely, the admin hides everything.
+- **Permissions:** only an admin can change what observers see.
+- **Live changes:** permissions can change at any point during the crawl, and the change takes effect for observers straight away. To shut observers out completely, an admin hides everything.
 - **What can be shown:** observers can potentially see any kind of crawl data, live locations and SOS events included. In v1 the kinds are: route, check-ins, photos, chat, members, live locations and SOS events. "Members" is who is on the crawl, and who is heading home or home safe.
 - **Same views as members:** an observer gets the same views of a crawl as a member, without the actions. A view with nothing allowed on it is not shown.
-- **Montage:** someone who is not a member sees the montage with only the kinds observers were allowed when the crawl ended.
+- **Montage:** members, and those who left the crawl, see the whole montage. Anyone else, someone who was removed included, sees it with only the kinds observers were allowed when the crawl ended.
 - **Extensibility:** the permission model is a list of data kinds, not fixed fields. Each new feature that produces crawl data registers its own kind, so it can be shown to or hidden from observers.
 - **Transparency for members:** members can always see what observers can currently see. The live location sharing toggle states clearly whether observers will see the member's location too.
 
@@ -161,16 +185,16 @@ The crew does not see each other with no connection. Each device shows its own a
 ## Features (v1)
 
 ### 1. Start a crawl (native)
-- The creator becomes the crawl's admin.
+- The creator becomes the crawl's first admin, and can make other members admins.
 - **Ad-hoc:** one tap starts it. The name is optional and there is no plan.
-- **Planned:** set a date and time, choose a saved route or build one on the spot, invite members. The admin starts a planned crawl by hand; nothing starts at the planned time on its own.
+- **Planned:** set a date and time, choose a saved route or build one on the spot, invite members. An admin starts a planned crawl by hand; nothing starts at the planned time on its own.
 - An ad-hoc crawl can gain stops as it goes. A planned crawl can go off-route.
-- The admin can change the observer permissions at any time.
+- An admin can change the observer permissions at any time, let people in, and remove a member.
 - During a crawl, members have four views: a map (members, the route and its progress), the stops (visited, current and still ahead), the chat, and the crew (where everyone is and how to get back to them). Checking in is one tap away from all four.
-- The member who made a check-in, and the admin, can change its venue or undo it.
+- The member who made a check-in, and any admin, can change its venue or undo it.
 
 ### 2. Join a crawl (native)
-- Join by invite link, QR code or short code. No account is needed.
+- Ask to join by invite link, QR code or short code. No account is needed. An admin lets the person in, or any member, when the crawl allows that.
 - The join screen offers live location sharing, which is off until the member turns it on.
 
 ### 3. Check in (native)
@@ -188,7 +212,7 @@ The crew does not see each other with no connection. Each device shows its own a
   - Photo highlights.
   - Who took the most photos, and who checked in the most.
 - Only cards with data appear. A crawl with check-ins but no photos still gets a full montage.
-- It can be viewed by members and shared.
+- It can be viewed by members, and by those who left, and shared.
 
 ### 5. SOS (native)
 - Any member can trigger it, for being lost or for an emergency.
@@ -199,7 +223,7 @@ The crew does not see each other with no connection. Each device shows its own a
 
 ### 6. Observe a crawl (native and web)
 - Follow a crawl through its single observer link, without taking part.
-- Write in the chat, when the admin allows it.
+- Write in the chat, when an admin allows it.
 - Shows whatever the observer permissions currently allow. A change of permissions applies straight away.
 - When the crawl ends, it links to the montage.
 
@@ -212,6 +236,7 @@ The crew does not see each other with no connection. Each device shows its own a
 ### 8. Chat (native; observers read, and write if allowed)
 - Text and photos between the members of a crawl.
 - Log lines for crawl events, written by the app.
+- Remove your own message or photo. An admin can remove anyone's.
 
 ### 9. Crew and heading home (native)
 - See where the crew is and how far each member is from it, and get directions to the current stop.
@@ -265,10 +290,9 @@ Each is a GitHub issue with the details.
 Each is a GitHub issue with the details. New ones are opened as issues with the label `decision`, not added here.
 
 1. **Default observer permissions** ([#50](https://github.com/Stari89/izi-crawler/issues/50)).
-2. **Removing a member, handing the admin role over by hand, removing a chat message** ([#51](https://github.com/Stari89/izi-crawler/issues/51)).
-3. **Public routes: reports, and no routes nearby** ([#52](https://github.com/Stari89/izi-crawler/issues/52)).
-4. **Signing out** ([#53](https://github.com/Stari89/izi-crawler/issues/53)).
-5. **Two members entering the same venue by hand with no connection** ([#54](https://github.com/Stari89/izi-crawler/issues/54)).
+2. **Public routes: reports, and no routes nearby** ([#52](https://github.com/Stari89/izi-crawler/issues/52)).
+3. **Signing out** ([#53](https://github.com/Stari89/izi-crawler/issues/53)).
+4. **Two members entering the same venue by hand with no connection** ([#54](https://github.com/Stari89/izi-crawler/issues/54)).
 
 ## Open questions
 

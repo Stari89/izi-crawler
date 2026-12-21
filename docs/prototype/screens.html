@@ -197,11 +197,11 @@ const segs = (on, total = 6) => `<div class="row">${Array.from({ length: total }
 
 // ---------- the screens ----------
 const groups = [
-  ['Home', ['home', 'home-today', 'home-active', 'new']],
-  ['Join and invite', ['join', 'who', 'who-start', 'location', 'invite']],
+  ['Home', ['home', 'home-today', 'home-active', 'home-waiting', 'new']],
+  ['Join and invite', ['join', 'who', 'join-waiting', 'join-declined', 'who-start', 'location', 'invite']],
   ['Routes', ['routes-nearby', 'routes-mine', 'routes-shared', 'route', 'route-share', 'route-public']],
   ['Planning', ['plan', 'planned']],
-  ['Active crawl', ['crawl-map', 'crawl-stops', 'crawl-chat', 'crawl-crew', 'heading-home', 'checkin', 'pick-place', 'stop', 'settings', 'settings-member']],
+  ['Active crawl', ['crawl-map', 'crawl-stops', 'crawl-chat', 'crawl-crew', 'member', 'crawl-crew-takeover', 'heading-home', 'checkin', 'pick-place', 'stop', 'settings', 'settings-member']],
   ['No connection', ['crawl-chat-offline', 'checkin-offline', 'sos-offline']],
   ['SOS', ['sos', 'sos-sent', 'sos-receiver']],
   ['Observers', ['observer', 'observer-stops', 'observer-chat', 'observer-crew', 'observer-hidden', 'observer-ended']],
@@ -258,7 +258,7 @@ const screens = {
 
   'home-today': { name: 'Crawls (one planned today)', notes: [
     'On the day of a planned crawl, the card shows that crawl.',
-    'Only the admin gets "Start the crawl" here. Members get "Open".',
+    'Only an admin gets "Start the crawl" here. Members get "Open".',
   ], html: homeScreen(`
     <div class="hero">
       <span class="hint">TODAY, 20:00</span>
@@ -269,6 +269,18 @@ const screens = {
         <div class="btn primary" data-go="location">Start the crawl</div>
       </div>
     </div>`, false, 'home-today') },
+
+  'home-waiting': { name: 'Crawls (waiting to join)', notes: [
+    'After "Ask to join", the card shows the crawl you are waiting for. You can close the app; the request stays.',
+    'It says "Waiting for the crew" when any member may let people in.',
+    '"Cancel" withdraws the request.',
+  ], html: homeScreen(`
+    <div class="hero">
+      <span class="hint">WAITING</span>
+      <b data-go="join-waiting">Friday night</b>
+      <span class="hint">Waiting for an admin to let you in</span>
+      <div class="btn" data-go="home">Cancel</div>
+    </div>`, true, 'home-waiting') },
 
   'home-active': { name: 'Crawls (in a crawl)', notes: [
     'While you are in an active crawl, the card leads back to it.',
@@ -305,7 +317,8 @@ const screens = {
 
   'who': { name: 'Who are you? (joining)', notes: [
     'Shows the crawl first, so you know it is the right one.',
-    'Asks for a name and an optional photo, once. If you already have a name, this is only the crawl and "Join".',
+    'Asks for a name and an optional photo, once. If you already have a name, this is only the crawl and "Ask to join".',
+    'Nobody joins without being let in: the button sends a request.',
     'No sign-in here.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Join</span><span></span></div>
@@ -315,8 +328,38 @@ const screens = {
     <div class="box" style="width: 84px; height: 84px; border-radius: 50%; align-self: center;">photo<br>optional</div>
     <div class="lbl">Your name</div>
     <div class="field">Name the crew will see</div>
-    <div class="btn primary big" data-go="location">Join</div>
+    <div class="btn primary big" data-go="join-waiting">Ask to join</div>
     <div class="grow"></div>` },
+
+  'join-waiting': { name: 'Waiting to be let in', notes: [
+    'An admin lets you in or declines. With "Any member" set, anyone in the crawl can, and the line says "Waiting for the crew to let you in".',
+    'You see nothing of the crawl while you wait.',
+    'You can close the app: the request stays and shows as the card on Home.',
+    'When you are let in, the screen moves on to Location by itself. Here, tap the line to see that.',
+    'Needs a connection.',
+  ], html: `
+    <div class="bar"><span data-go="home-waiting">&larr;</span><span>Join</span><span></span></div>
+    <div class="title">Friday night</div>
+    <div class="hint">Started by Damjan &middot; 3 members &middot; active</div>
+    <div class="grow"></div>
+    <div class="item" data-go="location"><span>Waiting for an admin to let you in<small>You will get a notification.</small></span></div>
+    <div class="link" data-go="join-declined">See it declined</div>
+    <div class="grow"></div>
+    <div class="btn" data-go="home">Cancel</div>` },
+
+  'join-declined': { name: 'Not let in', notes: [
+    'It names nobody.',
+    'You can ask again. Nothing blocks you, and the crew can decline again.',
+    'Someone who was removed from the crawl asks the same way; only an admin can let them back in.',
+  ], html: `
+    <div class="bar"><span data-go="home">&larr;</span><span>Join</span><span></span></div>
+    <div class="title">Friday night</div>
+    <div class="hint">Started by Damjan &middot; 3 members &middot; active</div>
+    <div class="grow"></div>
+    <div class="item"><span>You were not let in</span></div>
+    <div class="grow"></div>
+    <div class="btn primary" data-go="join-waiting">Ask again</div>
+    <div class="btn" data-go="home">Back to Crawls</div>` },
 
   'who-start': { name: 'Who are you? (first crawl)', notes: [
     'Shown before the first crawl you start, and before the first route you make public.',
@@ -331,7 +374,7 @@ const screens = {
     <div class="grow"></div>` },
 
   'location': { name: 'Location', notes: [
-    'Shown once per crawl, to everyone who joins and to the person who starts it.',
+    'Shown once per crawl, to everyone who is let in and to the person who starts it.',
     '"Continue" brings up the phone\'s permission prompts, then opens the crawl.',
     'Refusing the permission does not block joining. An SOS then goes out without a location.',
   ], html: `
@@ -345,7 +388,8 @@ const screens = {
     <div class="btn primary" data-go="crawl-map">Continue</div>` },
 
   'invite': { name: 'Invite', notes: [
-    'Opened from the Crew tab. Any member can open it, not only the admin.',
+    'Opened from the Crew tab. Any member can open it, not only an admin.',
+    'An invite lets nobody in by itself: whoever uses it asks to join.',
     'The observer link is here too, with a line on what observers see now.',
   ], html: `
     <div class="bar"><span data-back>&times;</span><span>Invite</span><span></span></div>
@@ -459,11 +503,14 @@ const screens = {
 
   'planned': { name: 'Planned crawl', notes: [
     'Members who joined see it too, without the start button.',
-    'The admin starts it by hand. Nothing happens on its own at the planned time.',
-    'Settings open from the gear in the header. They hold the name, the date, the route, the observer permissions, "Save as a route" and "Delete".',
+    'An admin starts it by hand. Nothing happens on its own at the planned time.',
+    '"Wants to join" shows here as on the Crew tab. The member count opens the members, with the same sheet without "Show on the map".',
+    'Settings open from the gear in the header. They hold the name, the date, the route, "Who lets people in", the observer permissions, "Save as a route", "Stop being an admin" and "Delete".',
   ], html: `
     <div class="bar"><span data-go="home">&larr; Birthday crawl</span><span data-go="settings">&#9881;</span></div>
-    <div class="item"><span>Sat 19 Dec, 20:00<small>4 members</small></span><span data-go="invite"><u>Invite</u></span></div>
+    <div class="item"><span>Sat 19 Dec, 20:00<small data-go="member">4 members</small></span><span data-go="invite"><u>Invite</u></span></div>
+    <div class="lbl">Wants to join</div>
+    <div class="item"><span>Tine</span><span class="row"><span class="btn primary small" data-go="planned">Let in</span><span class="btn small" data-go="planned">Decline</span></span></div>
     <div class="box" style="height: 130px;">Map of the route</div>
     <div class="lbl">Route &middot; from "Old town classic"</div>
     <div class="item"><span>1. Pivnica Union</span></div>
@@ -509,7 +556,8 @@ const screens = {
     'Tapping a check-in line shows that stop.',
     'Messages and check-ins send a push. Each member can mute a crawl.',
     'While the keyboard is open, it covers the bottom bar.',
-    'Observers can read it when allowed, and write when the admin allows that too. Their messages are marked "observer".',
+    'Observers can read it when allowed, and write when an admin allows that too. Their messages are marked "observer".',
+    'A long press on a message or photo offers "Remove" to its author and to admins. "Message removed" stays in its place and says nothing more. Log lines cannot be removed.',
   ], html: `
     ${crawlTop}
     ${strip}
@@ -519,6 +567,7 @@ const screens = {
     <div class="box" style="height: 80px; width: 60%;">photo by Luka</div>
     <div class="msg me">ordering, who wants what?</div>
     <div class="log">Nik is heading home</div>
+    <div class="log">Message removed</div>
     <div class="msg"><b>Luka</b>one more round here?</div>
     <div class="msg"><b>Mojca &middot; observer</b>have fun, say hi to Ana!</div>
     <div class="grow"></div>
@@ -534,6 +583,52 @@ const screens = {
     'Distance and battery show only for members who share their location.',
     'The target button shows that member on the map.',
     'The location toggle, "Invite" and the crawl settings live here.',
+    '"Wants to join" shows to whoever may let people in: admins, or every member when the crawl says "Any member". The first answer counts.',
+    'The request of someone who was removed earlier shows to admins only, with the label "Removed earlier".',
+    'A crawl can have several admins. Tapping a member opens their sheet.',
+  ], html: `
+    ${crawlTop}
+    <div class="strip">
+      <span>Crew is at Lajbah<small>250 m from you &middot; 3 min walk</small></span>
+      <span class="btn primary small">Directions</span>
+    </div>
+    <div class="item"><span>Share my location<small>crew only &middot; observers can't see it</small></span><span class="tog">OFF</span></div>
+    <div class="lbl">Wants to join</div>
+    <div class="item"><span>Tine</span><span class="row"><span class="btn primary small" data-go="crawl-crew">Let in</span><span class="btn small" data-go="crawl-crew">Decline</span></span></div>
+    <div class="row" style="justify-content: space-between;"><span class="lbl">Members (5)</span><u data-go="invite">Invite</u></div>
+    <div class="item"><span>Ana<span class="tag">admin</span><small>with the crew</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="item" data-go="member"><span>Luka<span class="tag warn">battery 8%</span><small>600 m away</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="item"><span>Maja<span class="tag">admin</span><small>not sharing</small></span></div>
+    <div class="item" data-go="member"><span>Nik<small>heading home since 23:50</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="row fill">
+      <span class="btn small" data-go="heading-home">I'm heading home</span>
+      <span class="btn small" data-go="settings" title="Crawl settings" aria-label="Crawl settings">&#9881;</span>
+    </div>
+    <div class="link" data-go="crawl-crew-takeover">See it with every admin silent</div>
+    <div class="grow"></div>
+    ${crawlBar('crew')}` },
+
+  'member': { name: 'Member (an admin\'s view)', notes: [
+    'Opened by tapping a member on the Crew tab.',
+    'Everyone gets "Show on the map". Admins also get "Make admin" and "Remove from the crawl", each with a confirmation.',
+    'Neither shows on another admin: admins are equal and cannot remove each other or take the role away.',
+    '"Make admin" adds an admin. Whoever tapped it stays one.',
+    'A removed member keeps nothing: no past crawl, no montage. What they did stays in the crawl, and the chat says "Luka was removed".',
+    'A removed member can ask to join again. Only an admin can let them back in.',
+  ], html: `
+    <div class="bar"><span data-back>&times;</span><span>Luka</span><span></span></div>
+    <div class="hint">600 m away &middot; battery 8%</div>
+    <div class="btn" data-go="crawl-map">Show on the map</div>
+    <div class="btn" data-go="crawl-crew">Make admin</div>
+    <div class="btn" data-go="crawl-crew">Remove from the crawl</div>
+    <div class="grow"></div>` },
+
+  'crawl-crew-takeover': { name: 'Crew, every admin is silent', notes: [
+    'What a member sees when no admin has been connected for 30 minutes.',
+    '"Become an admin" does not give the role at once. Every admin gets a notification and can answer "I\'m still here".',
+    'With no answer in 10 minutes, the member becomes an admin. The silent admins stay admins.',
+    'A phone in a pocket is silent too. That is why the request waits for an answer.',
+    'After the tap the row reads "<Name> asked to become an admin. Waiting for an admin, 10 min" for everyone. The admins see the prompt "<Name> wants to become an admin".',
   ], html: `
     ${crawlTop}
     <div class="strip">
@@ -542,13 +637,13 @@ const screens = {
     </div>
     <div class="item"><span>Share my location<small>crew only &middot; observers can't see it</small></span><span class="tog">OFF</span></div>
     <div class="row" style="justify-content: space-between;"><span class="lbl">Members (5)</span><u data-go="invite">Invite</u></div>
-    <div class="item"><span>Ana<small>with the crew</small></span><span data-go="crawl-map">&#9678;</span></div>
+    <div class="item"><span>No admin has been around for a while</span><span class="btn small" data-go="crawl-crew">Become an admin</span></div>
+    <div class="item"><span>Ana<span class="tag">admin</span><small>last seen 22:40</small></span></div>
+    <div class="item"><span>Maja<span class="tag">admin</span><small>not sharing</small></span></div>
     <div class="item"><span>Luka<span class="tag warn">battery 8%</span><small>600 m away</small></span><span data-go="crawl-map">&#9678;</span></div>
-    <div class="item"><span>Maja<small>not sharing</small></span></div>
-    <div class="item"><span>Nik<small>heading home since 23:50</small></span><span data-go="crawl-map">&#9678;</span></div>
     <div class="row fill">
       <span class="btn small" data-go="heading-home">I'm heading home</span>
-      <span class="btn small" data-go="settings" title="Crawl settings" aria-label="Crawl settings">&#9881;</span>
+      <span class="btn small" data-go="settings-member" title="Crawl settings" aria-label="Crawl settings">&#9881;</span>
     </div>
     <div class="grow"></div>
     ${crawlBar('crew')}` },
@@ -602,7 +697,7 @@ const screens = {
 
   'stop': { name: 'Stop', notes: [
     'One visit by the crawl to a venue.',
-    'The member who checked the crew in, and the admin, can change the venue or undo the check-in. A stop not visited yet has neither.',
+    'The member who checked the crew in, and any admin, can change the venue or undo the check-in. A stop not visited yet has neither.',
     'It names the member who made the check-in.',
     'The photos are the ones sent in the chat during the stop.',
   ], html: `
@@ -623,15 +718,22 @@ const screens = {
   'settings': { name: 'Crawl settings (admin)', notes: [
     'A toggle takes effect for observers at once. A tab with nothing left to show disappears for them.',
     '"Members" is who is on the crawl, and who is heading home or home safe.',
-    '"Write in the chat" is off unless the admin turns it on. Turning it off stops observers writing at once.',
+    '"Write in the chat" is off unless an admin turns it on. Turning it off stops observers writing at once.',
     '"End the crawl" asks for confirmation, ends it for everyone and opens the montage.',
     'The observer permissions are one collapsible row, closed at first, with a summary line. A planned crawl has the same row in its settings.',
-    'When the admin leaves, the member who has been in the crawl longest becomes the admin, with a chat log line.',
-    'Open: the default toggles, removing a member, handing over the admin role by hand.',
+    '"Who lets people in" has two values. Someone who was removed can only be let back in by an admin.',
+    'A crawl can have several admins, all equal. "Stop being an admin" is disabled for the only admin, with the line "You are the only admin".',
+    'Someone who leaves keeps the crawl in their past crawls and gets the montage when it ends.',
+    'When the last admin leaves, the member who has been in the crawl longest becomes an admin, with a chat log line.',
+    'Open: the default toggles.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Crawl settings</span><span></span></div>
     <div class="lbl">Name</div>
     <div class="field">Friday night</div>
+    <div class="lbl">Who lets people in</div>
+    <div class="item"><span>Only admins</span><span>&#9679;</span></div>
+    <div class="item"><span>Any member</span><span>&#9675;</span></div>
+    <div class="hint">Someone who was removed can only be let back in by an admin.</div>
     <div class="item"><span>Observer permissions<small>Can see 4 of 7 &middot; can't write in the chat</small></span><span>&#9662;</span></div>
     <div class="lbl">Can see</div>
     <div class="item"><span>Route</span><span class="tog">ON</span></div>
@@ -650,7 +752,9 @@ const screens = {
     <div class="link" data-go="settings-member">See it as another member</div>
     <div class="lbl">The crawl</div>
     <div class="btn" data-go="routes-mine">Save as a route</div>
+    <div class="btn" data-go="settings-member">Stop being an admin</div>
     <div class="btn" data-go="home">Leave the crawl</div>
+    <div class="hint">You keep this crawl in your past crawls and get the montage when it ends.</div>
     <div class="btn" data-go="montage">End the crawl</div>` },
 
   'settings-member': { name: 'Crawl settings (member)', notes: [
@@ -662,11 +766,14 @@ const screens = {
     <div class="item"><span>Friday night</span></div>
     <div class="lbl">Observers can see</div>
     <div class="item"><span>Route, check-ins, photos</span></div>
-    <div class="hint">Set by Damjan</div>
+    <div class="hint">Set by the admins</div>
+    <div class="lbl">Who lets people in</div>
+    <div class="item"><span>Only admins</span></div>
     <div class="lbl">Me</div>
     <div class="item"><span>Mute notifications</span><span class="tog">OFF</span></div>
     <div class="grow"></div>
-    <div class="btn" data-go="home">Leave the crawl</div>` },
+    <div class="btn" data-go="home">Leave the crawl</div>
+    <div class="hint">You keep this crawl in your past crawls and get the montage when it ends.</div>` },
 
   'crawl-chat-offline': { name: 'Chat, no connection', notes: [
     'A muted "Offline" tag sits beside the crawl name. Nothing pops up.',
@@ -825,7 +932,7 @@ const screens = {
     ${observerBar('crew')}` },
 
   'observer-hidden': { name: 'Observer: all hidden', notes: [
-    'What an observer sees when the admin has hidden every kind.',
+    'What an observer sees when the admins have hidden every kind.',
     'The name and the state of the crawl always show. Nothing else does.',
   ], html: `
     <div class="bar plain"><span>Friday night</span><span class="hint">observing</span></div>
@@ -889,6 +996,7 @@ const screens = {
   'past': { name: 'Past crawl', notes: [
     'Opened from "Past crawls" on Home. Read-only.',
     'A stop opens with its photos.',
+    'A crawl you left is listed here too. Until it ends it shows what it held when you left, with "You left this crawl" in place of the montage button. A crawl you were removed from is not listed.',
   ], html: `
     <div class="bar"><span data-go="home">&larr; Friday night</span><span></span></div>
     <div class="item" style="flex-direction: column; align-items: stretch;">
