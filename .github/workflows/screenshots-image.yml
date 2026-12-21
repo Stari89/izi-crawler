@@ -55,6 +55,16 @@ jobs:
       TEST_UID: '1234'
     steps:
       - uses: actions/checkout@v7
+
+      # The hosted runner's disk is too small for the SDK and its copy in the image: drop toolchains this job
+      # does not use, and any preinstalled images (before buildx starts its own builder container).
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          docker image prune -af
+          df -h /
+
       - uses: docker/setup-buildx-action@v4
 
       # The same build as the build job (its cache, never written here), loaded for the Android image's FROM.
@@ -79,8 +89,8 @@ jobs:
       # From /tools, where sharp resolves (as in the build job).
       - name: The Android tools work
         run: |
-          docker run --rm -w /tools izi-crawler-screenshots-android:local bash -euc '
-            test "$(id -u)" = 1234
+          docker run --rm -w /tools -e TEST_UID izi-crawler-screenshots-android:local bash -euc '
+            test "$(id -u)" = "$TEST_UID"
             adb version
             emulator -version
             sdkmanager --list_installed | tee /dev/stderr | grep -qF "system-images;android-35;google_apis;x86_64"
