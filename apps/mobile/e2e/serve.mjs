@@ -25,6 +25,13 @@ const types = {
   '.otf': 'font/otf',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+};
+
+// Cross-origin isolation (the device database needs it), on every response.
+const isolation = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
 };
 
 async function fileAt(path) {
@@ -36,6 +43,7 @@ async function fileAt(path) {
 }
 
 createServer(async (req, res) => {
+  for (const [name, value] of Object.entries(isolation)) res.setHeader(name, value);
   let pathname;
   try {
     pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);

@@ -54,7 +54,7 @@ The product and technology decisions are in `docs/spec.md`.
    npm run dev:mobile
    ```
 
-   Scan the QR code with Expo Go. The app opens on the Welcome screen. The health screen is under Dev → API health (the "Dev" link on Welcome or Profile), and should show `ok`.
+   Scan the QR code with Expo Go. The app opens on the Welcome screen. The health screen is under Dev → API health (the "Dev" link on Welcome or Profile), and should show `ok`. Dev → Database opens the device database and checks secure storage and signing on that device.
 
 ## Running in a browser
 
@@ -74,7 +74,7 @@ npm run test:web:dev -w @izi-crawler/mobile
 - `test:web` exports the site and tests the export on its own local server. CI runs the same tests against the built web image instead (`web-image` job). It misses warnings that only appear in development.
 - `test:web:dev` tests the running dev server on port 8081, so start `npm run dev:web` first. Use it to catch those development-only warnings.
 
-The web ships as a Docker image (`apps/mobile/Dockerfile`: the export served by Caddy on port 8080). `scripts/web-image-smoke.sh <image> [expected-version]` tests a built one: it runs the image on `127.0.0.1:8098`, checks health, the user, `/version.json`, the caching headers, the single-page fallback and that no environment is baked into the files, runs the browser smoke test against it and checks that `docker stop` takes at most 10 s. It needs Docker and the local API running, as above. Build the image from the repo root:
+The web ships as a Docker image (`apps/mobile/Dockerfile`: the export served by Caddy on port 8080). `scripts/web-image-smoke.sh <image> [expected-version]` tests a built one: it runs the image on `127.0.0.1:8098`, checks health, the user, `/version.json`, the caching headers, the two isolation headers SQLite needs in the browser, the single-page fallback and that neither an environment nor a fixture is baked into the files, runs the browser smoke test against it and checks that `docker stop` takes at most 10 s. It needs Docker and the local API running, as above. Build the image from the repo root:
 
 ```
 docker build -f apps/mobile/Dockerfile --build-arg APP_VERSION=smoke -t izi-web .

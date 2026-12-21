@@ -19,6 +19,11 @@
       "\\.css$": "<rootDir>/src/test/css-stub.js",
       "^lucide-react-native$": "<rootDir>/../../node_modules/lucide-react-native/dist/cjs/lucide-react-native.js"
     },
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|standard-navigation|@noble/ed25519))",
+      "/node_modules/react-native-reanimated/plugin/",
+      "/node_modules/@react-native/babel-preset/"
+    ],
     "testPathIgnorePatterns": [
       "/node_modules/",
       "<rootDir>/e2e/"
@@ -29,15 +34,19 @@
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo-google-fonts/unbounded": "^0.4.1",
     "@izi-crawler/shared": "*",
+    "@noble/ed25519": "3.3.0",
     "@react-native-masked-view/masked-view": "0.3.2",
     "clsx": "^2.1.1",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
     "expo-font": "~58.0.12",
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.34",
+    "expo-secure-store": "~58.0.4",
     "expo-splash-screen": "~58.0.15",
+    "expo-sqlite": "~58.0.19",
     "expo-status-bar": "~58.0.5",
     "lucide-react-native": "^1.94.0",
     "react": "19.3.0",

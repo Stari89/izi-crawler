@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.19)
+# Izi Crawler: Product Spec (draft v0.21)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -24,7 +24,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 | **Observer** | Someone who follows a crawl without taking part, through the crawl's observer link. They see what the observer permissions allow. They cannot check in, and cannot send or receive an SOS. The only thing they can do is write in the chat, when an admin allows it. Everyone on the web is an observer. |
 | **Observer link** | The one link a crawl has for observers. All observers who open it get the same permissions. |
 | **Observer permissions** | One set of rules per crawl, controlled by the admins, saying which kinds of crawl data observers can see. |
-| **Venue** | A place the crawl can stop at. It comes from an external data source (to be decided) or is entered by a user. |
+| **Venue** | A place the crawl can stop at. It comes from OpenStreetMap or is entered by a user. |
 | **Route** | A reusable, ordered list of venues with a name. It belongs to its author and has no date and no members. It is private, shared by link, or public. |
 | **Crawl route** | A crawl's own ordered list of planned venues. It is optional, and is copied from a route or built in the crawl. |
 | **Check-in** | A member marking the crawl as being at a venue: the venue, a timestamp and a location. |
@@ -89,6 +89,13 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - When a member checks in, the app suggests the nearest venue.
 - A check-in counts for the whole crawl. The first check-in at a venue creates a stop. A member who checks in at the current stop is added to it.
 - There is no check-out. A stop lasts until the next check-in elsewhere.
+- **The same place checked in twice.** Two members with no connection can each check in at the same place without knowing about the other, by entering it by hand or by picking it differently. That makes two stops. The app never merges stops by itself: it does not change the crawl's history on a guess.
+- Instead the later stop gets a hint, "Same place as <name>?", when its check-in was made without knowing about the stop before it, that stop is at a different venue, the two places are within 50 m of each other, and no other stop lies between them. The hint sends no push notification and writes no chat line, and observers do not see it.
+- The member who made that check-in, while still a member of the crawl, and any admin can then merge the two or say "No, different place". Merging makes the later stop part of the first: its check-ins count as "I'm here too", its photos belong to the first stop, and the first stop keeps its name and its place. The chat log line of the later check-in stays where it is and names the first stop. The crawl, and its montage, count one stop. Saying no removes the hint for everyone.
+- A merge can be undone at any time, by the same people. The later stop comes back exactly as it was, and the hint does not return. Nothing is deleted by a merge.
+- A merged stop is one stop. Changing its venue changes it as a whole. Undoing a check-in removes that one check-in, and the stop lasts as long as one check-in is left in it.
+- With three such check-ins there are two hints, and each is merged on its own. A hint always names the stop that is before it now.
+- All of this also works after the crawl has ended, because such check-ins often arrive late. The montage is recomputed.
 
 ### Routes
 - A route is separate from a crawl. It is a named, ordered list of venues that can be used for any number of crawls.
@@ -120,19 +127,19 @@ Bars are where the signal is worst, so the app keeps working there.
 - **The device keeps a copy** of the member's crawls (stops, chat, crew, route), routes, past crawls and montages. Screens open from that copy at once, show the last known state with no connection, and update live with one.
 - **A member's own actions work with no connection:** starting an ad-hoc crawl, checking in, sending a message or a photo, "heading home" and "home safe". Each shows on the member's device at once, is kept there, and is sent when the connection returns. The crew sees it then.
 - **A member's own settings** work the same way: name, photo, muting a crawl and the location sharing choice.
-- **Everything else needs a connection:** planning a crawl, starting a planned crawl, creating, editing, copying or sharing a route, invites, venue search, public routes, live location, crawl settings and observer permissions, editing a crawl's route, changing or undoing a check-in, leaving or ending a crawl, asking to join, cancelling or answering a request, removing a member, making a member an admin, stepping down as an admin, asking to become an admin and answering it, removing a message, signing in, and everything an observer does. With no connection the app says so plainly and keeps nothing for later.
+- **Everything else needs a connection:** planning a crawl, starting a planned crawl, creating, editing, copying or sharing a route, invites, venue search, public routes, live location, crawl settings and observer permissions, editing a crawl's route, changing or undoing a check-in, leaving or ending a crawl, asking to join, cancelling or answering a request, removing a member, making a member an admin, stepping down as an admin, asking to become an admin and answering it, removing a message, merging two stops, undoing a merge and "No, different place", signing in, and everything an observer does. With no connection the app says so plainly and keeps nothing for later.
 - **Checking in with no connection:** the member picks from the venues of the crawl's route, the venues of earlier stops, or enters their own. Venue search needs a connection.
 - **A crawl started with no connection** gets its invite link and code when the start reaches the server.
 
 Rules for what arrives late:
 
 1. The time something happened counts, not the time it arrived. A check-in made at 22:10 and sent at 23:00 lands at 22:10, so the crew may see a stop appear in the past. A photo belongs to the stop the crawl was at when the photo was taken.
-2. Two check-ins made at different venues with no connection both stand: the crawl was at one, then at the other.
+2. Two check-ins made at different venues with no connection both stand: the crawl was at one, then at the other. When the two are really one place, they still both stand, and the crew can merge them (see "Check-in trigger").
 3. A wrong clock on a device is corrected by the server.
 4. Sending something twice never makes two of it.
 5. Something not sent yet is marked "waiting to send" and survives closing the app. If the server refuses it, it stays, with the reason and a way to discard it. Nothing disappears silently.
 6. A waiting item can be discarded before it is sent.
-7. After a crawl ends, something that happened before the end is accepted whenever it arrives, and the montage is recomputed. Something done after the end is refused.
+7. After a crawl ends, something that happened before the end is accepted whenever it arrives, and the montage is recomputed. Something done after the end is refused, except merging two stops, undoing a merge and "No, different place".
 8. Something that depends on a refused item is refused too.
 9. What a removed member had not sent yet for that crawl is not sent. It goes with the crawl, and the line "You were removed from this crawl" covers it. What a member made before leaving is accepted when it arrives.
 
@@ -146,7 +153,11 @@ The crew does not see each other with no connection. Each device shows its own a
 
 ### Venue data
 - Users can always enter their own venues, with a name and a location.
-- The external data source still needs a thorough investigation (see Investigations). The design must not depend on any one provider, so the source can be swapped or combined with others later.
+- **The source is OpenStreetMap,** kept in our own database. A worker loads the pubs, bars, beer gardens, nightclubs and cafes of the configured regions from OpenStreetMap extracts into PostGIS and refreshes them weekly. Venue search and "the nearest venue" are our own queries; nothing outside is called when a member searches or checks in. Any other place is entered by hand.
+- **Why:** it is free, strong on pubs and bars in Europe, and its licence allows storing the data, which a stop needs. Google Places allows storing only an ID and must be shown on a Google map.
+- **A stop keeps its own copy** of the venue's name and place from the moment of the check-in, and so does a route's stop. A later change or removal in OpenStreetMap does not change a crawl's history.
+- **The source can be swapped or added to.** A venue has a source and that source's ID, so a second source can be added beside OpenStreetMap, for example Overture Places for regions where OpenStreetMap is thin. The design must not depend on any one provider.
+- **What OpenStreetMap asks for:** the line "© OpenStreetMap contributors" where its data shows, and the venues that came from it stay under its licence (ODbL), so that table is given to whoever asks. Our own data (crawls, check-ins, routes, places entered by hand) is separate and stays ours.
 
 ### SOS
 - **Recipients:** an SOS goes to every other member of the crawl.
@@ -200,6 +211,7 @@ The crew does not see each other with no connection. Each device shows its own a
 ### 3. Check in (native)
 - Check in at a venue. The app suggests the nearest venue; the member can also pick one or enter their own.
 - Any member can check in, and the check-in counts for the whole crawl.
+- Merge two stops that are the same place, and undo the merge.
 - Photos are not part of a check-in. They go to the chat.
 
 ### 4. Montage (native and web)
@@ -263,6 +275,8 @@ The crew does not see each other with no connection. Each device shows its own a
 - **Real-time:** WebSockets (a NestJS gateway with Socket.IO). Each crawl has a room, and the server filters observer events by the observer permissions.
 - **Push notifications:** Expo Push Service (FCM and APNs). SOS repeats are sent by a server-side worker. On iOS they are time-sensitive notifications; critical alerts are not in v1.
 - **Background location:** `expo-location` + `expo-task-manager`, sending updates over HTTP while the app is in the background.
+- **Map:** MapLibre on all three platforms (`@maplibre/maplibre-react-native` on Android and iOS, MapLibre's browser library on the web), with one dark style file of our own for all of them. Tiles come from OpenFreeMap; the tile source is one address in the configuration, so tiles of our own or a paid provider are a configuration change. Google's and Apple's maps were not chosen: two different looks, and no web.
+- **Venues:** OpenStreetMap extracts loaded into PostGIS by a worker (see "Venue data").
 - **Photos:** S3-compatible object storage, uploaded directly from the app with presigned URLs. Garage in development, staging and beta (MinIO's free edition was discontinued).
 - **Exposure:** subdomains of `izi-crawler.dko.si` (wildcard DNS to the mini PC's static IP, router port forwarding 80/443, Caddy on the host for TLS and reverse proxy). The detailed infrastructure design is kept locally (git-ignored, `docs/superpowers/`) and isn't in the repo.
 - **Data on the device:** a SQLite database on the device (and in the browser) that every screen reads from. It holds a copy of what the server sent and an outbox of the member's own unsent actions. The app sends the outbox to the API and asks the API for what changed since its last sync; the WebSocket carries the same changes live. The server stays the single truth and keeps every rule, the observer permissions included. The detailed design is kept locally (`docs/superpowers/`).
@@ -281,9 +295,7 @@ The crew does not see each other with no connection. Each device shows its own a
 
 Each is a GitHub issue with the details.
 
-1. **External venue data source** ([#55](https://github.com/Stari89/izi-crawler/issues/55)).
-2. **Map provider** ([#56](https://github.com/Stari89/izi-crawler/issues/56)).
-3. **Production hosting** ([#57](https://github.com/Stari89/izi-crawler/issues/57)).
+1. **Production hosting** ([#57](https://github.com/Stari89/izi-crawler/issues/57)).
 
 ## To define later
 
@@ -292,7 +304,6 @@ Each is a GitHub issue with the details. New ones are opened as issues with the 
 1. **Default observer permissions** ([#50](https://github.com/Stari89/izi-crawler/issues/50)).
 2. **Public routes: reports, and no routes nearby** ([#52](https://github.com/Stari89/izi-crawler/issues/52)).
 3. **Signing out** ([#53](https://github.com/Stari89/izi-crawler/issues/53)).
-4. **Two members entering the same venue by hand with no connection** ([#54](https://github.com/Stari89/izi-crawler/issues/54)).
 
 ## Open questions
 
