@@ -20,12 +20,13 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createEmulator, displaySize } from './lib/emulator.mjs';
 import { createLog, createResults, minutes, onStop, shortReason, shotFile, sleep, withTimeout } from './lib/lane.mjs';
-import { WELCOME_DISTANCE, distance, looksLikeClientError, looksLikeSheet, pngSize, thumbnail } from './lib/png.mjs';
+import { WELCOME_DISTANCE, looksLikeClientError, looksLikeSheet, pngSize, thumbnail, welcomeDistance } from './lib/png.mjs';
 import { start, tools } from './lib/proc.mjs';
 import { PARENT, orderScreens, routeToOpen, safeRoute } from './lib/routes.mjs';
 
 // Fixed literals, never taken from the branch or the caller's environment: rotation unlocked, example data,
 // and a manifest whose bundle address the emulator reaches (its 10.0.2.2 is the container's loopback).
+const LATER_START_MS = 12000;
 const WELCOME_TRIES = 2;
 const METRO_ENV = {
   CI: '1',
@@ -287,7 +288,7 @@ async function main() {
   // one that shows the sheet. Ends when a closed sheet stayed away for QUIET_POLLS polls, or when no sheet came
   // in sheetWaitMs since the start. Back only for a sheet that was seen: on Welcome it would leave the app. A
   // screenshot of Expo Go's error screen ends it at once. Returns 'closed', 'stuck', 'none' or 'error'.
-  async function closeSheet(device, startedAt) {
+  async function closeSheet(device, startedAt, waitMs) {
     let presses = 0;
     let closed = false;
     let quiet = 0;
@@ -319,8 +320,8 @@ async function main() {
           log(`${device.serial}: the sheet was seen and closed (${presses} Back${presses === 1 ? '' : 's'})`);
           return 'closed';
         }
-      } else if (Date.now() - startedAt >= options.sheetWaitMs) {
-        log(`${device.serial}: no sheet seen in ${Math.round(options.sheetWaitMs / 1000)} s after the app start`);
+      } else if (Date.now() - startedAt >= waitMs) {
+        log(`${device.serial}: no sheet seen in ${Math.round(waitMs / 1000)} s after the app start`);
         return 'none';
       }
       await device.wait(options.sheetPollMs);
@@ -337,7 +338,10 @@ async function main() {
       const startedAt = Date.now();
       await device.openUrl(appUrl);
       log(`${device.serial}: app opened`);
-      const outcome = await closeSheet(device, startedAt);
+      // Once this emulator showed its sheet, a later start has its bundle and brings no sheet: a short wait.
+      const later = state.sheetSeen;
+      const waitMs = later ? Math.min(options.sheetWaitMs, LATER_START_MS) : options.sheetWaitMs;
+      const outcome = await closeSheet(device, startedAt, waitMs);
       if (outcome === 'closed' || outcome === 'stuck') state.sheetSeen = true;
       let why = null;
       if (outcome === 'error') why = 'Expo Go shows its error screen';
@@ -345,7 +349,8 @@ async function main() {
         why = 'no sheet came though Expo Go was preset, so the app did not load';
       }
       if (!why) {
-        await device.wait(Math.max(0, options.coldWaitMs - (Date.now() - startedAt)));
+        const coldMs = later ? Math.min(options.coldWaitMs, LATER_START_MS) : options.coldWaitMs;
+        await device.wait(Math.max(0, coldMs - (Date.now() - startedAt)));
         return;
       }
       if (restarts === APP_RESTARTS) throw new AppNotLoading('Expo Go could not load the app');
@@ -446,7 +451,7 @@ async function main() {
       let data = await captureChecked(device, route);
       if (!data) return { clientError: true };
       const likeWelcome = async () =>
-        route !== '/' && welcome && distance(await thumbnail(data), welcome) <= WELCOME_DISTANCE;
+        route !== '/' && welcome && welcomeDistance(await thumbnail(data), welcome) <= WELCOME_DISTANCE;
       for (let tries = 0; tries < WELCOME_TRIES && (await likeWelcome()); tries += 1) {
         log(`${where}: ${route}: looks like Welcome; opening it again`);
         await device.openUrl(routeUrl(route));
