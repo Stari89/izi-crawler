@@ -1,0 +1,178 @@
+#!/usr/bin/env node
+// Fake `adb -s emulator-<p> ...`, one emulator's state per serial (see state.mjs for the switches). Every
+// call is appended to calls.log as `<serial> <the arguments after -s <serial>>`.
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import {
+  CONTINUE_BOUNDS,
+  MAGENTA,
+  WELCOME_ROUTES,
+  deviceFile,
+  logCall,
+  readJson,
+  routeColour,
+  stateDir,
+  switches,
+  writeJson,
+} from './state.mjs';
+
+const argv = process.argv.slice(2);
+if (argv[0] !== '-s' || !argv[1]) {
+  console.error(`fake adb: needs -s <serial>, got ${argv.join(' ')}`);
+  process.exit(1);
+}
+const serial = argv[1];
+const args = argv.slice(2);
+const line = args.join(' ');
+logCall(`${serial} ${line}`);
+
+// The fake emulator is a Node process that needs a moment to write its state; the shooter may ask before
+// that (with a boot limit of one poll in the tests), so give a just-started emulator up to a second.
+let device = readJson(deviceFile(serial), null);
+for (let i = 0; i < 20 && !device && existsSync(path.join(stateDir, `${serial}.starting`)); i += 1) {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  device = readJson(deviceFile(serial), null);
+}
+const save = () => writeJson(deviceFile(serial), device);
+const hangAfter = switches.hangAfter?.[serial];
+if (device && hangAfter !== undefined && device.screencaps >= hangAfter) {
+  setInterval(() => {}, 60000); // sleeps for ever, until the shooter's time limit kills it
+} else {
+  await answer();
+}
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+async function answer() {
+  if (!device || (!device.booted && line !== 'emu kill')) {
+    fail(`adb: device '${serial}' not found`);
+  }
+  if (line === 'emu kill') {
+    try {
+      process.kill(device.pid, 'SIGKILL');
+    } catch {
+      // gone already
+    }
+    device.booted = false;
+    save();
+    console.log('OK: killing emulator, bye bye');
+    return;
+  }
+  if (line === 'shell getprop sys.boot_completed') {
+    console.log('1');
+    return;
+  }
+  if (args[0] === 'install' && args[1] === '-r' && args[2]) {
+    console.log('Performing Streamed Install\nSuccess');
+    return;
+  }
+  let match;
+  if ((match = /^shell wm size (\d+)x(\d+)$/.exec(line))) {
+    device.size = [Number(match[1]), Number(match[2])];
+    device.pinned = false;
+    device.sheet = true; // the activity is recreated: Expo Go shows its developer menu again
+    device.welcomeSeen = [];
+    device.welcomePending = null;
+    save();
+    return;
+  }
+  if ((match = /^shell wm density (\d+)$/.exec(line))) {
+    device.density = Number(match[1]);
+    save();
+    return;
+  }
+  if (line === 'shell wm user-rotation lock 0') {
+    device.pinned = true;
+    save();
+    return;
+  }
+  if (line === 'shell pidof host.exp.exponent') {
+    if (!device.app) process.exit(1);
+    console.log(String(4000 + Number(serial.split('-')[1])));
+    return;
+  }
+  if (args[0] === 'shell' && args[1] === 'am' && args[2] === 'start' && args.at(-1) === 'host.exp.exponent') {
+    const url = String(args[args.indexOf('-d') + 1] ?? '').replace(/^'(.*)'$/, '$1');
+    const at = url.indexOf('/--');
+    const route = at === -1 ? 'app' : url.slice(at + 3);
+    if (!device.app) {
+      device.app = true;
+      device.sheet = true; // every app start shows the developer menu
+    }
+    device.route = route;
+    device.welcomePending =
+      (switches.welcomeFirst ?? []).includes(route) && !device.welcomeSeen.includes(route) ? route : null;
+    save();
+    console.log('Starting: Intent { act=android.intent.action.VIEW }');
+    return;
+  }
+  if (line === 'shell uiautomator dump /sdcard/u.xml') {
+    const [x1, y1, x2, y2] = CONTINUE_BOUNDS;
+    const sheet = device.sheet
+      ? `<node index="1" text="Continue" resource-id="" class="android.widget.Button" bounds="[${x1},${y1}][${x2},${y2}]" />`
+      : '';
+    writeFileSync(
+      path.join(stateDir, `${serial}-u.xml`),
+      `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">` +
+        `<node index="0" text="" resource-id="" class="android.widget.FrameLayout" bounds="[0,0][1080,2340]" />` +
+        `${sheet}</hierarchy>`,
+    );
+    console.log('UI hierchary dumped to: /sdcard/u.xml');
+    return;
+  }
+  if (line === 'exec-out cat /sdcard/u.xml') {
+    const file = path.join(stateDir, `${serial}-u.xml`);
+    if (!existsSync(file)) fail('cat: /sdcard/u.xml: No such file or directory');
+    process.stdout.write(readFileSync(file));
+    return;
+  }
+  if ((match = /^shell input tap (\d+) (\d+)$/.exec(line))) {
+    const [x, y] = [Number(match[1]), Number(match[2])];
+    const [x1, y1, x2, y2] = CONTINUE_BOUNDS;
+    if (device.sheet && !switches.stickySheet && x >= x1 && x <= x2 && y >= y1 && y <= y2) {
+      device.sheet = false;
+      save();
+    }
+    return;
+  }
+  if (line === 'exec-out screencap -p') {
+    let [width, height] = device.size;
+    if (!device.pinned || (switches.portraitOnly && width > height)) [width, height] = [height, width];
+    let route = device.route ?? 'app';
+    if (device.welcomePending && device.welcomePending === route) {
+      device.welcomeSeen.push(route);
+      device.welcomePending = null;
+      route = WELCOME_ROUTES[0];
+    }
+    device.screencaps += 1;
+    save();
+    process.stdout.write(await png(width, height, routeColour(route), device.sheet));
+    return;
+  }
+  fail(`fake adb: unexpected ${line}`);
+}
+
+// A flat colour, the bottom quarter magenta while the sheet is up. Cached: sharp is slow to load and encode.
+async function png(width, height, [r, g, b], sheet) {
+  const cache = path.join(stateDir, `png-${width}x${height}-${r}-${g}-${b}-${sheet ? 1 : 0}.png`);
+  if (existsSync(cache)) return readFileSync(cache);
+  const { default: sharp } = await import('sharp');
+  let image = sharp({ create: { width, height, channels: 3, background: { r, g, b } } });
+  if (sheet) {
+    const band = Math.ceil(height / 4);
+    image = image.composite([
+      {
+        input: { create: { width, height: band, channels: 3, background: { r: MAGENTA[0], g: MAGENTA[1], b: MAGENTA[2] } } },
+        top: height - band,
+        left: 0,
+      },
+    ]);
+  }
+  const data = await image.png().toBuffer();
+  writeFileSync(`${cache}.${process.pid}.tmp`, data);
+  renameSync(`${cache}.${process.pid}.tmp`, cache); // another call may have made the same one: either is right
+  return data;
+}

@@ -1,0 +1,48 @@
+// What the fake adb, emulator, avdmanager and npx share (tests of shoot-android.mjs only).
+// State lives as JSON files in $FAKE_ANDROID_STATE; the switches come from the JSON in $FAKE_ANDROID:
+//   noBoot: [port]          that emulator never reports a finished boot
+//   metroDown: true         npx exits 1 at once
+//   portraitOnly: true      a size wider than tall is shot swapped (a branch without the rotation unlock)
+//   welcomeFirst: [route]   the first screencap after the first opening of that route in a pass shows Welcome
+//   hangAfter: { serial: n } after n screencaps every adb call for that serial sleeps for ever
+//   stickySheet: true       taps never lower the developer-menu sheet
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+export const stateDir = process.env.FAKE_ANDROID_STATE;
+export const switches = JSON.parse(process.env.FAKE_ANDROID || '{}');
+
+// Where the developer-menu sheet's Continue button sits in the fake's screen.
+export const CONTINUE_BOUNDS = [100, 800, 300, 900];
+
+export function readJson(name, fallback) {
+  const file = path.join(stateDir, name);
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : fallback;
+}
+
+// Replaced in one rename, so a reader never sees half a file.
+export function writeJson(name, value) {
+  const file = path.join(stateDir, name);
+  writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify(value));
+  renameSync(`${file}.${process.pid}.tmp`, file);
+}
+
+export const deviceFile = (serial) => `${serial}.json`;
+
+export function logCall(line) {
+  appendFileSync(path.join(stateDir, 'calls.log'), `${line}\n`);
+}
+
+// The routes that show Welcome: the app's bare address, / and the way the shooter opens /.
+export const WELCOME_ROUTES = ['app', '/', '/?r=1'];
+
+// One flat colour per route (the hash of shoot-web.test.mjs's fixture). Welcome hashes the word itself,
+// whose grey is far from the grey of every route the tests open.
+export function routeColour(route) {
+  const key = WELCOME_ROUTES.includes(route) ? 'welcome' : route;
+  let hash = 0;
+  for (const char of key) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  return [hash & 255, (hash >>> 8) & 255, (hash >>> 16) & 255];
+}
+
+export const MAGENTA = [255, 0, 255];
