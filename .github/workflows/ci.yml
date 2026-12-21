@@ -251,6 +251,8 @@ jobs:
         run: deploy/screenshots/test/test-publish-page.sh
       - name: Test clean-work.sh
         run: deploy/screenshots/test/test-clean-work.sh
+      - name: Test remove-containers.sh
+        run: deploy/screenshots/test/test-remove-containers.sh
       - name: Test clean-host.sh
         run: deploy/screenshots/test/test-clean-host.sh
       - name: Test check-fence.sh (stub docker)

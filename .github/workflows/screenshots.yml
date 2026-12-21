@@ -302,14 +302,15 @@ jobs:
             node /tools/shoot-web.mjs --plan /work/plan.json --site /branch/site --out /work/out
 
       # upload-artifact follows links on the host: only plain files and folders may go up. shoot-web.mjs is
-      # the only writer of out/, but this does not rely on it. The lane's containers are removed first, so
+      # the only writer of out/, but this does not rely on it. The lane's containers are removed first
+      # (remove-containers.sh waits for one the daemon is still removing after a timeout or a cancel), so
       # nothing writes out/ while it is checked. Only results-web.json and web/ go up, moved to upload/: in
       # publish the lanes' artifacts are merged into one folder, where no lane may replace another's files.
       - name: Check the screenshots are plain files
         id: files
         if: always()
         run: |
-          docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null
+          deploy/screenshots/remove-containers.sh
           out="$WORK/shoot/out"
           up="$WORK/upload"
           mkdir "$up"
@@ -463,7 +464,8 @@ jobs:
 
       # upload-artifact follows links on the host: only plain files and folders may go up. Branch code shared
       # the shooter's container and could write app/out/, or put a link there in its place. The lane's
-      # containers are removed first, so nothing writes out/ while it is checked. Only results-android.json
+      # containers are removed first (remove-containers.sh waits for one the daemon is still removing after a
+      # timeout or a cancel), so nothing writes out/ while it is checked. Only results-android.json
       # and android/ go up, moved to upload/: in publish the lanes' artifacts are merged into one folder, and
       # branch code must not put a web lane's file there.
       - name: Check the screenshots are plain files
@@ -471,7 +473,7 @@ jobs:
         if: always()
         timeout-minutes: 2
         run: |
-          docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null
+          deploy/screenshots/remove-containers.sh
           out="$WORK/app/out"
           up="$WORK/upload"
           mkdir "$up"
