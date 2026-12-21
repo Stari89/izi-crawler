@@ -1,6 +1,6 @@
 # Izi Crawler: Product Spec (draft v0.18)
 
-The screens are described in `docs/screens.md`.
+The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
 ## Vision
 
@@ -254,21 +254,21 @@ The crew does not see each other with no connection. Each device shows its own a
 
 ## Investigations (later)
 
-1. **External venue data source.** Candidates: OpenStreetMap (Overpass/Nominatim), Google Places, Foursquare, HERE. Compare them on:
-   - coverage of pubs and bars, in Ljubljana and more widely;
-   - cost;
-   - whether the terms allow storing venue data, which the montage and crawl history need;
-   - quality of names and opening hours;
-   - whether the map tiles fit the provider's terms.
-2. **Production hosting:** to be chosen when the project goes to production.
+Each is a GitHub issue with the details.
+
+1. **External venue data source** ([#55](https://github.com/Stari89/izi-crawler/issues/55)).
+2. **Map provider** ([#56](https://github.com/Stari89/izi-crawler/issues/56)).
+3. **Production hosting** ([#57](https://github.com/Stari89/izi-crawler/issues/57)).
 
 ## To define later
 
-1. **Default observer permissions:** what observers see before the admin changes anything.
-2. **Removing a member, and handing the admin role to someone else by hand.** (The role passes on by itself when the admin leaves.) An admin with no account who loses their phone leaves the crawl without an admin.
-3. **Public routes:** how reports are handled, and what is shown where there are no public routes nearby.
-4. **Signing out:** what happens to the crawls and routes on the device.
-5. **Two members entering the same venue by hand with no connection:** one stop or two. It depends on the venue data source.
+Each is a GitHub issue with the details. New ones are opened as issues with the label `decision`, not added here.
+
+1. **Default observer permissions** ([#50](https://github.com/Stari89/izi-crawler/issues/50)).
+2. **Removing a member, handing the admin role over by hand, removing a chat message** ([#51](https://github.com/Stari89/izi-crawler/issues/51)).
+3. **Public routes: reports, and no routes nearby** ([#52](https://github.com/Stari89/izi-crawler/issues/52)).
+4. **Signing out** ([#53](https://github.com/Stari89/izi-crawler/issues/53)).
+5. **Two members entering the same venue by hand with no connection** ([#54](https://github.com/Stari89/izi-crawler/issues/54)).
 
 ## Open questions
 
