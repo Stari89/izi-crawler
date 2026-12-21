@@ -121,7 +121,10 @@ describe('migrations', () => {
 
     async function addPerson(d: DataSource, name: string | null = 'Ana') {
       const id = randomUUID();
-      await d.query(`INSERT INTO persons (id, name, created_at) VALUES ($1, $2, now())`, [id, name]);
+      await d.query(`INSERT INTO persons (id, name, created_at) VALUES ($1, $2, now())`, [
+        id,
+        name,
+      ]);
       return id;
     }
 
@@ -161,7 +164,9 @@ describe('migrations', () => {
       const person = await addPerson(d);
       const device = await addDevice(d, person);
       const crawl = randomUUID();
-      await d.query(`INSERT INTO crawls (id, started_at, created_at) VALUES ($1, now(), now())`, [crawl]);
+      await d.query(`INSERT INTO crawls (id, started_at, created_at) VALUES ($1, now(), now())`, [
+        crawl,
+      ]);
       await d.query(
         `INSERT INTO auth_challenges (id, device_id, nonce, expires_at) VALUES ($1, $2, $3, now())`,
         [randomUUID(), device, randomBytes(32)],
@@ -195,7 +200,9 @@ describe('migrations', () => {
       const d = await migrated();
       const person = await addPerson(d);
       const crawl = randomUUID();
-      await d.query(`INSERT INTO crawls (id, started_at, created_at) VALUES ($1, now(), now())`, [crawl]);
+      await d.query(`INSERT INTO crawls (id, started_at, created_at) VALUES ($1, now(), now())`, [
+        crawl,
+      ]);
       await d.query(
         `INSERT INTO crawl_members (crawl_id, person_id, is_admin, joined_at) VALUES ($1, $2, true, now())`,
         [crawl, person],

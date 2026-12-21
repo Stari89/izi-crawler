@@ -19,9 +19,7 @@ export type PushResponse = z.infer<typeof pushResponseSchema>;
 
 export const pullRequestSchema = z.object({
   person: z.object({ after: afterSchema }),
-  crawls: z
-    .array(z.object({ crawlId: idSchema, after: afterSchema }))
-    .max(PULL_MAX_CRAWLS),
+  crawls: z.array(z.object({ crawlId: idSchema, after: afterSchema })).max(PULL_MAX_CRAWLS),
 });
 export type PullRequest = z.infer<typeof pullRequestSchema>;
 

@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import {
-  idSchema,
-  nameSchema,
-  publicKeySchema,
-  registrationMessage,
-  tokenMessage,
-} from './index';
+import { idSchema, nameSchema, publicKeySchema, registrationMessage, tokenMessage } from './index';
 
 describe('nameSchema', () => {
   it('trims', () => {
