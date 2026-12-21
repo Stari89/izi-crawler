@@ -141,7 +141,9 @@ if is_linux; then
   ln -s "$OUTSIDE/file" "$CACHE/link-to-file"
   ln -s "$OUTSIDE/dir" "$CACHE/ro/link-to-dir"
   ln -s / "$CACHE/link-to-root"
-  touch -h -a -m -d '40 days ago' "$CACHE/link-to-file" "$CACHE/ro/link-to-dir" "$CACHE/link-to-root"
+  # Links go whatever their age: a link's access time changes whenever anything resolves it, so age cannot
+  # be trusted for them. One of them is new.
+  touch -h -a -m -d '40 days ago' "$CACHE/link-to-file" "$CACHE/ro/link-to-dir"
   chmod 000 "$CACHE/locked/deep" "$CACHE/locked"
   chmod 555 "$CACHE/ro"
   run
@@ -149,8 +151,8 @@ if is_linux; then
   [ ! -e "$CACHE/locked" ] && [ ! -e "$CACHE/ro/g" ] && ok "old files in 000 and 555 folders are deleted" ||
     fail "the locked files are still there: $(find "$CACHE" 2>&1)"
   [ ! -L "$CACHE/link-to-file" ] && [ ! -L "$CACHE/ro/link-to-dir" ] && [ ! -L "$CACHE/link-to-root" ] &&
-    ok "old links are removed" || fail "old links are still there"
-  [ "$(cat "$OUTSIDE/file")" = secret ] && [ "$(cat "$OUTSIDE/dir/inner")" = inner ] && [ -d / ] &&
+    ok "links are removed, old or new" || fail "links are still there: $(find "$CACHE" -type l 2>&1)"
+  [ "$(cat "$OUTSIDE/file")" = secret ] && [ "$(cat "$OUTSIDE/dir/inner")" = inner ] &&
     ok "what the links pointed at is untouched" || fail "something outside the cache changed"
 
   # Over the cap with a link inside: the cache goes, the link's target stays.
@@ -174,9 +176,10 @@ if is_linux; then
   ln -s "$OUTSIDE/target" "$CACHE"
   images "izi-crawler-screenshots${TAB}old${TAB}<none>"
   run
+  target_mode="$(stat -c %a "$OUTSIDE/target")"
   chmod 700 "$OUTSIDE/target"
   [ "$RC" -eq 1 ] && ok "a cache that is a link: exit 1" || fail "cache link: exit $RC"
-  [ -f "$OUTSIDE/target/f" ] && [ "$(stat -c %a "$OUTSIDE/target")" = 700 ] && ok "the link's target is untouched" ||
+  [ -f "$OUTSIDE/target/f" ] && [ "$target_mode" = 500 ] && ok "the link's target is untouched" ||
     fail "the link's target changed"
   grep -q 'npm cache' "$T/out" && ok "the failure names the npm cache" || fail "no npm cache failure line: $(cat "$T/out")"
   logged "image rm izi-crawler-screenshots:old" && ok "the image part still ran" || fail "the image part did not run"

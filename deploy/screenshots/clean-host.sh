@@ -5,9 +5,10 @@
 # with one line per failed part; 2 on an argument.
 #   1. Pages: publish-page.sh --prune, the publish retention (30 days, 20 branches) with no new page.
 #   2. The npm cache, $IZI_ROOT/screenshots/cache/npm. Branch code writes it, so: never when the path is a
-#      link; the owner gets rwx back on its folders first (as run-in-container.sh does); then files and links
-#      neither read nor changed for NPM_CACHE_MAX_AGE_DAYS are deleted (links themselves, never followed),
-#      then empty folders; if it is still over NPM_CACHE_MAX_KB it is removed whole with clean-work.sh (the
+#      link; the owner gets rwx back on its folders first (as run-in-container.sh does); then every link in
+#      it is deleted (the link itself, never followed; npm keeps none there, and a link's access time changes
+#      whenever anything resolves it, so its age means nothing), then other files neither read nor changed
+#      for NPM_CACHE_MAX_AGE_DAYS, then empty folders; if it is still over NPM_CACHE_MAX_KB it is removed whole with clean-work.sh (the
 #      next export fills it again). find and du never leave its file system.
 #   3. Images: only those whose repository is izi-crawler-screenshots or mcr.microsoft.com/playwright, as
 #      `docker image ls` names them. Every tag of the screenshots image but :local goes, and every Playwright
@@ -59,7 +60,10 @@ clean_npm_cache() {
   fi
   chmod -R u+rwX -- "$cache" 2>/dev/null || true
   minutes=$((NPM_CACHE_MAX_AGE_DAYS * 24 * 60))
-  if ! find "$cache" -xdev -mindepth 1 ! -type d -mmin "+$minutes" -amin "+$minutes" -delete; then
+  if ! find "$cache" -xdev -mindepth 1 -type l -delete; then
+    failed+=("npm cache: could not delete every link")
+  fi
+  if ! find "$cache" -xdev -mindepth 1 ! -type d ! -type l -mmin "+$minutes" -amin "+$minutes" -delete; then
     failed+=("npm cache: could not delete every old file")
   fi
   if ! find "$cache" -xdev -mindepth 1 -type d -empty -delete; then
