@@ -109,9 +109,14 @@ clean_expo_go_cache() {
     failed+=("expo go cache: $cache is not a folder; not touched")
     return 0
   fi
+  # find's NUL-separated records go through a temp file so that a failing find is seen (a process substitution
+  # would hide it). A failed listing is a failure of this part and nothing is deleted from it.
+  local list entry rest
+  local -a parts entries
+  list="$(mktemp)"
   # Leftover downloads: regular files only, so a link is never followed.
-  local -a parts
-  if mapfile -d '' -t parts < <(find "$cache" -xdev -mindepth 1 -maxdepth 1 -type f -name '*.part' -mmin "+$EXPO_GO_PART_MAX_AGE_MINUTES" -print0); then
+  if find "$cache" -xdev -mindepth 1 -maxdepth 1 -type f -name '*.part' -mmin "+$EXPO_GO_PART_MAX_AGE_MINUTES" -print0 >"$list"; then
+    mapfile -d '' -t parts <"$list"
     for name in "${parts[@]}"; do
       if rm -f -- "$name"; then
         removed=$((removed + 1))
@@ -119,26 +124,34 @@ clean_expo_go_cache() {
         failed+=("expo go cache: could not delete $name")
       fi
     done
+  else
+    failed+=("expo go cache: could not list the old downloads")
   fi
   # Clients and links named like one, newest first. `-printf` gives the type letter and the modification time of
-  # the entry itself, so a link is judged as a link.
-  local -a entries
-  mapfile -d '' -t entries < <(find "$cache" -xdev -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -name 'Expo-Go-*.apk' \
-    -printf '%y\t%T@\t%f\0' | sort -z -t "$TAB" -k2,2nr)
-  local entry
-  for entry in "${entries[@]}"; do
-    IFS=$'\t' read -r kind _ name <<<"$entry"
-    [[ "$name" =~ ^Expo-Go-[0-9]+\.[0-9]+\.[0-9]+\.apk$ ]] || continue
-    if [ "$kind" = f ] && [ "$kept" -lt "$EXPO_GO_KEEP" ]; then
-      kept=$((kept + 1))
-      continue
-    fi
-    if rm -f -- "${cache:?}/$name"; then
-      removed=$((removed + 1))
-    else
-      failed+=("expo go cache: could not delete $name")
-    fi
-  done
+  # the entry itself, so a link is judged as a link. A record is split by parameter expansion, not `read`, so a
+  # name with a newline in it is judged whole (and fails the strict pattern).
+  if find "$cache" -xdev -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -name 'Expo-Go-*.apk' -printf '%y\t%T@\t%f\0' |
+    LC_ALL=C sort -z -t "$TAB" -k2,2nr >"$list"; then
+    mapfile -d '' -t entries <"$list"
+    for entry in "${entries[@]}"; do
+      kind="${entry%%"$TAB"*}"
+      rest="${entry#*"$TAB"}"
+      name="${rest#*"$TAB"}"
+      [[ "$name" =~ ^Expo-Go-[0-9]+\.[0-9]+\.[0-9]+\.apk$ ]] || continue
+      if [ "$kind" = f ] && [ "$kept" -lt "$EXPO_GO_KEEP" ]; then
+        kept=$((kept + 1))
+        continue
+      fi
+      if rm -f -- "${cache:?}/$name"; then
+        removed=$((removed + 1))
+      else
+        failed+=("expo go cache: could not delete $name")
+      fi
+    done
+  else
+    failed+=("expo go cache: could not list the clients")
+  fi
+  rm -f -- "$list"
   log "expo go cache: kept $kept, removed $removed"
 }
 clean_expo_go_cache
