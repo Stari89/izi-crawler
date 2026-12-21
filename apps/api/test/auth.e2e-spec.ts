@@ -1,23 +1,15 @@
-import { challengeResponseSchema, tokenMessage, tokenResponseSchema } from '@izi-crawler/shared';
-import { Controller, Get, type INestApplication } from '@nestjs/common';
+import {
+  challengeResponseSchema,
+  pullResponseSchema,
+  tokenMessage,
+  tokenResponseSchema,
+} from '@izi-crawler/shared';
+import type { INestApplication } from '@nestjs/common';
 import { SignJWT } from 'jose';
 import request from 'supertest';
 import type { DataSource } from 'typeorm';
-import { CurrentIdentity } from '../src/identity/current-identity.decorator.js';
-import type { Identity } from '../src/identity/token.service.js';
 import { type FakeClock, bootTestApp, restoreDbName } from './support/app.js';
 import { makeDevice, register, registeredDevice, type TestDevice } from './support/device.js';
-
-// A closed route for these tests until the real ones exist. `CurrentIdentity` is imported
-// statically: it reads a plain request property, so the copy from before bootTestApp's
-// vi.resetModules() works with the app's guard.
-@Controller()
-class ProbeController {
-  @Get('probe')
-  probe(@CurrentIdentity() identity: Identity): Identity {
-    return identity;
-  }
-}
 
 describe('POST /auth/challenge, POST /auth/token and the guard', () => {
   let app: INestApplication;
@@ -25,7 +17,7 @@ describe('POST /auth/challenge, POST /auth/token and the guard', () => {
   let clock: FakeClock;
 
   beforeAll(async () => {
-    ({ app, ds, clock } = await bootTestApp({ controllers: [ProbeController] }));
+    ({ app, ds, clock } = await bootTestApp());
   });
   afterAll(async () => {
     await app.close();
@@ -41,9 +33,11 @@ describe('POST /auth/challenge, POST /auth/token and the guard', () => {
   const askToken = (body: { challengeId: string; signature: string }) =>
     request(app.getHttpServer()).post('/auth/token').send(body);
 
+  /** A closed route: a pull of the person's feed from the start. */
   const probe = (authorization?: string) => {
-    const req = request(app.getHttpServer()).get('/probe');
-    return authorization === undefined ? req : req.set('Authorization', authorization);
+    const req = request(app.getHttpServer()).post('/sync/pull');
+    const authorized = authorization === undefined ? req : req.set('Authorization', authorization);
+    return authorized.send({ person: { after: 0 }, crawls: [] });
   };
 
   async function registered(): Promise<TestDevice> {
@@ -91,7 +85,13 @@ describe('POST /auth/challenge, POST /auth/token and the guard', () => {
 
     const opened = await probe(`Bearer ${token.accessToken}`);
     expect(opened.status).toBe(200);
-    expect(opened.body).toEqual({ personId: device.personId, deviceId: device.deviceId });
+    const pulled = pullResponseSchema.parse(opened.body);
+    expect(pulled.person.changes).toContainEqual(
+      expect.objectContaining({
+        kind: 'profile',
+        record: expect.objectContaining({ personId: device.personId }),
+      }),
+    );
   });
 
   it('a challenge for an unknown device is 404 device_unknown', async () => {

@@ -1,6 +1,11 @@
 import {
   type ActionEnvelope,
   type ActionResult,
+  type CrawlFeedResult,
+  type CrawlChange as CrawlChangeOnWire,
+  type PersonChange as PersonChangeOnWire,
+  type PullRequest,
+  type PullResponse,
   type PushRequest,
   type PushResponse,
   REFUSALS,
@@ -10,6 +15,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In } from 'typeorm';
 import { Clock } from '../common/clock.js';
+import { CrawlMember } from '../crawls/crawl-member.entity.js';
+import { FeedService } from '../feeds/feed.service.js';
 import type { Identity } from '../identity/token.service.js';
 import { ACTION_HANDLERS, type ActionHandler, type ActionOutcome } from './action-handler.js';
 import { correctTime } from './clock-correction.js';
@@ -17,7 +24,13 @@ import { ProcessedAction } from './processed-action.entity.js';
 
 type Batch = { tx: EntityManager; personId: string; sentAt: Date; now: Date };
 
-/** Takes a device's outbox actions and answers each one: accepted or refused. */
+/** A stored change, as both feeds keep it. */
+type StoredChange = { seq: number; kind: string; recordId: string; record: unknown };
+
+/**
+ * Takes a device's outbox actions and answers each one: accepted or refused. Gives a device the
+ * changes after the positions it has, in its person's feed and in the crawls it is a member of.
+ */
 @Injectable()
 export class SyncService {
   private readonly handlers: Map<string, ActionHandler<unknown>>;
@@ -26,6 +39,7 @@ export class SyncService {
     @InjectDataSource() private readonly ds: DataSource,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(ACTION_HANDLERS) handlers: ActionHandler<unknown>[],
+    @Inject(FeedService) private readonly feeds: FeedService,
   ) {
     this.handlers = new Map();
     for (const handler of handlers) {
@@ -50,6 +64,52 @@ export class SyncService {
       const results: ActionResult[] = [];
       for (const action of request.actions) results.push(await this.process(batch, action));
       return { results };
+    });
+  }
+
+  /**
+   * One read-only transaction with one snapshot for the whole pull. Membership is checked against
+   * the person from the token; a crawl the person is not in looks exactly like one that does not
+   * exist, and nothing of it is read.
+   */
+  pull(identity: Identity, request: PullRequest): Promise<PullResponse> {
+    const { personId } = identity;
+    return this.ds.transaction('REPEATABLE READ', async (tx) => {
+      await tx.query('SET TRANSACTION READ ONLY');
+      const requested = [...new Set(request.crawls.map((c) => c.crawlId))];
+      const memberships =
+        requested.length === 0
+          ? []
+          : await tx.find(CrawlMember, {
+              where: { personId, crawlId: In(requested) },
+              select: { crawlId: true },
+            });
+      const member = new Set(memberships.map((m) => m.crawlId));
+
+      const person = await this.feeds.readPerson(tx, personId, request.person.after);
+      const crawls: CrawlFeedResult[] = [];
+      for (const { crawlId, after } of request.crawls) {
+        if (!member.has(crawlId)) {
+          crawls.push({ crawlId, status: 'unavailable' });
+          continue;
+        }
+        const page = await this.feeds.readCrawl(tx, crawlId, after);
+        crawls.push({
+          crawlId,
+          status: 'ok',
+          changes: page.changes.map(onWire<CrawlChangeOnWire>),
+          position: page.position,
+          more: page.more,
+        });
+      }
+      return {
+        person: {
+          changes: person.changes.map(onWire<PersonChangeOnWire>),
+          position: person.position,
+          more: person.more,
+        },
+        crawls,
+      };
     });
   }
 
@@ -105,6 +165,12 @@ export class SyncService {
       now,
     });
   }
+}
+
+/** A stored change as the device gets it: a null record is sent as gone. */
+function onWire<C extends PersonChangeOnWire | CrawlChangeOnWire>(change: StoredChange): C {
+  const { seq, kind, recordId: id, record } = change;
+  return (record === null ? { seq, kind, id, gone: true } : { seq, kind, id, record }) as C;
 }
 
 function refusal(code: RefusalCode): ActionOutcome {
