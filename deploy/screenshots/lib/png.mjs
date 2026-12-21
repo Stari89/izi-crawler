@@ -11,6 +11,9 @@ export function pngSize(data) {
   return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
 }
 
+export const sameSize = (a, b) => a.width === b.width && a.height === b.height;
+export const sizeText = ({ width, height }) => `${width}x${height}`;
+
 // 24 x 48 grey bytes (1152): small enough that a screen still loading looks like Welcome.
 export async function thumbnail(data) {
   const raw = await sharp(data).resize(24, 48, { fit: 'fill' }).removeAlpha().greyscale().raw().toBuffer();

@@ -14,31 +14,26 @@
 // the first start; after every app start the shooter watches for it and closes it with Back, and every shot
 // that still looks like a sheet (looksLikeSheet) gets Back and is taken again. Back is never sent when no
 // sheet is seen: on Welcome it would leave the app.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 import { createEmulator, displaySize } from './lib/emulator.mjs';
-import { createLog, createResults, minutes, onStop, shortReason, shotFile, sleep, withTimeout } from './lib/lane.mjs';
-import { WELCOME_DISTANCE, looksLikeClientError, looksLikeSheet, pngSize, thumbnail, welcomeDistance } from './lib/png.mjs';
-import { start, tools } from './lib/proc.mjs';
+import {
+  OutOfTime, bounded, createLog, createResults, minutes, onStop, seconds, shortReason, shotFile, sleep, withTimeout,
+} from './lib/lane.mjs';
+import { metroReady, startMetro, tail } from './lib/metro.mjs';
+import { UsageError, parseOptions, readJson, usage } from './lib/options.mjs';
+import {
+  WELCOME_DISTANCE, looksLikeClientError, looksLikeSheet, pngSize, sameSize, sizeText, thumbnail, welcomeDistance,
+} from './lib/png.mjs';
+import { tools } from './lib/proc.mjs';
 import { PARENT, orderScreens, routeToOpen, safeRoute } from './lib/routes.mjs';
 
-// Fixed literals, never taken from the branch or the caller's environment: rotation unlocked, example data,
-// and a manifest whose bundle address the emulator reaches (its 10.0.2.2 is the container's loopback).
 const LATER_START_MS = 12000;
 const WELCOME_TRIES = 2;
-const METRO_ENV = {
-  CI: '1',
-  EXPO_OFFLINE: '1',
-  IZI_SCREENSHOTS: '1',
-  EXPO_PUBLIC_FIXTURES: '1',
-  REACT_NATIVE_PACKAGER_HOSTNAME: '10.0.2.2',
-};
+// The emulator's address of the container's loopback, where Metro listens.
 const HOST = '10.0.2.2';
 const FIRST_PORT = 5554;
-const METRO_READY_MS = 120000;
-const METRO_POLL_MS = 1000;
 const METRO_LOG_LINES = 40;
 const EMULATOR_LOG_LINES = 20;
 const EXPO_GO_FILE = /^Expo-Go-\d+\.\d+\.\d+\.apk$/;
@@ -53,110 +48,28 @@ const SHOT_BACKS = 2;
 const APP_RESTARTS = 3;
 const PASS_RESTARTS = 2;
 
-class UsageError extends Error {}
 // Thrown when Expo Go keeps failing to load the app: the emulator leaves the lane.
 class AppNotLoading extends Error {}
-const usage = (message) => {
-  throw new UsageError(message);
-};
 
-// Thrown by a check once its time limit has passed or the lane is stopping.
-class OutOfTime extends Error {}
-
-// Runs work(check) under a limit. When the limit passes, check() throws from then on, so the work stops at
-// its next step; the work is awaited to its end (every step is an adb call with its own limit) before the
-// timeout is thrown, so nothing it still does overlaps what comes next on the same emulator.
-async function bounded(ms, work, outerCheck) {
-  let over = false;
-  const check = () => {
-    outerCheck();
-    if (over) throw new OutOfTime('stopped');
-  };
-  const running = work(check);
-  let timer;
-  const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      over = true;
-      reject(new OutOfTime(`timed out after ${Math.round(ms / 1000)} s`));
-    }, ms);
+const readOptions = () =>
+  parseOptions({
+    required: ['plan', 'expo-go', 'expo-go-dir', 'project', 'out'],
+    numbers: {
+      emulators: [3, 1, 16],
+      'metro-port': [8081, 1, 65535],
+      'route-wait-ms': [3000, 0],
+      'settle-ms': [3000, 0],
+      'cold-wait-ms': [30000, 0],
+      'launch-gap-ms': [4000, 0],
+      'boot-timeout-ms': [240000, 1],
+      'adb-timeout-ms': [15000, 1],
+      'screen-timeout-ms': [30000, 1],
+      'pass-timeout-ms': [600000, 1],
+      'sheet-wait-ms': [45000, 0],
+      'sheet-poll-ms': [2000, 1],
+      'back-wait-ms': [1500, 0],
+    },
   });
-  try {
-    return await Promise.race([running, limit]);
-  } catch (error) {
-    if (over) await running.catch(() => {});
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function readOptions() {
-  let values;
-  try {
-    ({ values } = parseArgs({
-      options: {
-        plan: { type: 'string' },
-        'expo-go': { type: 'string' },
-        'expo-go-dir': { type: 'string' },
-        project: { type: 'string' },
-        out: { type: 'string' },
-        emulators: { type: 'string', default: '3' },
-        'metro-port': { type: 'string', default: '8081' },
-        'route-wait-ms': { type: 'string', default: '3000' },
-        'settle-ms': { type: 'string', default: '3000' },
-        'cold-wait-ms': { type: 'string', default: '30000' },
-        'launch-gap-ms': { type: 'string', default: '4000' },
-        'boot-timeout-ms': { type: 'string', default: '240000' },
-        'adb-timeout-ms': { type: 'string', default: '15000' },
-        'screen-timeout-ms': { type: 'string', default: '30000' },
-        'pass-timeout-ms': { type: 'string', default: '600000' },
-        'sheet-wait-ms': { type: 'string', default: '45000' },
-        'sheet-poll-ms': { type: 'string', default: '2000' },
-        'back-wait-ms': { type: 'string', default: '1500' },
-      },
-    }));
-  } catch (error) {
-    usage(error.message);
-  }
-  for (const name of ['plan', 'expo-go', 'expo-go-dir', 'project', 'out']) {
-    if (!values[name]) usage(`missing --${name}`);
-  }
-  const number = (name, min, max = Number.MAX_SAFE_INTEGER) => {
-    const value = Number(values[name]);
-    if (!Number.isInteger(value) || value < min || value > max) {
-      usage(`--${name} must be a whole number from ${min}${max < Number.MAX_SAFE_INTEGER ? ` to ${max}` : ''}`);
-    }
-    return value;
-  };
-  return {
-    plan: values.plan,
-    expoGo: values['expo-go'],
-    expoGoDir: values['expo-go-dir'],
-    project: values.project,
-    out: values.out,
-    emulators: number('emulators', 1, 16),
-    metroPort: number('metro-port', 1, 65535),
-    routeWaitMs: number('route-wait-ms', 0),
-    settleMs: number('settle-ms', 0),
-    coldWaitMs: number('cold-wait-ms', 0),
-    launchGapMs: number('launch-gap-ms', 0),
-    bootTimeoutMs: number('boot-timeout-ms', 1),
-    adbTimeoutMs: number('adb-timeout-ms', 1),
-    screenTimeoutMs: number('screen-timeout-ms', 1),
-    passTimeoutMs: number('pass-timeout-ms', 1),
-    sheetWaitMs: number('sheet-wait-ms', 0),
-    sheetPollMs: number('sheet-poll-ms', 1),
-    backWaitMs: number('back-wait-ms', 0),
-  };
-}
-
-function readJson(file, what) {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch (error) {
-    return usage(`cannot read ${what} ${file}: ${shortReason(error)}`);
-  }
-}
 
 // The APK the fetcher chose: a plain Expo Go file name, present in the cache folder.
 function expoGoApk(options) {
@@ -168,38 +81,6 @@ function expoGoApk(options) {
   if (!existsSync(apk) || !statSync(apk).isFile()) usage(`${apk} does not exist`);
   return apk;
 }
-
-function tail(file, lines) {
-  try {
-    return readFileSync(file, 'utf8').trimEnd().split('\n').slice(-lines).join('\n');
-  } catch {
-    return '(no log)';
-  }
-}
-
-// null when Metro answers, else why not.
-async function metroReady(port, metro) {
-  let exited = false;
-  metro.exited.then(() => {
-    exited = true;
-  });
-  const deadline = Date.now() + METRO_READY_MS;
-  while (!exited && Date.now() < deadline) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(METRO_POLL_MS) });
-      if ((await response.text()).includes('running')) return null;
-    } catch {
-      // not listening yet
-    }
-    if (!exited) await sleep(METRO_POLL_MS);
-  }
-  return exited ? 'it exited' : `it did not answer in ${Math.round(METRO_READY_MS / 1000)} s`;
-}
-
-const seconds = (since) => `${Math.round((Date.now() - since) / 1000)} s`;
-
-const sameSize = (a, b) => a.width === b.width && a.height === b.height;
-const sizeText = ({ width, height }) => `${width}x${height}`;
 
 async function main() {
   const log = createLog('android');
@@ -614,11 +495,13 @@ async function main() {
     const metroLog = path.join(logDir, 'metro.log');
     log('Metro: starting');
     const metroBegan = Date.now();
-    lane.metro = start(
-      toolFiles.npx,
-      ['expo', 'start', '--go', '--port', String(options.metroPort), '--offline'],
-      { env: { ...process.env, ...METRO_ENV }, cwd: path.join(options.project, 'apps', 'mobile'), logFile: metroLog },
-    );
+    lane.metro = startMetro({
+      npx: toolFiles.npx,
+      port: options.metroPort,
+      project: options.project,
+      hostname: HOST,
+      logFile: metroLog,
+    });
     const metroDown = await metroReady(options.metroPort, lane.metro);
     if (stopper.stopping) return null;
     if (metroDown) {
