@@ -204,7 +204,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Shellcheck
-        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-* deploy/host/*.sh deploy/host/test/*.sh deploy/caddy/test/*.sh deploy/builder/*.sh deploy/builder/test/*.sh deploy/mac/*.sh deploy/mac/test/*.sh scripts/*.sh scripts/test/*.sh
+        run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-* deploy/host/*.sh deploy/host/test/*.sh deploy/caddy/test/*.sh deploy/builder/*.sh deploy/builder/test/*.sh deploy/mac/*.sh deploy/mac/test/*.sh scripts/*.sh scripts/test/*.sh deploy/screenshots/*.sh deploy/screenshots/test/*.sh
       # The rehearsals run the real Compose stack on the runner (ports 3100, 9100 and 8100; beta 3200, 9200, 8200).
       - name: Build the API image the rehearsals need
         run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-api:rehearsal .
@@ -239,3 +239,5 @@ jobs:
         run: deploy/mac/test/test-build-ios.sh
       - name: Test image-meta.sh
         run: scripts/test/test-image-meta.sh
+      - name: Test resolve-ref.sh
+        run: deploy/screenshots/test/test-resolve-ref.sh
