@@ -22,6 +22,11 @@ export function dispatchArgs(branch, extra) {
   return ['workflow', 'run', WORKFLOW, '--ref', 'main', '-f', `ref=${branch}`, ...extra];
 }
 
+// True when `git fetch origin <branch>` failed because origin has no such branch (its stderr).
+export function isMissingRemoteRef(stderr) {
+  return /couldn't find remote ref/i.test(stderr);
+}
+
 class Failure extends Error {}
 
 // Runs a program without a shell; returns its trimmed stdout, or throws Failure with its stderr.
@@ -53,18 +58,24 @@ async function main() {
   const head = run('git', ['rev-parse', 'HEAD']);
   let remoteHead = null;
   if (branch !== 'HEAD') {
+    let fetched = false;
     try {
       run('git', ['fetch', '--quiet', 'origin', branch], { quiet: true });
-      remoteHead = run('git', [
-        'rev-parse',
-        '--verify',
-        '--quiet',
-        `refs/remotes/origin/${branch}`,
-      ]);
+      fetched = true;
     } catch (error) {
       // Only a branch origin does not have means "push first"; any other fetch failure is its own error.
-      if (!(error instanceof Failure) || !/couldn't find remote ref/i.test(error.message)) {
+      if (!(error instanceof Failure) || !isMissingRemoteRef(error.message)) {
         throw new Failure(`git fetch origin ${branch} failed: ${error.message}`);
+      }
+    }
+    // FETCH_HEAD is the commit the fetch just got, whatever the remote's fetch refspec maps it to.
+    if (fetched) {
+      try {
+        remoteHead = run('git', ['rev-parse', '--verify', '--quiet', 'FETCH_HEAD^{commit}']);
+      } catch {
+        throw new Failure(
+          `git fetch origin ${branch} worked, but its commit (FETCH_HEAD) cannot be read`,
+        );
       }
     }
   }

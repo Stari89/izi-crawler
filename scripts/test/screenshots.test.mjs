@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkBranch, dispatchArgs } from '../screenshots.mjs';
+import { checkBranch, dispatchArgs, isMissingRemoteRef } from '../screenshots.mjs';
 
 const sha = 'a'.repeat(40);
 
@@ -41,4 +41,10 @@ test('dispatchArgs', () => {
     '-f',
     'only=crawls',
   ]);
+});
+
+test('isMissingRemoteRef: only a branch origin lacks', () => {
+  assert.equal(isMissingRemoteRef("fatal: couldn't find remote ref feature/x"), true);
+  assert.equal(isMissingRemoteRef('fatal: unable to access https://github.com/: timed out'), false);
+  assert.equal(isMissingRemoteRef("fatal: 'origin' does not appear to be a git repository"), false);
 });

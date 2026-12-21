@@ -8,9 +8,15 @@ name: Screenshots
 # - It runs from main only (the guard on every job): the steps and every script the host runs come from the
 #   main checkout at the workspace root, never from branch/.
 # - Branch code (the dev list, npm ci and its install scripts, the export) runs only in containers started by
-#   deploy/screenshots/run-in-container.sh, which get the branch checkout and a work folder, never a secret,
-#   a token, /srv/izi-crawler or the Docker socket. Only the export has a network: izi-screenshots, fenced off
-#   from the host and the LAN, and check-fence.sh proves the fence right before it is used.
+#   deploy/screenshots/run-in-container.sh, which get the branch checkout READ-ONLY and at most a work folder,
+#   never a secret, a token, /srv/izi-crawler or the Docker socket. Only the export has a network:
+#   izi-screenshots, fenced off from the host and the LAN, and check-fence.sh proves the fence right before.
+# - Branch code never writes branch/: it holds the checkout's .git, where git (checkout's post step, the next
+#   checkout) would run whatever a hook or a config line said, on the host. The export copies the source
+#   without .git into its own work folder and builds there. The host runs git only in the workspace root and
+#   in branch/, both written by actions/checkout alone.
+# - Each job starts by removing what an earlier run left (branch/ and its work folder) and fails if it
+#   cannot, and ends the same way (clean-work.sh: it undoes 000/555 folders a container left).
 # - Inputs reach scripts only through env and quoted variables. The only secret is DISCORD_WEBHOOK_URL, in the
 #   notify steps, which start no container. The prepare job's ref lookup uses the job's read-only token (the
 #   repo is private), in that step only, before the branch is checked out.
@@ -53,11 +59,23 @@ jobs:
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
+      # Before any checkout, so clean-work.sh is not on disk yet: the same steps, inline. A leftover branch/
+      # must go before actions/checkout runs git in or around it.
+      - name: Remove leftovers
+        run: |
+          for dir in "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-prepare"; do
+            if [ -d "$dir" ] && [ ! -L "$dir" ]; then chmod -R u+rwX -- "$dir" 2>/dev/null || true; fi
+            rm -rf -- "$dir"
+            if [ -e "$dir" ] || [ -L "$dir" ]; then
+              echo "::error::could not remove $dir: remove it on the host"
+              exit 1
+            fi
+          done
+
       - name: Create the work folder
         run: |
           work="$RUNNER_TEMP/screenshots-prepare"
-          rm -rf "$work"
-          mkdir -p "$work/read" "$work/plan"
+          mkdir -p "$work/plan"
           echo "WORK=$work" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
@@ -105,13 +123,11 @@ jobs:
           path: branch
           persist-credentials: false
 
-      # Branch code: the dev list is imported. The branch is read-only and the container's work folder is a
-      # scratch folder; only its stdout is kept, as data for build-plan.mjs.
+      # Branch code: the dev list is imported. It gets the branch read-only and no work folder of the host
+      # (- : /work is the container's own, gone with it); only its stdout is kept, as data for build-plan.mjs.
       - name: Read the dev list
-        env:
-          IZI_BRANCH_READONLY: '1'
         run: |
-          exec deploy/screenshots/run-in-container.sh nonet izi-shots-read "$GITHUB_WORKSPACE/branch" "$WORK/read" -- \
+          exec deploy/screenshots/run-in-container.sh nonet izi-shots-read "$GITHUB_WORKSPACE/branch" - -- \
             node /tools/read-screens.mjs /branch/apps/mobile >"$WORK/plan/screens.json"
 
       - name: Build the plan
@@ -146,7 +162,7 @@ jobs:
         if: always()
         run: |
           docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
-          rm -rf "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-prepare"
+          deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-prepare"
 
   web:
     needs: prepare
@@ -154,12 +170,25 @@ jobs:
     runs-on: [self-hosted, mini-pc]
     timeout-minutes: 30
     steps:
-      # export/ is the export's work folder (branch code writes there); shoot/ is the shooter's, which branch
-      # code never gets: it holds the plan and the screenshots that are uploaded.
+      # export/ is the export's work folder: branch code writes there (src/, the copy it builds, and site/).
+      # shoot/ is the shooter's, which branch code never gets: it holds the plan and the screenshots that are
+      # uploaded. The shooter sees export/ read-only.
+      # Before any checkout, so clean-work.sh is not on disk yet: the same steps, inline. A leftover branch/
+      # must go before actions/checkout runs git in or around it.
+      - name: Remove leftovers
+        run: |
+          for dir in "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-web"; do
+            if [ -d "$dir" ] && [ ! -L "$dir" ]; then chmod -R u+rwX -- "$dir" 2>/dev/null || true; fi
+            rm -rf -- "$dir"
+            if [ -e "$dir" ] || [ -L "$dir" ]; then
+              echo "::error::could not remove $dir: remove it on the host"
+              exit 1
+            fi
+          done
+
       - name: Create the work folder
         run: |
           work="$RUNNER_TEMP/screenshots-web"
-          rm -rf "$work"
           mkdir -p "$work/export" "$work/shoot"
           echo "WORK=$work" >> "$GITHUB_ENV"
 
@@ -189,24 +218,44 @@ jobs:
           path: ${{ runner.temp }}/screenshots-web/shoot
 
       # Branch code with the internet: npm ci (install scripts included) and the export, on the fenced network.
+      # The branch is read-only; the source is copied without .git (never copied, so never there to write) into
+      # /work/src, which is where npm ci and the export run.
       # exec: on cancel or timeout the runner signals the step's shell, so run-in-container.sh must be that
       # process for its traps to remove the container.
       - name: Export the web app
         run: |
           exec deploy/screenshots/run-in-container.sh net izi-shots-export "$GITHUB_WORKSPACE/branch" "$WORK/export" -- \
             env IZI_SCREENSHOTS=1 CI=1 bash -c \
-            'cd /branch && npm ci --no-audit --no-fund && cd apps/mobile && exec npx expo export --platform web --output-dir /work/site'
+            'set -euo pipefail
+            mkdir /work/src
+            tar -C /branch --exclude=./.git -cf - . | tar -C /work/src -xf -
+            cd /work/src
+            npm ci --no-audit --no-fund
+            cd apps/mobile
+            exec npx expo export --platform web --output-dir /work/site'
 
       # The exported site is mounted read-only as /branch; the work folder is the shooter's own.
       - name: Shoot the web
-        env:
-          IZI_BRANCH_READONLY: '1'
         run: |
           exec deploy/screenshots/run-in-container.sh nonet izi-shots-web "$WORK/export" "$WORK/shoot" -- \
             node /tools/shoot-web.mjs --plan /work/plan.json --site /branch/site --out /work/out
 
-      - name: Keep the screenshots
+      # upload-artifact follows links on the host: only plain files and folders may go up. shoot-web.mjs is
+      # the only writer of out/, but this does not rely on it.
+      - name: Check the screenshots are plain files
+        id: files
         if: always()
+        run: |
+          out="$WORK/shoot/out"
+          [ -e "$out" ] || exit 0
+          odd="$(find "$out" ! -type f ! -type d | head -n 5)"
+          if [ -n "$odd" ]; then
+            echo "::error::out/ holds something other than files and folders; nothing is uploaded"
+            exit 1
+          fi
+
+      - name: Keep the screenshots
+        if: always() && steps.files.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: shots-web
@@ -225,7 +274,7 @@ jobs:
         if: always()
         run: |
           docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
-          rm -rf "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-web"
+          deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-web"
 
   publish:
     needs: [prepare, web]
@@ -236,10 +285,22 @@ jobs:
     env:
       SHA: ${{ needs.prepare.outputs.sha }}
     steps:
+      # Before any checkout, so clean-work.sh is not on disk yet: the same steps, inline. A leftover branch/
+      # must go before actions/checkout runs git in or around it.
+      - name: Remove leftovers
+        run: |
+          for dir in "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-publish"; do
+            if [ -d "$dir" ] && [ ! -L "$dir" ]; then chmod -R u+rwX -- "$dir" 2>/dev/null || true; fi
+            rm -rf -- "$dir"
+            if [ -e "$dir" ] || [ -L "$dir" ]; then
+              echo "::error::could not remove $dir: remove it on the host"
+              exit 1
+            fi
+          done
+
       - name: Create the work folder
         run: |
           work="$RUNNER_TEMP/screenshots-publish"
-          rm -rf "$work"
           mkdir -p "$work/plan" "$work/in"
           echo "WORK=$work" >> "$GITHUB_ENV"
 
@@ -335,4 +396,4 @@ jobs:
         if: always()
         run: |
           docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
-          rm -rf "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-publish"
+          deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-publish"
