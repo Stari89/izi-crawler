@@ -13,6 +13,14 @@ FROM ${PLAYWRIGHT_IMAGE}
 ARG UID=1000
 ARG GID=1000
 
+# ping, for check-fence.sh's ICMP probe. It runs without capabilities: Docker opens ICMP echo sockets to
+# every user in a container (net.ipv4.ping_group_range). Its file capability goes: a container with all
+# capabilities dropped could not even start a binary that carries one.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iputils-ping \
+    && rm -rf /var/lib/apt/lists/* \
+    && setcap -r /usr/bin/ping
+
 # The image's own users hold 1000 or nearby; drop them so any UID/GID (including 1000) works.
 RUN (userdel -r ubuntu 2>/dev/null || true) \
     && (userdel -r pwuser 2>/dev/null || true) \
