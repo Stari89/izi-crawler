@@ -19,6 +19,11 @@
       "\\.css$": "<rootDir>/src/test/css-stub.js",
       "^lucide-react-native$": "<rootDir>/../../node_modules/lucide-react-native/dist/cjs/lucide-react-native.js"
     },
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|standard-navigation|@noble/ed25519))",
+      "/node_modules/react-native-reanimated/plugin/",
+      "/node_modules/@react-native/babel-preset/"
+    ],
     "testPathIgnorePatterns": [
       "/node_modules/",
       "<rootDir>/e2e/"
@@ -29,6 +34,7 @@
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo-google-fonts/unbounded": "^0.4.1",
     "@izi-crawler/shared": "*",
+    "@noble/ed25519": "3.3.0",
     "@react-native-masked-view/masked-view": "0.3.2",
     "clsx": "^2.1.1",
     "expo": "~58.1.1",
