@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Usage: run-in-container.sh <net|nonet> <name> <branch-dir|-> <work-dir|-> -- <command...>
-# The one place that starts a screenshots container. Runs <command> in the screenshots image and exits
-# with its exit code. `net` joins the izi-screenshots network (internet, nothing of the host);
-# `nonet` has no network. <branch-dir> (an absolute path, or - for none) is mounted read-only at /branch,
-# always: branch code never writes the checkout (its .git is the host's, see the Screenshots workflow).
+# The only place that starts a container with branch code (check-fence.sh starts its own probe containers,
+# which get no branch code). Runs <command> in the screenshots image and exits with its exit code.
+# `net` joins the izi-screenshots network (internet, nothing of the host); `nonet` has no network.
+# <branch-dir> (an absolute path, or - for none) is mounted read-only at /branch, always: branch code never
+# writes the checkout (its .git is the host's, see the Screenshots workflow).
 # <work-dir> (absolute, must exist) is mounted writable at /work; with - nothing is mounted there and /work
-# is the container's own folder, gone with the container. `net` also mounts the npm cache. No secret goes
-# in, and nothing else is ever mounted. Neither path may contain ':' or ',' (they would break the mount
+# is the container's own folder, gone with the container. `net` also mounts the npm cache (after giving
+# the owner rwx back on it). No secret goes in, and nothing else is ever mounted. Neither path may contain ':' or ',' (they would break the mount
 # syntax). The image is never pulled: it is built on the host.
 # Env: IZI_ROOT (default /srv/izi-crawler), IZI_DOCKER (default docker; tests use a stub),
 # IZI_SCREENSHOTS_IMAGE (tests only; default izi-crawler-screenshots:local).
@@ -42,10 +43,13 @@ done
 shift
 [ "$#" -ge 1 ] || die "no command after --"
 
-args=(run --pull never --rm --init --name "$name" --label izi-screenshots --memory 8g --cpus 6
+args=(run --pull never --rm --init --name "$name" --label izi-screenshots --memory 8g --cpus 6 --pids-limit 4096
   --cap-drop ALL --security-opt no-new-privileges -w /work)
 if [ "$mode" = net ]; then
   cache_dir="$IZI_ROOT/screenshots/cache/npm"
+  # Branch code writes the cache: an install may have left folders 000 there, which would break the next
+  # run's npm ci. Give the owner rwx back first, as clean-work.sh does (chmod -R ignores links inside).
+  if [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ]; then chmod -R u+rwX -- "$cache_dir" 2>/dev/null || true; fi
   mkdir -p "$cache_dir"
   args+=(--network izi-screenshots -v "$cache_dir:/cache/npm" -e npm_config_cache=/cache/npm)
 else
@@ -56,10 +60,12 @@ if [ "$work_dir" != - ]; then args+=(-v "$work_dir:/work"); fi
 
 # An interrupted run removes its container: killing the docker client alone would leave it running.
 # docker runs in the background and the script waits, because bash defers traps while a foreground
-# command runs.
+# command runs. docker stop first gives the command 5 s after a SIGTERM (the runner allows 7.5 s between
+# its SIGINT and its SIGTERM), so shoot-web.mjs can write what it shot; then the container is removed.
 pid=
 # shellcheck disable=SC2329 # runs from the traps
 cleanup() {
+  "$DOCKER" stop --time 5 "$name" >/dev/null 2>&1 || true
   "$DOCKER" rm -f "$name" >/dev/null 2>&1 || true
   if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
 }

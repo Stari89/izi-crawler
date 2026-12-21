@@ -20,12 +20,12 @@ fail() {
 }
 ok() { echo "ok: $*"; }
 
-# The stub logs its arguments (one per line) to STUB_ARGV, `docker rm` calls to STUB_RM, and exits with
+# The stub logs its arguments (one per line) to STUB_ARGV, `docker stop` and `docker rm` calls to STUB_RM, and exits with
 # STUB_EXIT (default 0). STUB_SLEEP makes `docker run` hang until killed.
 STUB="$T/docker"
 cat >"$STUB" <<'STUB_EOF'
 #!/usr/bin/env bash
-if [ "$1" = rm ]; then
+if [ "$1" = rm ] || [ "$1" = stop ]; then
   printf '%s\n' "$*" >>"$STUB_RM"
   exit 0
 fi
@@ -60,15 +60,46 @@ has "npm_config_cache=/cache/npm" && ok "net sets npm_config_cache" || fail "net
 [ -d "$IZI_ROOT/screenshots/cache/npm" ] && ok "net creates the cache folder" || fail "net: cache folder not created"
 has_pair --pull never && has --rm && has --init && has_pair --name izi-shot-1 && has_pair --label izi-screenshots \
   && has_pair --memory 8g && has_pair --cpus 6 && has_pair --cap-drop ALL \
-  && has_pair --security-opt no-new-privileges && has_pair -w /work \
+  && has_pair --security-opt no-new-privileges && has_pair -w /work && has_pair --pids-limit 4096 \
   && ok "net passes the fixed flags" || fail "net: a fixed flag is missing"
 has izi-crawler-screenshots:local && ok "default image" || fail "default image missing"
 tail -n 2 "$STUB_ARGV" | tr '\n' ' ' | grep -qF 'echo hi' && ok "the command comes last" || fail "command not last"
 
+# net mode gives the owner rwx back on the npm cache before it is used again (a hostile install could leave
+# 000 folders there). A chmod on PATH logs the call and runs the real one.
+mkdir -p "$T/bin"
+cat >"$T/bin/chmod" <<'CHMOD_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$CHMOD_LOG"
+exec "$REAL_CHMOD" "$@"
+CHMOD_EOF
+"$(command -v chmod)" +x "$T/bin/chmod"
+REAL_CHMOD="$(command -v chmod)"
+export CHMOD_LOG="$T/chmod.log" REAL_CHMOD
+mkdir -p "$IZI_ROOT/screenshots/cache/npm/locked"
+chmod 000 "$IZI_ROOT/screenshots/cache/npm/locked"
+rm -f "$CHMOD_LOG"
+PATH="$T/bin:$PATH" run net izi-shot-1 "$BRANCH" "$WORK" -- echo hi
+grep -qxF -- "-R u+rwX -- $IZI_ROOT/screenshots/cache/npm" "$CHMOD_LOG" 2>/dev/null \
+  && ok "net gives the owner rwx back on the npm cache" || fail "net: no chmod -R u+rwX on the npm cache"
+[ -r "$IZI_ROOT/screenshots/cache/npm/locked" ] && [ -x "$IZI_ROOT/screenshots/cache/npm/locked" ] \
+  && ok "a 000 folder in the cache is usable again" || fail "a 000 folder in the cache is still locked"
+rm -f "$CHMOD_LOG"
+rm -rf "$IZI_ROOT/screenshots/cache"
+PATH="$T/bin:$PATH" run net izi-shot-1 "$BRANCH" "$WORK" -- echo hi
+rc=$?
+[ "$rc" -eq 0 ] && [ ! -s "$CHMOD_LOG" ] && [ -d "$IZI_ROOT/screenshots/cache/npm" ] \
+  && ok "no cache yet: no chmod, the folder is created" || fail "no cache yet: exit $rc or chmod called"
+PATH="$T/bin:$PATH" REAL_CHMOD=false run net izi-shot-1 "$BRANCH" "$WORK" -- echo hi
+rc=$?
+[ "$rc" -eq 0 ] && ok "a failing chmod is ignored" || fail "a failing chmod stopped the run (exit $rc)"
+
 # nonet mode
-run nonet izi-shot-2 "$BRANCH" "$WORK" -- echo hi
+rm -f "$CHMOD_LOG"
+PATH="$T/bin:$PATH" run nonet izi-shot-2 "$BRANCH" "$WORK" -- echo hi
 rc=$?
 [ "$rc" -eq 0 ] || fail "nonet: exit $rc, wanted 0"
+[ ! -s "$CHMOD_LOG" ] && ok "nonet does not touch the cache" || fail "nonet: chmod called"
 has_pair --network none && ok "nonet uses --network none" || fail "nonet: no --network none"
 ! grep -qF "/cache/npm" "$STUB_ARGV" && ok "nonet has no cache mount" || fail "nonet: cache mounted"
 ! grep -qF "npm_config_cache" "$STUB_ARGV" && ok "nonet has no npm_config_cache" || fail "nonet: npm_config_cache set"
@@ -147,6 +178,9 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$STUB_ARGV" ] && break; sleep 0.3; done
 kill -TERM "$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
 grep -q "rm -f izi-shot-8" "$STUB_RM" 2>/dev/null && ok "TERM removes the container" || fail "TERM did not remove the container"
+# docker stop first, so the command gets a SIGTERM and 5 s to keep what it did, then the removal.
+[ "$(cat "$STUB_RM" 2>/dev/null)" = "$(printf 'stop --time 5 izi-shot-8\nrm -f izi-shot-8')" ] \
+  && ok "TERM stops the container (5 s) before removing it" || fail "TERM: wanted stop --time 5 then rm -f, got: $(cat "$STUB_RM" 2>/dev/null)"
 
 if [ "$FAILS" -ne 0 ]; then
   echo "$FAILS failed"
