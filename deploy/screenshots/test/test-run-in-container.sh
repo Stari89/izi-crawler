@@ -21,7 +21,8 @@ fail() {
 ok() { echo "ok: $*"; }
 
 # The stub logs its arguments (one per line) to STUB_ARGV, `docker stop` and `docker rm` calls to STUB_RM, and exits with
-# STUB_EXIT (default 0). STUB_SLEEP makes `docker run` hang until killed.
+# STUB_EXIT (default 0). STUB_SLEEP makes `docker run` hang until killed. STUB_LATE makes `docker run` print a
+# line every 0.1 s and go on for 10 s after a SIGTERM, as a client still passing on a container's output.
 STUB="$T/docker"
 cat >"$STUB" <<'STUB_EOF'
 #!/usr/bin/env bash
@@ -30,6 +31,19 @@ if [ "$1" = rm ] || [ "$1" = stop ]; then
   exit 0
 fi
 printf '%s\n' "$@" >"$STUB_ARGV"
+if [ -n "${STUB_LATE:-}" ]; then
+  late=0
+  trap 'late=1' TERM
+  for _ in $(seq 1 1000); do
+    echo "line from the container"
+    sleep 0.1
+    if [ "$late" -gt 0 ]; then
+      late=$((late + 1))
+      [ "$late" -lt 100 ] || exit 0
+    fi
+  done
+  exit 0
+fi
 [ -n "${STUB_SLEEP:-}" ] && sleep "$STUB_SLEEP"
 exit "${STUB_EXIT:-0}"
 STUB_EOF
@@ -296,6 +310,24 @@ kill -TERM "$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
 [ "$(cat "$STUB_RM" 2>/dev/null)" = "$(printf 'stop --time 5 izi-emu-8\nrm -f izi-emu-8')" ] \
   && ok "TERM stops the emulator container (5 s) before removing it" || fail "emulator TERM: wanted stop --time 5 then rm -f, got: $(cat "$STUB_RM" 2>/dev/null)"
+
+# A docker client that still writes after its SIGTERM: run-in-container.sh does not exit while it can write,
+# and a hard kill ends it within a bound, so nothing reaches the output after the script has ended.
+rm -f "$STUB_RM" "$STUB_ARGV"
+STUB_LATE=1 "$SCRIPT" nonet izi-shot-9 - "$WORK" -- true >"$T/late" 2>&1 &
+pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$STUB_ARGV" ] && break; sleep 0.3; done
+start=$SECONDS
+kill -TERM "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+rc=$?
+took=$((SECONDS - start))
+size="$(wc -c <"$T/late")"
+sleep 1.5
+[ "$rc" -eq 143 ] && ok "late writer: exit 143" || fail "late writer: exit $rc, wanted 143"
+[ "$(wc -c <"$T/late")" -eq "$size" ] && ok "late writer: nothing is written after the script ends" \
+  || fail "late writer: output grew after the script ended"
+[ "$took" -le 6 ] && ok "late writer: ends within the bound (${took} s)" || fail "late writer: took ${took} s"
 
 if [ "$FAILS" -ne 0 ]; then
   echo "$FAILS failed"

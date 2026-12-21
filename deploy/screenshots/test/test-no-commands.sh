@@ -107,6 +107,18 @@ for sig in TERM INT; do
   wrapped "$T/log" && ok "SIG$sig: the closing line comes" || fail "SIG$sig: log not wrapped: $(cat "$T/log")"
 done
 
+# Something the command left behind that still writes to its output (a docker client still passing on a
+# container's lines): nothing of it comes after the closing line, and the wrapper still ends within a bound.
+start=$SECONDS
+"$SCRIPT" -- bash -c '(for _ in $(seq 1 100); do echo "::error::late"; sleep 0.1; done) & echo first' 2>"$T/late.log"
+rc=$?
+took=$((SECONDS - start))
+sleep 1.5
+[ "$rc" -eq 0 ] || fail "late writer: exit $rc, wanted 0"
+wrapped "$T/late.log" && ok "late writer: no line comes after the closing line" \
+  || fail "late writer: log not wrapped: $(tail -n 3 "$T/late.log" | tr '\n' '|')"
+[ "$took" -le 5 ] && ok "late writer: the wrapper ends within the bound (${took} s)" || fail "late writer: took ${took} s"
+
 # With run-in-container.sh as the command (a stub docker): the runner's SIGINT to the step still stops and
 # removes the container.
 cat >"$T/docker" <<'STUB_EOF'

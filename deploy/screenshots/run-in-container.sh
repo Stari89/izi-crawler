@@ -109,12 +109,24 @@ esac
 # docker runs in the background and the script waits, because bash defers traps while a foreground
 # command runs. docker stop first gives the command 5 s after a SIGTERM (the runner allows 7.5 s between
 # its SIGINT and its SIGTERM), so the shooter can write what it shot; then the container is removed.
+# The script ends only after the docker client has: it may still be passing on the container's output, and
+# nothing of it may come after this script (no-commands.sh closes its fence then). A client that does not
+# end within 2 s of its SIGTERM is killed.
 pid=
 # shellcheck disable=SC2329 # runs from the traps
 cleanup() {
   "$DOCKER" stop --time 5 "$name" >/dev/null 2>&1 || true
   "$DOCKER" rm -f "$name" >/dev/null 2>&1 || true
-  if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
+  if [ -n "$pid" ]; then
+    kill "$pid" 2>/dev/null || true
+    (
+      sleep 2
+      kill -KILL "$pid" 2>/dev/null
+    ) </dev/null >/dev/null 2>&1 &
+    local killer=$!
+    wait "$pid" 2>/dev/null || true
+    kill "$killer" 2>/dev/null || true
+  fi
 }
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
