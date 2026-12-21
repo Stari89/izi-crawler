@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createNodeEngine } from './db/testing/node-engine';
-import { nowIso, resetClock } from './clock';
-import { newId, resetIdSource } from './ids';
+import { nowIso, resetClock, setClock } from './clock';
+import { newId, resetIdSource, setIdSource } from './ids';
 import { openAppDatabase, prepareDatabase } from './open';
 import type { Fixture } from './fixtures/types';
 
@@ -96,6 +96,99 @@ describe('openAppDatabase', () => {
     mockDelete.mockRejectedValueOnce(new Error('currently open'));
     await expect(openAppDatabase('counter')).rejects.toThrow('currently open');
     expect(mockOpen).not.toHaveBeenCalled();
+  });
+});
+
+describe('openAppDatabase, one file at a time', () => {
+  function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+
+  it('waits for a pending close of the same file before it opens', async () => {
+    const { database } = await openAppDatabase();
+    const gate = deferred();
+    const engine = createNodeEngine();
+    const realClose = engine.close.bind(engine);
+    engine.close = async () => {
+      await gate.promise;
+      await realClose();
+    };
+    // A second open whose database closes slowly stands in for the pending close.
+    mockOpen.mockImplementationOnce(async () => engine);
+    await database.close();
+    const slow = await openAppDatabase();
+    const closing = slow.database.close();
+    mockOpen.mockClear();
+    const next = openAppDatabase();
+    await tick();
+    expect(mockOpen).not.toHaveBeenCalled();
+    gate.resolve();
+    await closing;
+    const reopened = await next;
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    await reopened.database.close();
+  });
+
+  it('does not let a rejected open block the next one', async () => {
+    mockOpen.mockRejectedValueOnce(new Error('already open in another tab'));
+    await expect(openAppDatabase()).rejects.toThrow('already open');
+    const { database } = await openAppDatabase();
+    expect(await database.get('PRAGMA user_version')).toEqual({ user_version: 1 });
+    await database.close();
+  });
+
+  it('closes inside the chain when the signal aborts during the open', async () => {
+    const gate = deferred();
+    const engine = createNodeEngine();
+    const closed = jest.fn();
+    const realClose = engine.close.bind(engine);
+    engine.close = async () => {
+      closed();
+      await realClose();
+    };
+    mockOpen.mockImplementationOnce(async () => {
+      await gate.promise;
+      return engine;
+    });
+    const controller = new AbortController();
+    const first = openAppDatabase(null, { signal: controller.signal });
+    const second = openAppDatabase();
+    await tick();
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    controller.abort();
+    gate.resolve();
+    await expect(first).rejects.toThrow();
+    expect(closed).toHaveBeenCalledTimes(1);
+    await (await second).database.close();
+  });
+
+  it('closes only once', async () => {
+    const engine = createNodeEngine();
+    const close = jest.spyOn(engine, 'close');
+    mockOpen.mockImplementationOnce(async () => engine);
+    const { database } = await openAppDatabase();
+    await Promise.all([database.close(), database.close()]);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets the clock and the IDs a fixture pinned when the real database opens', async () => {
+    const fixtureOpen = await openAppDatabase('counter');
+    expect(nowIso()).toBe('2026-12-18T21:40:00.000Z');
+    await fixtureOpen.database.close();
+    const before = Date.now();
+    const { database } = await openAppDatabase();
+    expect(Date.parse(nowIso())).toBeGreaterThanOrEqual(before);
+    expect(newId()).not.toMatch(/^00000000-0000-7000-8000-/);
+    await database.close();
+  });
+
+  it('keeps a clock set by a test when no fixture and no open is involved', () => {
+    setClock(() => new Date(0));
+    setIdSource(() => 'x');
+    expect(nowIso()).toBe('1970-01-01T00:00:00.000Z');
   });
 });
 

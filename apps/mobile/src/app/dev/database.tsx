@@ -13,12 +13,12 @@ import {
   checkSecureStorage,
   checkSigning,
   describeDatabase,
+  useCounter,
   type Check,
 } from '@/data/device-check';
 import type { Database } from '@/data/db/types';
 import { DatabaseProvider } from '@/data/DatabaseProvider';
 import { openAppDatabase } from '@/data/open';
-import { useQuery } from '@/data/use-query';
 import { fonts, colors } from '@/theme/tokens';
 
 type State =
@@ -33,27 +33,27 @@ type State =
   | { kind: 'failed'; message: string };
 
 function Counter({ database }: { database: Database }) {
-  const { rows } = useQuery<{ value: string }>(
-    "SELECT value FROM meta WHERE key = 'dev.counter'",
-    [],
-    ['meta'],
-  );
-  const value = rows?.[0] ? rows[0].value : '0';
+  const value = useCounter();
+  const [error, setError] = useState<string | null>(null);
   return (
     <>
       <Card>
-        <Text
-          style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}
-        >{`Counter: ${value}`}</Text>
+        <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}>
+          {`Counter: ${value ?? '-'}`}
+        </Text>
       </Card>
       <Button
         variant="outline"
         label="Add one"
         icon={Plus}
         onPress={() => {
-          void addOneToCounter(database);
+          setError(null);
+          addOneToCounter(database).catch((e: unknown) =>
+            setError(e instanceof Error ? e.message : String(e)),
+          );
         }}
       />
+      {error !== null && <Text variant="muted">{`Could not add: ${error}`}</Text>}
     </>
   );
 }
@@ -72,9 +72,12 @@ function DatabaseView({ fixtureName }: { fixtureName: string | null }) {
   useEffect(() => {
     let cancelled = false;
     let opened: Database | null = null;
+    const controller = new AbortController();
     void (async () => {
       try {
-        const { database, fixture } = await openAppDatabase(fixtureName);
+        const { database, fixture } = await openAppDatabase(fixtureName, {
+          signal: controller.signal,
+        });
         if (cancelled) {
           await database.close().catch(() => undefined);
           return;
@@ -93,7 +96,9 @@ function DatabaseView({ fixtureName }: { fixtureName: string | null }) {
     })();
     return () => {
       cancelled = true;
-      // The next opening of the same file (a reload, another visit) needs this one released.
+      // Gives up an opening still in flight, and closes an open database; both inside the data
+      // layer's chain, so the next opening of the file waits for them.
+      controller.abort();
       void opened?.close().catch(() => undefined);
     };
   }, [fixtureName]);

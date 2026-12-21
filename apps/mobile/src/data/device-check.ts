@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { Database } from './db/types';
 import { schemaVersion } from './db/migrate';
 import { randomBytes } from './random';
+import { useQuery } from './use-query';
 import { generateKeyPair, sign, verify } from './signing';
 import { isWeb } from '@/theme/platform';
 
@@ -80,6 +81,19 @@ export async function checkSecureStorage(): Promise<Check> {
   }
 }
 
+const COUNTER_KEY = 'dev.counter';
+
+// The dev counter in meta: undefined until the first answer, 0 when there is no row.
+export function useCounter(): number | undefined {
+  const { rows } = useQuery<{ value: string }>(
+    'SELECT value FROM meta WHERE key = ?',
+    [COUNTER_KEY],
+    ['meta'],
+  );
+  if (!rows) return undefined;
+  return rows[0] ? Number(rows[0].value) : 0;
+}
+
 // What the Dev → Database screen shows about an open database.
 export async function describeDatabase(
   database: Database,
@@ -94,8 +108,10 @@ export async function describeDatabase(
 // Adds one to the dev counter in meta (0 when there is no row yet).
 export async function addOneToCounter(database: Database): Promise<void> {
   await database.transaction(async (tx) => {
-    const row = await tx.get<{ value: string }>("SELECT value FROM meta WHERE key = 'dev.counter'");
+    const row = await tx.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', [
+      COUNTER_KEY,
+    ]);
     const next = (row ? Number(row.value) : 0) + 1;
-    await tx.run('REPLACE INTO meta (key, value) VALUES (?, ?)', ['dev.counter', String(next)]);
+    await tx.run('REPLACE INTO meta (key, value) VALUES (?, ?)', [COUNTER_KEY, String(next)]);
   });
 }

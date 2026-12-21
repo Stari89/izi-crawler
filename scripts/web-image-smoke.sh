@@ -41,14 +41,22 @@ header_value() {
   printf '%s\n' "$1" | sed -n "s/^$2: *//p" | head -n 1
 }
 
-# Fails unless the response's headers (headers_of's output) carry the two isolation headers, exactly.
+# Fails unless a GET of the path carries each isolation header exactly once, with exactly the
+# value (header names are matched without regard to case, values are compared as sent).
 check_isolation() {
-  local opener embedder
-  opener=$(header_value "$2" cross-origin-opener-policy)
-  embedder=$(header_value "$2" cross-origin-embedder-policy)
-  echo "$1 Cross-Origin-Opener-Policy: $opener, Cross-Origin-Embedder-Policy: $embedder"
-  [ "$opener" = same-origin ] || fail "$1 has Cross-Origin-Opener-Policy \"$opener\", not same-origin"
-  [ "$embedder" = require-corp ] || fail "$1 has Cross-Origin-Embedder-Policy \"$embedder\", not require-corp"
+  local path=$1 raw name want lines value
+  raw=$(curl -sS -o /dev/null -D - "$base$path" | tr -d '\r') || fail "could not fetch $path"
+  for pair in "Cross-Origin-Opener-Policy=same-origin" "Cross-Origin-Embedder-Policy=require-corp"; do
+    name=${pair%%=*}
+    want=${pair#*=}
+    lines=$(printf '%s\n' "$raw" | grep -i "^$name:" || true)
+    [ -n "$lines" ] || fail "$path has no $name"
+    [ "$(printf '%s\n' "$lines" | wc -l)" -eq 1 ] || fail "$path has $name more than once"
+    value=${lines#*:}
+    value=${value# }
+    echo "$path $name: $value"
+    [ "$value" = "$want" ] || fail "$path has $name \"$value\", not $want"
+  done
 }
 
 echo "== Starting the web"
@@ -80,7 +88,7 @@ for path in / /version.json; do
   echo "$path Cache-Control: $cache"
   [ "$cache" = no-store ] || fail "$path has Cache-Control \"$cache\", not no-store"
   [ -z "$(header_value "$h" x-robots-tag)" ] || fail "$path has an X-Robots-Tag (the host adds it)"
-  check_isolation "$path" "$h"
+  check_isolation "$path"
 done
 bundle=$(curl -fsS "$base/" | grep -o '/_expo/static/js/web/[^"]*\.js' | head -n 1 || true)
 [ -n "$bundle" ] || fail "index.html names no /_expo/static/js/web/*.js bundle"
@@ -89,7 +97,15 @@ cache=$(header_value "$h" cache-control)
 echo "$bundle Cache-Control: $cache"
 case "$cache" in *immutable*) ;; *) fail "$bundle has Cache-Control \"$cache\", without immutable" ;; esac
 [ -z "$(header_value "$h" x-robots-tag)" ] || fail "$bundle has an X-Robots-Tag (the host adds it)"
-check_isolation "$bundle" "$h"
+check_isolation "$bundle"
+
+# The page of a deep route (the single-page fallback), the WebAssembly file and a 404 (the path that
+# needed its own lines in the Caddyfile's error handling) carry them too.
+check_isolation /crawl/friday-night/map
+wasm=$(MSYS_NO_PATHCONV=1 docker exec "$name" find /srv -name '*.wasm' | head -n 1)
+[ -n "$wasm" ] || fail "the files hold no .wasm file"
+check_isolation "${wasm#/srv}"
+check_isolation /_expo/static/js/web/missing.js
 
 echo "== Checking the fallback"
 read -r status type < <(curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' "$base/crawl/friday-night/map")
@@ -125,6 +141,10 @@ fi
 echo "== Checking that no fixture is in the files"
 # The fixtures are only in builds made with EXPO_PUBLIC_FIXTURES=1; the image is not one.
 # grep exits 1 when nothing is found, which is the pass.
+# A positive control first: the same grep must find a string that is certainly there (the version).
+control=$(MSYS_NO_PATHCONV=1 docker exec "$name" grep -rlF "$expected_version" /srv/version.json) \
+  || fail "the control grep did not find the version in /srv/version.json: grep cannot see the files"
+echo "control: found the version in $control"
 rc=0
 found=$(MSYS_NO_PATHCONV=1 docker exec "$name" grep -rl izi-fixture-marker /srv) || rc=$?
 [ "$rc" != 0 ] || fail "the files hold a fixture (izi-fixture-marker) in: $(echo "$found" | tr '\n' ' ')"
