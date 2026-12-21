@@ -6,9 +6,9 @@ Files that run on the host, outside the Docker images.
 - `www/`: the status page (`index.html`, `style.css`, `status.js`, `status-model.js`). `status-model.test.mjs` is tested with `npm run test:www`. The page reads `status/<env>.json`, written by `deploy.sh`. Under an environment with a `webVersion` in its file it shows a web line: a link to the web site and the live version, read from `/web/<env>` on the same host (green when it equals the API's version, `mismatch: web <v>, API <v>` when it differs, `down` when there is no answer). A file without `webVersion` (an environment deployed before the web, or by an old release tag's scripts) shows no web line.
 - `host/`: files installed on the host by hand (see below).
 - `mac/`: the Mac runner's setup scripts and the iOS build script (see "iOS builds").
-- `screenshots/`: the Screenshots workflow's image, scripts, device list and page (see "Screenshots"). Unlike `host/`, `scripts/` and `builder/`, it is not copied to the host: the workflow runs it from its own checkout of `main`.
+- `screenshots/`: the Screenshots workflow's image, scripts, device list and page (see "Screenshots"). The workflow runs them from its own checkout of `main`; the copy on the host is for running `check-fence.sh` by hand.
 
-The deploys on the self-hosted runner copy these files to the host: every deploy's host step copies `www/` (except `status/` and `apk/`) to `/srv/izi-crawler/www/`, the Caddy site file to `/srv/izi-crawler/deploy/caddy/` (applied with `izi-caddy-apply`), and `host/`, `scripts/` and `builder/` to `/srv/izi-crawler/deploy/`. The `host/` files take effect only once they are installed by hand with `sudo /srv/izi-crawler/deploy/host/install.sh` (see Host files below). The installed copies must stay identical to the files here.
+The deploys on the self-hosted runner copy these files to the host: every deploy's host step copies `www/` (except `status/` and `apk/`) to `/srv/izi-crawler/www/`, the Caddy site file to `/srv/izi-crawler/deploy/caddy/` (applied with `izi-caddy-apply`), and `host/`, `scripts/`, `builder/` and `screenshots/` to `/srv/izi-crawler/deploy/`. The `host/` files take effect only once they are installed by hand with `sudo /srv/izi-crawler/deploy/host/install.sh` (see Host files below). The installed copies must stay identical to the files here.
 
 ## Per-environment Compose projects (staging, beta)
 
@@ -66,7 +66,7 @@ Run from a checkout of the repo; needs `jq`. One deploy brings up the API and th
 5. Swaps the API (`up -d --wait --wait-timeout 120`), then polls `/health` for up to 60 s. For `sha-...` and `vX.Y.Z` tags the reported version must equal the tag; for `main` any `sha-...` version is accepted. Otherwise it exits 1 (the new API is left as it is; roll back by deploying the previous tag).
 6. Brings up the web (`up -d --wait --wait-timeout 120 web`), then polls `/version.json` for up to 60 s. The web must pass the same version rule and report the same version as the API (a backstop to the check in step 3). A failure exits 1 and leaves the new web as it is.
 7. Only after a healthy API and web: writes `deployed.env` (`IMAGE_TAG` and `WEB_IMAGE_TAG`, one line each), `www/status/<env>.json` (`env`, `version`, `webVersion`, `deployedAt`) and appends to `www/status/<env>-history.json` (last 50 entries, each with `version`, `webVersion` and `deployedAt`). Every file is written to a temp file and moved into place.
-8. Copies `deploy/www/` (except `status/` and `apk/`), the Caddy site file, and `host/`, `scripts/` and `builder/` (without their `test/` directories) to `IZI_ROOT` and runs `sudo /usr/local/sbin/izi-caddy-apply`.
+8. Copies `deploy/www/` (except `status/` and `apk/`), the Caddy site file, and `host/`, `scripts/`, `builder/` and `screenshots/` (without their `test/` directories, and without `screenshots/node_modules`) to `IZI_ROOT` and runs `sudo /usr/local/sbin/izi-caddy-apply`.
 
 `IZI_SKIP_PULL=1` and `IZI_SKIP_HOST=1` skip the pull and the host step (rehearsals only; with `IZI_SKIP_PULL=1` the image check looks for the images locally).
 
@@ -233,7 +233,7 @@ The file and its folder must be owned by root and not writable by group or other
 3. The host is closed: TCP 22, 80 and 443 on the network's gateway and on each of the host's IPv4 addresses get no answer in 3 seconds.
 4. The LAN is closed: TCP 53, 80 and 443 on the host's default gateway, and TCP 22, 80 and 443 on each single address in the extra file, get no answer in 3 seconds. Wider ranges in that file are not probed, and IPv6 is not probed at all.
 
-A refusal counts as an answer: it means the packet got through. The output names the checks, never an address. The workflow runs it twice, in `prepare` and again in `web` right before the export, and stops when it fails. It runs from the workflow's checkout of `main`, not from `/srv/izi-crawler`; to run it by hand, from a checkout of `main` on the mini PC: `sudo -u gha-runner deploy/screenshots/check-fence.sh` (the image must be built, as the workflow does). `host/install.sh` installs the script and the unit and starts it (see Host files).
+A refusal counts as an answer: it means the packet got through. The output names the checks, never an address. The workflow runs it twice, in `prepare` and again in `web` right before the export, and stops when it fails. The workflow runs it from its own checkout of `main`. Every staging deploy also copies `screenshots/` (without `test/` and `node_modules/`) to `/srv/izi-crawler/deploy/screenshots/`, so to run it by hand on the mini PC: `sudo -u gha-runner /srv/izi-crawler/deploy/screenshots/check-fence.sh` (the image must exist: any Screenshots run builds it). `host/install.sh` installs the script and the unit and starts it (see Host files).
 
 ### Branch code and its containers
 
@@ -282,7 +282,7 @@ Still to come: the Android and iOS lanes (a platform checkbox each, and a landsc
 
 ## Host files (`host/`)
 
-Installed and updated by `host/install.sh`. After a staging deploy (whose host step copies `deploy/host/`, `deploy/scripts/` and `deploy/builder/`, without their `test/` directories, to `/srv/izi-crawler/deploy/`), run:
+Installed and updated by `host/install.sh`. After a staging deploy (whose host step copies `deploy/host/`, `deploy/scripts/`, `deploy/builder/` and `deploy/screenshots/`, without their `test/` directories, to `/srv/izi-crawler/deploy/`), run:
 
 ```sh
 sudo /srv/izi-crawler/deploy/host/install.sh
