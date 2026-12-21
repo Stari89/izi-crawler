@@ -136,8 +136,8 @@ export function passLabel(pass) {
 }
 
 // Device pixels per CSS pixel: the pass's scale, else its density (Android: 160 dpi = 1), else by kind:
-// 3 for phones and foldables, 2 for tablets, 1 for anything else. The kind fallback exists only because iOS
-// devices carry neither yet; the device list should carry `scale` for iOS (a later plan adds it).
+// 3 for phones and foldables, 2 for tablets, 1 for anything else. The kind fallback is for a pass with no
+// scale and no density (none today).
 export function cssScale(pass) {
   if (typeof pass.scale === 'number' && pass.scale > 0) return pass.scale;
   if (typeof pass.density === 'number' && pass.density > 0) return pass.density / 160;

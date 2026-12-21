@@ -35,11 +35,12 @@ test('the committed list is valid', () => {
   assert.deepEqual(validateDevices(committed()), []);
 });
 
-test('the committed list has the Android devices, then the web windows, in order', () => {
+test('the committed list has the Android devices, the iOS devices, then the web windows, in order', () => {
   assert.deepEqual(
     committed().map((d) => d.id),
     [
       'flip7-cover', 's22', 'flip7-open', 's26-ultra', 'fold8-open', 'tab-a11', 'tab-s11', 'tab-s10-ultra',
+      'iphone-13-mini', 'iphone-17', 'iphone-18-pro-max', 'iphone-duo-closed', 'iphone-duo-open', 'ipad-mini', 'ipad', 'ipad-pro-13',
       'web-360x640', 'web-430x800', 'web-800x360', 'web-768x1024', 'web-1366x768', 'web-1920x1080', 'web-2560x1440',
     ],
   );
@@ -61,6 +62,33 @@ test('an Android pass keeps the portrait numbers', () => {
     { width: pass.width, height: pass.height, density: pass.density, kind: pass.kind, orientation: pass.orientation },
     { width: 1848, height: 2448, density: 420, kind: 'foldable', orientation: 'landscape' },
   );
+});
+
+test('the iOS list is 16 passes, 12 without phone landscape', () => {
+  const ids = (skip) => expandPasses(committed(), { platforms: ['ios'], skipPhoneLandscape: skip }).map((p) => p.id);
+  assert.equal(ids(false).length, 16);
+  assert.deepEqual(ids(true), [
+    'iphone-13-mini-portrait', 'iphone-17-portrait', 'iphone-18-pro-max-portrait', 'iphone-duo-closed-portrait',
+    'iphone-duo-open-portrait', 'iphone-duo-open-landscape', 'ipad-mini-portrait', 'ipad-mini-landscape',
+    'ipad-portrait', 'ipad-landscape', 'ipad-pro-13-portrait', 'ipad-pro-13-landscape',
+  ]);
+});
+
+test('an iOS pass carries what the shooter and the page need', () => {
+  const pass = expandPasses(committed(), { platforms: ['ios'], skipPhoneLandscape: false }).find((p) => p.id === 'iphone-duo-open-landscape');
+  assert.deepEqual(
+    { deviceType: pass.deviceType, scale: pass.scale, display: pass.display, hinge: pass.hinge, kind: pass.kind, orientation: pass.orientation },
+    { deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-Duo', scale: 3, display: 3, hinge: 'open', kind: 'foldable', orientation: 'landscape' },
+  );
+});
+
+test('an iOS entry needs a device type id and a scale', () => {
+  const entry = (over) => ({ id: 'x', name: 'X', platform: 'ios', kind: 'phone', deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17', scale: 3, orientations: ['portrait'], ...over });
+  assert.deepEqual(validateDevices([entry({})]), []);
+  for (const deviceType of ['iPhone 17', 'com.apple.CoreSimulator.SimDeviceType.iPhone 17', 'com.apple.CoreSimulator.SimDeviceType.x;id']) {
+    assert.match(validateDevices([entry({ deviceType })]).join('\n'), /deviceType must be a CoreSimulator device type id/);
+  }
+  assert.match(validateDevices([entry({ scale: undefined })]).join('\n'), /scale must be from 1 to 4/);
 });
 
 test('rejects a duplicate id', () => {
@@ -127,7 +155,8 @@ const ios = (over = {}) => ({
   name: 'I',
   platform: 'ios',
   kind: 'phone',
-  deviceType: 'iPhone 17',
+  deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
+  scale: 3,
   orientations: ['portrait'],
   ...over,
 });
@@ -144,9 +173,9 @@ test('rejects two devices whose passes would get the same id', () => {
   assert.deepEqual(validateDevices([android(), web({ id: 'a-tablet' }), ios()]), []);
 });
 
-test('accepts an optional scale from 1 to 4 on iOS entries', () => {
+test('accepts a scale from 1 to 4 on iOS entries', () => {
   assert.deepEqual(validateDevices([ios()]), []);
-  assert.deepEqual(validateDevices([ios({ scale: 3 })]), []);
+  assert.deepEqual(validateDevices([ios({ scale: 1 })]), []);
   assert.deepEqual(validateDevices([ios({ scale: 2.5 })]), []);
   for (const scale of [0, 5, '3', null]) {
     const errors = validateDevices([ios({ scale })]);

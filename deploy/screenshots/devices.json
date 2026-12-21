@@ -112,6 +112,114 @@
     ]
   },
   {
+    "id": "iphone-13-mini",
+    "name": "iPhone 13 mini",
+    "platform": "ios",
+    "kind": "phone",
+    "note": "A small phone",
+    "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPhone-13-mini",
+    "scale": 3,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "iphone-17",
+    "name": "iPhone 17",
+    "platform": "ios",
+    "kind": "phone",
+    "note": "A phone",
+    "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+    "scale": 3,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "iphone-18-pro-max",
+    "name": "iPhone 18 Pro Max",
+    "platform": "ios",
+    "kind": "phone",
+    "note": "A large phone",
+    "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max",
+    "scale": 3,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "iphone-duo-closed",
+    "name": "iPhone Duo closed",
+    "platform": "ios",
+    "kind": "phone",
+    "note": "The front screen",
+    "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo",
+    "display": 1,
+    "hinge": "closed",
+    "scale": 3,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "iphone-duo-open",
+    "name": "iPhone Duo open",
+    "platform": "ios",
+    "kind": "foldable",
+    "note": "The inner screen",
+    "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo",
+    "display": 3,
+    "hinge": "open",
+    "scale": 3,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "ipad-mini",
+    "name": "iPad mini (A20 Pro)",
+    "platform": "ios",
+    "kind": "tablet",
+    "note": "A small tablet",
+    "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPad-mini-A20-Pro",
+    "scale": 2,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "ipad",
+    "name": "iPad (A16)",
+    "platform": "ios",
+    "kind": "tablet",
+    "note": "A tablet",
+    "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPad-A16",
+    "scale": 2,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "ipad-pro-13",
+    "name": "iPad Pro 13-inch (M5)",
+    "platform": "ios",
+    "kind": "tablet",
+    "note": "A large tablet",
+    "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB",
+    "scale": 2,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
     "id": "web-360x640",
     "name": "360 × 640",
     "platform": "web",

@@ -9,6 +9,9 @@ const KEYS = {
   ios: [...COMMON_KEYS, 'deviceType', 'display', 'hinge', 'scale', 'orientations'],
 };
 
+// It becomes a command argument on the Mac.
+const DEVICE_TYPE = /^com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9-]+$/;
+
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isString = (v) => typeof v === 'string' && v.length > 0;
 const isPositiveInt = (v) => Number.isInteger(v) && v > 0;
@@ -83,11 +86,11 @@ export function validateDevices(data) {
       if (!isPositiveInt(entry.height)) err('height must be a positive integer');
       if (!isPositiveInt(entry.density)) err('density must be a positive integer');
     } else {
-      if (!isString(entry.deviceType)) err('deviceType must be a non-empty string');
+      if (!isString(entry.deviceType) || !DEVICE_TYPE.test(entry.deviceType)) err('deviceType must be a CoreSimulator device type id');
       if (entry.display !== undefined && !isPositiveInt(entry.display)) err('display must be a positive integer');
       if (entry.hinge !== undefined && !['closed', 'open'].includes(entry.hinge)) err('hinge must be closed or open');
       // Device pixels per CSS pixel, which the page needs to draw the shots at their real size.
-      if (entry.scale !== undefined && !isScale(entry.scale)) err('scale must be from 1 to 4');
+      if (!isScale(entry.scale)) err('scale must be from 1 to 4');
     }
     const o = entry.orientations;
     if (

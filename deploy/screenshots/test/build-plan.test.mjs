@@ -42,6 +42,14 @@ test('writes the plan for all screens', () => {
   assert.equal(p.passes.length, 7);
 });
 
+test('--platforms ios plans the 16 iOS passes', () => {
+  const { out, result } = plan(['--platforms', 'ios']);
+  assert.equal(result.status, 0, result.stderr);
+  const p = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(p.passes.length, 16);
+  assert.ok(p.passes.every((pass) => pass.platform === 'ios'));
+});
+
 test('--only keeps matching screens and their index', () => {
   const { out, result } = plan(['--only', 'WHO']);
   assert.equal(result.status, 0, result.stderr);
