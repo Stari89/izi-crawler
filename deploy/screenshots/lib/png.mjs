@@ -1,4 +1,4 @@
-// PNG size, the Welcome thumbnail the native lanes compare shots with, and the sheet and error-screen tests.
+// PNG size, the Welcome thumbnail the native lanes compare shots with, and the sheet and Expo Go screen tests.
 import { Buffer } from 'node:buffer';
 import sharp from 'sharp';
 
@@ -51,29 +51,36 @@ const SHEET_WHITE = 240;
 export const SHEET_BOTTOM_MIN = 0.4;
 export const SHEET_TOP_MAX = 0.05;
 
+// The shot scaled to 64 x 64, three bytes a pixel.
+const square = (data) => sharp(data).resize(SHEET_SIDE, SHEET_SIDE, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+
+// The share of the pixels in these rows of a square that have R, G and B all at least `min`.
+function lightShare(raw, firstRow, rows, min) {
+  let count = 0;
+  for (let at = firstRow * SHEET_SIDE * 3; at < (firstRow + rows) * SHEET_SIDE * 3; at += 3) {
+    if (raw[at] >= min && raw[at + 1] >= min && raw[at + 2] >= min) count += 1;
+  }
+  return count / (rows * SHEET_SIDE);
+}
+
 export async function looksLikeSheet(data) {
-  const raw = await sharp(data).resize(SHEET_SIDE, SHEET_SIDE, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+  const raw = await square(data);
   const rows = Math.round(SHEET_SIDE * SHEET_BAND);
-  const white = (firstRow) => {
-    let count = 0;
-    for (let at = firstRow * SHEET_SIDE * 3; at < (firstRow + rows) * SHEET_SIDE * 3; at += 3) {
-      if (raw[at] >= SHEET_WHITE && raw[at + 1] >= SHEET_WHITE && raw[at + 2] >= SHEET_WHITE) count += 1;
-    }
-    return count / (rows * SHEET_SIDE);
-  };
-  return white(SHEET_SIDE - rows) >= SHEET_BOTTOM_MIN && white(0) <= SHEET_TOP_MAX;
+  return (
+    lightShare(raw, SHEET_SIDE - rows, rows, SHEET_WHITE) >= SHEET_BOTTOM_MIN &&
+    lightShare(raw, 0, rows, SHEET_WHITE) <= SHEET_TOP_MAX
+  );
 }
 
 // Expo Go's error screen on Android ("Something went wrong. Sorry about that. You can go back to Expo home or try
 // to reload the project.", a home and a reload icon): one flat blue. Measured on a real shot scaled to 64 x 64:
-// 93 % of the pixels within 25 per channel of RGB (27, 115, 180), 80 % exactly that. iOS's Expo Go may draw its
-// error screen differently: measure it before the iOS lane uses this.
+// 93 % of the pixels within 25 per channel of RGB (27, 115, 180), 80 % exactly that.
 const CLIENT_ERROR_COLOUR = [27, 115, 180];
 const CLIENT_ERROR_TOLERANCE = 25;
 export const CLIENT_ERROR_SHARE = 0.8;
 
 export async function looksLikeClientError(data) {
-  const raw = await sharp(data).resize(SHEET_SIDE, SHEET_SIDE, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+  const raw = await square(data);
   let count = 0;
   for (let at = 0; at < raw.length; at += 3) {
     if (CLIENT_ERROR_COLOUR.every((value, channel) => Math.abs(raw[at + channel] - value) <= CLIENT_ERROR_TOLERANCE)) {
@@ -81,4 +88,31 @@ export async function looksLikeClientError(data) {
     }
   }
   return count / (raw.length / 3) >= CLIENT_ERROR_SHARE;
+}
+
+// Expo Go's developer-menu sheet on iOS: light grey, not white, so looksLikeSheet does not see it. Measured on
+// a simulator, shots scaled to 64 x 64, light meaning R, G and B all at least 220: the bottom 20 % of rows was
+// 48 % light (iPhone 13 mini, sheet up), 89 % (iPad, sheet up), 39 % (iPad, sheet still rising) and 0 % for
+// every screen of the app, portrait and landscape; the top 20 % was 0 % in every case. A sheet in landscape
+// was not measured.
+export const IOS_SHEET_LIGHT = 220;
+export const IOS_SHEET_BOTTOM_MIN = 0.3;
+
+export async function looksLikeIosSheet(data) {
+  const raw = await square(data);
+  const rows = Math.round(SHEET_SIDE * SHEET_BAND);
+  return (
+    lightShare(raw, SHEET_SIDE - rows, rows, IOS_SHEET_LIGHT) >= IOS_SHEET_BOTTOM_MIN &&
+    lightShare(raw, 0, rows, IOS_SHEET_LIGHT) <= SHEET_TOP_MAX
+  );
+}
+
+// Expo Go's own screens on iOS (loading a project, and its error screen): white with dark text, and the app is
+// dark. Measured on a simulator, shots scaled to 64 x 64, share of pixels with R, G and B all at least 240 over
+// the whole picture: 81 % for the error screen, 95 % for the loading screen, 0 to 11 % for the app, with or
+// without a sheet.
+export const IOS_CLIENT_SHARE = 0.5;
+
+export async function looksLikeIosClientScreen(data) {
+  return lightShare(await square(data), 0, SHEET_SIDE, SHEET_WHITE) >= IOS_CLIENT_SHARE;
 }

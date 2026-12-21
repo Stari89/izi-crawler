@@ -1,8 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
-import { WELCOME_DISTANCE, distance, looksLikeClientError, looksLikeSheet, pngSize, thumbnail } from '../lib/png.mjs';
+import {
+  WELCOME_DISTANCE,
+  distance,
+  looksLikeClientError,
+  looksLikeIosClientScreen,
+  looksLikeIosSheet,
+  looksLikeSheet,
+  pngSize,
+  thumbnail,
+} from '../lib/png.mjs';
 
 const solid = (width, height, background) =>
   sharp({ create: { width, height, channels: 4, background } }).png().toBuffer();
@@ -84,4 +94,34 @@ test('a 200-pixel band is further than WELCOME_DISTANCE', async () => {
     .toBuffer();
   const banded = await sharp(plain).composite([{ input: band, top: 1800, left: 0 }]).png().toBuffer();
   assert.ok(distance(await thumbnail(plain), await thumbnail(banded)) > WELCOME_DISTANCE);
+});
+
+// Real shots from a simulator, 160 pixels wide: Expo Go's sheet (up and still rising), its error and loading
+// screens, and the app.
+const iosShot = (name) => readFile(new URL(`fixtures/ios-shots/${name}.png`, import.meta.url));
+const IOS_SHEETS = ['sheet-iphone', 'sheet-ipad', 'sheet-rising'];
+const IOS_APP = ['app-iphone', 'app-ipad-landscape', 'welcome-ipad-landscape'];
+const IOS_CLIENT_SCREENS = ['error', 'loading'];
+
+async function assertShots(looksLike, names, expected) {
+  for (const name of names) assert.equal(await looksLike(await iosShot(name)), expected, name);
+}
+
+test('an iOS sheet is seen, raised or rising', async () => {
+  await assertShots(looksLikeIosSheet, IOS_SHEETS, true);
+});
+
+test('the app is not a sheet', async () => {
+  // Expo Go's own screens are white at the top too.
+  await assertShots(looksLikeIosSheet, [...IOS_APP, ...IOS_CLIENT_SCREENS], false);
+});
+
+test("Expo Go's own screens are seen", async () => {
+  await assertShots(looksLikeIosClientScreen, IOS_CLIENT_SCREENS, true);
+  await assertShots(looksLikeIosClientScreen, [...IOS_APP, ...IOS_SHEETS], false);
+});
+
+test("Android's tests do not see them", async () => {
+  // Why iOS has its own: its sheet is light grey, not white.
+  await assertShots(looksLikeSheet, ['sheet-iphone'], false);
 });
