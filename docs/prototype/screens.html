@@ -123,6 +123,16 @@ const strip = `
 const crawlTop = `
   <div class="bar plain"><span data-go="home-active">&larr; Friday night</span><span class="pill" data-go="sos">SOS</span></div>`;
 
+// The same row with no connection: a muted "Offline" tag beside the name.
+const crawlTopOffline = `
+  <div class="bar plain"><span data-go="home-active">&larr; Friday night<span class="tag">Offline</span></span><span class="pill" data-go="sos-offline">SOS</span></div>`;
+
+const stripOffline = `
+  <div class="strip" data-go="crawl-stops">
+    <span>Crew is at Lajbah<small>as of 22:40 &middot; next: Kavarna Rog</small></span>
+    <span>&rsaquo;</span>
+  </div>`;
+
 // The crawl's bottom bar: places on the left, people on the right, "Check in" between them.
 function crawlBar(tab) {
   const t = (id, label) => `<span class="${tab === id ? 'on' : ''}" data-go="crawl-${id}">${label}</span>`;
@@ -187,61 +197,48 @@ const segs = (on, total = 6) => `<div class="row">${Array.from({ length: total }
 
 // ---------- the screens ----------
 const groups = [
-  ['Entry', ['welcome', 'signin', 'signup']],
   ['Home', ['home', 'home-today', 'home-active', 'new']],
-  ['Join and invite', ['join', 'who', 'location', 'invite']],
+  ['Join and invite', ['join', 'who', 'who-start', 'location', 'invite']],
   ['Routes', ['routes-nearby', 'routes-mine', 'routes-shared', 'route', 'route-share', 'route-public']],
   ['Planning', ['plan', 'planned']],
   ['Active crawl', ['crawl-map', 'crawl-stops', 'crawl-chat', 'crawl-crew', 'heading-home', 'checkin', 'pick-place', 'stop', 'settings', 'settings-member']],
+  ['No connection', ['crawl-chat-offline', 'checkin-offline', 'sos-offline']],
   ['SOS', ['sos', 'sos-sent', 'sos-receiver']],
   ['Observers', ['observer', 'observer-stops', 'observer-chat', 'observer-crew', 'observer-hidden', 'observer-ended']],
   ['After the crawl', ['montage', 'montage-2', 'montage-last', 'past']],
-  ['Profile', ['profile', 'profile-guest']],
+  ['Profile', ['profile', 'profile-signed-in', 'signin', 'signup']],
   ['Other', ['not-found']],
 ];
 
 const screens = {
 
-  'welcome': { name: 'Welcome', notes: [
-    '"Join a crawl" is the main button and needs no account.',
-    'Shown only when nobody is signed in on this phone.',
-  ], html: `
-    <div class="grow"></div>
-    <div class="title">Izi Crawler</div>
-    <div class="hint">Pub crawl companion</div>
-    <div class="grow"></div>
-    <div class="btn primary big" data-go="join">Join a crawl</div>
-    <div class="hint">Code or QR. No account needed.</div>
-    <div class="btn" data-go="signin">Sign in</div>
-    <div class="link" data-go="signup">Create an account</div>` },
-
   'signin': { name: 'Sign in', notes: [
+    'Opened from Profile only. Nothing in the app needs it.',
     'Google, Apple, or email and password.',
-    'After signing in you land on Home.',
+    'After signing in you are back on Profile.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Sign in</span><span></span></div>
-    <div class="btn" data-go="home">Continue with Google</div>
-    <div class="btn" data-go="home">Continue with Apple</div>
+    <div class="btn" data-go="profile-signed-in">Continue with Google</div>
+    <div class="btn" data-go="profile-signed-in">Continue with Apple</div>
     <div class="hint">or</div>
     <div class="field">Email</div>
     <div class="field">Password</div>
-    <div class="btn primary" data-go="home">Sign in</div>
+    <div class="btn primary" data-go="profile-signed-in">Sign in</div>
     <div class="link">Forgot password?</div>
     <div class="grow"></div>
     <div class="link" data-go="signup">Create an account</div>` },
 
   'signup': { name: 'Create an account', notes: [
-    'The same screen as Sign in, plus a name.',
-    'The name is what the crew sees.',
+    'The same screen as Sign in. No name field: the name comes from Profile.',
+    'The crawls and routes already on this phone are added to the account.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Create an account</span><span></span></div>
-    <div class="btn" data-go="home">Continue with Google</div>
-    <div class="btn" data-go="home">Continue with Apple</div>
+    <div class="btn" data-go="profile-signed-in">Continue with Google</div>
+    <div class="btn" data-go="profile-signed-in">Continue with Apple</div>
     <div class="hint">or</div>
-    <div class="field">Name</div>
     <div class="field">Email</div>
     <div class="field">Password</div>
-    <div class="btn primary" data-go="home">Create account</div>
+    <div class="btn primary" data-go="profile-signed-in">Create account</div>
     <div class="grow"></div>
     <div class="link" data-go="signin">I already have one</div>` },
 
@@ -249,13 +246,14 @@ const screens = {
     'The first tab. The bottom bar has Crawls, the plus button and Routes. The profile is the icon in the top right corner.',
     'The big card changes with your situation. With nothing on today, it offers "Start a crawl" in one tap.',
     'Planned crawls on other days sit in the list.',
-    'A guest sees the same screen. Starting, planning and Routes ask for an account.',
+    'The app opens here and asks nothing first. There is no Welcome screen.',
+    'The first crawl you start asks "Who are you?" on the way.',
   ], html: homeScreen(`
     <div class="hero">
       <span class="hint">TONIGHT</span>
       <b>Start a crawl</b>
       <span class="hint">One tap. Invite the crew once you're in.</span>
-      <div class="btn primary" data-go="location">Start</div>
+      <div class="btn primary" data-go="who-start">Start</div>
     </div>`, true, 'home') },
 
   'home-today': { name: 'Crawls (one planned today)', notes: [
@@ -286,7 +284,7 @@ const screens = {
   'new': { name: 'Plus button', notes: [
     'A sheet over the current tab, with the three ways into a crawl.',
     '"Start a crawl" creates the crawl and opens it.',
-    'For a guest, "Start" and "Plan" ask for an account.',
+    'None of them needs an account.',
   ], html: `
     <div class="box grow" data-back>the tab behind, dimmed<br>tap to close</div>
     <div class="sheet">
@@ -305,18 +303,31 @@ const screens = {
     <div class="code">K7QM2P</div>
     <div class="btn primary" data-go="who">Continue</div>` },
 
-  'who': { name: 'Who are you?', notes: [
+  'who': { name: 'Who are you? (joining)', notes: [
     'Shows the crawl first, so you know it is the right one.',
-    'If you are signed in, this is only a "Join" button.',
+    'Asks for a name and an optional photo, once. If you already have a name, this is only the crawl and "Join".',
+    'No sign-in here.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Join</span><span></span></div>
     <div class="title">Friday night</div>
     <div class="hint">Started by Damjan &middot; 3 members &middot; active</div>
     <div class="grow"></div>
+    <div class="box" style="width: 84px; height: 84px; border-radius: 50%; align-self: center;">photo<br>optional</div>
     <div class="lbl">Your name</div>
     <div class="field">Name the crew will see</div>
-    <div class="btn primary big" data-go="location">Join as guest</div>
-    <div class="link" data-go="signin">Sign in instead</div>
+    <div class="btn primary big" data-go="location">Join</div>
+    <div class="grow"></div>` },
+
+  'who-start': { name: 'Who are you? (first crawl)', notes: [
+    'Shown before the first crawl you start, and before the first route you make public.',
+    'Later crawls skip it.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Who are you?</span><span></span></div>
+    <div class="grow"></div>
+    <div class="box" style="width: 84px; height: 84px; border-radius: 50%; align-self: center;">photo<br>optional</div>
+    <div class="lbl">Your name</div>
+    <div class="field">Name the crew will see</div>
+    <div class="btn primary big" data-go="location">Continue</div>
     <div class="grow"></div>` },
 
   'location': { name: 'Location', notes: [
@@ -400,7 +411,7 @@ const screens = {
   'route-share': { name: 'Share a route', notes: [
     'One choice of three levels. The chosen one has the gradient border.',
     '"Can edit" applies to people who opened the link.',
-    'The link opens in the app only and needs an account.',
+    'The link opens in the app only.',
     'Back to "Only me": the link stops working and the route leaves the others\' lists.',
   ], html: `
     <div class="bar"><span data-back>&times;</span><span>Share route</span><span></span></div>
@@ -533,7 +544,7 @@ const screens = {
     <div class="row" style="justify-content: space-between;"><span class="lbl">Members (5)</span><u data-go="invite">Invite</u></div>
     <div class="item"><span>Ana<small>with the crew</small></span><span data-go="crawl-map">&#9678;</span></div>
     <div class="item"><span>Luka<span class="tag warn">battery 8%</span><small>600 m away</small></span><span data-go="crawl-map">&#9678;</span></div>
-    <div class="item"><span>Maja<span class="tag">guest</span><small>not sharing</small></span></div>
+    <div class="item"><span>Maja<small>not sharing</small></span></div>
     <div class="item"><span>Nik<small>heading home since 23:50</small></span><span data-go="crawl-map">&#9678;</span></div>
     <div class="row fill">
       <span class="btn small" data-go="heading-home">I'm heading home</span>
@@ -615,7 +626,8 @@ const screens = {
     '"Write in the chat" is off unless the admin turns it on. Turning it off stops observers writing at once.',
     '"End the crawl" asks for confirmation, ends it for everyone and opens the montage.',
     'The observer permissions are one collapsible row, closed at first, with a summary line. A planned crawl has the same row in its settings.',
-    'Open: the default toggles, removing a member, handing over the admin role.',
+    'When the admin leaves, the member who has been in the crawl longest becomes the admin, with a chat log line.',
+    'Open: the default toggles, removing a member, handing over the admin role by hand.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Crawl settings</span><span></span></div>
     <div class="lbl">Name</div>
@@ -643,7 +655,7 @@ const screens = {
 
   'settings-member': { name: 'Crawl settings (member)', notes: [
     'The same screen, read-only.',
-    'If no member with an account is left after someone leaves, the crawl ends.',
+    'When the last member leaves, the crawl ends.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Crawl</span><span></span></div>
     <div class="lbl">Name</div>
@@ -655,6 +667,56 @@ const screens = {
     <div class="item"><span>Mute notifications</span><span class="tog">OFF</span></div>
     <div class="grow"></div>
     <div class="btn" data-go="home">Leave the crawl</div>` },
+
+  'crawl-chat-offline': { name: 'Chat, no connection', notes: [
+    'A muted "Offline" tag sits beside the crawl name. Nothing pops up.',
+    'The strip shows its age: "as of 22:40".',
+    'What you send appears at once, dimmed, marked "Waiting to send". It goes out when the connection returns. A long press offers "Discard".',
+    'An item the server refused stays, with the reason and "Discard". It is not red.',
+    'A check-in made with no connection gets its log line the same way.',
+  ], html: `
+    ${crawlTopOffline}
+    ${stripOffline}
+    <div class="msg"><b>Ana</b>upstairs, by the window</div>
+    <div class="msg me">ordering, who wants what?</div>
+    <div class="msg me" style="opacity: 0.55;">anyone seen Luka?<b>&#9719; Waiting to send</b></div>
+    <div class="log" style="opacity: 0.55;">You checked the crew in at Kavarna Rog &middot; 22:55 &middot; &#9719; Waiting to send</div>
+    <div class="box" style="height: 70px; width: 60%; align-self: flex-end; opacity: 0.55;">my photo<br>&#9719; Waiting to send</div>
+    <div class="msg me">see you all tomorrow<b>Not sent: the crawl has ended &middot; <u>Discard</u></b></div>
+    <div class="grow"></div>
+    <div class="row">
+      <span class="btn small">&#128247;</span>
+      <span class="field round">Message</span>
+    </div>
+    ${crawlBar('chat')}` },
+
+  'checkin-offline': { name: 'Check in, no connection', notes: [
+    'Checking in works with no connection. The crew sees it when the connection returns, at the time it happened.',
+    'The list holds the venues of the crawl\'s route and of its earlier stops. Venue search needs a connection.',
+    '"Somewhere else" offers only "Not listed?".',
+  ], html: `
+    <div class="bar"><span data-back>&times;</span><span>Check in<span class="tag">Offline</span></span><span></span></div>
+    <div class="lbl">Where is the crew?</div>
+    <div class="hint">Checking in moves the whole crew. They will see it when you are back online.</div>
+    <div class="item sel"><span>Kavarna Rog<small>next on the route</small></span></div>
+    <div class="item"><span>Metelkova<small>on the route</small></span></div>
+    <div class="item"><span>Pivnica Union<small>earlier stop</small></span></div>
+    <div class="link" data-go="pick-place">Somewhere else</div>
+    <div class="grow"></div>
+    <div class="btn primary big" data-go="crawl-chat-offline">Check in</div>` },
+
+  'sos-offline': { name: 'SOS, no connection', notes: [
+    'The hold-to-send button works with no connection.',
+    'The card is not red until the SOS has gone out. "Call 112" comes first, because calls work without data.',
+    'The app keeps trying while this screen is open, and sends the SOS the moment it can. Then the screen becomes "SOS sent".',
+  ], html: `
+    <div class="bar"><span></span><span>SOS</span><span></span></div>
+    <div class="item"><span>Not sent yet. No connection.<small>The app keeps trying and sends your SOS the moment it can.</small></span></div>
+    <div class="btn sosfill big">Call 112</div>
+    <div class="hint">Calls work without data.</div>
+    <div class="box grow">Map<br>me (last known position)</div>
+    <div class="link" data-go="sos-sent">See it once it is sent</div>
+    <div class="btn" data-go="crawl-chat-offline">Cancel</div>` },
 
   'sos': { name: 'SOS (sender)', notes: [
     'The round button sends after about 2 seconds; a white ring runs round it while held, and letting go early resets it.',
@@ -757,7 +819,7 @@ const screens = {
     <div class="item"><span>Damjan<span class="tag">admin</span><small>with the crew</small></span></div>
     <div class="item"><span>Ana<small>with the crew</small></span><span data-go="observer">&#9678;</span></div>
     <div class="item"><span>Luka<span class="tag warn">battery 8%</span><small>600 m away</small></span><span data-go="observer">&#9678;</span></div>
-    <div class="item"><span>Maja<span class="tag">guest</span></span></div>
+    <div class="item"><span>Maja</span></div>
     <div class="item"><span>Nik<small>home safe 00:20</small></span></div>
     <div class="grow"></div>
     ${observerBar('crew')}` },
@@ -811,7 +873,7 @@ const screens = {
 
   'montage-last': { name: 'Montage, last card', notes: [
     '"Share" sends the montage link, which opens in the app or in a browser.',
-    '"Save the route" turns the stops actually visited into a route. It needs an account.',
+    '"Save the route" turns the stops actually visited into a route.',
   ], html: `
     ${segs(6)}
     <div class="bar plain"><span>Friday night</span><span data-go="past">&times;</span></div>
@@ -841,24 +903,43 @@ const screens = {
     <div class="item" data-go="stop"><span>3. Kavarna Rog<small>23:10 &middot; 40 min</small></span></div>
     <div class="grow"></div>` },
 
-  'profile': { name: 'Profile (account)', notes: [
-    'The name is what the crew sees. No photo, bio or public page.',
-    'An account can have several sign-in methods linked.',
-    'Deleting an account is required by the app stores.',
+  'profile': { name: 'Profile', notes: [
+    'One screen for everyone. The name and the optional photo are what the crew sees. No bio or public page.',
+    'Signing in is offered here and nowhere else. No pop-ups.',
+    'It keeps your crawls and routes if you lose the phone, and puts them on your other devices. Nothing in the app needs it.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Profile</span><span></span></div>
+    <div class="box" style="width: 84px; height: 84px; border-radius: 50%; align-self: center;">photo</div>
+    <div class="lbl">Name</div>
+    <div class="item"><span>Luka</span><u>edit</u></div>
+    <div class="hint">The name and photo your crew sees.</div>
+    <div class="grow"></div>
+    <div class="title">Keep your crawls</div>
+    <div class="hint">Sign in to keep your crawls and routes if you lose this phone, and to use them on your other devices.</div>
+    <div class="btn primary" data-go="signin">Sign in</div>
+    <div class="link" data-go="signup">Create an account</div>
+    <div class="grow"></div>
+    <div class="link">Delete my data</div>` },
+
+  'profile-signed-in': { name: 'Profile (signed in)', notes: [
+    'The same screen once signed in.',
+    'An account can have several sign-in methods linked.',
+    'Deleting an account is required by the app stores.',
+    'Open: what "Sign out" does to the crawls and routes on this phone.',
+  ], html: `
+    <div class="bar"><span data-back>&larr;</span><span>Profile</span><span></span></div>
+    <div class="box" style="width: 84px; height: 84px; border-radius: 50%; align-self: center;">photo</div>
     <div class="lbl">Name</div>
     <div class="item"><span>Damjan</span><u>edit</u></div>
-    <div class="hint">The name your crew sees.</div>
+    <div class="hint">The name and photo your crew sees.</div>
     <div class="lbl">Sign-in methods</div>
     <div class="item"><span>Email<small>d&hellip;@example.com</small></span><span>Linked</span></div>
     <div class="item"><span>Google</span><u>Link</u></div>
     <div class="item"><span>Apple</span><u>Link</u></div>
     <div class="lbl">Account</div>
-    <div class="item" data-go="welcome"><span>Sign out</span></div>
-    <div class="item" data-go="welcome"><span>Delete account</span></div>
-    <div class="grow"></div>
-    <div class="link" data-go="profile-guest">See it as a guest</div>` },
+    <div class="item" data-go="profile"><span>Sign out</span></div>
+    <div class="item" data-go="home"><span>Delete account</span></div>
+    <div class="grow"></div>` },
 
   'not-found': { name: 'Not found', notes: [
     'Shown when a crawl, route or other page does not exist, or the link is wrong.',
@@ -870,19 +951,6 @@ const screens = {
     <div class="link" data-go="home">Back to Crawls</div>
     <div class="grow"></div>` },
 
-  'profile-guest': { name: 'Profile (guest)', notes: [
-    'Creating an account here keeps the guest\'s crawls.',
-    'The only place the app makes this offer. No pop-ups.',
-  ], html: `
-    <div class="bar"><span data-back>&larr;</span><span>Profile</span><span></span></div>
-    <div class="lbl">Name</div>
-    <div class="item"><span>Luka</span><u>edit</u></div>
-    <div class="grow"></div>
-    <div class="title">Keep your crawls</div>
-    <div class="hint">You are a guest on this phone. Create an account to keep your crawls when you change phones, to start crawls and to save routes.</div>
-    <div class="btn primary" data-go="signup">Create an account</div>
-    <div class="link" data-go="signin">I already have one</div>
-    <div class="grow"></div>` },
 };
 
 // ---------- navigation ----------
@@ -928,7 +996,7 @@ document.getElementById('hot').onclick = e => {
   e.target.textContent = on ? 'Hide what is clickable' : 'Show what is clickable';
 };
 
-show(screens[location.hash.slice(1)] ? location.hash.slice(1) : 'welcome');
+show(screens[location.hash.slice(1)] ? location.hash.slice(1) : 'home');
 </script>
 </body>
 </html>
