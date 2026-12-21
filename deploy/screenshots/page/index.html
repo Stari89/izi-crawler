@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Screenshots</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <style id="sizes"></style>
+  </head>
+  <body>
+    <header class="top">
+      <h1>Screenshots <span class="ref" id="ref"></span></h1>
+      <p class="meta" id="meta">Loading the run&hellip;</p>
+      <ul class="lanes" id="lanes" hidden></ul>
+    </header>
+    <div class="bar" id="bar" hidden>
+      <form class="filters" id="filters" role="search" aria-label="Filter the screenshots"></form>
+      <p class="count" id="count" aria-live="polite"></p>
+    </div>
+    <main id="screens"></main>
+    <p class="empty" id="empty" hidden>Nothing matches the filter.</p>
+    <noscript><p class="empty">This page needs JavaScript to show the screenshots.</p></noscript>
+    <script type="module" src="page.js"></script>
+  </body>
+</html>

@@ -10,6 +10,8 @@ const browserGlobals = {
   setTimeout: 'readonly',
   clearTimeout: 'readonly',
   setInterval: 'readonly',
+  window: 'readonly',
+  CSS: 'readonly',
 };
 const nodeGlobals = {
   process: 'readonly',
@@ -39,7 +41,10 @@ export default tseslint.config(
   eslint.configs.recommended,
   tseslint.configs.recommended,
   { ...reactHooks.configs.flat.recommended, files: ['apps/mobile/**/*.{ts,tsx}'] },
-  { files: ['deploy/www/**/*.js'], languageOptions: { globals: browserGlobals } },
+  {
+    files: ['deploy/www/**/*.js', 'deploy/screenshots/page/**/*.js'],
+    languageOptions: { globals: browserGlobals },
+  },
   {
     files: ['apps/mobile/*.config.js', 'apps/mobile/src/test/css-stub.js'],
     languageOptions: {
