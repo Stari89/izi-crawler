@@ -245,3 +245,9 @@ jobs:
         run: deploy/screenshots/test/test-resolve-ref.sh
       - name: Test run-in-container.sh
         run: deploy/screenshots/test/test-run-in-container.sh
+      - name: Test izi-screenshots-net
+        run: deploy/host/test/test-izi-screenshots-net.sh
+      # Real iptables through sudo: deletes fence rules to prove check-fence.sh notices, restarts Docker and
+      # turns ufw on and off. Last, so it cannot disturb the steps above.
+      - name: Rehearse the screenshots fence
+        run: deploy/host/test/rehearse-fence.sh

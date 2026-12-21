@@ -1,0 +1,149 @@
+#!/bin/bash
+# Creates the Docker network the screenshot containers use for the internet (izi-screenshots: a bridge
+# named izi-shots0, IPv6 off) and fences it off from the LAN and from this host. Installed root-owned at
+# /usr/local/sbin/izi-screenshots-net and run by izi-screenshots-net.service at boot, on every install,
+# and whenever Docker is restarted.
+# Takes no arguments; safe to run again.
+#
+# The rules, all matching packets that come in from the containers (-i izi-shots0), all DROP:
+#   iptables DOCKER-USER -d <range>, for the five ranges in RANGES: the LAN, the NAS, Docker's other
+#     networks, and other containers' published ports (Docker's DNAT turns those into a private address
+#     before DOCKER-USER sees them).
+#   iptables INPUT: this host itself, on every one of its addresses (the bridge gateway, the LAN address,
+#     the other bridges' gateways).
+#   ip6tables raw PREROUTING: any IPv6 at all (the network has none; this also covers link-local).
+# Replies to the containers' own internet connections come in on other interfaces, so no rule sees them.
+# Docker's embedded DNS (127.0.0.11) answers inside the container's own namespace and forwards to the
+# host's resolvers from the host's namespace, so name lookups keep working.
+#
+# Each rule is checked with -C before it is inserted (-I) at the top of its chain. A rule that something
+# else has since been put ahead of (ufw re-inserting its jumps, say) is moved back to the top: a new copy
+# goes in first and the old one comes out after, so the fence is never open. The rules are not removed
+# when the service stops. check-fence.sh (deploy/screenshots) proves the fence from a container before
+# every screenshots run.
+set -euo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# IZI_IPTABLES, IZI_IP6TABLES, IZI_DOCKER and IZI_SKIP_ROOT_CHECK are for tests only. systemd starts this
+# with a clean environment and sudo's env_reset strips them; never set them through sudo (`sudo -E`, a
+# SETENV rule).
+IPTABLES="${IZI_IPTABLES:-iptables}"
+IP6TABLES="${IZI_IP6TABLES:-ip6tables}"
+DOCKER="${IZI_DOCKER:-docker}"
+
+NETWORK=izi-screenshots
+BRIDGE=izi-shots0
+TAG=izi-screenshots-fence
+MOVING_TAG=izi-screenshots-fence-moving # contains TAG, so a moving copy counts as a fence rule
+RANGES=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10)
+
+die() {
+  echo "izi-screenshots-net: $*" >&2
+  exit 1
+}
+
+if [ "$#" -ne 0 ]; then
+  echo "izi-screenshots-net: takes no arguments" >&2
+  exit 2
+fi
+if [ "${IZI_SKIP_ROOT_CHECK:-}" != 1 ] && [ "$(id -u)" -ne 0 ]; then
+  die "must run as root"
+fi
+
+# rule <tag> <match...>: prints the rule's arguments, one per line, in iptables -S order.
+rule() {
+  local tag="$1"
+  shift
+  printf '%s\n' "$@" -m comment --comment "$tag" -j DROP
+}
+
+# fence_on_top <cmd> <table> <chain>: true when no fence rule comes after a rule that is not one.
+fence_on_top() {
+  local rules line other=0
+  rules="$("$1" -w -t "$2" -S "$3")" || return 2
+  while IFS= read -r line; do
+    case "$line" in "-A $3 "*) ;; *) continue ;; esac
+    if [[ "$line" == *"$TAG"* ]]; then
+      [ "$other" -eq 0 ] || return 1
+    else
+      other=1
+    fi
+  done <<<"$rules"
+}
+
+# insert_all <cmd> <table> <chain> <tag> <match>...: inserts each rule (match given as one string) at
+# the top of the chain unless it is already there. Prints what it adds.
+insert_all() {
+  local cmd="$1" table="$2" chain="$3" tag="$4" match
+  local -a args
+  shift 4
+  for match in "$@"; do
+    # shellcheck disable=SC2086 # the matches are fixed strings without spaces in their words
+    mapfile -t args < <(rule "$tag" $match)
+    if ! "$cmd" -w -t "$table" -C "$chain" "${args[@]}" 2>/dev/null; then
+      "$cmd" -w -t "$table" -I "$chain" 1 "${args[@]}"
+      echo "izi-screenshots-net: added $cmd -t $table $chain ${args[*]}"
+    fi
+  done
+}
+
+# delete_all <cmd> <table> <chain> <tag> <match>...: deletes every copy of each rule.
+delete_all() {
+  local cmd="$1" table="$2" chain="$3" tag="$4" match
+  local -a args
+  shift 4
+  for match in "$@"; do
+    # shellcheck disable=SC2086 # as in insert_all
+    mapfile -t args < <(rule "$tag" $match)
+    while "$cmd" -w -t "$table" -C "$chain" "${args[@]}" 2>/dev/null; do
+      "$cmd" -w -t "$table" -D "$chain" "${args[@]}"
+    done
+  done
+}
+
+# fence <cmd> <table> <chain> <match>...: makes sure the rules exist and come first in the chain.
+fence() {
+  local cmd="$1" table="$2" chain="$3" rc=0
+  shift 3
+  insert_all "$cmd" "$table" "$chain" "$TAG" "$@"
+  fence_on_top "$cmd" "$table" "$chain" || rc=$?
+  [ "$rc" -ne 2 ] || die "cannot list $cmd -t $table $chain"
+  if [ "$rc" -eq 1 ]; then
+    echo "izi-screenshots-net: moving the fence rules back to the top of $cmd -t $table $chain"
+    # A full set under the moving tag goes on top before the old copies come out, then back again.
+    insert_all "$cmd" "$table" "$chain" "$MOVING_TAG" "$@"
+    delete_all "$cmd" "$table" "$chain" "$TAG" "$@"
+    insert_all "$cmd" "$table" "$chain" "$TAG" "$@"
+    delete_all "$cmd" "$table" "$chain" "$MOVING_TAG" "$@"
+    fence_on_top "$cmd" "$table" "$chain" || die "the fence rules are still not first in $cmd -t $table $chain"
+  fi
+}
+
+# Docker creates DOCKER-USER and sends forwarded traffic through it first. A chain made here would not be
+# consulted, so a missing one is an error (Docker not running, iptables off, or the nftables backend).
+if ! "$IPTABLES" -w -t filter -S DOCKER-USER >/dev/null 2>&1; then
+  die "the DOCKER-USER chain does not exist: Docker must be running with its iptables rules (iptables on, the iptables firewall backend); nothing changed"
+fi
+
+lan=()
+for r in "${RANGES[@]}"; do lan+=("-d $r -i $BRIDGE"); done
+fence "$IPTABLES" filter DOCKER-USER "${lan[@]}"
+fence "$IPTABLES" filter INPUT "-i $BRIDGE"
+if "$IP6TABLES" -w -t raw -S PREROUTING >/dev/null 2>&1; then
+  fence "$IP6TABLES" raw PREROUTING "-i $BRIDGE"
+elif [ -e /proc/net/if_inet6 ]; then
+  die "cannot use ip6tables -t raw, but this kernel has IPv6"
+else
+  echo "izi-screenshots-net: IPv6 is off in this kernel, no IPv6 rule needed"
+fi
+
+# The rules match the bridge by name, so the network must use exactly that name. An existing network
+# with another bridge name would be unfenced: refuse it rather than adopt it.
+want="bridge $BRIDGE false"
+if have="$("$DOCKER" network inspect --format '{{.Driver}} {{index .Options "com.docker.network.bridge.name"}} {{.EnableIPv6}}' "$NETWORK" 2>/dev/null)"; then
+  [ "$have" = "$want" ] || die "network $NETWORK exists as '$have' (driver, bridge, IPv6), expected '$want'; the fence would not cover it. Remove it (docker network rm $NETWORK) and run this again"
+else
+  "$DOCKER" network create --driver bridge --opt "com.docker.network.bridge.name=$BRIDGE" --ipv6=false "$NETWORK" >/dev/null
+  echo "izi-screenshots-net: created network $NETWORK (bridge $BRIDGE)"
+fi
+echo "izi-screenshots-net: fence in place"

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Installs the izi-crawler host files: the root backup scripts, the library files, the sudoers rule,
-# the systemd units and the state directory, then enables the timers. Run as root from the copy that
+# the systemd units and the state directory, then enables the timers and (re)starts the screenshots
+# network service (izi-screenshots-net: the network and its firewall fence). Run as root from the copy that
 # deploy.sh puts on the host: sudo /srv/izi-crawler/deploy/host/install.sh. Safe to run again.
 # DESTDIR (default empty) prefixes every target path and skips systemctl; for tests only.
 set -euo pipefail
@@ -22,9 +23,12 @@ OPS_DIR="$DESTDIR/srv/izi-crawler/ops"
 STATE_DIR="$OPS_DIR/state"
 RUNNER=gha-runner
 
-ENTRY_POINTS=(izi-caddy-apply izi-backup izi-backup-predeploy izi-restore-test izi-restore)
-UNITS=(izi-backup.service izi-backup.timer izi-restore-test.service izi-restore-test.timer izi-healthcheck.service izi-healthcheck.timer)
+ENTRY_POINTS=(izi-caddy-apply izi-backup izi-backup-predeploy izi-restore-test izi-restore izi-screenshots-net)
+UNITS=(izi-backup.service izi-backup.timer izi-restore-test.service izi-restore-test.timer izi-healthcheck.service izi-healthcheck.timer izi-screenshots-net.service)
 TIMERS=(izi-backup.timer izi-restore-test.timer izi-healthcheck.timer)
+# Oneshot services that run at boot. They are restarted on every install so a changed script applies;
+# restarting one never restarts Docker or any other unit.
+SERVICES=(izi-screenshots-net.service)
 
 if [ "$#" -ne 0 ]; then
   echo "install.sh: takes no arguments" >&2
@@ -87,6 +91,8 @@ install -d -o "$RUNNER" -g "$RUNNER" -m 750 "$STATE_DIR"
 if [ -z "$DESTDIR" ]; then
   systemctl daemon-reload
   systemctl enable --now "${TIMERS[@]}"
+  systemctl enable "${SERVICES[@]}"
+  systemctl restart "${SERVICES[@]}"
 fi
 
 echo "install.sh: installed"
@@ -97,6 +103,7 @@ for f in "${UNITS[@]}"; do echo "  $UNITDIR/$f"; done
 echo "  $STATE_DIR"
 if [ -z "$DESTDIR" ]; then
   echo "install.sh: timers enabled: ${TIMERS[*]}"
+  echo "install.sh: services enabled and started: ${SERVICES[*]}"
 else
   echo "install.sh: DESTDIR set, systemctl skipped"
 fi
