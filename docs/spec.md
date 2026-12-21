@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.17)
+# Izi Crawler: Product Spec (draft v0.18)
 
 The screens are described in `docs/screens.md`.
 
@@ -17,10 +17,10 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 
 | Concept | Description |
 |---|---|
-| **Crawl** | One pub crawl session. Its status is `planned`, `active` or `ended`. It has 1..n members, at least one of whom has an account. |
+| **Crawl** | One pub crawl session. Its status is `planned`, `active` or `ended`. It has 1..n members. |
 | **Admin** | The member who controls a crawl's settings, including observer permissions. By default this is the crawl creator. |
-| **Member** | A person taking part: a user with an account or a guest. Any number of members can use the app, from one person to the whole group. Taking part requires the native app. |
-| **Guest** | A member without an account. Joins from a link or a QR code and gives only a name. Identified by a token stored on the device. |
+| **Member** | A person taking part, with or without an account. A member has a name and an optional photo. Any number of members can use the app, from one person to the whole group. |
+| **Account** | Optional. It links a person's devices, so their crawls and routes are on all of them and survive a lost phone. Nothing in the app needs one. |
 | **Observer** | Someone who follows a crawl without taking part, through the crawl's observer link. They see what the observer permissions allow. They cannot check in, and cannot send or receive an SOS. The only thing they can do is write in the chat, when the admin allows it. Everyone on the web is an observer. |
 | **Observer link** | The one link a crawl has for observers. All observers who open it get the same permissions. |
 | **Observer permissions** | One set of rules per crawl, controlled by the admin, saying which kinds of crawl data observers can see. |
@@ -36,16 +36,23 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ## Decisions
 
 ### Accounts
-- Every crawl needs at least one member with an account. That is the person who creates it.
-- Everyone else can join as a guest, from an invite link, a QR code or a short code. They don't need an account.
-- A guest can create an account later and keep their crawls. The guest's device token is linked to the new account.
-- When the last member with an account leaves the crawl, the crawl ends. Leaving means deliberately tapping "leave". Losing connection or a dead battery does not count as leaving.
-- The admin can also end the crawl for everyone.
+- Nobody needs an account. Starting, planning and joining crawls, and making and sharing routes, all work without one.
+- Every install of the app has its own identity from the first open. The app asks nothing to create it.
+- The app asks for a name and an optional photo, once, when they are first needed: on first starting or joining a crawl, or on first making a route public.
+- Signing in is optional and adds two things: the same crawls and routes on every device signed in to the account, and a backup. Without an account the device is the only key, and a lost or reset phone (or cleared browser data) loses its crawls and routes for good.
+- Signing in on a device that already has crawls and routes adds them to the account. Nothing is thrown away.
+- The app offers sign-in on the Profile screen only. It is never a step on the way to something else.
+
+### Ending and leaving a crawl
+- A crawl ends when the admin ends it for everyone, or when the last member leaves.
+- Leaving means deliberately tapping "leave". Losing connection or a dead battery does not count as leaving.
+- When the admin leaves and others remain, the admin role passes to the member who has been in the crawl longest. The chat gets a log line.
 
 ### Sign-in
 - **v1:** email and password, Sign in with Google, and Sign in with Apple.
 - **Possibly later:** Facebook and other providers.
 - **Pluggable providers:** sign-in providers plug in, so adding Facebook or another one later is a configuration and adapter change, not a redesign.
+- **Never required:** see Accounts.
 - **One account, several sign-in methods:** an account can have several sign-in identities linked to it, for example both Google and Apple, so a user who changes phones or provider keeps their account.
 
 ### Location sharing
@@ -65,7 +72,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - A route is separate from a crawl. It is a named, ordered list of venues that can be used for any number of crawls.
 - **Visibility:** the author sets it to private, shared by link, or public.
 - **Editing:** the author can let people who opened the link edit the venues. Everyone else can only view the route, or save their own copy.
-- **Access:** routes need an account, and route links open in the app only.
+- **Access:** route links open in the app only.
 - **Public routes:** when someone plans a crawl, the app suggests popular public routes near them on a map. Popularity is the number of crawls started with the route. A public route shows its author's name, and can be reported.
 - **In a crawl:** a crawl copies the route it is given. The copy and the saved route then change independently. A crawl route can be saved as a route, and so can the stops of an ended crawl.
 
@@ -74,7 +81,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - The app writes log lines into the chat for crawl events, such as a member joining, a check-in or an SOS. The chat is the crawl's live log.
 - All photos of a crawl are sent in the chat. A photo belongs to the stop the crawl was at when it was sent.
 - New messages and check-ins send push notifications, and each member can mute a crawl. This is the crew talking, so it doesn't break the no-nagging principle.
-- Messages and photos written without a connection are queued on the device and sent later.
+- Messages and photos written without a connection are kept on the device and sent later (see Without a connection).
 - Observers can read the chat when the observer permissions allow it.
 - The admin can also let observers write in the chat. This is off by default. An observer gives a name before the first message, their messages are marked as an observer's, and they can send text only.
 
@@ -84,9 +91,32 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - The app offers to share the member's location for the trip.
 - The app sends no reminder to mark "home safe", and no alert when a member doesn't.
 
+### Without a connection
+Bars are where the signal is worst, so the app keeps working there.
+
+- **The device keeps a copy** of the member's crawls (stops, chat, crew, route), routes, past crawls and montages. Screens open from that copy at once, show the last known state with no connection, and update live with one.
+- **A member's own actions work with no connection:** starting an ad-hoc crawl, checking in, sending a message or a photo, "heading home" and "home safe". Each shows on the member's device at once, is kept there, and is sent when the connection returns. The crew sees it then.
+- **A member's own settings** work the same way: name, photo, muting a crawl and the location sharing choice.
+- **Everything else needs a connection:** joining a crawl, planning a crawl, starting a planned crawl, creating, editing, copying or sharing a route, invites, venue search, public routes, live location, crawl settings and observer permissions, editing a crawl's route, changing or undoing a check-in, leaving or ending a crawl, signing in, and everything an observer does. With no connection the app says so plainly and keeps nothing for later.
+- **Checking in with no connection:** the member picks from the venues of the crawl's route, the venues of earlier stops, or enters their own. Venue search needs a connection.
+- **A crawl started with no connection** gets its invite link and code when the start reaches the server.
+
+Rules for what arrives late:
+
+1. The time something happened counts, not the time it arrived. A check-in made at 22:10 and sent at 23:00 lands at 22:10, so the crew may see a stop appear in the past. A photo belongs to the stop the crawl was at when the photo was taken.
+2. Two check-ins made at different venues with no connection both stand: the crawl was at one, then at the other.
+3. A wrong clock on a device is corrected by the server.
+4. Sending something twice never makes two of it.
+5. Something not sent yet is marked "waiting to send" and survives closing the app. If the server refuses it, it stays, with the reason and a way to discard it. Nothing disappears silently.
+6. A waiting item can be discarded before it is sent.
+7. After a crawl ends, something that happened before the end is accepted whenever it arrives, and the montage is recomputed. Something done after the end is refused.
+8. Something that depends on a refused item is refused too.
+
+The crew does not see each other with no connection. Each device shows its own actions and the crew's last known state.
+
 ### Montage format
 - The montage works like Spotify Wrapped: a sequence of full-screen cards that the member taps through, one stat or highlight per card.
-- It has a shareable link that opens in the app or in a browser, so guests and people who weren't on the crawl can view it too.
+- It has a shareable link that opens in the app or in a browser, so people who weren't on the crawl can view it too.
 - The server computes the crawl's data and stats, because the montage combines check-ins and photos from all members.
 - Later: each card can be exported as an image for sharing on social media. Video comes last.
 
@@ -99,12 +129,14 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - **Acknowledgement:** a member responds by tapping "On my way". Members keep getting notified until at least one of them responds.
 - **Sender's view:** the sender sees who is on their way.
 - **Resolution:** the sender, or anyone who responded, can mark the SOS as resolved. Location sharing for the SOS then stops.
+- **No connection:** the SOS screen says "Not sent yet. No connection." with "Call 112" on top, because calls work without data. The app keeps trying while that screen is open and sends the SOS the moment the connection returns. The sender can cancel.
 - **Escalation:** in v1 the app does not contact anyone outside the group. For emergencies, the app shows a button to call the local emergency number (112 in the EU).
 
 ### Platforms
-- **One app:** the web client is the same app as the native app, built from the same Expo codebase. There is no separate web client.
-- **Native (iOS and Android):** the only way to take part in a crawl, whether as a guest or with an account.
-- **Web:** has the same rules and features, with one exception: on the web, a user can only be an observer, never a member. Anything that requires membership (creating, joining, checking in, SOS) is unavailable on the web. Admin actions are unavailable on the web too, because the admin is a member.
+- **One app:** the web client is the same app as the native app, built from the same Expo codebase, with the same features, the same data on the device and the same behaviour with no connection. There is no separate web client.
+- **Native (iOS and Android):** the only way to take part in a crawl.
+- **Web:** the rule is that on the web a user can only be an observer, never a member. Anything that requires membership (creating, joining, checking in, SOS) is unavailable on the web, and so are admin actions, because the admin is a member. **This rule is not built yet:** the app is first built to work the same everywhere, and the rule is added on top later. "(native)" in the feature list below marks what the rule will cover.
+- **The browser is a weaker home for data than a phone:** it has no secure storage, it may delete a site's data after a period without visits, and it sends nothing while the page is closed. Signing in matters more there.
 - **Join link:** opens the app if it is installed. If it isn't, the link goes to the app store, and on the web it offers to observe the crawl instead.
 
 ### Observers
@@ -129,7 +161,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ## Features (v1)
 
 ### 1. Start a crawl (native)
-- Starting a crawl requires an account. The creator becomes the crawl's admin.
+- The creator becomes the crawl's admin.
 - **Ad-hoc:** one tap starts it. The name is optional and there is no plan.
 - **Planned:** set a date and time, choose a saved route or build one on the spot, invite members. The admin starts a planned crawl by hand; nothing starts at the planned time on its own.
 - An ad-hoc crawl can gain stops as it goes. A planned crawl can go off-route.
@@ -138,7 +170,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - The member who made a check-in, and the admin, can change its venue or undo it.
 
 ### 2. Join a crawl (native)
-- Join by invite link, QR code or short code, either as a guest or with an account.
+- Join by invite link, QR code or short code. No account is needed.
 - The join screen offers live location sharing, which is off until the member turns it on.
 
 ### 3. Check in (native)
@@ -208,8 +240,9 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - **Background location:** `expo-location` + `expo-task-manager`, sending updates over HTTP while the app is in the background.
 - **Photos:** S3-compatible object storage, uploaded directly from the app with presigned URLs. Garage in development, staging and beta (MinIO's free edition was discontinued).
 - **Exposure:** subdomains of `izi-crawler.dko.si` (wildcard DNS to the mini PC's static IP, router port forwarding 80/443, Caddy on the host for TLS and reverse proxy). The detailed infrastructure design is kept locally (git-ignored, `docs/superpowers/`) and isn't in the repo.
+- **Data on the device:** a SQLite database on the device (and in the browser) that every screen reads from. It holds a copy of what the server sent and an outbox of the member's own unsent actions. The app sends the outbox to the API and asks the API for what changed since its last sync; the WebSocket carries the same changes live. The server stays the single truth and keeps every rule, the observer permissions included. The detailed design is kept locally (`docs/superpowers/`).
 - **Repo layout:** a monorepo with workspaces: `apps/mobile`, `apps/api`, `packages/shared`.
-- **Auth:** email and password, Google and Apple sign-in (more providers later), JWT access and refresh tokens for accounts, and device tokens for guests.
+- **Auth:** email and password, Google and Apple sign-in (more providers later), JWT access and refresh tokens for accounts, and an identity created on the device for everyone, signed in or not.
 
 ## Look
 
@@ -232,8 +265,10 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ## To define later
 
 1. **Default observer permissions:** what observers see before the admin changes anything.
-2. **Removing a member, and handing the admin role to someone else.**
+2. **Removing a member, and handing the admin role to someone else by hand.** (The role passes on by itself when the admin leaves.) An admin with no account who loses their phone leaves the crawl without an admin.
 3. **Public routes:** how reports are handled, and what is shown where there are no public routes nearby.
+4. **Signing out:** what happens to the crawls and routes on the device.
+5. **Two members entering the same venue by hand with no connection:** one stop or two. It depends on the venue data source.
 
 ## Open questions
 
