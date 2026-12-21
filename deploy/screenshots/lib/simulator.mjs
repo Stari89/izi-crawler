@@ -77,6 +77,11 @@ function simulator({ udid, name, created, tools, simctlTimeoutMs }) {
     return result;
   }
 
+  async function isShutDown() {
+    const device = (await listDevices(tools, simctlTimeoutMs)).find((one) => one.udid === udid);
+    return device?.state === 'Shutdown';
+  }
+
   const api = {
     udid,
     name,
@@ -136,7 +141,9 @@ function simulator({ udid, name, created, tools, simctlTimeoutMs }) {
 
     async terminateExpoGo() {
       const result = await simctl(['terminate', udid, EXPO_GO]);
-      if (/found nothing to terminate/.test(result.stderr)) return;
+      if (result.code === 0 || /found nothing to terminate/.test(result.stderr)) return;
+      // Nothing runs on a simulator that is shut down. What simctl says then is not measured: its state is.
+      if (!result.timedOut && (await isShutDown())) return;
       must(result, 'simctl terminate');
     },
 

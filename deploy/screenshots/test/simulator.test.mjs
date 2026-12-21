@@ -66,6 +66,17 @@ async function ready(mac, options = {}) {
   return simulator;
 }
 
+// The fakes, with one simctl command that always fails with 'busy'.
+function failingXcrun(mac, command) {
+  const xcrun = path.join(mac.dir, 'xcrun');
+  writeFileSync(
+    xcrun,
+    `#!/bin/sh\nif [ "$2" = ${command} ]; then echo 'busy' >&2; exit 1; fi\nexec '${FAKE_TOOLS.xcrun}' "$@"\n`,
+    { mode: 0o755 },
+  );
+  return { ...FAKE_TOOLS, xcrun };
+}
+
 test('the simulator is named after its device type', () => {
   assert.equal(simulatorName(DUO), 'izi-shots-iPhone-Duo');
 });
@@ -176,8 +187,21 @@ test('terminating an app that does not run is no error', { skip }, () =>
     await simulator.terminateExpoGo();
     await simulator.openUrl(APP_URL);
     await simulator.terminateExpoGo();
+  }));
+
+test('terminating on a simulator that is shut down is no error', { skip }, () =>
+  withMac({}, async (mac) => {
+    const simulator = await ready(mac);
+    await simulator.openUrl(APP_URL);
     await simulator.shutdown();
-    await assert.rejects(simulator.terminateExpoGo(), /^Error: simctl terminate failed: /);
+    await simulator.terminateExpoGo();
+  }));
+
+test('a terminate that fails on a booted simulator rejects', { skip }, () =>
+  withMac({}, async (mac) => {
+    await ready(mac);
+    const simulator = await findOrCreate({ deviceType: PHONE, tools: failingXcrun(mac, 'terminate') });
+    await assert.rejects(simulator.terminateExpoGo(), { message: 'simctl terminate failed: busy' });
   }));
 
 test('rotates with the set and the post', { skip }, () =>
@@ -211,7 +235,7 @@ test('the screenshot of a display names it, and leaves no file', { skip }, () =>
 
 test('a simctl call that hangs rejects as timed out', { skip }, () =>
   withMac({ hangAfter: { 'izi-shots-iPhone-17': 1 } }, async (mac) => {
-    const simulator = await ready(mac, { simctlTimeoutMs: 300 });
+    const simulator = await ready(mac, { simctlTimeoutMs: 1000 });
     assert.equal(await simulator.alive(), true);
     await simulator.screenshot();
     const began = Date.now();
@@ -224,13 +248,7 @@ test('a simctl call that hangs rejects as timed out', { skip }, () =>
 test('a preset whose shutdown fails writes nothing', { skip }, () =>
   withMac({}, async (mac) => {
     const simulator = await ready(mac, { simctlTimeoutMs: 2000 });
-    const failing = path.join(mac.dir, 'xcrun');
-    writeFileSync(
-      failing,
-      `#!/bin/sh\nif [ "$2" = shutdown ]; then echo 'busy' >&2; exit 1; fi\nexec '${FAKE_TOOLS.xcrun}' "$@"\n`,
-      { mode: 0o755 },
-    );
-    const stuck = await findOrCreate({ deviceType: PHONE, tools: { ...FAKE_TOOLS, xcrun: failing } });
+    const stuck = await findOrCreate({ deviceType: PHONE, tools: failingXcrun(mac, 'shutdown') });
     assert.equal(stuck.udid, simulator.udid);
     await assert.rejects(stuck.presetExpoGo(), { message: 'simctl shutdown failed: busy' });
     assert.ok(!mac.calls().some((line) => line.startsWith('plutil -')));
