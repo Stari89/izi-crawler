@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { config } from 'dotenv';
 import type { DataSource } from 'typeorm';
@@ -39,9 +39,12 @@ export function restoreDbName(): void {
   changed = false;
 }
 
-/** Boots AppModule on DB_NAME_TEST with migrations run and data cleared. */
+/**
+ * Boots AppModule on DB_NAME_TEST with migrations run and data cleared.
+ * `controllers` adds test-only controllers to the testing module; they are behind the app's guard.
+ */
 export async function bootTestApp(
-  options: { clock?: FakeClock } = {},
+  options: { clock?: FakeClock; controllers?: Type[] } = {},
 ): Promise<{ app: INestApplication; ds: DataSource; clock: FakeClock }> {
   const testDbName = process.env.DB_NAME_TEST;
   if (!testDbName) throw new Error('DB_NAME_TEST must be set in the root .env');
@@ -61,7 +64,10 @@ export async function bootTestApp(
     const { AppModule } = await import('../../src/app.module.js');
     const { Clock } = await import('../../src/common/clock.js');
     const { DataSource: AppDataSource } = await import('typeorm');
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+      controllers: options.controllers ?? [],
+    })
       .overrideProvider(Clock)
       .useValue(clock)
       .compile();

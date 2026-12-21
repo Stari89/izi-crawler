@@ -1,5 +1,5 @@
 import { type KeyObject, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { registrationMessage } from '@izi-crawler/shared';
+import { registrationMessage, tokenMessage } from '@izi-crawler/shared';
 import type { INestApplication } from '@nestjs/common';
 import request, { type Response } from 'supertest';
 
@@ -50,4 +50,34 @@ export async function register(
     ...overrides,
   };
   return request(app.getHttpServer()).post('/devices').send(body);
+}
+
+/** Asks for a challenge, signs it with the device's key and returns the access token. */
+export async function signIn(app: INestApplication, device: TestDevice): Promise<string> {
+  const challenge = await request(app.getHttpServer())
+    .post('/auth/challenge')
+    .send({ deviceId: device.deviceId });
+  if (challenge.status !== 200) {
+    throw new Error(`POST /auth/challenge: ${challenge.status} ${JSON.stringify(challenge.body)}`);
+  }
+  const { challengeId, nonce } = challenge.body as { challengeId: string; nonce: string };
+  const token = await request(app.getHttpServer())
+    .post('/auth/token')
+    .send({ challengeId, signature: device.sign(tokenMessage({ challengeId, nonce })) });
+  if (token.status !== 200) {
+    throw new Error(`POST /auth/token: ${token.status} ${JSON.stringify(token.body)}`);
+  }
+  return (token.body as { accessToken: string }).accessToken;
+}
+
+/** A new device, registered and signed in. */
+export async function registeredDevice(
+  app: INestApplication,
+): Promise<TestDevice & { token: string }> {
+  const device = makeDevice();
+  const res = await register(app, device);
+  if (res.status !== 201) {
+    throw new Error(`POST /devices: ${res.status} ${JSON.stringify(res.body)}`);
+  }
+  return { ...device, token: await signIn(app, device) };
 }
