@@ -249,6 +249,8 @@ jobs:
         run: deploy/screenshots/test/test-publish-page.sh
       - name: Test clean-work.sh
         run: deploy/screenshots/test/test-clean-work.sh
+      - name: Test clean-host.sh
+        run: deploy/screenshots/test/test-clean-host.sh
       - name: Test izi-screenshots-net
         run: deploy/host/test/test-izi-screenshots-net.sh
       # Real iptables through sudo: deletes fence rules to prove check-fence.sh notices, restarts Docker and

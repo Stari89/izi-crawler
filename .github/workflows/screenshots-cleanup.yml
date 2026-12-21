@@ -1,0 +1,45 @@
+name: Screenshots cleanup
+
+# Weekly: trims what Screenshots runs leave on the host, with deploy/screenshots/clean-host.sh from main: the
+# published pages (the publish retention), the npm cache the exports write, and screenshots and Playwright
+# images the current Dockerfile no longer uses. It runs no branch code.
+on:
+  schedule:
+    # Mondays 04:30 UTC: after the nightly backup, when nobody starts a Screenshots run.
+    - cron: '30 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The Screenshots workflow's group (it is always dispatched from main), so this never runs beside a run of it.
+# GitHub keeps one waiting run per group: a cleanup that waits behind a running Screenshots run cancels a
+# Screenshots run already waiting, and is itself cancelled by one started after it.
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  IZI_ROOT: /srv/izi-crawler
+
+jobs:
+  cleanup:
+    # Only main may run this (a schedule always does).
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, mini-pc]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Clean up
+        run: deploy/screenshots/clean-host.sh
+
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          deploy/scripts/notify-discord.sh "Screenshots cleanup failed: $RUN_URL"
