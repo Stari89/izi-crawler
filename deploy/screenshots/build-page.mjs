@@ -1,6 +1,7 @@
 // Builds the screenshots page of one run.
-// Usage: node build-page.mjs --plan <plan.json> --in <dir> --out <dir>
-// <in> holds the lane folders and their results-<platform>.json. Writes into <out>: the page files, run.json,
+// Usage: node build-page.mjs --plan <plan.json> --in <dir> --out <dir> [--reason <platform>=<text>]...
+// --reason says why a planned lane has no results (1 to 80 characters); it is ignored for a lane that has a
+// results file or is not in the plan. <in> holds the lane folders and their results-<platform>.json. Writes into <out>: the page files, run.json,
 // every PNG under shots/ and a WebP preview of each (at most 640 wide) under previews/. Exits 1, writing
 // nothing, when there is no screenshot at all.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -23,10 +24,24 @@ function fail(message) {
 }
 
 const { values } = parseArgs({
-  options: { plan: { type: 'string' }, in: { type: 'string' }, out: { type: 'string' } },
+  options: {
+    plan: { type: 'string' },
+    in: { type: 'string' },
+    out: { type: 'string' },
+    reason: { type: 'string', multiple: true },
+  },
 });
 for (const name of ['plan', 'in', 'out']) {
   if (!values[name]) fail(`missing --${name}`);
+}
+// Why a planned lane has no results: platform -> text. The text is data; the page escapes it.
+const reasons = new Map();
+for (const value of values.reason ?? []) {
+  const split = value.indexOf('=');
+  const platform = value.slice(0, split);
+  const text = value.slice(split + 1);
+  if (split < 0 || !/^[a-z]+$/.test(platform) || text === '' || text.length > 80) fail(`bad --reason '${value}'`);
+  reasons.set(platform, text);
 }
 const inDir = path.resolve(values.in);
 const outDir = path.resolve(values.out);
@@ -67,7 +82,7 @@ function record(passId, screenIndex, cell) {
 }
 
 for (const platform of plan.meta.platforms ?? []) {
-  const { results, reason } = readResults(platform);
+  const { results, reason = reasons.get(platform) } = readResults(platform);
   if (!results) {
     platforms[platform] = reason ? { state: 'not-shot', reason } : { state: 'not-shot' };
     if (!reason) console.error(`warning: ${platform}: no results file`);
