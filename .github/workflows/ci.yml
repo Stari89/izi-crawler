@@ -251,3 +251,5 @@ jobs:
       # turns ufw on and off. Last, so it cannot disturb the steps above.
       - name: Rehearse the screenshots fence
         run: deploy/host/test/rehearse-fence.sh
+        env:
+          IZI_REHEARSAL_REQUIRED: '1'

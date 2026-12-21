@@ -146,7 +146,7 @@ if [ "$net_ok" -eq 1 ]; then
   # shellcheck disable=SC2329 # runs from the trap
   cleanup() { "$DOCKER" rm -f "$name" >/dev/null 2>&1 || true; }
   trap cleanup EXIT
-  out="$("$DOCKER" run --rm --init --name "$name" --label izi-screenshots --network "$NETWORK" \
+  out="$("$DOCKER" run --pull never --rm --init --name "$name" --label izi-screenshots --network "$NETWORK" \
     --cap-drop ALL --security-opt no-new-privileges \
     -e FENCE_HOST="${host_targets[*]}" -e FENCE_LAN="${lan_targets[*]}" \
     -e FENCE_EXTRA="${extra_targets[*]}" \

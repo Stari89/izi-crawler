@@ -269,10 +269,22 @@ run
 [ "$(extras_in_chain)" = 0 ] && ok "file deleted: the extra rules are gone" || fail "file deleted: $(extras_in_chain) extra rules left"
 check_fenced "file deleted"
 
-# a bad line: refused, naming the line, with nothing changed (an extra rule already in place stays)
+# A bad file costs nothing else: the fixed rules and the network go in as always, the extra rules stay
+# exactly as they were, and the script fails naming the problem.
+# bad_fresh <label> <message>: runs on fresh chains with a bad file already written.
+bad_fresh() {
+  run
+  local rc=$?
+  [ "$rc" -ne 0 ] && grep -q -- "$2" "$T/err" && grep -q 'the fixed rules and the network are in place' "$T/err" \
+    && [ "$(creates)" = 1 ] && [ "$(extras_in_chain)" = 0 ] \
+    && ok "$1: exit non-zero, says why, network made, no extra rule" || fail "$1: exit $rc, $(cat "$T/err")"
+  check_fenced "$1"
+}
+
+# a bad line on a host that already has extra rules: refused, naming the line; nothing added or removed
 for bad in 203.0.113.256 203.0.113.7/33 10.1.2.3/8 010.0.0.1 1.2.3 example.org "203.0.113.7 198.51.100.1" -d; do
   fresh
-  printf '203.0.113.7\n' >"$EXTRA"
+  printf '203.0.113.7\n198.51.100.0/24\n' >"$EXTRA"
   run
   printf '# ok\n203.0.113.7\n%s\n' "$bad" >"$EXTRA"
   cp "$STUB_FW/iptables.filter.DOCKER-USER" "$T/du-before"
@@ -281,18 +293,20 @@ for bad in 203.0.113.256 203.0.113.7/33 10.1.2.3/8 010.0.0.1 1.2.3 example.org "
   rc=$?
   [ "$rc" -ne 0 ] && grep -q 'line 3 of' "$T/err" && [ "$(changes)" = 0 ] && [ "$(creates)" = 0 ] \
     && cmp -s "$T/du-before" "$STUB_FW/iptables.filter.DOCKER-USER" \
-    && ok "bad line '$bad': refused, names line 3, nothing changed" || fail "bad line '$bad': exit $rc, $(cat "$T/err")"
+    && ok "bad line '$bad': refused, names line 3, the two extra rules kept, nothing changed" || fail "bad line '$bad': exit $rc, $(cat "$T/err")"
 done
 
-# not owned by root: refused, nothing called
+# a bad line at boot (fresh chains): the fixed rules still go in
+fresh
+printf '203.0.113.7\nnot-an-address\n' >"$EXTRA"
+bad_fresh "bad line, fresh chains" 'line 2 of'
+
+# not owned by root
 fresh
 printf '203.0.113.7\n' >"$EXTRA"
-IZI_FENCE_EXTRA_OWNER=999999 run
-rc=$?
-[ "$rc" -ne 0 ] && grep -q 'owned by root' "$T/err" && [ ! -s "$STUB_LOG" ] \
-  && ok "foreign owner: refused, nothing called" || fail "foreign owner: exit $rc, $(cat "$T/err")"
+IZI_FENCE_EXTRA_OWNER=999999 bad_fresh "foreign owner" 'owned by root'
 
-# writable by group or others, the file or its folder: refused (only where chmod takes effect)
+# writable by group or others, the file or its folder (only where chmod takes effect)
 for case in "$EXTRA 664" "$EXTRA 646" "$T/etc 775" "$T/etc 757"; do
   target="${case% *}"
   m="${case##* }"
@@ -303,25 +317,35 @@ for case in "$EXTRA 664" "$EXTRA 646" "$T/etc 775" "$T/etc 757"; do
     echo "skip: chmod $m on $(basename "$target") has no effect on this file system"
     continue
   fi
-  run
-  rc=$?
-  [ "$rc" -ne 0 ] && grep -q 'writable by group or others' "$T/err" && [ ! -s "$STUB_LOG" ] \
-    && ok "writable ($m on $(basename "$target")): refused, nothing called" || fail "writable $m on $target: exit $rc, $(cat "$T/err")"
+  bad_fresh "writable ($m on $(basename "$target"))" 'writable by group or others'
 done
 chmod 755 "$T/etc"
 
-# a link instead of a file: refused (only where ln -s makes a link)
+# a link instead of a file (only where ln -s makes a link)
 fresh
 printf '203.0.113.7\n' >"$T/target"
 if ln -s "$T/target" "$EXTRA" 2>/dev/null && [ -L "$EXTRA" ]; then
-  run
-  rc=$?
-  [ "$rc" -ne 0 ] && grep -q 'not a link' "$T/err" && [ ! -s "$STUB_LOG" ] \
-    && ok "link: refused, nothing called" || fail "link: exit $rc, $(cat "$T/err")"
+  bad_fresh "link" 'not a link'
 else
   echo "skip: ln -s does not make links here"
 fi
 rm -f "$EXTRA" "$T/target"
+
+# a stale extra rule below a foreign rule: removed, and the rest of the run goes on
+fresh
+printf '203.0.113.7\n' >"$EXTRA"
+run
+sed -i "\#-d 203.0.113.7/32 #d" "$STUB_FW/iptables.filter.DOCKER-USER"
+{ echo "-A DOCKER-USER -s 172.30.0.0/16 -j ACCEPT"; extra_rule 203.0.113.7/32; } >>"$STUB_FW/iptables.filter.DOCKER-USER"
+printf '# nothing listed\n' >"$EXTRA"
+rm -f "$STUB_NET"
+: >"$STUB_LOG"
+run
+rc=$?
+[ "$rc" -eq 0 ] && ok "stale extra below a foreign rule: exit 0" || fail "stale extra below a foreign rule: exit $rc, $(cat "$T/err")"
+[ "$(extras_in_chain)" = 0 ] && ok "stale extra below a foreign rule: removed" || fail "stale extra below a foreign rule: still there"
+[ "$(creates)" = 1 ] && ok "stale extra below a foreign rule: the run reached the network step" || fail "stale extra below a foreign rule: no network step"
+check_fenced "stale extra below a foreign rule"
 
 # 9. arguments refused
 fresh

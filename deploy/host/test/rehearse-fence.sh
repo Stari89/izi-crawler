@@ -13,7 +13,8 @@
 #
 # Never run it on the mini PC or any machine that matters: it deletes fence rules, restarts Docker and
 # resets ufw. It refuses to start where the fence exists or ufw is active.
-# Exits 0 with "skipped" where it cannot run (not Linux, no passwordless sudo, no Docker).
+# Exits 0 with "skipped" where it cannot run (not Linux, no passwordless sudo, no Docker), unless
+# IZI_REHEARSAL_REQUIRED=1 (CI), which makes that a failure.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,7 +30,12 @@ LAN_HOST=192.168.255.249
 LAN_PEER=192.168.255.250
 EXTRA_FILE=/etc/izi-crawler/screenshots-fence-extra
 
+# CI sets IZI_REHEARSAL_REQUIRED=1, so a runner that cannot rehearse fails the step instead of passing it.
 skip() {
+  if [ "${IZI_REHEARSAL_REQUIRED:-}" = 1 ]; then
+    echo "FAIL: cannot rehearse here ($*), and IZI_REHEARSAL_REQUIRED=1" >&2
+    exit 1
+  fi
   echo "skipped: $*"
   exit 0
 }
@@ -131,7 +137,7 @@ expect_fenced() { # the fence holds (checks 1, 3 and 4), whatever check 2 says
 
 # probe <host> <port>: what a container on the network sees: timeout, connected, or an error code.
 probe() {
-  docker run --rm --network "$NETWORK" --cap-drop ALL --security-opt no-new-privileges "$IMAGE" node -e '
+  docker run --pull never --rm --network "$NETWORK" --cap-drop ALL --security-opt no-new-privileges "$IMAGE" node -e '
     const s = require("node:net").connect({ host: process.argv[1], port: Number(process.argv[2]) });
     const done = (r) => { console.log(r); s.destroy(); };
     s.setTimeout(3000, () => done("timeout"));
@@ -144,6 +150,15 @@ del_rule() {
   local chain="$1"
   shift
   sudo iptables -w -D "$chain" "$@" -m comment --comment "$TAG" -j DROP
+}
+
+# ufw_chains <when>: the start of INPUT, FORWARD and DOCKER-USER, to see where ufw puts its rules.
+ufw_chains() {
+  local c
+  for c in INPUT FORWARD DOCKER-USER; do
+    echo "-- $c $1"
+    sudo iptables -w -S "$c" | head -n 12
+  done
 }
 
 wait_for_docker() {
@@ -200,13 +215,13 @@ step "the fence holds"
 expect_pass "fresh fence"
 
 step "DNS and IPv6, seen from a container"
-docker run --rm --network "$NETWORK" "$IMAGE" sh -c \
+docker run --pull never --rm --network "$NETWORK" "$IMAGE" sh -c \
   'echo "-- /etc/resolv.conf"; cat /etc/resolv.conf; echo "-- /proc/net/if_inet6"; cat /proc/net/if_inet6 2>/dev/null || echo "(none: IPv6 is off)"'
 echo "-- the bridge, on the host"
 sysctl "net.ipv6.conf.izi-shots0.disable_ipv6" 2>/dev/null || echo "(no IPv6 sysctl for izi-shots0)"
 ip -6 addr show dev izi-shots0 || true
 # The bridge only gets an address once a container is attached; keep one running to look.
-cid="$(docker run -d --rm --network "$NETWORK" "$IMAGE" sleep 60)"
+cid="$(docker run --pull never -d --rm --network "$NETWORK" "$IMAGE" sleep 60)"
 bridge_ll="$(ip -6 -o addr show dev izi-shots0 scope link 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4; exit }' || true)"
 ctr_v6="$(docker exec "$cid" sh -c 'grep -v " lo$" /proc/net/if_inet6 2>/dev/null' || true)"
 docker rm -f "$cid" >/dev/null
@@ -244,12 +259,12 @@ net_script || fail "izi-screenshots-net failed"
 expect_pass "LAN rules restored"
 
 step "other containers: a published port and a container address"
-docker run -d --name izi-fence-web -p 18080:8080 "$IMAGE" \
+docker run --pull never -d --name izi-fence-web -p 18080:8080 "$IMAGE" \
   node -e 'require("node:http").createServer((q, s) => s.end("x")).listen(8080)' >/dev/null
 sleep 2
 web_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' izi-fence-web)"
 host_ip="$(ip -4 -o addr show scope global | awk '$2 != "izi-shots0" && $2 !~ /^(docker|br-|izi-)/ { sub(/\/.*/, "", $4); print $4; exit }')"
-docker run --rm --network bridge "$IMAGE" node -e 'fetch("http://" + process.argv[1] + ":8080").then((r) => console.log("-- the web container answers on the default bridge:", r.status))' "$web_ip" ||
+docker run --pull never --rm --network bridge "$IMAGE" node -e 'fetch("http://" + process.argv[1] + ":8080").then((r) => console.log("-- the web container answers on the default bridge:", r.status))' "$web_ip" ||
   fail "the web container does not answer on the default bridge, so the probes below would prove nothing"
 for t in "$host_ip:18080" "$web_ip:8080"; do
   r="$(probe "${t%:*}" "${t##*:}")"
@@ -344,13 +359,11 @@ if command -v ufw >/dev/null 2>&1; then
   sudo ufw allow 22/tcp >/dev/null
   sudo ufw allow 80/tcp >/dev/null
   sudo ufw --force enable
-  echo "-- INPUT after ufw enable"
-  sudo iptables -w -S INPUT | head -n 8
+  ufw_chains "after ufw enable"
   echo "-- the first INPUT rule is ours: $([[ "$(first_rule INPUT)" == *"$TAG"* ]] && echo yes || echo no)"
   fence_check
   sudo ufw reload
-  echo "-- INPUT after ufw reload"
-  sudo iptables -w -S INPUT | head -n 8
+  ufw_chains "after ufw reload"
   echo "-- the first INPUT rule is ours: $([[ "$(first_rule INPUT)" == *"$TAG"* ]] && echo yes || echo no)"
   fence_check
   net_script || fail "izi-screenshots-net failed with ufw on"
@@ -358,8 +371,7 @@ if command -v ufw >/dev/null 2>&1; then
   expect_fenced "ufw on, izi-screenshots-net run again"
   sudo ufw --force reset >/dev/null
   ufw_touched=0
-  echo "-- INPUT after ufw reset (which also turns it off)"
-  sudo iptables -w -S INPUT | head -n 8
+  ufw_chains "after ufw reset (which also turns it off)"
   echo "-- the INPUT rule survived: $(sudo iptables -w -S INPUT | grep -q "$TAG" && echo yes || echo no)"
   echo "-- the LAN rules survived: $(sudo iptables -w -S DOCKER-USER | grep -c "$TAG") of 5"
   sudo systemctl restart docker
