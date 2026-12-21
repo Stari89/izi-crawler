@@ -684,12 +684,12 @@ const screens = {
 
   'pick-place': { name: 'Pick a place', notes: [
     'Used for "Somewhere else" at check-in and for adding a stop to a route.',
-    'Until the venue data source is chosen, only "Not listed?" works, plus places the crawl already used.',
+    'Venues come from OpenStreetMap. Until venue search is built, only "Not listed?" works, plus places the crawl already used.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Pick a place</span><span></span></div>
     <div class="field">Search venues</div>
     <div class="lbl">Nearby</div>
-    <div class="item" data-back><span>Search result<small>from the venue data source</small></span></div>
+    <div class="item" data-back><span>Search result<small>from OpenStreetMap</small></span></div>
     <div class="item" data-back><span>Search result</span></div>
     <div class="grow"></div>
     <div class="lbl">Not listed?</div>
