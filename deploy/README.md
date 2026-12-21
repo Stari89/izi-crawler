@@ -237,17 +237,29 @@ A refusal counts as an answer: it means the packet got through. The output names
 
 ### Branch code and its containers
 
-`screenshots/run-in-container.sh <net|nonet> <name> <branch-dir|-> <work-dir> -- <command>` is the only place that starts a container, and the only thing that runs branch code. A container gets the branch checkout at `/branch` and a work folder at `/work`, and with `net` the npm cache; nothing else is mounted, so never `/srv/izi-crawler`, the Docker socket or a secret. It runs as the unprivileged user `shooter`, with all capabilities dropped, `no-new-privileges`, 8 GB of memory and 6 CPUs, and is removed when the step ends or is cancelled. Only the export gets the network; the Dev list read, the plan, the shooting and the page build run with none. What branch code writes is data: the page builder reads it in a container without a network.
+`screenshots/run-in-container.sh <net|nonet> <name> <branch-dir|-> <work-dir|-> -- <command>` is the only place that starts a container, and the only thing that runs branch code. A container gets the branch checkout at `/branch`, always read-only, and a work folder at `/work` (or, with `-`, only the container's own `/work`, gone with it), and with `net` the npm cache; nothing else is mounted, so never `/srv/izi-crawler`, the Docker socket or a secret. The image is never pulled (`--pull never`): every run builds it. It runs as the unprivileged user `shooter`, with all capabilities dropped, `no-new-privileges`, 8 GB of memory and 6 CPUs, and is removed when the step ends or is cancelled. Only the export gets the network; the Dev list read, the plan, the shooting and the page build run with none. What branch code writes is data: the page builder reads it in a container without a network.
+
+Branch code never writes the checkout. `branch/` holds the checkout's `.git`, and git runs on the host there (the checkout's post step, the next run's checkout): a hook or a config line such as `core.fsmonitor` written into it would run as the runner, which can reach the Docker socket. So the export copies the source without `.git` into its own work folder and runs `npm ci` and `expo export` there. The folders, per job (`<temp>` is the runner's temp folder):
+
+| Step | Container | `/branch` (read-only) | `/work` (writable) |
+|---|---|---|---|
+| Read the Dev list | `nonet`, branch code | the checkout | none (the container's own); only its output is kept, as `<temp>/screenshots-prepare/plan/screens.json` |
+| Build the plan | `nonet` | none | `<temp>/screenshots-prepare/plan` |
+| Export | `net`, branch code | the checkout | `<temp>/screenshots-web/export` (`src/`, the copy without `.git`; `site/`, the export) |
+| Shoot | `nonet`, the exported site in Chromium | `<temp>/screenshots-web/export` (the site is `/branch/site`) | `<temp>/screenshots-web/shoot` (the plan from the artifact, `out/`) |
+| Build the page | `nonet` | none | `<temp>/screenshots-publish` (`plan/`, `in/` from the artifacts, `page/`) |
+
+Branch code never gets the shooter's folder, so the uploaded `out/` and the plan come only from `main`'s tools; a step still refuses to upload `out/` if it holds anything but files and folders (`upload-artifact` follows links). The plan and the screenshots are downloaded into separate folders, so an artifact cannot replace the plan.
 
 The Dev list is read by importing the branch's `src/dev/screen-list.ts` in Node with a small loader (`lib/ts-loader.mjs`) that resolves the app's `@/` imports. The image has no `node_modules` of the app, so the loader replaces `react` with an empty stand-in. Any other package the Dev list imports, directly or through the files it imports, stops the run with `cannot read the dev list`. Either keep the Dev list free of packages, or add the package's stand-in to `STUBS` in `lib/ts-loader.mjs` on `main`.
 
 ### What a run leaves on the host
 
-- `$IZI_ROOT/screenshots/cache/npm`: the npm cache of the export, safe to delete (the next export is slower).
+- `$IZI_ROOT/screenshots/cache/npm`: the npm cache of the export, safe to delete (the next export is slower). Branch code writes it (`npm ci` runs with it), so the host never runs anything from it and only the export's container mounts it; delete it if a branch is suspected of tampering.
 - The image `izi-crawler-screenshots:local`, rebuilt by every run (Docker's layer cache makes it quick; `docker image prune -f` runs after).
 - The pages under `www/screenshots/`, as above.
 
-Each job removes its work folder, the branch checkout and any container labelled `izi-screenshots`, also after a failure or a cancel.
+Each job removes its work folder, the branch checkout and any container labelled `izi-screenshots`, also after a failure or a cancel, with `screenshots/clean-work.sh`: it first gives the owner back the permissions on every folder in the tree, so folders a container left as 000 or 555 cannot block it (links are removed, never followed). Each job also starts by removing a leftover `branch/` and its work folder (before any checkout, so with the same steps inline) and stops if it cannot.
 
 ### When a run fails
 
