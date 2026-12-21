@@ -1,0 +1,95 @@
+import { type RegisterDeviceRequest, registrationMessage } from '@izi-crawler/shared';
+import { HttpException, Inject, Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
+import { apiError } from '../common/api-error.js';
+import { Clock } from '../common/clock.js';
+import { FeedService } from '../feeds/feed.service.js';
+import { Device } from './device.entity.js';
+import { Person } from './person.entity.js';
+import { verifySignature } from './signature.js';
+
+const UNIQUE_VIOLATION = '23505';
+
+export type RegisterResult = { created: boolean; deviceId: string; personId: string };
+
+function isUniqueViolation(error: unknown): boolean {
+  const code = (error as { code?: string; driverError?: { code?: string } } | null) ?? {};
+  return code.code === UNIQUE_VIOLATION || code.driverError?.code === UNIQUE_VIOLATION;
+}
+
+@Injectable()
+export class IdentityService {
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(FeedService) private readonly feeds: FeedService,
+  ) {}
+
+  async register(request: RegisterDeviceRequest): Promise<RegisterResult> {
+    const message = registrationMessage(request);
+    if (!verifySignature(message, request.signature, request.publicKey)) {
+      throw apiError(401, 'signature_invalid', 'The signature does not match the public key');
+    }
+    const publicKey = Buffer.from(request.publicKey, 'base64url');
+    try {
+      return await this.ds.transaction(async (tx) => {
+        const known = await this.compareKnown(tx, request, publicKey);
+        if (known) return known;
+        await tx.insert(Person, {
+          id: request.personId,
+          name: null,
+          feedSeq: 0,
+          createdAt: this.clock.now(),
+        });
+        await tx.insert(Device, {
+          id: request.deviceId,
+          personId: request.personId,
+          publicKey,
+          createdAt: this.clock.now(),
+        });
+        await this.feeds.appendToPerson(tx, request.personId, {
+          kind: 'profile',
+          id: request.personId,
+          record: { personId: request.personId, name: null },
+        });
+        return { created: true, deviceId: request.deviceId, personId: request.personId };
+      });
+    } catch (error) {
+      // A racing request may have committed between our reads and our inserts, which shows as a
+      // unique violation or as a 409 from a read that came too late. Look again and answer from
+      // what is there: the same request is then 200, anything else 409.
+      const raced =
+        isUniqueViolation(error) || (error instanceof HttpException && error.getStatus() === 409);
+      if (!raced) throw error;
+      const known = await this.ds.transaction((tx) => this.compareKnown(tx, request, publicKey));
+      if (known) return known;
+      throw error;
+    }
+  }
+
+  /**
+   * Answers an existing registration: the same request again is not created, anything that
+   * clashes with it throws 409. Returns null when nothing clashes and the request is new.
+   */
+  private async compareKnown(
+    tx: EntityManager,
+    request: RegisterDeviceRequest,
+    publicKey: Buffer,
+  ): Promise<RegisterResult | null> {
+    const device = await tx.findOneBy(Device, { id: request.deviceId });
+    if (device) {
+      if (device.personId === request.personId && device.publicKey.equals(publicKey)) {
+        return { created: false, deviceId: device.id, personId: device.personId };
+      }
+      throw apiError(409, 'device_exists', 'This device ID is already registered');
+    }
+    if (await tx.existsBy(Device, { publicKey })) {
+      throw apiError(409, 'device_exists', 'This public key is already registered');
+    }
+    if (await tx.existsBy(Person, { id: request.personId })) {
+      throw apiError(409, 'person_exists', 'This person ID is already in use');
+    }
+    return null;
+  }
+}
