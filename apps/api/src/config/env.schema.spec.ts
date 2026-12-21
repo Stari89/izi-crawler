@@ -11,6 +11,7 @@ const validFixture = {
   S3_BUCKET: 'bucket',
   S3_ACCESS_KEY: 'key',
   S3_SECRET_KEY: 'secret',
+  AUTH_TOKEN_SECRET: 'x'.repeat(32),
 };
 
 describe('validateEnv', () => {
@@ -64,4 +65,16 @@ describe('validateEnv', () => {
       expect(() => validateEnv({ ...validFixture, CORS_ORIGINS: entry })).toThrow(/CORS_ORIGINS/);
     },
   );
+
+  it('refuses an environment without AUTH_TOKEN_SECRET', () => {
+    const rest: Record<string, unknown> = { ...validFixture };
+    delete rest.AUTH_TOKEN_SECRET;
+    expect(() => validateEnv(rest)).toThrow(/AUTH_TOKEN_SECRET/);
+  });
+
+  it('refuses an AUTH_TOKEN_SECRET shorter than 32 characters', () => {
+    expect(() => validateEnv({ ...validFixture, AUTH_TOKEN_SECRET: 'x'.repeat(31) })).toThrow(
+      /AUTH_TOKEN_SECRET/,
+    );
+  });
 });

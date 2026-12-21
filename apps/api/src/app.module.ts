@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { validateEnv, type Env } from './config/env.schema.js';
+import { CommonModule } from './common/common.module.js';
 import { buildDataSourceOptions } from './database/data-source.options.js';
 import { HealthModule } from './health/health.module.js';
 
@@ -26,6 +27,7 @@ import { HealthModule } from './health/health.module.js';
         }),
       }),
     }),
+    CommonModule,
     HealthModule,
   ],
 })
