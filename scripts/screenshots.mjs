@@ -1,6 +1,10 @@
 // Starts the "Screenshots" workflow for the branch checked out here and prints the run's link.
 // Usage: npm run screenshots                      (every screen)
 //        npm run screenshots -- -f only=<text>    (only screens whose title or route contains <text>)
+//        npm run screenshots -- -f android=false  (no Android; default true)
+//        npm run screenshots -- -f web=false      (no web; default true)
+//        npm run screenshots -- -f skip_phone_landscape=false   (phones in landscape too; default true)
+// The -f options can be combined.
 // The branch must be pushed and the same as origin's: the workflow shoots what GitHub has. The workflow
 // itself always runs from main (--ref main); the branch is its `ref` input.
 import { spawnSync } from 'node:child_process';

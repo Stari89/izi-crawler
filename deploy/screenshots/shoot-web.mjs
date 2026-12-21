@@ -6,32 +6,18 @@
 // stopped still leaves what it shot. On SIGTERM or SIGINT it writes what exists, including the current
 // pass's finished screens, stops the server and the browser, and exits 143 or 130.
 import { spawn } from 'node:child_process';
-import { existsSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { createResults, onStop, shortReason, shotFile, sleep, withTimeout } from './lib/lane.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The longest wait for the network to go quiet: an app that polls never does, and must still be shot.
 const NETWORK_IDLE_MS = 5000;
-
-// What a signal handler needs: where to write, what was shot, and what to stop.
-const state = { outDir: null, shots: [], current: [], server: null, browser: null, stopping: false };
-
-function resultsSoFar() {
-  return [...state.shots, ...state.current.filter(Boolean)];
-}
-
-// Written to a temporary name and renamed, so a reader never sees half a file.
-function writeResults() {
-  const file = path.join(state.outDir, 'results-web.json');
-  const temporary = `${file}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify({ platform: 'web', shots: resultsSoFar() }, null, 2)}\n`);
-  renameSync(temporary, file);
-}
 
 // In the image serve.mjs sits beside this script; in the repo it is the app's e2e server.
 function findServe() {
@@ -77,22 +63,6 @@ async function startServer(siteDir) {
   throw new Error('the static server did not answer');
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Rejects with `timed out` when the work takes longer than ms.
-function withTimeout(work, ms) {
-  let timer;
-  const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out after ${Math.round(ms / 1000)} s`)), ms);
-  });
-  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
-}
-
-function shortReason(error) {
-  const line = String(error?.message ?? error).split('\n')[0].trim();
-  return line.length > 120 ? `${line.slice(0, 117)}...` : line;
-}
-
 /* global document -- only inside the page.evaluate callbacks below, which run in the browser */
 async function shootScreen(context, url, file, timeoutMs) {
   const page = await context.newPage();
@@ -133,15 +103,23 @@ async function main() {
   const outDir = path.resolve(values.out);
   const passes = plan.passes.filter((pass) => pass.platform === 'web');
   await mkdir(outDir, { recursive: true });
-  state.outDir = outDir;
 
-  const server = await startServer(path.resolve(values.site));
-  state.server = server;
+  const results = createResults('web', outDir);
+  let server;
   let browser;
+  stopper = onStop({
+    name: 'shoot-web',
+    results,
+    stop: async () => {
+      server?.stop();
+      if (browser) await browser.close().catch(() => {});
+    },
+  });
+
+  server = await startServer(path.resolve(values.site));
   try {
-    // The signals are this script's to handle (see onSignal), not Playwright's.
+    // The signals are this script's to handle (see onStop), not Playwright's.
     browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
-    state.browser = browser;
     for (const pass of passes) {
       await mkdir(path.join(outDir, 'web', pass.id), { recursive: true });
       const context = await browser.newContext({
@@ -150,70 +128,47 @@ async function main() {
         hasTouch: pass.touch,
         isMobile: false,
       });
-      const results = new Array(plan.screens.length);
-      state.current = results;
+      const passResults = results.begin(pass.id);
       let next = 0;
       const worker = async () => {
         while (next < plan.screens.length) {
-          const position = next++;
-          const screen = plan.screens[position];
-          const relative = `web/${pass.id}/${screen.slug}.png`;
+          const screen = plan.screens[next++];
+          const relative = shotFile('web', pass.id, screen.slug);
           try {
             await shootScreen(context, `${server.origin}${screen.route}`, path.join(outDir, relative), timeoutMs);
-            results[position] = { passId: pass.id, screenIndex: screen.index, file: relative };
+            passResults.record({ screenIndex: screen.index, file: relative });
           } catch (error) {
-            results[position] = { passId: pass.id, screenIndex: screen.index, missing: shortReason(error) };
+            passResults.record({ screenIndex: screen.index, missing: shortReason(error) });
           }
         }
       };
       await Promise.all(Array.from({ length: Math.min(concurrency, plan.screens.length) }, worker));
-      if (state.stopping) break;
-      state.shots.push(...results);
-      state.current = [];
-      writeResults();
+      if (stopper.stopping) break;
+      passResults.finish();
       await Promise.race([context.close().catch(() => {}), sleep(5000)]);
     }
   } finally {
-    if (!state.stopping) {
+    if (!stopper.stopping) {
       if (browser) await Promise.race([browser.close().catch(() => {}), sleep(5000)]);
       server.stop();
     }
   }
-  if (state.stopping) return null; // onSignal exits
+  if (stopper.stopping) return null; // onStop exits
 
-  writeResults();
-  const taken = state.shots.filter((shot) => shot.file).length;
-  console.log(`web: ${taken} of ${state.shots.length} screenshots taken`);
+  results.write();
+  const taken = results.taken();
+  console.log(`web: ${taken} of ${results.soFar().length} screenshots taken`);
   return taken > 0 ? 0 : 1;
 }
 
-// Keeps what was shot and stops cleanly: the runner signals a step that runs out of time, and
-// run-in-container.sh passes that on with docker stop.
-function onSignal(signal) {
-  if (state.stopping) return;
-  state.stopping = true;
-  const code = signal === 'SIGINT' ? 130 : 143;
-  if (state.outDir) {
-    try {
-      writeResults();
-      const shots = resultsSoFar();
-      console.error(`shoot-web: stopped by ${signal}; kept ${shots.filter((shot) => shot.file).length} screenshots`);
-    } catch (error) {
-      console.error(`shoot-web: stopped by ${signal}; could not write the results: ${shortReason(error)}`);
-    }
-  }
-  state.server?.stop();
-  const closing = state.browser ? state.browser.close().catch(() => {}) : Promise.resolve();
-  Promise.race([closing, sleep(5000)]).finally(() => process.exit(code));
-}
-process.on('SIGTERM', () => onSignal('SIGTERM'));
-process.on('SIGINT', () => onSignal('SIGINT'));
+// Set once the out folder exists; until then a signal ends the process the default way.
+let stopper = { stopping: false };
 
-// Once a signal came, onSignal decides the exit: what breaks while the browser closes does not.
+// Once a signal came, onStop decides the exit: what breaks while the browser closes does not.
 main().then(
-  (code) => state.stopping || process.exit(code),
+  (code) => stopper.stopping || process.exit(code),
   (error) => {
-    if (state.stopping) return;
+    if (stopper.stopping) return;
     console.error(`shoot-web: ${shortReason(error)}`);
     process.exit(1);
   },

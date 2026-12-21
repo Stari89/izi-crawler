@@ -43,6 +43,25 @@ test('dispatchArgs', () => {
   ]);
 });
 
+test('dispatchArgs: the platform switches pass through', () => {
+  assert.deepEqual(
+    dispatchArgs('feature/x', ['-f', 'android=false', '-f', 'skip_phone_landscape=false']),
+    [
+      'workflow',
+      'run',
+      'screenshots.yml',
+      '--ref',
+      'main',
+      '-f',
+      'ref=feature/x',
+      '-f',
+      'android=false',
+      '-f',
+      'skip_phone_landscape=false',
+    ],
+  );
+});
+
 test('isMissingRemoteRef: only a branch origin lacks', () => {
   assert.equal(isMissingRemoteRef("fatal: couldn't find remote ref feature/x"), true);
   assert.equal(isMissingRemoteRef('fatal: unable to access https://github.com/: timed out'), false);

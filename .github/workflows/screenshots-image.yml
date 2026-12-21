@@ -47,3 +47,71 @@ jobs:
         run: |
           docker run --rm -w /tools izi-crawler-screenshots:local \
             node -e "import('playwright').then(p => p.chromium.launch()).then(b => b.close())"
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TEST_UID: '1234'
+    steps:
+      - uses: actions/checkout@v7
+
+      # The hosted runner's disk is too small for the SDK and its copy in the image: drop toolchains this job
+      # does not use, and any preinstalled images (before buildx starts its own builder container).
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          docker image prune -af
+          df -h /
+
+      - uses: docker/setup-buildx-action@v4
+
+      # The same build as the build job (its cache, never written here), loaded for the Android image's FROM.
+      - name: Build the screenshots image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/screenshots/Dockerfile
+          load: true
+          tags: izi-crawler-screenshots:local
+          build-args: |
+            UID=${{ env.TEST_UID }}
+            GID=${{ env.TEST_UID }}
+          provenance: false
+          cache-from: type=gha,scope=screenshots-image
+
+      # The daemon's own builder: the buildx container builder cannot see an image that was only loaded
+      # into the daemon. No layer cache between runs (about five minutes); the path filter keeps that rare.
+      - name: Build the Android image
+        run: docker buildx build --builder default -f deploy/screenshots/Dockerfile.android -t izi-crawler-screenshots-android:local .
+
+      # From /tools, where sharp resolves (as in the build job).
+      - name: The Android tools work
+        run: |
+          docker run --rm -w /tools -e TEST_UID izi-crawler-screenshots-android:local bash -euc '
+            test "$(id -u)" = "$TEST_UID"
+            adb version
+            emulator -version
+            sdkmanager --list_installed | tee /dev/stderr | grep -qF "system-images;android-35;google_apis;x86_64"
+            echo no | avdmanager create avd -n probe -k "system-images;android-35;google_apis;x86_64" -d pixel_6
+            test -f /avd/probe.avd/config.ini
+            node -e "import(\"sharp\")"'
+
+      # The same flags the mini PC uses: the script itself starts the container.
+      - name: KVM works in the emulator container
+        env:
+          IZI_ROOT: ${{ runner.temp }}/izi
+        run: |
+          mkdir -p "$RUNNER_TEMP/kvm-work"
+          deploy/screenshots/run-in-container.sh emulator izi-shots-kvm - "$RUNNER_TEMP/kvm-work" -- emulator -accel-check
+
+      # A real boot and one screenshot at a set size, through the same script and flags as the mini PC.
+      - name: An emulator boots and is shot at a set size
+        timeout-minutes: 12
+        env:
+          IZI_ROOT: ${{ runner.temp }}/izi
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke-work"
+          deploy/screenshots/run-in-container.sh emulator izi-shots-smoke - "$RUNNER_TEMP/smoke-work" -- \
+            node /tools/test/smoke-emulator.mjs

@@ -1,5 +1,117 @@
 [
   {
+    "id": "flip7-cover",
+    "name": "Galaxy Z Flip 7 cover",
+    "platform": "android",
+    "kind": "phone",
+    "note": "The small outer screen",
+    "width": 948,
+    "height": 1048,
+    "density": 480,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "s22",
+    "name": "Galaxy S22",
+    "platform": "android",
+    "kind": "phone",
+    "note": "A small phone",
+    "width": 1080,
+    "height": 2340,
+    "density": 480,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "flip7-open",
+    "name": "Galaxy Z Flip 7 open",
+    "platform": "android",
+    "kind": "phone",
+    "note": "Tall and narrow",
+    "width": 1080,
+    "height": 2520,
+    "density": 420,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "s26-ultra",
+    "name": "Galaxy S26 Ultra",
+    "platform": "android",
+    "kind": "phone",
+    "note": "A large phone",
+    "width": 1080,
+    "height": 2340,
+    "density": 450,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "fold8-open",
+    "name": "Galaxy Z Fold 8 open",
+    "platform": "android",
+    "kind": "foldable",
+    "note": "The inner screen",
+    "width": 1848,
+    "height": 2448,
+    "density": 420,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "tab-a11",
+    "name": "Galaxy Tab A11 8.7\"",
+    "platform": "android",
+    "kind": "tablet",
+    "note": "A small tablet",
+    "width": 800,
+    "height": 1340,
+    "density": 240,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "tab-s11",
+    "name": "Galaxy Tab S11 11\"",
+    "platform": "android",
+    "kind": "tablet",
+    "note": "A tablet",
+    "width": 1600,
+    "height": 2560,
+    "density": 320,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
+    "id": "tab-s10-ultra",
+    "name": "Galaxy Tab S10 Ultra 14.6\"",
+    "platform": "android",
+    "kind": "tablet",
+    "note": "A huge tablet",
+    "width": 1848,
+    "height": 2960,
+    "density": 320,
+    "orientations": [
+      "portrait",
+      "landscape"
+    ]
+  },
+  {
     "id": "web-360x640",
     "name": "360 × 640",
     "platform": "web",
