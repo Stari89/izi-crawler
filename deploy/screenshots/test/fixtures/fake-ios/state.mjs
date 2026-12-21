@@ -8,9 +8,18 @@
 //   welcomeFirst: [route]   the first screenshot after the first opening of that route shows Welcome
 //   hangAfter: { name: n }  after n screenshots every simctl call for that simulator sleeps for ever
 //   stickySheet: true       the preset does not stop Expo Go's sheet
-//   errorFirst: n           the first n app starts show Expo Go's white error screen
+//   sheetOnce: [name]       that simulator's first app start shows the sheet, preset or not
+//   sheetAfter: { name: n } the sheet comes up on that simulator after n screenshots, once
+//   errorFirst: n           the first n app starts show Expo Go's white error screen; { name: n } counts that
+//                           simulator's starts only
+//   errorRoutes: [route]    that route always shows the error screen
+//   blackRoutes: [route]    that route is shot all black
+//   metroDown: true         Metro exits at once
 //   createFails: [deviceType]
 //   hingeFails: true        the hinge test fails
+//   hingeStuck: true        the hinge test succeeds and the hinge stays where it was
+//   buildFails: true        the hinge test does not build
+//   buildHangs: true        the hinge test builds for ever
 // As measured on the Mac: the sheet comes up at every app start unless both preset keys are in the plist and
 // they were written while the simulator was shut down (a booted one's preferences daemon writes its own copy
 // back).
@@ -39,6 +48,17 @@ export const allSims = () =>
     .filter((name) => /^sim-.*\.json$/.test(name))
     .map((name) => readJson(path.join(stateDir, name)));
 export const containerDir = (udid, kind) => path.join(stateDir, 'containers', udid, kind);
+
+// The screens that look like Welcome: the app as it opens, and / itself.
+export const WELCOME_ROUTES = ['app', '/', '/?r=1'];
+
+// A route's flat colour, dark enough never to look like a sheet or Expo Go's own screen.
+export function routeColour(route) {
+  const key = WELCOME_ROUTES.includes(route) ? 'welcome' : route;
+  let hash = 0;
+  for (const char of key) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  return [hash & 255, (hash >>> 8) & 255, (hash >>> 16) & 255].map((value) => Math.round(value * 0.75));
+}
 
 export function logCall(line) {
   appendFileSync(path.join(stateDir, 'calls.log'), `${line}\n`);

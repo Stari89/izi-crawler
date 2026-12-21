@@ -24,6 +24,15 @@ export function tools(env = process.env) {
   };
 }
 
+// The children run() is waiting for.
+const running = new Set();
+
+// Kills every child run() is waiting for, each with its group; their calls then answer with code null. For a
+// lane that stops: a long call (xcodebuild) would outlive it.
+export function killRunning() {
+  for (const child of running) killGroup(child);
+}
+
 function killGroup(child) {
   if (!child.pid) return;
   if (GROUPS) {
@@ -58,6 +67,7 @@ export function run(file, args, { timeoutMs, input, env, cwd } = {}) {
     const finish = () => {
       if (settled) return;
       settled = true;
+      running.delete(child);
       clearTimeout(timer);
       clearTimeout(grace);
       resolve({ code: timedOut ? null : code, stdout: Buffer.concat(stdout), stderr, timedOut });
@@ -77,6 +87,7 @@ export function run(file, args, { timeoutMs, input, env, cwd } = {}) {
       finish();
       return;
     }
+    running.add(child);
 
     child.stdout.on('data', (chunk) => stdout.push(chunk));
     child.stderr.setEncoding('utf8');

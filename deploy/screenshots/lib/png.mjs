@@ -119,3 +119,11 @@ export const IOS_CLIENT_SHARE = 0.5;
 export async function looksLikeIosClientScreen(data) {
   return lightShare(await square(data), 0, SHEET_SIDE, SHEET_WHITE) >= IOS_CLIENT_SHARE;
 }
+
+// The display of a folding simulator that is not in use gives an all-black picture. The app's own background
+// (12, 7, 20) is lighter than this.
+const BLACK_MAX = 3;
+
+export async function looksBlack(data) {
+  return (await square(data)).every((value) => value <= BLACK_MAX);
+}

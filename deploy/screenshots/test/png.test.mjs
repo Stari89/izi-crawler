@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import {
   WELCOME_DISTANCE,
   distance,
+  looksBlack,
   looksLikeClientError,
   looksLikeIosClientScreen,
   looksLikeIosSheet,
@@ -124,4 +125,10 @@ test("Expo Go's own screens are seen", async () => {
 test("Android's tests do not see them", async () => {
   // Why iOS has its own: its sheet is light grey, not white.
   await assertShots(looksLikeSheet, ['sheet-iphone'], false);
+});
+
+test('a display that is off is black, the app is not', async () => {
+  assert.equal(await looksBlack(await solid(2007, 2853, '#000000')), true);
+  assert.equal(await looksBlack(await solid(1398, 2034, '#0c0714')), false); // the app's background
+  await assertShots(looksBlack, [...IOS_APP, ...IOS_SHEETS, ...IOS_CLIENT_SCREENS], false);
 });

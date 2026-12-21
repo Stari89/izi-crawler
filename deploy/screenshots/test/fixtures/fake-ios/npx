@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+// Fake `npx expo start --go --port <p> --offline`: writes metro.json (its pid, arguments, folder and the
+// environment the shooter must set) and serves /status on that port. With metroDown it exits 1 at once.
+import http from 'node:http';
+import path from 'node:path';
+import { stateDir, switches, writeJson } from './state.mjs';
+
+const argv = process.argv.slice(2);
+if (switches.metroDown) {
+  console.error('fake npx: Metro is down');
+  process.exit(1);
+}
+const port = Number(argv[argv.indexOf('--port') + 1]);
+if (argv[0] !== 'expo' || argv[1] !== 'start' || !Number.isInteger(port)) {
+  console.error(`fake npx: unexpected ${argv.join(' ')}`);
+  process.exit(1);
+}
+const env = {};
+for (const name of ['CI', 'EXPO_OFFLINE', 'IZI_SCREENSHOTS', 'EXPO_PUBLIC_FIXTURES', 'REACT_NATIVE_PACKAGER_HOSTNAME']) {
+  env[name] = process.env[name];
+}
+writeJson(path.join(stateDir, 'metro.json'), { pid: process.pid, argv, cwd: process.cwd(), env });
+http
+  .createServer((request, response) => {
+    response.end(request.url === '/status' ? 'packager-status:running' : '');
+  })
+  .listen(port, '127.0.0.1', () => console.log(`fake Metro on ${port}`));

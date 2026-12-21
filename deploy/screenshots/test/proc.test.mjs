@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { sleep } from '../lib/lane.mjs';
-import { run, start, tools } from '../lib/proc.mjs';
+import { killRunning, run, start, tools } from '../lib/proc.mjs';
 
 const skip = process.platform === 'win32' ? 'process groups and shebang files need Linux or macOS' : false;
 
@@ -137,4 +137,22 @@ test('tools reads the test overrides', () => {
     [tools({ IZI_XCRUN: '/x/a' }).xcrun, tools({ IZI_XCODEBUILD: '/x/b' }).xcodebuild, tools({ IZI_PLUTIL: '/x/c' }).plutil],
     ['/x/a', '/x/b', '/x/c'],
   );
+});
+
+test('killRunning ends the calls in progress and leaves no process', { skip }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'proc-'));
+  try {
+    const pidFile = path.join(dir, 'pids');
+    const call = run(process.execPath, ['-e', parentOfSleep(pidFile)], { timeoutMs: 60000 });
+    const pids = await readPids(pidFile);
+    killRunning();
+    const result = await call;
+    assert.equal(result.code, null);
+    assert.equal(result.timedOut, false);
+    await sleep(200);
+    assert.deepEqual(pids.filter((pid) => !gone(pid)), []);
+    killRunning(); // nothing left to kill
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -10,7 +10,7 @@ const KEYS = {
 };
 
 // It becomes a command argument on the Mac.
-const DEVICE_TYPE = /^com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9-]+$/;
+export const DEVICE_TYPE = /^com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9-]+$/;
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isString = (v) => typeof v === 'string' && v.length > 0;

@@ -3,7 +3,9 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { allSims, containerDir, logCall, readJson, readSim, stateDir, switches, writeSim } from './state.mjs';
+import {
+  WELCOME_ROUTES, allSims, containerDir, logCall, readJson, readSim, routeColour, stateDir, switches, writeSim,
+} from './state.mjs';
 
 const EXPO_GO = 'host.exp.Exponent';
 // Portrait pixels by device type; the Duo has two displays.
@@ -17,7 +19,6 @@ const SIZES = {
   'iPad-Pro-13-inch-M5-12GB': [2064, 2752],
 };
 const DUO_INNER = [2853, 2007];
-const WELCOME_ROUTES = ['app', '/', '/?r=1'];
 
 const argv = process.argv.slice(2);
 logCall(argv.join(' '));
@@ -118,9 +119,15 @@ async function answer() {
     if (!sim.app) {
       sim.app = true;
       appendFileSync(path.join(stateDir, 'starts.log'), `${sim.udid}\n`);
-      const starts = readFileSync(path.join(stateDir, 'starts.log'), 'utf8').trim().split('\n').length;
-      sim.error = starts <= (switches.errorFirst ?? 0);
-      sim.sheet = Boolean(switches.stickySheet) || !preset(sim);
+      const starts = readFileSync(path.join(stateDir, 'starts.log'), 'utf8').trim().split('\n');
+      const { errorFirst = 0 } = switches;
+      sim.error =
+        typeof errorFirst === 'number'
+          ? starts.length <= errorFirst
+          : starts.filter((udid) => udid === sim.udid).length <= (errorFirst[sim.name] ?? 0);
+      const once = (switches.sheetOnce ?? []).includes(sim.name) && !sim.sheetSeen;
+      if (once) sim.sheetSeen = true;
+      sim.sheet = once || Boolean(switches.stickySheet) || !preset(sim);
     }
     sim.route = route;
     sim.welcomePending =
@@ -179,15 +186,17 @@ async function screenshot(sim, display) {
     route = WELCOME_ROUTES[0];
   }
   sim.screenshots += 1;
+  if (sim.screenshots > (switches.sheetAfter?.[sim.name] ?? Infinity) && !sim.sheetSeen) {
+    sim.sheetSeen = true;
+    sim.sheet = true;
+  }
   writeSim(sim);
 
-  const key = WELCOME_ROUTES.includes(route) ? 'welcome' : route;
-  let hash = 0;
-  for (const char of key) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
-  let colour = [hash & 255, (hash >>> 8) & 255, (hash >>> 16) & 255].map((value) => Math.round(value * 0.75));
-  if (sim.error) colour = [255, 255, 255];
-  if (off) colour = [0, 0, 0];
-  const sheet = sim.sheet && !sim.error && !off;
+  const error = sim.error || (switches.errorRoutes ?? []).includes(route);
+  let colour = routeColour(route);
+  if (error) colour = [255, 255, 255];
+  if (off || (switches.blackRoutes ?? []).includes(route)) colour = [0, 0, 0];
+  const sheet = sim.sheet && !error && !off;
 
   const cache = path.join(stateDir, `png-${width}x${height}-${colour.join('-')}-${sheet ? 1 : 0}.png`);
   if (existsSync(cache)) return readFileSync(cache);
