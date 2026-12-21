@@ -43,7 +43,8 @@ cleanup() {
   set +e
   if [ -f "$ENV_DIR/compose.yml" ] && [ -f "$ENV_DIR/.env" ]; then
     # down interpolates the whole file; the .env may lack the newer keys at this point, so pass them too.
-    IMAGE_TAG="$V1" WEB_HOST_PORT=8200 CORS_ORIGINS='' "$COMPOSE" beta down -v --remove-orphans >/dev/null 2>&1
+    # The secret is a dummy made here, never a literal.
+    IMAGE_TAG="$V1" WEB_HOST_PORT=8200 CORS_ORIGINS='' AUTH_TOKEN_SECRET="$(printf 'x%.0s' $(seq 1 32))" "$COMPOSE" beta down -v --remove-orphans >/dev/null 2>&1
   fi
   rehearse_purge "$ENV_DIR"
   rm -rf "$IZI_ROOT" "$WORK" 2>/dev/null
@@ -71,7 +72,7 @@ health_version() { curl -sS --max-time 10 "$URL" | jq -r .version; }
 web_version() { curl -sS --max-time 10 "$WEB_URL" | jq -r .version; }
 # The running api container. The keys are passed because the rehearsal strips them from a .env whose
 # compose.yml (from the last deploy) already needs them; on the host that compose.yml would be the old one.
-api_id() { WEB_HOST_PORT=8200 CORS_ORIGINS='' "$COMPOSE" beta ps -q api; }
+api_id() { WEB_HOST_PORT=8200 CORS_ORIGINS='' AUTH_TOKEN_SECRET="$(printf 'x%.0s' $(seq 1 32))" "$COMPOSE" beta ps -q api; }
 
 # Listing with checksums of everything except data/ (databases change while they run).
 snapshot() {
@@ -132,7 +133,7 @@ refused 2 "staged tag with no web image" "$V3"
 
 echo "== failing pre-deploy backup blocks the deploy"
 # An existing beta from before the web: its .env lacks the new keys (and its final newline).
-grep -vE '^(WEB_HOST_PORT|CORS_ORIGINS)=' "$ENV_DIR/.env" >"$WORK/env.stripped"
+grep -vE '^(WEB_HOST_PORT|CORS_ORIGINS|AUTH_TOKEN_SECRET)=' "$ENV_DIR/.env" >"$WORK/env.stripped"
 printf '%s' "$(cat "$WORK/env.stripped")" >"$ENV_DIR/.env"
 rm -f "$WORK/env.stripped"
 dotenv_before="$(rehearse_checksum "$ENV_DIR/.env")"
@@ -151,13 +152,21 @@ grep -qx "IMAGE_TAG=$V1" "$ENV_DIR/deployed.env" || fail "deployed.env changed"
 
 echo "== successful pre-deploy backup lets the deploy through"
 rm -f "$FAKE_LOG"
-FAKE_PREDEPLOY_EXIT=0 "$DEPLOY" beta "$V2" || fail "deploy with a working backup failed"
+out="$(FAKE_PREDEPLOY_EXIT=0 "$DEPLOY" beta "$V2" 2>&1)" || fail "deploy with a working backup failed: $out"
 [ "$(cat "$FAKE_LOG")" = "$V1 $V2" ] || fail "pre-deploy was called with '$(cat "$FAKE_LOG")', expected '$V1 $V2'"
 [ "$(health_version)" = "$V2" ] || fail "/health does not report $V2"
 grep -qx "IMAGE_TAG=$V2" "$ENV_DIR/deployed.env" || fail "deployed.env does not say $V2"
-if grep -qE '^(WEB_HOST_PORT|CORS_ORIGINS)=' "$FAKE_ENV_SEEN"; then
+if grep -qE '^(WEB_HOST_PORT|CORS_ORIGINS|AUTH_TOKEN_SECRET)=' "$FAKE_ENV_SEEN"; then
   fail "the pre-deploy backup saw the new keys; they must be added after it"
 fi
 grep -qx 'WEB_HOST_PORT=8200' "$ENV_DIR/.env" || fail "WEB_HOST_PORT=8200 was not added to beta's .env"
 grep -qx 'CORS_ORIGINS=https://beta.izi-crawler.dko.si' "$ENV_DIR/.env" || fail "CORS_ORIGINS was not added to beta's .env"
+grep -qE '^AUTH_TOKEN_SECRET=[0-9a-f]{64}$' "$ENV_DIR/.env" || fail "AUTH_TOKEN_SECRET was not added to beta's .env as 64 hex characters"
+auth_secret="$(grep -E '^AUTH_TOKEN_SECRET=' "$ENV_DIR/.env" | cut -d= -f2-)"
+if grep -qF -- "$auth_secret" <<<"$out"; then fail "the deploy printed the generated AUTH_TOKEN_SECRET"; fi
 [ "$(web_version)" = "$V2" ] || fail "/version.json does not report $V2"
+
+echo "== a second deploy leaves AUTH_TOKEN_SECRET unchanged"
+auth_line="$(grep -E '^AUTH_TOKEN_SECRET=' "$ENV_DIR/.env")"
+FAKE_PREDEPLOY_EXIT=0 "$DEPLOY" beta "$V2" >/dev/null 2>&1 || fail "redeploy of $V2 failed"
+[ "$auth_line" = "$(grep -E '^AUTH_TOKEN_SECRET=' "$ENV_DIR/.env")" ] || fail "a second deploy changed AUTH_TOKEN_SECRET"

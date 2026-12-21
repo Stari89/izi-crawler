@@ -100,7 +100,7 @@ fi
 
 # 2. Environment directory. Keys added since the .env was created get their defaults: after the backup, so
 # a failed backup leaves .env untouched, and before the first Compose call, which needs them.
-if ! ensure_env_keys "$env_name" "$dir/.env" WEB_HOST_PORT CORS_ORIGINS; then
+if ! ensure_env_keys "$env_name" "$dir/.env" WEB_HOST_PORT CORS_ORIGINS AUTH_TOKEN_SECRET; then
   log "could not add the missing keys to $dir/.env"
   exit 1
 fi

@@ -63,9 +63,10 @@ case "$(uname -s)" in
     ;;
 esac
 
-for key in DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN; do
+for key in DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN AUTH_TOKEN_SECRET; do
   grep -qE "^${key}=.+" "$ENV_DIR/.env" || fail "$key is empty in .env"
 done
+grep -qE '^AUTH_TOKEN_SECRET=[0-9a-f]{64}$' "$ENV_DIR/.env" || fail "AUTH_TOKEN_SECRET is not 64 hex characters"
 grep -qx 'API_HOST_PORT=3100' "$ENV_DIR/.env" || fail "API_HOST_PORT is not 3100"
 grep -qx 'GARAGE_HOST_PORT=9100' "$ENV_DIR/.env" || fail "GARAGE_HOST_PORT is not 9100"
 grep -qx 'WEB_HOST_PORT=8100' "$ENV_DIR/.env" || fail "WEB_HOST_PORT is not 8100"

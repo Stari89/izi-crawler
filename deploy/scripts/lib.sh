@@ -40,8 +40,9 @@ require_staged_version() {
   fi
 }
 
-# env_default <env> <key>: the value a new or upgraded .env gets for a non-secret key; returns 1 for any
-# other key.
+# env_default <env> <key>: the value an upgraded .env gets for a key added since it was made (init-env.sh
+# uses it for the ports and the origin too); returns 1 for any other key. A fixed default for every key but
+# AUTH_TOKEN_SECRET, the one generated value: made fresh each time it is asked for.
 env_default() {
   case "$1:$2" in
     staging:API_HOST_PORT) echo 3100 ;;
@@ -52,6 +53,7 @@ env_default() {
     beta:WEB_HOST_PORT) echo 8200 ;;
     staging:CORS_ORIGINS) echo https://staging.izi-crawler.dko.si ;;
     beta:CORS_ORIGINS) echo https://beta.izi-crawler.dko.si ;;
+    *:AUTH_TOKEN_SECRET) openssl rand -hex 32 ;;
     *) return 1 ;;
   esac
 }
