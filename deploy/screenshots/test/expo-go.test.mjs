@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -649,6 +649,42 @@ test('a broken folder under the client\'s name is replaced', async () => {
   const result = await ensureIos({ cacheDir, fetchImpl: fakeFetch(iosRoutes()).fetchImpl });
   assert.equal(result.source, 'download');
   assert.deepEqual(readdirSync(app).sort(), ['Expo Go', 'Info.plist']);
+});
+
+test('a client another run put there meanwhile is kept', async () => {
+  const cacheDir = tempDir();
+  const untar = fakeUntar(['Info.plist', 'Expo Go'], () => cachedApp(cacheDir, '58.0.9'));
+  const result = await ensureIos({ cacheDir, fetchImpl: fakeFetch(iosRoutes()).fetchImpl, untar });
+  assert.equal(result.file, 'Exponent-58.0.9.app');
+  assert.deepEqual(readdirSync(cacheDir), ['Exponent-58.0.9.app']);
+  assert.equal(readFileSync(path.join(cacheDir, 'Exponent-58.0.9.app', 'Info.plist'), 'utf8'), 'plist');
+});
+
+test('a folder time the archive sets does not make the client look old', async () => {
+  const cacheDir = tempDir();
+  const old = new Date('2020-01-01T00:00:00Z');
+  const untar = fakeUntar(['Info.plist', 'Expo Go'], (dir) => utimesSync(dir, old, old));
+  await ensureIos({ cacheDir, fetchImpl: fakeFetch(iosRoutes()).fetchImpl, untar });
+  assert.ok(Date.now() - statSync(path.join(cacheDir, 'Exponent-58.0.9.app')).mtimeMs < 60_000);
+});
+
+// Root can remove anything, and Windows has no such modes.
+const canRemoveAll = process.platform === 'win32' || process.getuid() === 0;
+test('a half-unpacked folder that cannot be removed does not hide why', { skip: canRemoveAll }, async () => {
+  const cacheDir = tempDir();
+  let locked;
+  const untar = fakeUntar(['Info.plist'], (dir) => {
+    locked = path.join(dir, 'locked');
+    mkdirSync(locked);
+    writeFileSync(path.join(locked, 'file'), 'x');
+    chmodSync(locked, 0o500);
+    throw new Error('tar broke');
+  });
+  try {
+    await assert.rejects(ensureIos({ cacheDir, fetchImpl: fakeFetch(iosRoutes()).fetchImpl, untar }), /: tar broke$/);
+  } finally {
+    chmodSync(locked, 0o700);
+  }
 });
 
 test('a branch on another SDK gets that SDK\'s iOS client', async () => {

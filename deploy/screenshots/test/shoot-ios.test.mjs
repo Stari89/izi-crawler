@@ -164,7 +164,7 @@ async function launch(setup, { switches = {}, args = [], env = {}, port: wanted 
         IZI_XCODEBUILD: path.join(fakes, 'xcodebuild'),
         IZI_PLUTIL: path.join(fakes, 'plutil'),
         IZI_NPX: path.join(fakes, 'npx'),
-        // Its own: simulator.test.mjs, which runs beside this file, looks for leftovers in the shared one.
+        // Its own, to look for leftovers in.
         TMPDIR: setup.tmp,
         FAKE_IOS_STATE: setup.state,
         FAKE_IOS: JSON.stringify(switches),
@@ -401,6 +401,18 @@ for (const [what, switches] of [
     assertFiles(run, shotsOf(run, 'iphone-17'));
   });
 }
+
+test('a display that comes on late is looked at three times before the stage is given up', { skip }, async () => {
+  const passes = [PASSES[2]];
+  const screens = [SCREENS[1]];
+  // The hinge test cannot run, so only the looks tell that the simulator is closed already.
+  const late = await shoot({ passes, screens, switches: { buildFails: true, blackFirst: { [DUO]: 2 } } });
+  assert.equal(late.code, 0, late.stderr);
+  assertFiles(late, late.results.shots);
+  const dark = await shoot({ passes, screens, switches: { buildFails: true, blackFirst: { [DUO]: 3 } } });
+  assert.equal(dark.code, 1);
+  assertMissing(dark.results.shots, /^cannot unfold: the hinge test did not build: /);
+});
 
 test('a Duo left open is folded first; one that stays open still gets its open passes', { skip }, async () => {
   const passes = PASSES.slice(2, 4);
@@ -696,6 +708,33 @@ test('a simulator whose system hangs while simctl still lists it: given up after
   assert.deepEqual(simulators(run).map((sim) => sim.state), ['Shutdown']);
 });
 
+test('two timeouts with a good probe between them do not give the simulator up', { skip }, async () => {
+  // Shots: 1 the app start, 2 the probe, 3 / and 4 /crawls; 5 and 6 the probes of the second pass, 7 its /.
+  const run = await shoot({
+    passes: PASSES.slice(0, 2),
+    screens: SCREENS.slice(0, 2),
+    switches: { hungShots: { [PHONE]: [4, 7] } },
+    args: ['--simctl-timeout-ms', '3000'],
+  });
+  assert.equal(run.code, 0, run.stderr);
+  const [first, second, third, fourth] = run.results.shots;
+  assertFiles(run, [first, fourth]);
+  assertMissing([second, third], 'simctl io timed out');
+});
+
+test('--screen-timeout-ms ends one screen, --pass-timeout-ms the rest of its pass', { skip }, async () => {
+  const options = { passes: PASSES.slice(0, 2), screens: SCREENS.slice(0, 2), switches: { hungShots: { [PHONE]: [3] } } };
+  const slowScreen = await shoot({ ...options, args: ['--screen-timeout-ms', '5000', '--simctl-timeout-ms', '7000'] });
+  assert.equal(slowScreen.code, 0, slowScreen.stderr);
+  assertMissing(slowScreen.results.shots.slice(0, 1), 'timed out after 5 s');
+  assertFiles(slowScreen, slowScreen.results.shots.slice(1));
+
+  const slowPass = await shoot({ ...options, args: ['--pass-timeout-ms', '8000', '--simctl-timeout-ms', '10000'] });
+  assert.equal(slowPass.code, 0, slowPass.stderr);
+  assertMissing(shotsOf(slowPass, 'iphone-17-portrait'), 'the pass timed out after 8 s');
+  assertFiles(slowPass, shotsOf(slowPass, 'iphone-17-landscape'));
+});
+
 test('a shutdown that fails is logged and tried again before the next group', { skip }, async () => {
   const passes = [PASSES[0], PASSES[5]];
   const options = { passes, screens: [SCREENS[1]], args: ['--simulators', '1'] };
@@ -764,7 +803,7 @@ async function stopWhen(setup, options, ready) {
     assert.match(run.stderr, /stopped by SIGTERM; kept \d+ screenshots/);
     await new Promise((resolve) => setTimeout(resolve, 1000));
     assert.ok(gone(metroPid(setup)), 'Metro is left behind');
-    assert.deepEqual(readdirSync(setup.tmp).filter((name) => name.startsWith('shoot-ios-')), []);
+    assert.deepEqual(readdirSync(setup.tmp), [], 'temporary files left behind');
     return run;
   } finally {
     child.kill('SIGKILL');
@@ -785,6 +824,12 @@ test('SIGTERM keeps the results and leaves no process', { skip }, async () => {
     assert.ok(last('shutdown') > last('bootstatus'), `${udid}:\n${lines.join('\n')}`);
     assert.ok(last('shutdown') > last('openurl'), `${udid}:\n${lines.join('\n')}`);
   }
+});
+
+test('SIGTERM in the middle of a screenshot leaves no temporary file', { skip }, async () => {
+  const setup = prepare({ passes: [PASSES[0]] });
+  const shooting = () => simulators(setup).some((sim) => sim.screenshots === 2);
+  await stopWhen(setup, { switches: { hungShots: { [PHONE]: [2] } } }, shooting);
 });
 
 test('SIGTERM while the hinge test builds ends the build too', { skip }, async () => {

@@ -181,7 +181,8 @@ remove() {
   if [ -L "$1" ]; then
     rm -f -- "$1" 2>/dev/null
   elif [ -e "$1" ]; then
-    [ ! -d "$1" ] || chmod -R u+rwX -- "$1" 2>/dev/null
+    # No --: macOS's chmod takes one after the mode for a file name. The path is absolute.
+    [ ! -d "$1" ] || chmod -R u+rwX "$1" 2>/dev/null
     rm -rf -- "$1" 2>/dev/null
   fi
   [ ! -e "$1" ] && [ ! -L "$1" ]

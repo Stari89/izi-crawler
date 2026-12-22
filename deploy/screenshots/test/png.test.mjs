@@ -122,6 +122,19 @@ test("Expo Go's own screens are seen", async () => {
   await assertShots(looksLikeIosClientScreen, [...IOS_APP, ...IOS_SHEETS], false);
 });
 
+test('just over and just under the iOS limits', async () => {
+  // Light over 35 % and 25 % of the bottom (the limit is 30 %), then a grey just under 220.
+  const sheet = async (share, colour) => looksLikeIosSheet(await screen(1206, 2622, '#120a18', [[0, 0.5, share, 0.5, colour]]));
+  assert.equal(await sheet(0.35, '#dddddd'), true);
+  assert.equal(await sheet(0.25, '#dddddd'), false);
+  assert.equal(await sheet(1, '#d8d8d8'), false);
+  // White over 55 % and 45 % of the screen (the limit is 50 %), then a grey just under 240.
+  const client = async (share, colour) => looksLikeIosClientScreen(await screen(1206, 2622, '#120a18', [[0, 0, share, 1, colour]]));
+  assert.equal(await client(0.55, '#f1f1f1'), true);
+  assert.equal(await client(0.45, '#f1f1f1'), false);
+  assert.equal(await client(1, '#eeeeee'), false);
+});
+
 test("Android's tests do not see them", async () => {
   // Why iOS has its own: its sheet is light grey, not white.
   await assertShots(looksLikeSheet, ['sheet-iphone'], false);

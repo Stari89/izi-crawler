@@ -129,7 +129,7 @@ cat >"$M/procs" <<EOF
 103|1|103|/usr/bin/xcodebuild test -scheme Hinge
 104|1|104|/bin/sh $WORK/app/src/node_modules/.bin/watcher
 105|1|105|/usr/sbin/cfprefsd agent
-900|901|500|bash -e $WORK/step.sh
+900|901|900|bash -e $WORK/step.sh
 901|902|901|/Users/x/actions-runner/bin/Runner.Worker spawnclient $WORK
 902|903|901|/Users/x/actions-runner/bin/Runner.Listener run $WORK
 903|904|903|/bin/bash /Users/x/actions-runner/run-helper.sh $WORK
@@ -169,10 +169,19 @@ expect "and the folders still go" gone "$WORK"
 fresh
 mkdir -p "$WORK/app/src/locked" && echo x >"$WORK/app/src/locked/file"
 chmod 000 "$WORK/app/src/locked"
+# macOS's chmod takes a -- after the mode for a file name.
+cat >"$T/bin/chmod" <<EOF
+#!/usr/bin/env bash
+echo "chmod \$*" >>"\$STUB_LOG"
+PATH="$PATH" exec chmod "\$@"
+EOF
+chmod +x "$T/bin/chmod"
 run dirs "$WORK" "$WS/branch"
+rm -f "$T/bin/chmod"
 expect "it succeeds" [ "$rc" -eq 0 ]
 expect "a work folder with a 000 folder in it is removed" gone "$WORK"
 expect "so is the second" gone "$WS/branch"
+expect "modes are opened without --" has "$T/dirs.log" "chmod -R u+rwX $WORK"
 expect "their roots stay" [ -d "$RT" ]
 run absent "$WORK" "$WS/branch/"
 expect "folders that are not there are fine" [ "$rc" -eq 0 ]

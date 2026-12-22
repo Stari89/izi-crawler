@@ -374,16 +374,22 @@ async function installApp(archive, target, untar) {
   await mkdir(staging);
   try {
     await untar(archive, staging);
+    // The archive may set the folder's time, and the clean-ups go by it.
+    touch(staging);
     checkApp(staging);
-    // Only something that is no client can be in the way: a client would have been used.
+    // A client there now is another run's, made since this one looked, and may be in use.
+    if (isClient(target, 'ios')) {
+      touch(target);
+      await rm(staging, { recursive: true, force: true });
+      return;
+    }
     await rm(target, { recursive: true, force: true });
     await rename(staging, target);
   } catch (error) {
-    await rm(staging, { recursive: true, force: true });
+    // What cannot be removed is left to a later clean-up: the reason is what counts.
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
-  // The archive may set the folder's time: the clean-up goes by it.
-  touch(target);
 }
 
 // Downloads into a .part file, checks it, hands it to store, and leaves no .part behind.

@@ -65,6 +65,15 @@ test('a changed source builds again', { skip }, () =>
     assert.equal(project.calls('build-for-testing').length, 2);
   }));
 
+test('another Xcode builds again', { skip }, () =>
+  withProject({}, async (project) => {
+    const first = await build(project);
+    process.env.FAKE_IOS = JSON.stringify({ xcodeVersion: 'Xcode 27.4\nBuild version 27B1' });
+    const second = await build(project);
+    assert.notEqual(second.derivedDataPath, first.derivedDataPath);
+    assert.equal(project.calls('build-for-testing').length, 2);
+  }));
+
 test('a build that fails rejects and leaves no cache entry', { skip }, () =>
   withProject({ buildFails: true }, async (project) => {
     await assert.rejects(build(project), { message: 'the hinge test did not build: ** TEST BUILD FAILED **' });

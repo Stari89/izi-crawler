@@ -1,12 +1,13 @@
 // The folding simulator's hinge and orientation. simctl cannot move the hinge, and the notification that turns
 // the other simulators does nothing on this one; a UI test can do both (deploy/mac/hinge/), so it is built once
-// per version of its sources and then run with the wanted values.
+// per version of its sources and of Xcode, and then run with the wanted values.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { run } from './proc.mjs';
 
 const BUILD_TIMEOUT_MS = 300000;
+const VERSION_TIMEOUT_MS = 30000;
 // 42 s the first time on a simulator, 16 s after (measured).
 const RUN_TIMEOUT_MS = 90000;
 const SOURCES = [
@@ -32,7 +33,12 @@ function testRun(derivedDataPath) {
 
 // Builds the hinge test, or finds it in the cache: { projectDir, derivedDataPath, xctestrun } for setPosture.
 export async function buildHinge({ projectDir, cacheDir, tools }) {
-  const hash = createHash('sha256');
+  const xcode = await run(tools.xcodebuild, ['-version'], { timeoutMs: VERSION_TIMEOUT_MS });
+  if (xcode.code !== 0) {
+    const reason = xcode.timedOut ? 'timed out' : lines(xcode.stderr).at(-1) ?? `exit code ${xcode.code}`;
+    throw new Error(`the hinge test did not build: xcodebuild -version: ${reason}`);
+  }
+  const hash = createHash('sha256').update(xcode.stdout).update('\0');
   for (const source of SOURCES) hash.update(`${source}\0`).update(readFileSync(path.join(projectDir, source))).update('\0');
   const derivedDataPath = path.resolve(cacheDir, hash.digest('hex'));
   const built = () => {

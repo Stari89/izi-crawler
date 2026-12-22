@@ -1,11 +1,11 @@
 // One iOS simulator and the simctl calls the iOS lane makes on it. Every call goes through proc.mjs with a
 // time limit, so a hung simctl or simulator never stops the lane.
 import { Buffer } from 'node:buffer';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { pngSize } from './png.mjs';
 import { run } from './proc.mjs';
+import { temporaryFolder } from './shooter.mjs';
 
 export const EXPO_GO = 'host.exp.Exponent';
 export const RUNTIME = 'com.apple.CoreSimulator.SimRuntime.iOS-27-3';
@@ -49,6 +49,15 @@ function must(result, name) {
   if (result.timedOut) throw new CallTimedOut(`${name} timed out`);
   if (result.code !== 0) throw new Error(failure(`${name} failed`, result));
   return result;
+}
+
+// Where screenshots go on their way: one folder for the process, removed on its every exit, a signal's included.
+let shotFolder;
+let shotCount = 0;
+function newShotFile() {
+  shotFolder ??= temporaryFolder('simulator-shot-');
+  shotCount += 1;
+  return path.join(shotFolder, `${shotCount}.png`);
 }
 
 // All devices of `simctl list devices -j`, of every runtime.
@@ -124,15 +133,17 @@ function simulator({ udid, name, created, tools, simctlTimeoutMs }) {
       await call(['spawn', udid, ...SCHEME_APPROVAL]);
     },
 
-    // The installed Expo Go's version, on a booted simulator; null when it is not installed.
+    // The installed Expo Go's version, on a booted simulator; null when it is not installed (simctl then ends
+    // with ENOENT) or has no readable version. Any other failure is the simulator's, and throws.
     async expoGoVersion() {
       const found = await simctl(['get_app_container', udid, EXPO_GO, 'app']);
-      if (found.timedOut) throw new Error('simctl get_app_container timed out');
-      if (found.code !== 0) return null;
+      if (found.code === 2 || /No such file or directory/.test(found.stderr)) return null;
+      must(found, 'simctl get_app_container');
       const info = path.join(found.stdout.toString().trim(), 'Info.plist');
       const read = await run(tools.plutil, ['-extract', 'CFBundleShortVersionString', 'raw', info], {
         timeoutMs: simctlTimeoutMs,
       });
+      if (read.timedOut) throw new CallTimedOut('plutil -extract timed out');
       return read.code === 0 ? read.stdout.toString().trim() : null;
     },
 
@@ -172,18 +183,17 @@ function simulator({ udid, name, created, tools, simctlTimeoutMs }) {
     },
 
     // A PNG of the screen; `display` picks one of a folding device's two. simctl writes only to a file (`-`
-    // would be a file of that name), so it goes through a folder of its own.
+    // would be a file of that name).
     async screenshot(display) {
-      const folder = mkdtempSync(path.join(tmpdir(), 'simulator-shot-'));
+      const file = newShotFile();
       try {
-        const file = path.join(folder, 'shot.png');
         const which = display === undefined ? [] : [`--display=${display}`];
         await call(['io', udid, 'screenshot', ...which, '--type=png', file]);
         const data = existsSync(file) ? readFileSync(file) : Buffer.alloc(0);
         if (!pngSize(data)) throw new Error(`the screenshot is not a PNG (${data.length} bytes)`);
         return data;
       } finally {
-        rmSync(folder, { recursive: true, force: true });
+        rmSync(file, { force: true });
       }
     },
 

@@ -135,6 +135,15 @@ test('installs Expo Go, approves its scheme and reads its version', { skip }, ()
     );
   }));
 
+test('a simulator that does not answer is not one without Expo Go', { skip }, () =>
+  withMac({}, async (mac) => {
+    const simulator = await ready(mac);
+    const busy = await findOrCreate({ deviceType: PHONE, tools: failingXcrun(mac, 'get_app_container') });
+    await assert.rejects(busy.expoGoVersion(), { message: 'simctl get_app_container failed: busy' });
+    await simulator.shutdown();
+    await assert.rejects(simulator.expoGoVersion(), /simctl get_app_container failed: .*Connection interrupted/);
+  }));
+
 test('presets Expo Go only with the simulator shut down', { skip }, () =>
   withMac({}, async (mac) => {
     const simulator = await ready(mac);
@@ -223,14 +232,16 @@ test('the screenshot of a display names it, and leaves no file', { skip }, () =>
   withMac({}, async (mac) => {
     const simulator = await findOrCreate({ deviceType: DUO, tools: FAKE_TOOLS });
     await simulator.boot(10000);
-    const before = readdirSync(tmpdir()).filter((name) => name.startsWith('simulator-shot-'));
     const picture = await simulator.screenshot(3);
     assert.deepEqual(pngSize(picture), { width: 2007, height: 2853 });
     assert.equal((await sharp(picture).stats()).channels[0].max, 0); // closed: the inner display is black
     assert.match(mac.calls().at(-1), new RegExp(`^simctl io ${simulator.udid} screenshot --display=3 --type=png /`));
     await simulator.screenshot();
     assert.doesNotMatch(mac.calls().at(-1), /--display/);
-    assert.deepEqual(readdirSync(tmpdir()).filter((name) => name.startsWith('simulator-shot-')), before);
+    // One folder for the whole process (the shooter's SIGTERM tests check that it goes), and nothing in it.
+    const folder = path.dirname(mac.calls().at(-1).split(' ').at(-1));
+    assert.match(path.basename(folder), /^simulator-shot-/);
+    assert.deepEqual(readdirSync(folder), []);
   }));
 
 test('a simctl call that hangs rejects as timed out', { skip }, () =>

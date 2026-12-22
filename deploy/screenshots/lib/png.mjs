@@ -114,10 +114,11 @@ export async function looksLikeIosSheet(data) {
 // dark. Measured on a simulator, shots scaled to 64 x 64, share of pixels with R, G and B all at least 240 over
 // the whole picture: 81 % for the error screen, 95 % for the loading screen, 0 to 11 % for the app, with or
 // without a sheet.
+const IOS_CLIENT_WHITE = 240;
 export const IOS_CLIENT_SHARE = 0.5;
 
 export async function looksLikeIosClientScreen(data) {
-  return lightShare(await square(data), 0, SHEET_SIDE, SHEET_WHITE) >= IOS_CLIENT_SHARE;
+  return lightShare(await square(data), 0, SHEET_SIDE, IOS_CLIENT_WHITE) >= IOS_CLIENT_SHARE;
 }
 
 // The display of a folding simulator that is not in use gives an all-black picture. The app's own background

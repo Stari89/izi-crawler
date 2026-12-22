@@ -85,7 +85,10 @@ test('an iOS pass carries what the shooter and the page need', () => {
 test('an iOS entry needs a device type id and a scale', () => {
   const entry = (over) => ({ id: 'x', name: 'X', platform: 'ios', kind: 'phone', deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17', scale: 3, orientations: ['portrait'], ...over });
   assert.deepEqual(validateDevices([entry({})]), []);
-  for (const deviceType of ['iPhone 17', 'com.apple.CoreSimulator.SimDeviceType.iPhone 17', 'com.apple.CoreSimulator.SimDeviceType.x;id']) {
+  for (const deviceType of [
+    'iPhone 17', 'com.apple.CoreSimulator.SimDeviceType.iPhone 17', 'com.apple.CoreSimulator.SimDeviceType.x;id',
+    '--help com.apple.CoreSimulator.SimDeviceType.iPhone-17',
+  ]) {
     assert.match(validateDevices([entry({ deviceType })]).join('\n'), /deviceType must be a CoreSimulator device type id/);
   }
   assert.match(validateDevices([entry({ scale: undefined })]).join('\n'), /scale must be from 1 to 4/);

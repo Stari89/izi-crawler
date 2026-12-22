@@ -214,10 +214,13 @@ async function screenshot(sim, display) {
   }
   writeSim(sim);
 
+  if ((switches.hungShots?.[sim.name] ?? []).includes(sim.screenshots)) await new Promise(sleepForEver);
+
   const error = sim.error || (switches.errorRoutes ?? []).includes(route);
   let colour = routeColour(route);
   if (error) colour = [255, 255, 255];
-  if (off || (switches.blackRoutes ?? []).includes(route)) colour = [0, 0, 0];
+  const black = sim.screenshots <= (switches.blackFirst?.[sim.name] ?? 0) || (switches.blackRoutes ?? []).includes(route);
+  if (off || black) colour = [0, 0, 0];
   const sheet = sim.sheet && !error && !off;
 
   const cache = path.join(stateDir, `png-${width}x${height}-${colour.join('-')}-${sheet ? 1 : 0}.png`);

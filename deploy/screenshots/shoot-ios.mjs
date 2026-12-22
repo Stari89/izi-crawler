@@ -381,7 +381,10 @@ async function main() {
       const look = async (what) => {
         const data = await device.screenshot(pass.display);
         const seen = await lookOf(data);
-        if (seen === 'app') return pngSize(data);
+        if (seen === 'app') {
+          group.timeouts = 0;
+          return pngSize(data);
+        }
         if (seen === 'black') throw new Error(`${pass.hinge ? 'cannot unfold: ' : ''}the display is black`);
         if (!(await restart(seen, what))) throw new Error(CLIENT_SCREEN);
         return null;

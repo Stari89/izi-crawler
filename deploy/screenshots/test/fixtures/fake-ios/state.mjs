@@ -18,11 +18,14 @@
 //   errorFirst: n           the first n app starts show Expo Go's white error screen; { name: n } counts that
 //                           simulator's starts only
 //   errorRoutes: [route]    that route always shows the error screen
+//   blackFirst: { name: n } that simulator's first n screenshots are all black
+//   hungShots: { name: [n] } those screenshots of that simulator, counted from 1, never return
 //   blackRoutes: [route]    that route is shot all black
 //   metroDown: true         Metro exits at once
 //   createFails: [deviceType]
 //   hingeFails: true        the hinge test fails
 //   hingeStuck: true        the hinge test succeeds and the hinge stays where it was (an orientation is still set)
+//   xcodeVersion: text     what `xcodebuild -version` says
 //   buildFails: true        the hinge test does not build
 //   buildHangs: true        the hinge test builds for ever
 // As measured on the Mac: the sheet comes up at every app start unless both preset keys are in the plist and

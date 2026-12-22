@@ -13,7 +13,9 @@ const given = [['TEST_RUNNER_HINGE_ANGLE', angle], ['TEST_RUNNER_ORIENTATION', o
   .map(([name, value]) => ` ${name}=${value}`);
 logCall(`xcodebuild ${argv.join(' ')}${given.join('')}`);
 
-if (argv[0] === 'build-for-testing') {
+if (argv[0] === '-version') {
+  console.log(switches.xcodeVersion ?? 'Xcode 27.3\nBuild version 27A1');
+} else if (argv[0] === 'build-for-testing') {
   const products = path.join(after('-derivedDataPath'), 'Build/Products');
   mkdirSync(products, { recursive: true });
   if (switches.buildHangs) {
