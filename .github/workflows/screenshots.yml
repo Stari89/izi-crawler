@@ -582,7 +582,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Processes and simulators of a run that was killed. The limit is for simctl, which has none of its own.
+      # Processes and simulators of a run that was killed. clean-shots.sh limits simctl itself; this is the limit
+      # for the whole script.
       - name: End what an earlier run left
         timeout-minutes: 3
         run: |
