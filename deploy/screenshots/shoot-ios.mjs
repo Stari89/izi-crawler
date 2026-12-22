@@ -96,8 +96,8 @@ function expoGoClient(options) {
 const shapeOf = ({ width, height }) => (width > height ? 'landscape' : 'portrait');
 
 // The passes by device type, in plan order. A group's stages are its passes by hinge state, open last. With a
-// hinge, `turned` is the orientation the UI test last set (null: not known) and `inFront` whether the app was
-// opened since that test, whose runner takes the front.
+// hinge, `turned` is the orientation the UI test last set (null: not known) and `inFront` whether the app
+// has started since that test, whose runner takes the front.
 function groupPasses(passes) {
   const byType = new Map();
   for (const pass of passes) {
@@ -277,6 +277,7 @@ async function main() {
   // simulator just booted again), Expo Go is stopped and the app opened again, up to APP_STARTS starts; then the
   // group ends.
   async function startApp(group, stage, device) {
+    stage.inFront = false;
     let starts = 1;
     for (;;) {
       const startedAt = Date.now();
