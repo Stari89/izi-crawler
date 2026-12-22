@@ -4,7 +4,8 @@
 # the "ios" job. It touches only what belongs to the user it runs as. Four parts, in this order, each run even
 # when another failed:
 #   1. Processes: this user's leftovers (Metro, xcodebuild, anything whose command line holds a work dir) get
-#      SIGTERM, then SIGKILL after 3 s. Never this script's own process group or parents, nor the runner.
+#      SIGTERM, then SIGKILL after 3 s. Never this script, its children or its parents, nor the runner. Its
+#      process group is no reason to spare: the runner's steps, and what they left, may all share one.
 #   2. Simulators: this user's are shut down (simctl sees no one else's).
 #   3. Folders: each work dir is removed (a link is removed as a link), and so are the temporary folders of
 #      a killed shooter.
@@ -110,24 +111,28 @@ of_the_runner() {
   return 1
 }
 
+# line_of <pid>: " <pid> <its parent> ... ", up to the first process or as far as ps can tell.
+line_of() {
+  local pid=$1 line=' '
+  # A pid seen twice ends the walk too: pids are reused, so a chain read one link at a time can loop.
+  while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
+    case "$line" in *" $pid "*) break ;; esac
+    line="$line$pid "
+    pid=$(of ppid "$pid")
+  done
+  printf '%s' "$line"
+}
+
 end_processes() {
-  local uid own_group pid parents pattern found status dir group command
+  local uid pid parents pattern found status dir command
   local patterns targets=() left=()
 
-  own_group=$(of pgid $$)
-  if [ -z "$own_group" ]; then
-    failure "processes: cannot read this script's process group; none ended"
+  if [ -z "$(of ppid $$)" ]; then
+    failure "processes: cannot read this script's parent; none ended"
     return
   fi
   # This script and its parents: the step that runs it may well name a work dir.
-  parents=' '
-  pid=$$
-  # A pid seen twice ends the walk too: pids are reused, so a chain read one link at a time can loop.
-  while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
-    case "$parents" in *" $pid "*) break ;; esac
-    parents="$parents$pid "
-    pid=$(of ppid "$pid")
-  done
+  parents=$(line_of $$)
 
   patterns=('expo start' 'node .*metro' 'xcodebuild')
   for dir in "${dirs[@]}"; do
@@ -144,9 +149,11 @@ end_processes() {
     for pid in $found; do
       case "$parents" in *" $pid "*) continue ;; esac
       case " ${targets[*]-} " in *" $pid "*) continue ;; esac
-      group=$(of pgid "$pid")
-      [ -n "$group" ] && [ "$group" != "$own_group" ] || continue
+      # What this script started: a subshell of it has its command line, work dirs included.
+      case "$(line_of "$pid")" in *" $$ "*) continue ;; esac
       command=$(of command "$pid")
+      # It has ended since.
+      [ -n "$command" ] || continue
       of_the_runner "$command" && continue
       targets+=("$pid")
     done

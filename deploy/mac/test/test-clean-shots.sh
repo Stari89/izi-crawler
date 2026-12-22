@@ -33,7 +33,7 @@ gone() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 
 # The stubbed machine. $T/procs: "pid|ppid|pgid|command", the processes of the user. $T/dead: the pids that
 # have ended. A pid in neither is the script itself or one of its subshells: group 500, child of the step's
-# shell (900). pgrep matches its pattern against the commands, as pgrep -f does. kill ends a process, but
+# shell (900). A ppid of SELF is the script's own pid, from $T/self. pgrep matches its pattern against the commands, as pgrep -f does. kill ends a process, but
 # for TERM not one named in STUB_STUBBORN and for KILL not one named in STUB_IMMORTAL.
 mkdir -p "$T/bin"
 cat >"$T/bin/id" <<'EOF'
@@ -70,6 +70,7 @@ ppid=900 pgid=500 command='bash clean-shots.sh' state=S
 while IFS='|' read -r p pp pg c; do
   [ "$p" = "$want" ] && ppid=$pp pgid=$pg command=$c
 done <"$STUB_PROCS"
+[ "$ppid" != SELF ] || ppid="$(cat "$STUB_SELF")"
 case $field in
   ppid) echo "  $ppid" ;;
   pgid) echo "  $pgid" ;;
@@ -115,13 +116,16 @@ run() {
   local name="$1"
   shift
   : >"$T/$name.log"
+  # shellcheck disable=SC2016 # expanded by the inner shell
   PATH="$T/bin:$PATH" HOME="$M/home" TMPDIR="$M/tmp" RUNNER_TEMP="$RT" GITHUB_WORKSPACE="$WS" \
-    STUB_LOG="$T/$name.log" STUB_PROCS="$M/procs" STUB_DEAD="$M/dead" \
-    bash "$SCRIPT" "$@" >"$T/$name.out" 2>&1
+    STUB_LOG="$T/$name.log" STUB_PROCS="$M/procs" STUB_DEAD="$M/dead" STUB_SELF="$T/self" \
+    bash -c 'echo "$$" >"$STUB_SELF" && exec bash "$@"' _ "$SCRIPT" "$@" >"$T/$name.out" 2>&1
   rc=$?
 }
 
-# Processes: the leftovers go, the runner and the job that is cleaning stay.
+# Processes: the leftovers go, the runner and the job that is cleaning stay. The runner may start its steps
+# without a process group of their own, so a leftover can be in the script's group (905, and 910, which the same
+# step started). 908 and 909 are the script's own child and grandchild.
 fresh
 cat >"$M/procs" <<EOF
 101|1|101|npm exec expo start --go --port 8081
@@ -135,18 +139,21 @@ cat >"$M/procs" <<EOF
 903|904|903|/bin/bash /Users/x/actions-runner/run-helper.sh $WORK
 904|1|904|/bin/bash ./run.sh $WORK
 905|1|500|node $WORK/in-our-group.js
+908|SELF|500|bash clean-shots.sh $WORK
+909|908|500|pgrep -u 501 -f $WORK
+910|900|500|node $WORK/same-step.js
 906|1|906|/Users/x/actions-runner/bin/Runner.Worker expo start
 907|1|907|/bin/bash /Users/x/actions-runner/run.sh xcodebuild
 EOF
 STUB_STUBBORN=103 run procs "$WORK"
 expect "it succeeds" [ "$rc" -eq 0 ]
-for pid in 101 102 103 104; do
+for pid in 101 102 103 104 905 910; do
   expect "SIGTERM to leftover $pid" has "$T/procs.log" "kill -TERM $pid"
 done
 expect "SIGKILL to the one that ignored SIGTERM" has "$T/procs.log" "kill -KILL 103"
 expect "SIGKILL to no other" [ "$(grep -c '^kill -KILL' "$T/procs.log")" -eq 1 ]
 expect "after 3 s" has "$T/procs.log" "sleep 3"
-for pid in 105 900 901 902 903 904 905 906 907; do
+for pid in 105 900 901 902 903 904 906 907 908 909; do
   expect "$pid is left alone" lacks "$T/procs.log" " $pid"
 done
 expect "only this user's processes are asked for" [ "$(grep -c '^pgrep ' "$T/procs.log")" -eq "$(grep -c '^pgrep -u 501 -f ' "$T/procs.log")" ]
