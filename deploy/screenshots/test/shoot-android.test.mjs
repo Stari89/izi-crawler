@@ -622,6 +622,7 @@ test('an error screen that stays leaves the emulator out, and the other one shoo
   assert.equal(forceStops(calls['emulator-5554']), 3);
   assert.ok(!calls['emulator-5554'].some((line) => line.startsWith('shell wm size ')), 'emulator-5554 took a pass');
   assert.match(run.stderr, /android: emulator-5554 left out: Expo Go could not load the app; /m);
+  assert.match(run.stderr, /^shoot-android: the end of Metro's log:\nfake Metro on \d+$/m);
 });
 
 test('with the preset, no sheet after the first start means the app did not load: started again', { skip }, async () => {
