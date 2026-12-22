@@ -30,14 +30,14 @@ expect() {
 }
 has() { grep -qF -- "$2" "$1"; }
 lacks() { ! grep -qF -- "$2" "$1"; }
-# leaves_alone <file> <user> <plist> <label>: no command there is for that runner: none runs as its user or makes
+# leaves_alone <file> <user> <plist> <name> <label>: no command there is for that runner: none runs as its user or makes
 # its folder, installs or starts its service, or registers its name or label. Not the bare names: the script
 # prints the folder it lies in too, and a checkout may be in that user's home.
 leaves_alone() {
   local text
   # A space at each line's end, so that a name there is seen whole.
   sed 's/$/ /' "$1" >"$T/lines"
-  for text in "sudo -u $2 " "mkdir -p /Users/$2/" "/$3 " "system/${3%.plist} " "--name $4 " "--labels $4 "; do
+  for text in "sudo -u $2 " "mkdir -p /Users/$2/" "/$3 " "system/${3%.plist} " "--name $4 " "--labels $5 "; do
     if has "$T/lines" "$text"; then return 1; fi
   done
 }
@@ -84,8 +84,8 @@ expect "gha-runner installs in its own folder" has "$T/gha.out" "/Users/gha-runn
 expect "gha-runner installs the first plist" has "$T/gha.out" "/Library/LaunchDaemons/$PLIST_GHA"
 expect "gha-runner starts its own service" has "$T/gha.out" "+ sudo launchctl bootstrap system /Library/LaunchDaemons/$PLIST_GHA"
 expect "gha-runner keeps GEM_HOME in .env" has "$T/gha.out" 'GEM_HOME=%s'
-expect "gha-runner does nothing for the screenshots runner" leaves_alone "$T/gha.out" shots-runner "$PLIST_SHOTS" mac-shots
-expect "gha-runner checks nothing as the screenshots runner" leaves_alone "$T/gha.log" shots-runner "$PLIST_SHOTS" mac-shots
+expect "gha-runner does nothing for the screenshots runner" leaves_alone "$T/gha.out" shots-runner "$PLIST_SHOTS" mac-shots mac-shots
+expect "gha-runner checks nothing as the screenshots runner" leaves_alone "$T/gha.log" shots-runner "$PLIST_SHOTS" mac-shots mac-shots
 
 run shots shots-runner
 expect "shots-runner succeeds" [ "$rc" -eq 0 ]
@@ -96,7 +96,7 @@ expect "shots-runner installs the second plist" has "$T/shots.out" "/Library/Lau
 expect "shots-runner starts its own service" has "$T/shots.out" "+ sudo launchctl bootstrap system /Library/LaunchDaemons/$PLIST_SHOTS"
 expect "shots-runner stops only its own service" has "$T/shots.out" "+ sudo launchctl bootout system/${PLIST_SHOTS%.plist}"
 expect "shots-runner has no GEM_HOME" lacks "$T/shots.out" "GEM_HOME"
-expect "shots-runner does nothing for gha-runner" leaves_alone "$T/shots.out" gha-runner "$PLIST_GHA" mac-mini
+expect "shots-runner does nothing for gha-runner" leaves_alone "$T/shots.out" gha-runner "$PLIST_GHA" mac-mini mac
 version="$(sed -n 's/^RUNNER_VERSION=//p' "$SCRIPT")"
 sha="$(sed -n 's/^RUNNER_SHA256=//p' "$SCRIPT")"
 expect "shots-runner downloads the pinned version" has "$T/shots.out" "/download/v$version/actions-runner-osx-arm64-$version.tar.gz"
