@@ -140,7 +140,6 @@ async function answer() {
     const url = args[1];
     sim.opens = (sim.opens ?? 0) + 1;
     writeSim(sim);
-    if (sim.opens <= (switches.openHangs?.[sim.name] ?? 0)) return sleepForEver();
     if (sim.opens <= (switches.openFails?.[sim.name] ?? 0)) {
       fail(
         'An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=60):\n' +
