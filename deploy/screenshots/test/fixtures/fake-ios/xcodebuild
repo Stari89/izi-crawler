@@ -35,7 +35,11 @@ if (argv[0] === '-version') {
     process.exit(65);
   }
   const sim = readSim(after('-destination').replace(/^id=/, ''));
-  if (sim && hungSinceBoot(sim)) {
+  const turnOnly = sim && angle === undefined;
+  if (turnOnly) sim.turns = (sim.turns ?? 0) + 1;
+  if (sim) writeSim(sim);
+  const turnFails = turnOnly && sim.turns <= (switches.turnFails?.[sim.name] ?? 0);
+  if (sim && (turnFails || hungSinceBoot(sim, 'openurl'))) {
     console.error('HingeUITests-Runner encountered an error (the test runner did not start)');
     process.exit(65);
   }

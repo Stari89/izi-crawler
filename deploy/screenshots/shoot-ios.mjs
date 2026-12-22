@@ -51,6 +51,8 @@ const TURNS = {
   closed: { portrait: ['portrait', 'landscape'], landscape: ['landscape', 'portrait'] },
   open: { portrait: ['landscape', 'portrait'], landscape: ['portrait', 'landscape'] },
 };
+// A simulator that does not answer after its boot is booted again, this many boots at most.
+const BOOTS = 3;
 // This many timeouts in a row and the simulator is given up: simctl can still list one whose system hangs.
 const TIMEOUTS_IN_A_ROW = 2;
 
@@ -194,6 +196,7 @@ async function main() {
     return {
       name: simulator.name,
       boot: checked(() => simulator.boot(options.bootTimeoutMs)),
+      mustAnswer: checked(() => simulator.mustAnswer()),
       shutdown: checked(async () => {
         const why = await simulator.shutdown();
         if (why) throw new Error(why);
@@ -215,6 +218,29 @@ async function main() {
       },
     };
   };
+
+  // Every boot of the lane: done only when the simulator answers, with up to BOOTS boots. What fails here ends the
+  // group.
+  async function bootUp(device) {
+    try {
+      for (let boots = 1; ; boots += 1) {
+        await device.boot();
+        try {
+          await device.mustAnswer();
+          return;
+        } catch (error) {
+          if (error instanceof OutOfTime) throw error;
+          const why = shortReason(error);
+          if (boots === BOOTS) throw new Error(`${STOPPED_ANSWERING}: ${why}`, { cause: error });
+          log(`${device.name}: not answering after its boot (${why}), booting it again (boot ${boots + 1} of ${BOOTS})`);
+        }
+        await device.shutdown();
+      }
+    } catch (error) {
+      if (error instanceof OutOfTime) throw error;
+      throw new GroupEnds(shortReason(error));
+    }
+  }
 
   // Runs the UI test on a folding simulator: posture is { hinge, orientation }, each optional.
   async function pose(device, stage, posture) {
@@ -268,7 +294,7 @@ async function main() {
     group.presetAgain = true;
     log(`${device.name}: Expo Go shows its sheet; presetting it again`);
     await device.presetExpoGo();
-    await device.boot();
+    await bootUp(device);
     if (stage.hinge) await moveHinge(device, stage);
   }
 
@@ -306,11 +332,11 @@ async function main() {
     log(`${device.name}: not answering, booting it again`);
     try {
       await device.shutdown();
-      await device.boot();
     } catch (error) {
       if (error instanceof OutOfTime) throw error;
       throw new GroupEnds(shortReason(error));
     }
+    await bootUp(device);
     if (stage.hinge) await moveHinge(device, stage);
   }
 
@@ -598,7 +624,7 @@ async function main() {
   // Boots the group's simulator with Expo Go installed.
   async function prepare(simulator, device) {
     const began = Date.now();
-    await device.boot();
+    await bootUp(device);
     log(`${device.name}: booted after ${seconds(began)}${simulator.created ? ' (new)' : ''}`);
     if (simulator.created) await device.wait(NEW_SIMULATOR_SETTLES * options.settleMs);
     if ((await device.expoGoVersion()) !== expoGo.version) {
@@ -610,7 +636,7 @@ async function main() {
   // The preset is done in every run: it costs one more boot, and what an earlier run left does not matter.
   async function preset(device) {
     await device.presetExpoGo();
-    await device.boot();
+    await bootUp(device);
     log(`${device.name}: Expo Go preset, booted again`);
   }
 

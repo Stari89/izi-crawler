@@ -9,8 +9,10 @@
 //   hangAfter: { name: n }  after n screenshots every simctl call for that simulator sleeps for ever
 //   guestHangsAfter: { name: n }  the same, but only for the calls that reach into the simulator (spawn, openurl,
 //                           terminate, io): list, boot and shutdown answer
-//   hungBoots: { name: [n] } after those boots of that simulator, counted from 1, the calls that reach into it hang
-//                           until it is shut down and booted again, and the hinge test fails
+//   hungBoots: { name: { boots: [n], calls: [command], after: n } }  after those boots of that simulator, counted from
+//                           1, those of the calls that reach into it hang until it is shut down and booted again; with
+//                           'openurl' among them the hinge test fails too; `after` (0): so many spawns still answer
+//   turnFails: { name: n }  that simulator's first n hinge tests that set only the orientation fail
 //   shutdownFails: { name: n }  that simulator's first n shutdowns after its first screenshot fail
 //   openFails: { name: n }  that simulator's first n openurl calls fail, as one did on the Mac after a reboot
 //   stickySheet: true       the preset does not stop Expo Go's sheet
@@ -61,7 +63,10 @@ export const allSims = () =>
   readdirSync(stateDir)
     .filter((name) => /^sim-.*\.json$/.test(name))
     .map((name) => readJson(path.join(stateDir, name)));
-export const hungSinceBoot = (sim) => (switches.hungBoots?.[sim.name] ?? []).includes(sim.boots);
+export function hungSinceBoot(sim, command) {
+  const { boots = [], calls = [], after = 0 } = switches.hungBoots?.[sim.name] ?? {};
+  return boots.includes(sim.boots) && calls.includes(command) && (command !== 'spawn' || sim.spawns >= after);
+}
 export const containerDir = (udid, kind) => path.join(stateDir, 'containers', udid, kind);
 
 // The screens that look like Welcome: the app as it opens, and / itself.

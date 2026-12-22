@@ -228,6 +228,17 @@ test('rotates with the set and the post', { skip }, () =>
     await assert.rejects(simulator.rotate('sideways'), /orientation/);
   }));
 
+test('whether the guest answers is asked with a call that changes nothing', { skip }, () =>
+  withMac({ hungBoots: { 'izi-shots-iPhone-17': { boots: [2], calls: ['spawn'] } } }, async (mac) => {
+    const simulator = await ready(mac, { simctlTimeoutMs: 2000 });
+    await simulator.mustAnswer();
+    assert.equal(mac.calls().at(-1), `simctl spawn ${simulator.udid} notifyutil -g com.apple.backboardd.rawOrientation`);
+    await simulator.shutdown();
+    await assert.rejects(simulator.mustAnswer(), /simctl spawn failed: .*Connection interrupted/);
+    await simulator.boot(10000);
+    await assert.rejects(simulator.mustAnswer(), { message: 'simctl spawn timed out' });
+  }));
+
 test('the screenshot of a display names it, and leaves no file', { skip }, () =>
   withMac({}, async (mac) => {
     const simulator = await findOrCreate({ deviceType: DUO, tools: FAKE_TOOLS });

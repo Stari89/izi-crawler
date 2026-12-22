@@ -79,7 +79,7 @@ async function answer() {
   if (command === 'bootstatus') {
     if ((switches.noBoot ?? []).includes(sim.name)) return sleepForEver();
     if (sim.state !== 'Booted' && (sim.boots ?? 0) >= (switches.noBootAfter?.[sim.name] ?? Infinity)) return sleepForEver();
-    if (sim.state !== 'Booted') sim.boots = (sim.boots ?? 0) + 1;
+    if (sim.state !== 'Booted') Object.assign(sim, { boots: (sim.boots ?? 0) + 1, spawns: 0 });
     sim.state = 'Booted';
     writeSim(sim);
     console.log('Monitoring boot status for the device.');
@@ -100,7 +100,7 @@ async function answer() {
   // Everything below needs a booted simulator, as on the Mac.
   if (sim.state !== 'Booted') fail('An error was encountered processing the command: Connection interrupted', 53);
   const guestCall = ['spawn', 'openurl', 'terminate', 'io'].includes(command);
-  const guestHangs = sim.screenshots >= (switches.guestHangsAfter?.[sim.name] ?? Infinity) || hungSinceBoot(sim);
+  const guestHangs = sim.screenshots >= (switches.guestHangsAfter?.[sim.name] ?? Infinity) || hungSinceBoot(sim, command);
   if (guestCall && guestHangs) return sleepForEver();
   const appDir = containerDir(sim.udid, 'app');
   const installed = existsSync(path.join(appDir, 'Info.plist'));
@@ -121,6 +121,12 @@ async function answer() {
   }
   if (command === 'spawn') {
     const [, program, ...rest] = args;
+    sim.spawns = (sim.spawns ?? 0) + 1;
+    writeSim(sim);
+    if (program === 'notifyutil' && rest[0] === '-g') {
+      console.log(`${rest[1]} ${sim.orientation}`);
+      return;
+    }
     if (program === 'defaults' && rest[0] === 'write') return;
     if (program === 'notifyutil' && rest[0] === '-s') {
       sim.pendingOrientation = Number(rest[2]);

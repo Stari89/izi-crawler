@@ -17,6 +17,9 @@ export const ROTATION = { portrait: 1, landscape: 4 };
 
 const INSTALL_TIMEOUT_MS = 180000;
 const ALIVE_TIMEOUT_MS = 5000;
+// A guest that answers does so in well under a second; one that hangs never does. Between them there is room for a
+// simulator that is still busy after its boot, since giving up on it costs another boot.
+const ANSWER_TIMEOUT_MS = 10000;
 const ORIENTATION = 'com.apple.backboardd.rawOrientation';
 // The approval that "Open in Expo Go?" would otherwise ask for at the first openurl.
 const SCHEME_APPROVAL = [
@@ -115,6 +118,12 @@ function simulator({ udid, name, created, tools, simctlTimeoutMs }) {
       const result = await simctl(['bootstatus', udid, '-b'], { timeoutMs });
       if (result.timedOut) throw new Error(`the simulator did not boot in ${Math.round(timeoutMs / 1000)} s`);
       must(result, 'simctl bootstatus');
+    },
+
+    // Rejects when the system inside does not answer: after a boot it can open an address and give a picture and
+    // still hang on every spawn. Reads a notification's state, with the tool rotate() uses, and changes nothing.
+    async mustAnswer() {
+      await call(['spawn', udid, 'notifyutil', '-g', ORIENTATION], { timeoutMs: Math.min(ANSWER_TIMEOUT_MS, simctlTimeoutMs) });
     },
 
     // null when it is shut down, else why not. Never rejects.
