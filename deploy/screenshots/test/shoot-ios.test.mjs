@@ -38,6 +38,7 @@ const PHONE = 'izi-shots-iPhone-17';
 const DUO = 'izi-shots-iPhone-Duo';
 const IPAD = 'izi-shots-iPad-A16';
 const CLOSED_LANDSCAPE = pass('iphone-duo-closed', 'landscape', 'iPhone-Duo', CLOSED);
+const DUO_PASSES = [PASSES[2], CLOSED_LANDSCAPE, PASSES[3], PASSES[4]];
 const screen = (index, route, slug) => ({ index, title: slug, group: 'Test', route, slug });
 const SCREENS = [
   screen(0, '/', '00-welcome'),
@@ -352,25 +353,30 @@ test('the Duo is unfolded once, between its closed and its open passes', { skip 
   for (const name of [PHONE, IPAD]) assert.ok(!callsOf(run, name).some((line) => line.includes('--display')), name);
 });
 
-test('the closed display that never turns: its landscape pass says so, the others are shot', { skip }, async () => {
-  const passes = [PASSES[2], CLOSED_LANDSCAPE, PASSES[3], PASSES[4]];
-  const run = await shoot({ passes, screens: SCREENS.slice(0, 2) });
+test('all four Duo passes are shot, the closed ones on the cover display', { skip }, async () => {
+  const run = await shoot({ passes: DUO_PASSES, screens: SCREENS.slice(0, 2) });
   assert.equal(run.code, 0, run.stderr);
-  const missing = shotsOf(run, 'iphone-duo-closed-landscape');
-  assert.equal(missing.length, 2);
-  assertMissing(missing, DOES_NOT_TURN);
-  assert.equal(taken(run.results.shots), 6, JSON.stringify(run.results.shots));
+  assert.equal(taken(run.results.shots), 8, JSON.stringify(run.results.shots));
   await assertRightScreens(run);
-  // Portrait was looked at already, so landscape is the only one left to try.
+  assert.deepEqual(pngSize(picture(run, 'ios/iphone-duo-closed-landscape/01-crawls.png')), { width: 2034, height: 1398 });
   assert.deepEqual(postures(callsOf(run, DUO)), [
     `${FOLD} ${TURN}portrait`, `${TURN}landscape`, `${UNFOLD} ${TURN}landscape`, `${TURN}portrait`,
   ]);
+});
 
-  // Alone, both are tried.
-  const alone = await shoot({ passes: [CLOSED_LANDSCAPE], screens: [SCREENS[1]] });
-  assert.equal(alone.code, 1);
-  assertMissing(alone.results.shots, DOES_NOT_TURN);
-  assert.deepEqual(postures(callsOf(alone, DUO)), [`${FOLD} ${TURN}landscape`, `${TURN}portrait`]);
+test('a turn that got lost in the run that moves the hinge is made again, alone', { skip }, async () => {
+  const run = await shoot({ passes: PASSES.slice(3, 5), screens: [SCREENS[1]], switches: { bothLosesTurn: true } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run.results.shots), 2, JSON.stringify(run.results.shots));
+  assert.deepEqual(postures(callsOf(run, DUO)), [`${UNFOLD} ${TURN}landscape`, `${TURN}landscape`, `${TURN}portrait`]);
+});
+
+test('a display that does not turn: tried both ways, each alone, then the pass says so', { skip }, async () => {
+  const run = await shoot({ passes: [PASSES[2], CLOSED_LANDSCAPE], screens: [SCREENS[1]], switches: { portraitOnly: true } });
+  assert.equal(run.code, 0, run.stderr);
+  assertFiles(run, shotsOf(run, 'iphone-duo-closed-portrait'));
+  assertMissing(shotsOf(run, 'iphone-duo-closed-landscape'), DOES_NOT_TURN);
+  assert.deepEqual(postures(callsOf(run, DUO)), [`${FOLD} ${TURN}portrait`, `${TURN}landscape`, `${TURN}portrait`]);
 });
 
 test('a sheet in the middle of an open Duo pass: unfolded and turned again after the reboot', { skip }, async () => {

@@ -46,7 +46,7 @@ const NEW_SIMULATOR_SETTLES = 3;
 // After the hinge test: this many looks, a settle time apart, for a display that is no longer black.
 const HINGE_LOOKS = 3;
 // The orientations to try for a picture of the wanted shape on a folding simulator, the likely one first: on
-// the open inner display the names are the other way round (measured), and the cover display never turns.
+// the open inner display the names are the other way round (measured).
 const TURNS = {
   closed: { portrait: ['portrait', 'landscape'], landscape: ['landscape', 'portrait'] },
   open: { portrait: ['landscape', 'portrait'], landscape: ['portrait', 'landscape'] },
@@ -96,8 +96,8 @@ function expoGoClient(options) {
 const shapeOf = ({ width, height }) => (width > height ? 'landscape' : 'portrait');
 
 // The passes by device type, in plan order. A group's stages are its passes by hinge state, open last. With a
-// hinge, `turned` is the orientation the UI test last set (null: not known) and `inFront` whether the app
-// has started since that test, whose runner takes the front.
+// hinge, `turned` is the orientation the UI test last set (null: not known), `turnedAlone` whether that run set
+// nothing else, and `inFront` whether the app has started since that test, whose runner takes the front.
 function groupPasses(passes) {
   const byType = new Map();
   for (const pass of passes) {
@@ -110,7 +110,9 @@ function groupPasses(passes) {
     timeouts: 0, // in a row, screens and probes
     stages: [all.filter((pass) => pass.hinge !== 'open'), all.filter((pass) => pass.hinge === 'open')]
       .filter((stage) => stage.length > 0)
-      .map((stage) => ({ hinge: stage[0].hinge, display: stage[0].display, passes: stage, turned: null, inFront: false })),
+      .map((stage) => ({
+        hinge: stage[0].hinge, display: stage[0].display, passes: stage, turned: null, turnedAlone: false, inFront: false,
+      })),
   }));
 }
 
@@ -218,6 +220,7 @@ async function main() {
     stage.inFront = false;
     await device.setPosture(posture);
     stage.turned = posture.orientation;
+    stage.turnedAlone = posture.hinge === undefined;
   }
 
   // Puts a folding simulator into the stage's hinge state, always: it keeps the state an earlier run left. In
@@ -401,16 +404,19 @@ async function main() {
       };
 
       // A folding simulator: turned by the UI test until its picture has the pass's shape. The app is in front at
-      // every look, since the picture turns with the app. The size, or null when no orientation gives that shape.
+      // every look, since the picture turns with the app. An orientation counts as tried only when a run of its own
+      // set it: one that also moves the hinge may lose the turn. The size, or null when neither gives the shape.
       const probeShape = async () => {
         if (!stage.inFront) await startApp(group, stage, device);
-        const names = TURNS[pass.hinge][pass.orientation].filter((name) => name !== stage.turned);
+        const tried = new Set();
         for (;;) {
           const size = await look('the probe');
           if (!size) continue;
           if (shapeOf(size) === pass.orientation) return size;
-          if (names.length === 0) return null;
-          await pose(device, stage, { orientation: names.shift() });
+          if (stage.turnedAlone) tried.add(stage.turned);
+          const next = TURNS[pass.hinge][pass.orientation].find((name) => !tried.has(name));
+          if (!next) return null;
+          await pose(device, stage, { orientation: next });
           await device.wait(options.settleMs);
           await startApp(group, stage, device);
         }

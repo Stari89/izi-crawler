@@ -26,6 +26,7 @@
 //   hingeFails: true        the hinge test fails
 //   hingeStuck: true        the hinge test succeeds and the hinge stays where it was (an orientation is still set)
 //   xcodeVersion: text     what `xcodebuild -version` says
+//   bothLosesTurn: true     a hinge test that sets both moves the hinge and ignores the orientation
 //   buildFails: true        the hinge test does not build
 //   buildHangs: true        the hinge test builds for ever
 // As measured on the Mac: the sheet comes up at every app start unless both preset keys are in the plist and

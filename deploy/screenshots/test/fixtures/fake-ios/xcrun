@@ -19,13 +19,17 @@ const SIZES = {
 };
 const DUO = 'iPhone-Duo';
 
-// The Duo's displays, as measured: { size, off }. The cover display (1) never turns; the inner one (3) is wide
-// in portrait and tall in landscape.
+// The Duo's displays, as measured: { size, off }. The cover display (1) turns only with the app in front; the
+// inner one (3) is wide in portrait and tall in landscape.
 function duoDisplay(sim, display) {
   const open = sim.hinge === 'open';
-  if (display !== 3) return { size: open ? [2034, 1398] : [1398, 2034], off: open };
+  const sideways = sim.orientation >= 3 && !switches.portraitOnly;
+  if (display !== 3) {
+    const appInFront = sim.app && sim.route !== 'the test runner';
+    return { size: open || (sideways && appInFront) ? [2034, 1398] : [1398, 2034], off: open };
+  }
   if (!open) return { size: [2007, 2853], off: true };
-  return { size: sim.orientation >= 3 && !switches.portraitOnly ? [2007, 2853] : [2853, 2007], off: false };
+  return { size: sideways ? [2007, 2853] : [2853, 2007], off: false };
 }
 
 const argv = process.argv.slice(2);

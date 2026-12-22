@@ -39,7 +39,8 @@ if (argv[0] === '-version') {
   if (sim) {
     sim.route = 'the test runner';
     if (angle !== undefined && !switches.hingeStuck) sim.hinge = Number(angle) === 0 ? 'closed' : 'open';
-    if (orientation !== undefined) sim.orientation = orientation === 'landscape' ? 3 : 1;
+    const lost = switches.bothLosesTurn && angle !== undefined;
+    if (orientation !== undefined && !lost) sim.orientation = orientation === 'landscape' ? 3 : 1;
     writeSim(sim);
   }
   console.log('** TEST EXECUTE SUCCEEDED **');
