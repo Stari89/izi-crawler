@@ -8,6 +8,10 @@
 #
 # Registration asks for a token: GitHub repo → Settings → Actions → Runners → New self-hosted runner,
 # copy the token after --token. It is valid for an hour and is typed only here, never stored.
+# RUNNER_TOKEN_FILE may name a file that holds it instead. The token is then an argument of config.sh, which
+# every user can read with ps while the runner registers, and branch code runs as shots-runner during a job. So
+# the file is refused, unread, while a job of shots-runner runs, whichever runner is installed. Do not start one
+# meanwhile either.
 #
 # Runner v2.339.1 (newest on 18 Dec 2026); the checksum is the release asset's published sha256.
 set -euo pipefail
@@ -77,11 +81,27 @@ if ! runner_test -x "$RUNNER_DIR/config.sh"; then
   as_runner rm "$RUNNER_DIR/$tarball"
 fi
 
+# no_job_running: stops when a job of shots-runner runs, or when that cannot be told.
+no_job_running() {
+  local status=0
+  id shots-runner >/dev/null 2>&1 || return 0
+  # As root: macOS shows another user's command lines to no one else. The brackets keep the pattern from
+  # matching a command line that holds it.
+  sudo pgrep -u shots-runner -f '[R]unner[.]Worker' >/dev/null || status=$?
+  case $status in
+    1) return 0 ;;
+    0) echo "error: a job of shots-runner is running, and its branch code could read the token in the process list. Wait until it has ended, or run this without RUNNER_TOKEN_FILE and type the token." >&2 ;;
+    *) echo "error: cannot tell whether a job of shots-runner is running (pgrep exited with $status). Run this without RUNNER_TOKEN_FILE and type the token." >&2 ;;
+  esac
+  exit 1
+}
+
 if ! runner_test -f "$RUNNER_DIR/.runner"; then
   # Prompts for the registration token, unless RUNNER_TOKEN_FILE names a file holding it (deleted after use).
   # macOS bash 3.2: an empty array is "unbound" under set -u, hence the ${a[@]+...} form below.
   token_args=()
   if [ -n "${RUNNER_TOKEN_FILE:-}" ]; then
+    no_job_running
     if [ -n "${IZI_DRY_RUN:-}" ]; then
       token_args=(--token '<token>') # a dry run does not read it
     else

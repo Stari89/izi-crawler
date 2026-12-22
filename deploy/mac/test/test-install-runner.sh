@@ -44,7 +44,8 @@ leaves_alone() {
 
 # Every stub records its call. sudo answers the script's checks: the toolchain is there, the runner is
 # downloaded and registered only with STUB_INSTALLED, and no user can open the other's home except for the
-# one test named in STUB_OPEN.
+# one test named in STUB_OPEN. pgrep, asked as root, exits with STUB_PGREP: 1, no job of shots-runner runs,
+# unless a test says otherwise.
 mkdir -p "$T/bin"
 cat >"$T/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
@@ -54,12 +55,19 @@ case "$*" in
   *" test -f "*/tools/env.sh) exit 0 ;;
   *" test "*) [ -n "${STUB_INSTALLED:-}" ] ;;
   *" shasum "*) cat >>"$STUB_LOG" ;;
+  "pgrep "*) exit "${STUB_PGREP:-1}" ;;
 esac
 EOF
 for stub in launchctl curl shasum tar; do
   # shellcheck disable=SC2016 # expanded when the stub runs
   printf '#!/usr/bin/env bash\necho "%s $*" >>"$STUB_LOG"\n' "$stub" >"$T/bin/$stub"
 done
+# id: this Mac has both users, except for the one in STUB_NO_USER. setup-shots-user.sh asks who runs it.
+cat >"$T/bin/id" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = -un ]; then echo "$STUB_ME"; fi
+case " $* " in *" ${STUB_NO_USER:-/} "*) exit 1 ;; esac
+EOF
 chmod +x "$T/bin/"*
 
 # run <name> <args...>: output in $T/<name>.out, stub calls in $T/<name>.log, exit status in rc.
@@ -121,6 +129,40 @@ RUNNER_TOKEN_FILE="$T/token" run token shots-runner
 expect "a dry run keeps the token file" [ -f "$T/token" ]
 expect "a dry run does not print the token" lacks "$T/token.out" "reg-SECRET-123"
 
+# A token file is refused while a job of shots-runner runs: branch code could read the token in the process
+# list. Real runs, where sudo (stubbed) takes every command that would change something.
+# real <name> <runner>: as run, but not dry, with the token file.
+real() {
+  : >"$T/$1.log"
+  echo "reg-SECRET-123" >"$T/token"
+  PATH="$T/bin:$PATH" STUB_LOG="$T/$1.log" RUNNER_TOKEN_FILE="$T/token" bash "$SCRIPT" "$2" >"$T/$1.out" 2>&1
+  rc=$?
+}
+for runner in gha-runner shots-runner; do
+  STUB_PGREP=0 real busy "$runner"
+  expect "$runner, a token file during a job: fails" [ "$rc" -eq 1 ]
+  expect "$runner, a token file during a job: says why" has "$T/busy.out" "error: a job of shots-runner is running"
+  expect "$runner, a token file during a job: keeps the file" [ -f "$T/token" ]
+  expect "$runner, a token file during a job: registers nothing" lacks "$T/busy.log" "config.sh \"\$@\""
+  expect "$runner, a token file during a job: the token is in no command" lacks "$T/busy.log" "reg-SECRET-123"
+  expect "$runner: only the processes of shots-runner are asked for" has "$T/busy.log" "sudo pgrep -u shots-runner -f [R]unner[.]Worker"
+
+  STUB_PGREP=3 real unsure "$runner"
+  expect "$runner, pgrep fails: refused too" [ "$rc" -eq 1 ]
+  expect "$runner, pgrep fails: says so" has "$T/unsure.out" "error: cannot tell whether a job of shots-runner is running"
+  expect "$runner, pgrep fails: the token is in no command" lacks "$T/unsure.log" "reg-SECRET-123"
+
+  real idle "$runner"
+  expect "$runner, a token file and no job: succeeds" [ "$rc" -eq 0 ]
+  expect "$runner, a token file and no job: registers with it" has "$T/idle.log" "--token reg-SECRET-123"
+  expect "$runner, a token file and no job: deletes the file" [ ! -e "$T/token" ]
+done
+STUB_NO_USER=shots-runner STUB_PGREP=2 real nouser gha-runner
+expect "without a user shots-runner a token file is fine" [ "$rc" -eq 0 ]
+expect "without a user shots-runner it is used" has "$T/nouser.log" "--token reg-SECRET-123"
+STUB_PGREP=0 run typed shots-runner
+expect "without a token file a running job does not matter" [ "$rc" -eq 0 ]
+
 run bogus bogus
 expect "an unknown runner exits 2" [ "$rc" -eq 2 ]
 expect "an unknown runner is named" has "$T/bogus.out" "error: unknown runner 'bogus'"
@@ -142,18 +184,14 @@ for open in "shots-runner -r gha-runner" "shots-runner -x gha-runner" "gha-runne
   expect "$user with test $flag on $other's home: changes nothing" changed_nothing open
 done
 
-# setup-shots-user.sh, with stubs for id and dseditgroup too. IZI_USERS_DIR stands in for /Users.
+# setup-shots-user.sh, with a stub for dseditgroup too. IZI_USERS_DIR stands in for /Users.
 SETUP="$HERE/../setup-shots-user.sh"
-cat >"$T/bin/id" <<'EOF'
-#!/usr/bin/env bash
-if [ "${1:-}" = -un ]; then echo "$STUB_ME"; fi
-EOF
 cat >"$T/bin/dseditgroup" <<'EOF'
 #!/usr/bin/env bash
 echo "dseditgroup $*" >>"$STUB_LOG"
 [ -n "${STUB_ADMIN:-}" ]
 EOF
-chmod +x "$T/bin/id" "$T/bin/dseditgroup"
+chmod +x "$T/bin/dseditgroup"
 # setup <name> <user it runs as> <users folder>
 setup() {
   : >"$T/$1.log"
