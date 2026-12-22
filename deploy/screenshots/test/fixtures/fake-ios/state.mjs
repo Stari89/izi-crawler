@@ -9,6 +9,8 @@
 //   hangAfter: { name: n }  after n screenshots every simctl call for that simulator sleeps for ever
 //   guestHangsAfter: { name: n }  the same, but only for the calls that reach into the simulator (spawn, openurl,
 //                           terminate, io): list, boot and shutdown answer
+//   hungBoots: { name: [n] } after those boots of that simulator, counted from 1, the calls that reach into it hang
+//                           until it is shut down and booted again, and the hinge test fails
 //   shutdownFails: { name: n }  that simulator's first n shutdowns after its first screenshot fail
 //   openFails: { name: n }  that simulator's first n openurl calls fail, as one did on the Mac after a reboot
 //   openHangs: { name: n }  that simulator's first n openurl calls never return
@@ -17,6 +19,10 @@
 //   sheetAfter: { name: n } the sheet comes up on that simulator after n screenshots, once
 //   errorFirst: n           the first n app starts show Expo Go's white error screen; { name: n } counts that
 //                           simulator's starts only
+//   errorOnce: [route]      that route's first picture shows the error screen
+//   hungTerminates: { name: n }  that simulator's first n terminates never return
+//   shutdownFailsAfterOpen: [name]  that simulator's shutdowns fail once an openurl was sent
+//   noBootAfter: { name: n } that simulator never boots again after n boots
 //   errorRoutes: [route]    that route always shows the error screen
 //   blackFirst: { name: n } that simulator's first n screenshots are all black
 //   hungShots: { name: [n] } those screenshots of that simulator, counted from 1, never return
@@ -56,6 +62,7 @@ export const allSims = () =>
   readdirSync(stateDir)
     .filter((name) => /^sim-.*\.json$/.test(name))
     .map((name) => readJson(path.join(stateDir, name)));
+export const hungSinceBoot = (sim) => (switches.hungBoots?.[sim.name] ?? []).includes(sim.boots);
 export const containerDir = (udid, kind) => path.join(stateDir, 'containers', udid, kind);
 
 // The screens that look like Welcome: the app as it opens, and / itself.

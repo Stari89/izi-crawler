@@ -194,6 +194,10 @@ async function main() {
     return {
       name: simulator.name,
       boot: checked(() => simulator.boot(options.bootTimeoutMs)),
+      shutdown: checked(async () => {
+        const why = await simulator.shutdown();
+        if (why) throw new Error(why);
+      }),
       expoGoVersion: checked(() => simulator.expoGoVersion()),
       installExpoGo: checked(() => simulator.installExpoGo(expoGo.app)),
       presetExpoGo: checked(() => simulator.presetExpoGo()),
@@ -225,7 +229,8 @@ async function main() {
 
   // Puts a folding simulator into the stage's hinge state, always: it keeps the state an earlier run left. In
   // the same run it is turned as it was, or for the stage's first pass. Told by its display: the one not in use
-  // is black. A display that is on although the test failed was in that state already.
+  // is black. A display that is on although the test failed was in that state already. When the simulator does
+  // not even give a picture nothing is decided: the app start that comes next finds out and deals with it.
   async function moveHinge(device, stage) {
     const orientation = stage.turned ?? TURNS[stage.hinge][stage.passes[0].orientation][0];
     try {
@@ -238,7 +243,15 @@ async function main() {
       }
       for (let looks = 0; looks < HINGE_LOOKS; looks += 1) {
         await device.wait(options.settleMs);
-        if (await looksBlack(await device.screenshot(stage.display))) continue;
+        let picture;
+        try {
+          picture = await device.screenshot(stage.display);
+        } catch (error) {
+          if (error instanceof OutOfTime) throw error;
+          log(`${device.name}: ${failed ? `${shortReason(failed)}; ` : ''}${shortReason(error)}`);
+          return;
+        }
+        if (await looksBlack(picture)) continue;
         if (failed) log(`${device.name}: ${shortReason(failed)}; its display is on, going on`);
         return;
       }
@@ -276,73 +289,83 @@ async function main() {
     }
   }
 
-  // Opens the app and waits for it. When Expo Go's own screen stays, or the address cannot be opened (seen on a
-  // simulator just booted again), Expo Go is stopped and the app opened again, up to APP_STARTS starts; then the
-  // group ends.
+  // Ends the app before it is started again. A simulator that does not even do that is booted again.
+  async function endApp(stage, device) {
+    stage.inFront = false;
+    try {
+      await device.terminateExpoGo();
+    } catch (error) {
+      if (error instanceof OutOfTime) throw error;
+      log(`${device.name}: ${shortReason(error)}`);
+      await bootAgain(stage, device);
+    }
+  }
+
+  // For a simulator whose calls fail or hang, seen after the preset's boot: only a new boot cures it.
+  async function bootAgain(stage, device) {
+    log(`${device.name}: not answering, booting it again`);
+    try {
+      await device.shutdown();
+      await device.boot();
+    } catch (error) {
+      if (error instanceof OutOfTime) throw error;
+      throw new GroupEnds(shortReason(error));
+    }
+    if (stage.hinge) await moveHinge(device, stage);
+  }
+
+  // Opens the app and waits for it, up to APP_STARTS starts; then the group ends. Before the next start the app is
+  // ended when Expo Go's own screen stayed, and the simulator is booted again when one of its calls failed.
   async function startApp(group, stage, device) {
     stage.inFront = false;
     let starts = 1;
     for (;;) {
-      const startedAt = Date.now();
-      let why;
-      let openFailed = null;
+      let look = null;
+      let callFailed = null;
       try {
+        const startedAt = Date.now();
         await device.openUrl(appUrl);
+        log(`${device.name}: app opened`);
+        look = await waitForApp(device, stage.display, startedAt);
       } catch (error) {
         if (error instanceof OutOfTime) throw error;
-        openFailed = shortReason(error);
-        why = openFailed;
+        callFailed = shortReason(error);
       }
-      if (!openFailed) {
-        log(`${device.name}: app opened`);
-        const look = await waitForApp(device, stage.display, startedAt);
-        if (look === 'app') {
-          stage.inFront = true;
-          return;
-        }
-        if (look === 'sheet') {
-          await presetAgain(group, stage, device);
-          continue;
-        }
-        why = look === 'black' ? 'the display is black' : CLIENT_SCREEN;
+      if (look === 'app') {
+        stage.inFront = true;
+        return;
+      }
+      if (look === 'sheet') {
+        await presetAgain(group, stage, device);
+        continue;
       }
       if (starts === APP_STARTS) {
-        throw new AppNotLoading(`Expo Go could not load the app${openFailed ? `: ${openFailed}` : ''}`);
+        if (callFailed) throw new GroupEnds(`${STOPPED_ANSWERING}: ${callFailed}`);
+        throw new AppNotLoading('Expo Go could not load the app');
       }
       starts += 1;
+      const why = callFailed ?? (look === 'black' ? 'the display is black' : CLIENT_SCREEN);
       log(`${device.name}: ${why}; starting the app again (start ${starts} of ${APP_STARTS})`);
-      try {
-        await device.terminateExpoGo();
-      } catch (error) {
-        // A simulator too busy to open an address may not answer this either: the next start tells.
-        if (error instanceof OutOfTime || !openFailed) throw error;
-        log(`${device.name}: ${shortReason(error)}`);
-      }
+      if (callFailed) await bootAgain(stage, device);
+      else await endApp(stage, device);
       await device.wait(options.settleMs);
     }
   }
 
-  // The first app start on any simulator goes alone: the others wait until it ended. Two first starts in the
-  // same second gave Expo Go's error screen once.
-  let firstStart = null;
-  async function firstAppStart(group, stage, device) {
-    if (firstStart) {
-      await firstStart;
-      await startApp(group, stage, device);
-      return;
-    }
+  // One simulator at a time goes through the preset, its boot and the first app start; the others wait here.
+  // Simulators booted again in the same second hung, and two first starts in the same second gave Expo Go's
+  // error screen once. Resolves to the function that lets the next one go.
+  let lastTurn = Promise.resolve();
+  async function firstStartTurn() {
+    const before = lastTurn;
     let release;
-    firstStart = new Promise((resolve) => {
+    lastTurn = new Promise((resolve) => {
       release = resolve;
     });
-    const began = Date.now();
-    try {
-      await startApp(group, stage, device);
-      log(`Metro: first bundle ready after ${seconds(began)}`);
-    } finally {
-      release();
-    }
+    await before;
+    return release;
   }
+  let bundled = false;
 
   // After a failure: is the simulator gone? `timedOut`: it failed by a screen's or a call's time limit.
   async function stoppedAnswering(group, simulator, timedOut) {
@@ -368,21 +391,21 @@ async function main() {
 
       // Expo Go's sheet or its own screen in a picture: starts the app again. False when the pass has done that
       // often enough; a sheet that comes back ends the group.
-      const restart = async (look, what) => {
-        if (look === 'sheet') {
+      const restart = async (seen, what) => {
+        if (seen === 'sheet') {
           await presetAgain(group, stage, device);
         } else {
           if (restarts >= PASS_RESTARTS) return false;
           restarts += 1;
           log(`${where}: ${what}: ${CLIENT_SCREEN}; starting the app again (${restarts} of ${PASS_RESTARTS})`);
-          await device.terminateExpoGo();
+          await endApp(stage, device);
         }
         await startApp(group, stage, device);
         return true;
       };
 
       // The size of the app's picture as the simulator stands; null when the app was started again instead.
-      const look = async (what) => {
+      const appSize = async (what) => {
         const data = await device.screenshot(pass.display);
         const seen = await lookOf(data);
         if (seen === 'app') {
@@ -398,7 +421,7 @@ async function main() {
       const probe = async (orientation) => {
         for (;;) {
           await turn(orientation);
-          const size = await look(`the ${orientation} probe`);
+          const size = await appSize(`the ${orientation} probe`);
           if (size) return size;
         }
       };
@@ -410,7 +433,7 @@ async function main() {
         if (!stage.inFront) await startApp(group, stage, device);
         const tried = new Set();
         for (;;) {
-          const size = await look('the probe');
+          const size = await appSize('the probe');
           if (!size) continue;
           if (shapeOf(size) === pass.orientation) return size;
           if (stage.turnedAlone) tried.add(stage.turned);
@@ -533,7 +556,7 @@ async function main() {
           } else if (shot.stillWelcome && !welcomeRestarted) {
             welcomeRestarted = true;
             log(`${where}: ${screen.route}: still looks like Welcome; starting the app again`);
-            await device.terminateExpoGo();
+            await endApp(stage, device);
             await startApp(group, stage, device);
             await turnBack();
           } else {
@@ -572,8 +595,7 @@ async function main() {
     return ends;
   }
 
-  // Boots the group's simulator with Expo Go installed and preset. The preset is done in every run: it costs
-  // one more boot, and what an earlier run left does not matter.
+  // Boots the group's simulator with Expo Go installed.
   async function prepare(simulator, device) {
     const began = Date.now();
     await device.boot();
@@ -583,6 +605,10 @@ async function main() {
       await device.installExpoGo();
       log(`${device.name}: Expo Go installed`);
     }
+  }
+
+  // The preset is done in every run: it costs one more boot, and what an earlier run left does not matter.
+  async function preset(device) {
     await device.presetExpoGo();
     await device.boot();
     log(`${device.name}: Expo Go preset, booted again`);
@@ -595,6 +621,7 @@ async function main() {
       for (const pass of gone.filter((one) => left.delete(one))) recorder.recordAll(pass, reason);
     };
     let simulator;
+    let nextTurn = null; // while this group has the first-start turn
     try {
       stopCheck();
       simulator = await findOrCreate({
@@ -605,13 +632,17 @@ async function main() {
       lane.simulators.add(simulator);
       const device = on(simulator, stopCheck);
       await prepare(simulator, device);
-      let started = false;
+      nextTurn = await firstStartTurn();
+      await preset(device);
       for (const stage of group.stages) {
         try {
           if (stage.hinge) await moveHinge(device, stage);
           // After the hinge test the app is not in front, so it is opened again.
-          await (started ? startApp : firstAppStart)(group, stage, device);
-          started = true;
+          const began = Date.now();
+          await startApp(group, stage, device);
+          if (!bundled) log(`Metro: first bundle ready after ${seconds(began)}`);
+          bundled = true;
+          nextTurn();
           for (const pass of stage.passes) {
             left.delete(pass);
             const ends = await shootPass(simulator, group, stage, pass);
@@ -628,6 +659,7 @@ async function main() {
       if (error instanceof AppNotLoading) printMetroLog('shoot-ios', metroLog);
       giveUp([...left], shortReason(error));
     } finally {
+      nextTurn?.();
       // Once more when it fails: the next group's simulator would come on top of this one.
       if (simulator && !stopper.stopping && !(await shutDown(simulator)) && !stopper.stopping) await shutDown(simulator);
     }

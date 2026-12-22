@@ -3,7 +3,7 @@
 // the simulator's hinge from TEST_RUNNER_HINGE_ANGLE and its orientation from TEST_RUNNER_ORIENTATION.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { logCall, readSim, stateDir, switches, writeSim } from './state.mjs';
+import { hungSinceBoot, logCall, readSim, stateDir, switches, writeSim } from './state.mjs';
 
 const argv = process.argv.slice(2);
 const after = (flag) => argv[argv.indexOf(flag) + 1];
@@ -35,6 +35,10 @@ if (argv[0] === '-version') {
     process.exit(65);
   }
   const sim = readSim(after('-destination').replace(/^id=/, ''));
+  if (sim && hungSinceBoot(sim)) {
+    console.error('HingeUITests-Runner encountered an error (the test runner did not start)');
+    process.exit(65);
+  }
   // The test runner takes the front, whether the hinge moves or not.
   if (sim) {
     sim.route = 'the test runner';

@@ -497,33 +497,108 @@ test("Expo Go's own screen at the start: started again, and given up after three
   assert.doesNotMatch(once.stderr, /the end of Metro's log/);
 });
 
-test('an openurl that fails at the start counts as a failed start: tried again, given up after three', { skip }, async () => {
-  const passes = [PASSES[0], PASSES[5]];
-  const options = { passes, screens: [SCREENS[1]] };
+// How often the simulator was booted.
+const boots = (setup, name) => simulators(setup).find((sim) => sim.name === name).boots;
+const BOOTING_AGAIN = 'not answering, booting it again';
+
+test('a simulator that cannot open the app is booted again before the next start, three starts at most', { skip }, async () => {
+  const options = { passes: [PASSES[0], PASSES[5]], screens: [SCREENS[1]] };
   const twice = await shoot({ ...options, switches: { openFails: { [PHONE]: 2 } } });
   assert.equal(twice.code, 0, twice.stderr);
   assert.equal(taken(twice.results.shots), 2, JSON.stringify(twice.results.shots));
   await assertRightScreens(twice);
-  const lines = callsOf(twice, PHONE);
-  assert.equal(count(lines, isAppStart), 3);
-  // Terminated before each new try.
-  const starts = lines.filter((line) => isAppStart(line) || isTerminate(line)).map(isTerminate);
-  assert.deepEqual(starts, [false, true, false, true, false]);
+  const steps = callsOf(twice, PHONE).filter((line) => isAppStart(line) || /^simctl (shutdown|bootstatus|terminate) /.test(line));
+  const step = (line) => line.split(' ')[1];
+  assert.deepEqual(steps.map(step), [
+    'bootstatus', 'shutdown', 'bootstatus', // the preset
+    'openurl', 'shutdown', 'bootstatus', 'openurl', 'shutdown', 'bootstatus', 'openurl', 'shutdown',
+  ]);
   const reason = 'simctl openurl failed (NSPOSIXErrorDomain 60): Operation timed out';
-  assert.ok(logLines(twice).includes(`${PHONE}: ${reason}; starting the app again (start 2 of 3)`), twice.stderr);
+  const log = logLines(twice);
+  assert.ok(log.includes(`${PHONE}: ${reason}; starting the app again (start 2 of 3)`), twice.stderr);
+  assert.equal(count(log, (line) => line === `${PHONE}: ${BOOTING_AGAIN}`), 2);
+  assert.equal(boots(twice, IPAD), 2, 'the other simulator is left alone');
 
   const always = await shoot({ ...options, switches: { openFails: { [PHONE]: 99 } } });
   assert.equal(always.code, 0, always.stderr);
-  assertMissing(shotsOf(always, 'iphone-17'), `Expo Go could not load the app: ${reason}`);
+  assertMissing(shotsOf(always, 'iphone-17'), `the simulator stopped answering: ${reason}`);
   assertFiles(always, shotsOf(always, 'ipad'));
   assert.equal(count(callsOf(always, PHONE), isOpen), 3);
+  assert.doesNotMatch(always.stderr, /the end of Metro's log/);
+});
 
-  const hung = await shoot({
-    passes: [PASSES[0]], screens: [SCREENS[1]], switches: { openHangs: { [PHONE]: 1 } }, args: ['--simctl-timeout-ms', '3000'],
+test('a simulator that hangs after the preset is cured by one boot, one that always hangs is given up', { skip }, async () => {
+  const options = { passes: [...PASSES.slice(0, 2), PASSES[5]], screens: [SCREENS[1]], args: ['--simctl-timeout-ms', '3000'] };
+  const once = await shoot({ ...options, switches: { hungBoots: { [PHONE]: [2] } } });
+  assert.equal(once.code, 0, once.stderr);
+  assertFiles(once, once.results.shots);
+  await assertRightScreens(once);
+  assert.equal(boots(once, PHONE), 3);
+  assert.equal(count(logLines(once), (line) => line.endsWith(BOOTING_AGAIN)), 1);
+
+  const always = await shoot({ ...options, switches: { hungBoots: { [PHONE]: [2, 3, 4, 5, 6] } } });
+  assert.equal(always.code, 0, always.stderr);
+  assertMissing(shotsOf(always, 'iphone-17'), 'the simulator stopped answering: simctl openurl timed out');
+  assert.equal(count(callsOf(always, PHONE), isAppStart), 3);
+  assert.equal(boots(always, PHONE), 4);
+  assertFiles(always, shotsOf(always, 'ipad'));
+});
+
+test('a Duo that hangs after the preset: booted again, its hinge and orientation set again', { skip }, async () => {
+  const options = { passes: DUO_PASSES, screens: [SCREENS[1]], args: ['--simctl-timeout-ms', '3000'] };
+  const once = await shoot({ ...options, switches: { hungBoots: { [DUO]: [2] } } });
+  assert.equal(once.code, 0, once.stderr);
+  assertFiles(once, once.results.shots);
+  await assertRightScreens(once);
+  assert.equal(boots(once, DUO), 3);
+
+  const always = await shoot({ ...options, switches: { hungBoots: { [DUO]: [2, 3, 4, 5, 6] } } });
+  assert.equal(always.code, 1);
+  assert.equal(always.results.shots.length, 4);
+  assertMissing(always.results.shots, 'the simulator stopped answering: simctl openurl timed out');
+  assert.equal(boots(always, DUO), 4);
+});
+
+test('a terminate that hangs in the middle of a pass: booted again, and the pass goes on', { skip }, async () => {
+  const run = await shoot({
+    passes: [PASSES[1]], switches: { errorOnce: ['/new'], hungTerminates: { [PHONE]: 1 } }, args: ['--simctl-timeout-ms', '3000'],
   });
-  assert.equal(hung.code, 0, hung.stderr);
-  assertFiles(hung, hung.results.shots);
-  assert.match(hung.stderr, /simctl openurl timed out; starting the app again \(start 2 of 3\)/);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run.results.shots), 5, JSON.stringify(run.results.shots));
+  await assertRightScreens(run);
+  assert.equal(boots(run, PHONE), 3);
+});
+
+test('a simulator that cannot be shut down or booted again ends its group', { skip }, async () => {
+  const options = { passes: [PASSES[0], PASSES[5]], screens: [SCREENS[1]] };
+  const stuck = await shoot({ ...options, switches: { openFails: { [PHONE]: 1 }, shutdownFailsAfterOpen: [PHONE] } });
+  assertMissing(shotsOf(stuck, 'iphone-17'), 'simctl shutdown failed: the simulator is busy');
+  assertFiles(stuck, shotsOf(stuck, 'ipad'));
+
+  const dead = await shoot({
+    ...options, switches: { openFails: { [PHONE]: 1 }, noBootAfter: { [PHONE]: 2 } }, args: ['--boot-timeout-ms', '4000'],
+  });
+  assertMissing(shotsOf(dead, 'iphone-17'), 'the simulator did not boot in 4 s');
+  assertFiles(dead, shotsOf(dead, 'ipad'));
+});
+
+test('one simulator at a time is preset, booted again and opened', { skip }, async () => {
+  const run = await shoot({ screens: [SCREENS[1]], args: ['--simulators', '3'], switches: { openFails: { [PHONE]: 1 } } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run.results.shots), 7);
+  const lines = calls(run);
+  // From a simulator's first shutdown (the preset's) to the first picture after its last app start.
+  const stretches = simulators(run).map(({ name, udid }) => {
+    const from = lines.findIndex((line) => line === `simctl shutdown ${udid}`);
+    const route = lines.findIndex((line) => isOpen(line) && line.includes(udid) && line.includes('/--'));
+    const opened = lines.slice(0, route).findLastIndex((line) => isAppStart(line) && line.includes(udid));
+    const to = lines.findIndex((line, i) => i > (name === DUO ? from : opened) && isShot(line) && line.includes(udid));
+    return { name, from, to };
+  });
+  stretches.sort((a, b) => a.from - b.from);
+  for (let i = 1; i < stretches.length; i += 1) {
+    assert.ok(stretches[i - 1].to < stretches[i].from, `${JSON.stringify(stretches)}\n${lines.join('\n')}`);
+  }
 });
 
 test("a screen that keeps showing Expo Go's own screen is missing, its picture never kept", { skip }, async () => {

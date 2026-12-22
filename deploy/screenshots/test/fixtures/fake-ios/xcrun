@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  WELCOME_ROUTES, allSims, containerDir, logCall, readJson, readSim, routeColour, stateDir, switches, writeSim,
+  WELCOME_ROUTES, allSims, containerDir, hungSinceBoot, logCall, readJson, readSim, routeColour, stateDir, switches, writeSim,
 } from './state.mjs';
 
 const EXPO_GO = 'host.exp.Exponent';
@@ -78,12 +78,15 @@ async function answer() {
 
   if (command === 'bootstatus') {
     if ((switches.noBoot ?? []).includes(sim.name)) return sleepForEver();
+    if (sim.state !== 'Booted' && (sim.boots ?? 0) >= (switches.noBootAfter?.[sim.name] ?? Infinity)) return sleepForEver();
+    if (sim.state !== 'Booted') sim.boots = (sim.boots ?? 0) + 1;
     sim.state = 'Booted';
     writeSim(sim);
     console.log('Monitoring boot status for the device.');
     return;
   }
   if (command === 'shutdown') {
+    if (sim.opens > 0 && (switches.shutdownFailsAfterOpen ?? []).includes(sim.name)) fail('the simulator is busy', 1);
     if (sim.screenshots > 0 && (sim.shutdownsFailed ?? 0) < (switches.shutdownFails?.[sim.name] ?? 0)) {
       sim.shutdownsFailed = (sim.shutdownsFailed ?? 0) + 1;
       writeSim(sim);
@@ -97,7 +100,8 @@ async function answer() {
   // Everything below needs a booted simulator, as on the Mac.
   if (sim.state !== 'Booted') fail('An error was encountered processing the command: Connection interrupted', 53);
   const guestCall = ['spawn', 'openurl', 'terminate', 'io'].includes(command);
-  if (guestCall && sim.screenshots >= (switches.guestHangsAfter?.[sim.name] ?? Infinity)) return sleepForEver();
+  const guestHangs = sim.screenshots >= (switches.guestHangsAfter?.[sim.name] ?? Infinity) || hungSinceBoot(sim);
+  if (guestCall && guestHangs) return sleepForEver();
   const appDir = containerDir(sim.udid, 'app');
   const installed = existsSync(path.join(appDir, 'Info.plist'));
 
@@ -166,6 +170,9 @@ async function answer() {
     return;
   }
   if (command === 'terminate') {
+    sim.terminates = (sim.terminates ?? 0) + 1;
+    writeSim(sim);
+    if (sim.terminates <= (switches.hungTerminates?.[sim.name] ?? 0)) return sleepForEver();
     if (!sim.app) fail('Simulator device failed to terminate host.exp.Exponent.\nfound nothing to terminate', 3);
     Object.assign(sim, { app: false, route: null, sheet: false, error: false });
     writeSim(sim);
@@ -211,6 +218,8 @@ async function screenshot(sim, display) {
     sim.welcomePending = null;
     route = WELCOME_ROUTES[0];
   }
+  const errorOnce = (switches.errorOnce ?? []).includes(route) && !(sim.errorSeen ?? []).includes(route);
+  if (errorOnce) (sim.errorSeen ??= []).push(route);
   sim.screenshots += 1;
   if (sim.screenshots > (switches.sheetAfter?.[sim.name] ?? Infinity) && !sim.sheetSeen) {
     sim.sheetSeen = true;
@@ -220,7 +229,7 @@ async function screenshot(sim, display) {
 
   if ((switches.hungShots?.[sim.name] ?? []).includes(sim.screenshots)) await new Promise(sleepForEver);
 
-  const error = sim.error || (switches.errorRoutes ?? []).includes(route);
+  const error = sim.error || errorOnce || (switches.errorRoutes ?? []).includes(route);
   let colour = routeColour(route);
   if (error) colour = [255, 255, 255];
   const black = sim.screenshots <= (switches.blackFirst?.[sim.name] ?? 0) || (switches.blackRoutes ?? []).includes(route);
