@@ -235,7 +235,7 @@ On iOS:
 - Nothing can tap in a simulator from the command line, so Expo Go's developer-menu sheet cannot be closed. It is preset away instead, on every simulator in every run: Expo Go's two "onboarding done" flags are written to its preferences **while the simulator is shut down** (a booted simulator writes its own copy back), and the simulator is booted again. If the sheet comes anyway, the simulator is preset once more; if it comes again, that simulator's remaining cells say `Expo Go's sheet would not go away`. A shot of the sheet is never kept.
 - Expo Go's own screens (loading, and its error screen) are white, and the app is dark. They are never kept either. After an app start that stays on one, the app is started again, up to 3 starts, then the simulator's cells say `Expo Go could not load the app`. A simulator call that fails or times out during an app start counts as a failed start too, and the simulator is shut down and booted again before the next one; when the third start ends that way, the cells say `the simulator stopped answering: <reason>`. In a pass the app is started again at most twice; after that a cell says `Expo Go shows its own screen`.
 - Only one simulator at a time goes through the preset, the boot after it and its first app start; the others wait for their turn.
-- A boot counts only when the system inside the simulator answers a small call within 10 seconds; if it does not, the simulator is shut down and booted again, three boots at most. When turning the simulator fails in a pass, it is booted again too, the app is opened and the turn is made once more.
+- A boot counts only when the system inside the simulator answers a small call within 10 seconds; if it does not, the simulator is shut down and booted again, three boots at most. A shutdown gets 60 seconds, because a simulator that no longer answers takes about 34 to shut down (measured by freezing one in a run). When turning the simulator fails in a pass, it is booted again too, the app is opened and the turn is made once more.
 - Landscape is the simulator turned, by a notification sent inside it. The iPhone Duo does not react to that one: the UI test that moves its hinge turns it too (see "The Mac").
 
 Other reasons an iOS cell can carry:
@@ -439,7 +439,7 @@ All three shooters log their progress to the step's log as `[HH:MM:SS +mm:ss] an
 
 Android timings on the mini PC, from the first real run (21 Dec 2026, 42 screens, 12 passes, three emulators): the whole run took 20 minutes. Building the Android image the first time took 4 min 13 s, fetching Expo Go 16 s, the install 11 s, the Android shoot 9 min 42 s, the web lane 4 minutes and the publish 30 s. With three emulators running, 13 GB of the host's 30 GB of memory were still available.
 
-iOS timings on the Mac, from a full default run of the shooter started by hand (22 Dec 2026, 42 screens, 12 passes, three simulators that were already made): 18 min 24 s, 504 of 504 screenshots. A pass takes about 2.5 minutes on a phone and a little over 3 on an iPad.
+iOS timings on the Mac, from a full default run of the shooter started by hand (22 Dec 2026, 42 screens, 12 passes, three simulators that were already made): 18 min 24 s, 504 of 504 screenshots. As a job on GitHub the lane took 19 to 20 minutes from start to end, and about 22 with an iOS build running on the Mac at the same time; a full run of all three platforms took 20 to 22 minutes. A pass takes about 2.5 minutes on a phone and a little over 3 on an iPad.
 
 ## Host files (`host/`)
 
