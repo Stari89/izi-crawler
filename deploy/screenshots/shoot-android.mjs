@@ -25,7 +25,7 @@ import {
 } from './lib/png.mjs';
 import { tools } from './lib/proc.mjs';
 import { PARENT, routeToOpen, safeRoute } from './lib/routes.mjs';
-import { createRecorder, runLane, runMain, temporaryFolder } from './lib/shooter.mjs';
+import { createRecorder, printMetroLog, runLane, runMain, temporaryFolder } from './lib/shooter.mjs';
 
 const LATER_START_MS = 12000;
 const WELCOME_TRIES = 2;
@@ -96,6 +96,7 @@ async function main() {
 
   const results = createResults('android', outDir);
   const logDir = temporaryFolder('shoot-android-');
+  const metroLog = path.join(logDir, 'metro.log');
   const toolFiles = tools();
   const lane = { metro: null, emulators: new Set() };
   // Metro first and at once: it is one kill. Each emulator asks adb to quit and loses its group at once.
@@ -446,7 +447,10 @@ async function main() {
           ? `the pass timed out after ${Math.round(options.passTimeoutMs / 1000)} s`
           : shortReason(error),
       );
-      if (error instanceof AppNotLoading) leaves = shortReason(error);
+      if (error instanceof AppNotLoading) {
+        leaves = shortReason(error);
+        printMetroLog('shoot-android', metroLog);
+      }
       else if (!leaves && !(await emulator.alive())) leaves = 'it stopped answering';
     }
     if (stopper.stopping) return null;
@@ -461,6 +465,8 @@ async function main() {
     const leaveOut = async (serial, emulator, error, logFile) => {
       log(`${serial} left out: ${shortReason(error)}; the other emulators take the passes in the queue`);
       console.error(`shoot-android: the end of ${serial}'s log:\n${tail(logFile, EMULATOR_LOG_LINES)}`);
+      // The app comes from Metro, so when Expo Go could not load it the cause is as likely there.
+      if (error instanceof AppNotLoading) printMetroLog('shoot-android', metroLog);
       if (emulator) await retire(emulator);
     };
     const work = async (emulator, logFile, createdAt) => {
@@ -525,7 +531,7 @@ async function main() {
     port: options.metroPort,
     project: options.project,
     hostname: HOST,
-    logFile: path.join(logDir, 'metro.log'),
+    logFile: metroLog,
   };
   return runLane(
     { platform: 'android', metro, lane, passes, recorder, results, stop: killAll, stopper, log },
