@@ -247,6 +247,8 @@ jobs:
         run: scripts/test/test-image-meta.sh
       - name: Test resolve-ref.sh
         run: deploy/screenshots/test/test-resolve-ref.sh
+      - name: Test ios-job-state.sh
+        run: deploy/screenshots/test/test-ios-job-state.sh
       - name: Test run-in-container.sh
         run: deploy/screenshots/test/test-run-in-container.sh
       - name: Test no-commands.sh

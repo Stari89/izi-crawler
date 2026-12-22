@@ -2,6 +2,7 @@
 // Usage: npm run screenshots                      (every screen)
 //        npm run screenshots -- -f only=<text>    (only screens whose title or route contains <text>)
 //        npm run screenshots -- -f android=false  (no Android; default true)
+//        npm run screenshots -- -f ios=false      (no iOS; default true)
 //        npm run screenshots -- -f web=false      (no web; default true)
 //        npm run screenshots -- -f skip_phone_landscape=false   (phones in landscape too; default true)
 // The -f options can be combined.
