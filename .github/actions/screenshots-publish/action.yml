@@ -12,7 +12,7 @@ inputs:
     description: The commit that was shot
     required: true
   reasons:
-    description: One --reason=<platform>=<text> per line, in the caller's fixed words
+    description: What lane-reasons.sh printed, one --reason=<platform>=<text> per line
     default: ''
   later:
     description: true when a later job of this run publishes again, so that no screenshot at all is no failure
@@ -77,9 +77,21 @@ runs:
     - name: Say why nothing was published
       if: failure() && steps.page.outcome == 'failure'
       shell: bash
+      env:
+        WORK: ${{ inputs.work }}
+        REASONS: ${{ inputs.reasons }}
       run: |
         echo "::error::no page was built (see Build the page), so nothing was published"
-        echo "No page was built, so nothing was published. The Build the page step says why." >> "$GITHUB_STEP_SUMMARY"
+        {
+          echo "No page was built, so nothing was published. The Build the page step says why."
+          echo
+          # As on the page: only for a lane that left no results.
+          while IFS= read -r reason; do
+            lane="${reason#--reason=}"
+            lane="${lane%%=*}"
+            if [ -n "$reason" ] && [ ! -e "$WORK/in/results-$lane.json" ]; then echo "- $lane: ${reason#--reason=*=}"; fi
+          done <<<"$REASONS"
+        } >> "$GITHUB_STEP_SUMMARY"
 
     # Titles and reasons come from the branch: control characters and backticks become spaces, so the list
     # cannot leave its code block.

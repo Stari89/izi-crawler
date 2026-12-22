@@ -8,9 +8,10 @@ name: Screenshots
 #
 # The web and Android lanes and the page run on the mini PC, the iOS lane on the Mac, which may be off. So
 # publish does not need the ios job: it publishes what there is.
-# - The Mac did not take the job: the page says so in its iOS cells, and publish's last step cancels the run,
-#   which would otherwise wait for the Mac and hold up the next run. Such a run shows as cancelled; its page and
-#   its Discord message are out.
+# - The Mac did not take the job: the page says so in its iOS cells, and the job end-without-ios cancels the
+#   run, which would otherwise wait for the Mac and hold up the next run. Such a run shows as cancelled; its page
+#   and its Discord message are out. That job runs after publish however publish ended, and never cancels a run
+#   whose iOS job the Mac has taken.
 # - The Mac is still shooting: the page says so, and publish-ios publishes it again when the ios job has ended.
 # - The ios job has ended: the first page is the whole one, and publish-ios is skipped.
 #
@@ -25,13 +26,13 @@ name: Screenshots
 #   branch code (main's fetch-expo-go.mjs reads the branch's apps/mobile/package.json as text) and is the only
 #   writer of the Expo Go cache. Metro and the app run in the emulator container with no network and the
 #   cache read-only.
-# - On the Mac there are no containers: branch code (Metro, what it bundles, the app in the simulators) runs as
-#   shots-runner, a standard user of its own, with the network. That user keeps it out of gha-runner's home,
-#   where "Build iOS" and its secrets live. Known and accepted: the same user owns main's checkout in this
-#   job's workspace, the lane's caches (~/izi-shots) and its runner's folder, so nothing there is safe from
-#   branch code. That is why no step of the ios job gets a secret (no Discord step either: publish and
-#   publish-ios do the telling), its job token is read-only, and what it uploads is data, as below. npm ci runs
-#   without install scripts there, and the checkout's .git is gone before branch code starts.
+# - On the Mac there are no containers: branch code (npm ci and its install scripts, Metro, what it bundles, the
+#   app in the simulators) runs as shots-runner, a standard user of its own, with the network. That user keeps
+#   it out of gha-runner's home, where "Build iOS" and its secrets live. Known and accepted: the same user owns
+#   main's checkout in this job's workspace, the lane's caches (~/izi-shots) and its runner's folder, so nothing
+#   there is safe from branch code. That is why no step of the ios job gets a secret (no Discord step either:
+#   publish and publish-ios do the telling), its job token is read-only, and what it uploads is data, as below.
+#   The checkout's .git is gone before branch code starts.
 # - Every lane bundles the app with IZI_SCREENSHOTS=1 (rotation unlocked) and EXPO_PUBLIC_FIXTURES=1 (example
 #   data), literals from main: in the web export step below and in lib/metro.mjs for Metro.
 # - On the mini PC branch code never writes branch/: it holds the checkout's .git, where git (checkout's post
@@ -42,9 +43,10 @@ name: Screenshots
 #   cannot, and ends the same way (clean-work.sh: it undoes 000/555 folders a container left; on the Mac
 #   deploy/mac/clean-shots.sh, which also ends the lane's processes and simulators).
 # - Inputs reach scripts only through env and quoted variables. The only secret is DISCORD_WEBHOOK_URL, in the
-#   notify steps, which start no container. The job token is read-only except in publish, which may cancel this
-#   run. A script gets it in three steps only: prepare's ref lookup (the repo is private), before the branch is
-#   checked out, and publish's look at the ios job and its cancel, in a job that never has the branch.
+#   notify steps, which start no container. The job token is read-only except in end-without-ios, which may
+#   cancel this run. A script gets it in three steps only: prepare's ref lookup (the repo is private), before
+#   the branch is checked out, publish's look at the ios job, and end-without-ios, both in jobs that never have
+#   the branch.
 # - Every container, and on the Mac every step with branch code, runs under no-commands.sh, which switches
 #   workflow commands off for its output: a line branch code prints (::error::, ::add-mask::, ...) stays a line
 #   in the log.
@@ -554,9 +556,9 @@ jobs:
     runs-on: [self-hosted, mac-shots]
     permissions:
       contents: read
-    # The steps' own limits add up to 98 minutes, so when one runs out the job still checks and uploads what
+    # The steps' own limits add up to 96 minutes, so when one runs out the job still checks and uploads what
     # was shot and cleans up. This limit is for a job stuck anywhere else.
-    timeout-minutes: 105
+    timeout-minutes: 100
     steps:
       # The work folder holds plan/ (the plan and expo-go.json), app/src (the copy of the branch that is
       # installed and bundled) and out/ (the screenshots). Branch code runs as the user that owns all of it.
@@ -627,8 +629,8 @@ jobs:
           tar -C "$GITHUB_WORKSPACE/branch" --exclude=./.git -cf - . | tar -C "$WORK/app/src" -xf -
           rm -rf -- "$GITHUB_WORKSPACE/branch"
 
-      # The branch's packages, without their install scripts or the branch's own.
-      # In this step and the next two: the runner's command files (GITHUB_ENV and the others) are taken out of the
+      # Branch code: npm ci (install scripts included), as in the android job.
+      # In this step and the next: the runner's command files (GITHUB_ENV and the others) are taken out of the
       # environment, so that nothing of the branch writes there by accident; it is no barrier, the same user
       # owns them. exec: on cancel or timeout the runner signals the step's shell, so no-commands.sh must be
       # that process to pass the signal on.
@@ -638,17 +640,7 @@ jobs:
           unset GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH GITHUB_STATE GITHUB_STEP_SUMMARY
           cd "$WORK/app/src"
           exec "$GITHUB_WORKSPACE/deploy/screenshots/no-commands.sh" -- \
-            env CI=1 npm ci --ignore-scripts --no-audit --no-fund
-
-      # What the skipped "prepare" script of packages/shared does: its main is dist/, which Metro needs as soon
-      # as the app imports more than types from it.
-      - name: Build the shared package
-        timeout-minutes: 2
-        run: |
-          unset GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH GITHUB_STATE GITHUB_STEP_SUMMARY
-          cd "$WORK/app/src"
-          exec "$GITHUB_WORKSPACE/deploy/screenshots/no-commands.sh" -- \
-            node node_modules/typescript/bin/tsc -p packages/shared/tsconfig.json
+            env CI=1 npm ci --no-audit --no-fund
 
       # Branch code: Metro and the app in the simulators. results-ios.json is rewritten after every pass; when
       # this limit is reached the runner signals the step, and shoot-ios.mjs writes what it shot so far, ends
@@ -721,8 +713,8 @@ jobs:
     runs-on: [self-hosted, mini-pc]
     permissions:
       contents: read
-      # For the last step, which cancels this run when the Mac did not take the ios job. No other job has it.
-      actions: write
+      # To see how the ios job stands.
+      actions: read
     # The page builder makes previews of up to 1560 pictures.
     timeout-minutes: 30
     outputs:
@@ -753,8 +745,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Two minutes are for a Mac that is just taking the job, when only iOS is shot. An answer GitHub did not
-      # give counts as shooting: the run is never cancelled on a guess.
+      # For the words on the page and in Discord only. Two minutes are for a Mac that is just taking the job,
+      # when only iOS is shot.
       - name: Look at the iOS job
         id: ios
         env:
@@ -762,9 +754,8 @@ jobs:
         run: |
           state=off
           if [ "$IOS" = true ]; then state="$(deploy/screenshots/ios-job-state.sh --wait 120)"; fi
-          if [ "$state" = unknown ]; then state=shooting; fi
           case "$state" in
-            off | waiting | shooting | done | absent) ;;
+            off | waiting | shooting | done | absent | unknown) ;;
             *)
               echo "error: ios-job-state.sh printed an unexpected word" >&2
               exit 1
@@ -773,28 +764,14 @@ jobs:
           echo "state=$state" >> "$GITHUB_OUTPUT"
           echo "ios: $state"
 
-      # Why a lane has no results, in fixed words picked by GitHub's result for its job (never text from the
-      # branch); the page shows a reason only when that lane left no results file.
+      # Why a lane has no results; the page shows a reason only when that lane left no results file.
       - name: Word the reasons
         id: reasons
         env:
           IOS_STATE: ${{ steps.ios.outputs.state }}
         run: |
-          {
-            echo 'reasons<<END_OF_REASONS'
-            for lane in "web=$WEB_RESULT" "android=$ANDROID_RESULT"; do
-              case "${lane#*=}" in
-                failure) echo "--reason=${lane%%=*}=the lane failed before it shot anything" ;;
-                cancelled) echo "--reason=${lane%%=*}=the lane was stopped before it shot anything" ;;
-              esac
-            done
-            case "$IOS_STATE" in
-              waiting | absent) echo '--reason=ios=the Mac did not take the job: it is off or busy' ;;
-              shooting) echo '--reason=ios=still being shot: this page is replaced when it ends' ;;
-              done) echo '--reason=ios=the lane failed before it shot anything' ;;
-            esac
-            echo END_OF_REASONS
-          } >> "$GITHUB_OUTPUT"
+          reasons="$(deploy/screenshots/lane-reasons.sh "web=$WEB_RESULT" "android=$ANDROID_RESULT" "ios=$IOS_STATE")"
+          printf 'reasons<<END_OF_REASONS\n%s\nEND_OF_REASONS\n' "$reasons" >> "$GITHUB_OUTPUT"
 
       # With no screenshot at all this fails, unless the Mac is still shooting: then publish-ios publishes.
       - name: Publish what there is
@@ -819,6 +796,7 @@ jobs:
             case "$IOS_STATE" in
               waiting | absent) note=' (no iOS: the Mac did not take the job)' ;;
               shooting) note=' (iOS still shooting)' ;;
+              unknown) note=' (no iOS yet: GitHub did not say how its job stands)' ;;
               done) note=' (no iOS: the lane failed)' ;;
             esac
           fi
@@ -828,36 +806,19 @@ jobs:
         if: failure()
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          IOS_STATE: ${{ steps.ios.outputs.state }}
         run: |
-          deploy/scripts/notify-discord.sh "Screenshots of $REF failed: $RUN_URL"
+          note=''
+          case "$IOS_STATE" in
+            waiting | absent) note=' (the Mac did not take the iOS job: it is off or busy)' ;;
+          esac
+          deploy/scripts/notify-discord.sh "Screenshots of $REF failed$note: $RUN_URL"
 
       - name: Clean up
         if: always()
         run: |
           docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
           deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-publish"
-
-      # The very last step: the cancel ends this job too. Also after a failure above (iOS alone was chosen and
-      # the Mac is off). Asked again first, because the Mac may have taken the job while the page was built;
-      # publish-ios then publishes. The token goes to curl on stdin, never in its arguments.
-      - name: End the run when the Mac did not take the iOS job
-        if: ${{ !cancelled() && (steps.ios.outputs.state == 'waiting' || steps.ios.outputs.state == 'absent') }}
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          set -o pipefail
-          state="$(deploy/screenshots/ios-job-state.sh)"
-          case "$state" in
-            waiting | absent) ;;
-            *)
-              echo "The iOS job is no longer known to be waiting (now: $state), so the run goes on."
-              exit 0
-              ;;
-          esac
-          echo "::notice::the Mac did not take the iOS job (it is off or busy), so this run now cancels itself; the page, if there is one, is out"
-          printf 'Authorization: Bearer %s\n' "$TOKEN" |
-            curl -fsS --max-time 30 -X POST -H @- -H 'Accept: application/vnd.github+json' \
-              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The page again, now with iOS, when publish went ahead of the ios job.
   publish-ios:
@@ -893,20 +854,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # As in publish.
       - name: Word the reasons
         id: reasons
         run: |
-          {
-            echo 'reasons<<END_OF_REASONS'
-            for lane in "web=$WEB_RESULT" "android=$ANDROID_RESULT" "ios=$IOS_RESULT"; do
-              case "${lane#*=}" in
-                failure) echo "--reason=${lane%%=*}=the lane failed before it shot anything" ;;
-                cancelled) echo "--reason=${lane%%=*}=the lane was stopped before it shot anything" ;;
-              esac
-            done
-            echo END_OF_REASONS
-          } >> "$GITHUB_OUTPUT"
+          reasons="$(deploy/screenshots/lane-reasons.sh "web=$WEB_RESULT" "android=$ANDROID_RESULT" "ios=$IOS_RESULT")"
+          printf 'reasons<<END_OF_REASONS\n%s\nEND_OF_REASONS\n' "$reasons" >> "$GITHUB_OUTPUT"
 
       - name: Publish everything
         id: publish
@@ -939,3 +891,35 @@ jobs:
         run: |
           docker ps -aq --filter label=izi-screenshots | xargs -r docker rm -f >/dev/null || true
           deploy/screenshots/clean-work.sh "$GITHUB_WORKSPACE/branch" "$RUNNER_TEMP/screenshots-publish-ios"
+
+  # Lets go of a run whose ios job no Mac took: it would stay queued for hours and hold up the next run. A job of
+  # its own, so that it also runs when publish failed early or hit its limit. It does nothing once the Mac has
+  # the job, so it never gets in the way of publish-ios, which waits for the ios job and not for this one.
+  end-without-ios:
+    needs: [prepare, publish]
+    # Without a prepared run there is no ios job to wait for.
+    if: ${{ always() && github.ref == 'refs/heads/main' && inputs.ios && needs.prepare.result == 'success' }}
+    runs-on: [self-hosted, mini-pc]
+    permissions:
+      contents: read
+      # To cancel this run. No other job has it.
+      actions: write
+    # The script takes up to 5 minutes when GitHub answers fast, longer when every request runs out.
+    timeout-minutes: 15
+    steps:
+      # In a folder of its own: a sparse checkout at the workspace root would change main's checkout there.
+      - uses: actions/checkout@v7
+        with:
+          path: end-without-ios
+          sparse-checkout: deploy/screenshots
+          persist-credentials: false
+
+      # The two minutes are for a Mac that is just taking the job, when publish ended at once.
+      - name: Cancel the run if the Mac did not take the iOS job
+        env:
+          TOKEN: ${{ github.token }}
+        run: exec end-without-ios/deploy/screenshots/end-without-ios.sh --wait 120
+
+      - name: Clean up
+        if: always()
+        run: rm -rf -- "$GITHUB_WORKSPACE/end-without-ios"

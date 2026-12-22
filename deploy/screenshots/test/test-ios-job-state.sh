@@ -78,6 +78,8 @@ if grep -qF "$TOKEN_VALUE" "$T/args.log"; then fail 'the token is in the argumen
 if grep -qxF "Authorization: Bearer $TOKEN_VALUE" "$T/stdin.log"; then ok 'the token goes in on stdin'; else fail 'no token on stdin'; fi
 
 state waiting 'waiting is waiting' waiting
+state waiting 'pending is waiting' pending
+state waiting 'requested is waiting' requested
 state shooting 'in_progress is shooting' in_progress
 state 'done' 'completed is done' completed
 state absent 'no job named ios is absent' NONE

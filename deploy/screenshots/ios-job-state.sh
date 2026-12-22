@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Usage: ios-job-state.sh [--wait <seconds>]
-# Prints one word: how this run's job "ios" stands. For the "publish" job of the Screenshots workflow, which
-# cannot need the iOS job: it would wait for a Mac that is off.
+# Prints one word: how this run's job "ios" stands. For the jobs of the Screenshots workflow that cannot need
+# the iOS job, because they would wait for a Mac that is off: publish, and end-without-ios.sh.
 #   waiting   no runner took it yet      shooting  it runs      done  it ended, well or not
 #   absent    the run has no such job    unknown   GitHub gave no usable answer three times
 # With --wait it asks again every 10 s for that long while the answer is waiting. Always exits 0 with a word
-# (2 on bad arguments); treat unknown as shooting, so that nothing is cancelled on a guess.
+# (2 on bad arguments). Never cancel anything on unknown.
 # Env: GITHUB_API_URL, GITHUB_REPOSITORY and GITHUB_RUN_ID (the runner sets them), TOKEN (actions: read).
 set -euo pipefail
 
@@ -35,7 +35,8 @@ state() {
     [ "$tries" -eq 1 ] || sleep 2
     if status="$(ask)"; then
       case "$status" in
-        queued | waiting) echo waiting ;;
+        # With in_progress and completed, every status GitHub documents for a job.
+        queued | waiting | pending | requested) echo waiting ;;
         in_progress) echo shooting ;;
         completed) echo 'done' ;;
         absent) echo absent ;;

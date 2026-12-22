@@ -249,6 +249,10 @@ jobs:
         run: deploy/screenshots/test/test-resolve-ref.sh
       - name: Test ios-job-state.sh
         run: deploy/screenshots/test/test-ios-job-state.sh
+      - name: Test end-without-ios.sh
+        run: deploy/screenshots/test/test-end-without-ios.sh
+      - name: Test lane-reasons.sh
+        run: deploy/screenshots/test/test-lane-reasons.sh
       - name: Test run-in-container.sh
         run: deploy/screenshots/test/test-run-in-container.sh
       - name: Test no-commands.sh
