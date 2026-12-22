@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests deploy/mac/clean-shots.sh with stubs for id, pgrep, ps, kill, sleep and xcrun on PATH: no real
-# process is looked at or signalled and no simulator touched. Works in Git Bash, on Linux and on macOS
+# process but the stubbed xcrun is looked at or signalled and no simulator touched. Works in Git Bash, on Linux and on macOS
 # (bash 3.2); the cases with links are skipped where ln -s makes a copy (Git Bash by default).
 set -uo pipefail
 
@@ -29,6 +29,7 @@ expect() {
 }
 has() { grep -qF -- "$2" "$1"; }
 lacks() { ! grep -qF -- "$2" "$1"; }
+not_running() { ! kill -0 "$1" 2>/dev/null; }
 gone() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 
 # The stubbed machine. $T/procs: "pid|ppid|pgid|command", the processes of the user. $T/dead: the pids that
@@ -87,13 +88,22 @@ case "$1" in
 esac
 echo "$2" >>"$STUB_DEAD"
 EOF
+# Any sleep is short here, but not nothing: xcrun is a real process, which needs some real time to end.
+REAL_SLEEP="$(command -v sleep)"
 cat >"$T/bin/sleep" <<'EOF'
 #!/usr/bin/env bash
 echo "sleep $*" >>"$STUB_LOG"
+exec "$REAL_SLEEP" 0.05
 EOF
+# STUB_XCRUN_HANGS: it does not come back, and with "stubborn" it ignores SIGTERM too.
 cat >"$T/bin/xcrun" <<'EOF'
 #!/usr/bin/env bash
 echo "xcrun $*" >>"$STUB_LOG"
+if [ -n "${STUB_XCRUN_HANGS:-}" ]; then
+  [ "$STUB_XCRUN_HANGS" != stubborn ] || trap '' TERM
+  echo "$$" >"$STUB_XCRUN_PID"
+  exec "$REAL_SLEEP" 60
+fi
 [ -z "${STUB_XCRUN_FAILS:-}" ]
 EOF
 chmod +x "$T/bin/"*
@@ -119,6 +129,7 @@ run() {
   # shellcheck disable=SC2016 # expanded by the inner shell
   PATH="$T/bin:$PATH" HOME="$M/home" TMPDIR="$M/tmp" RUNNER_TEMP="$RT" GITHUB_WORKSPACE="$WS" \
     STUB_LOG="$T/$name.log" STUB_PROCS="$M/procs" STUB_DEAD="$M/dead" STUB_SELF="$T/self" \
+    STUB_XCRUN_PID="$T/xcrun.pid" REAL_SLEEP="$REAL_SLEEP" \
     bash -c 'echo "$$" >"$STUB_SELF" && exec bash "$@"' _ "$SCRIPT" "$@" >"$T/$name.out" 2>&1
   rc=$?
 }
@@ -163,7 +174,7 @@ fresh
 run idle "$WORK"
 expect "with nothing to end it succeeds" [ "$rc" -eq 0 ]
 expect "signals nothing" lacks "$T/idle.log" "kill "
-expect "and does not wait" lacks "$T/idle.log" "sleep"
+expect "and does not wait for any to end" lacks "$T/idle.log" "sleep 3"
 
 fresh
 echo "101|1|101|expo start" >"$M/procs"
@@ -224,6 +235,22 @@ expect "a failing xcrun exits 1" [ "$rc" -eq 1 ]
 expect "and says so" has "$T/xcrun.out" "error: simulators: "
 expect "and the folders still go" gone "$WORK"
 expect "both of them" gone "$WS/branch"
+
+for how in plain stubborn; do
+  fresh
+  mkdir -p "$CACHE/Exponent-58.0.9.app" "$CACHE/Exponent-58.0.10.app"
+  touch -t 202601010000 "$CACHE/Exponent-58.0.10.app"
+  rm -f "$T/xcrun.pid"
+  before=$SECONDS
+  STUB_XCRUN_HANGS=$how run hang --expo-go "$CACHE" "$WORK"
+  expect "an xcrun that hangs ($how) exits 1" [ "$rc" -eq 1 ]
+  expect "and is not waited for" [ "$((SECONDS - before))" -lt 50 ]
+  expect "and is named" has "$T/hang.out" "error: simulators: xcrun simctl shutdown all did not end within 60 s"
+  expect "with one error" [ "$(grep -c '^error: ' "$T/hang.out")" -eq 1 ]
+  expect "and is ended" not_running "$(cat "$T/xcrun.pid")"
+  expect "and the folders still go" gone "$WORK"
+  expect "and the cache is still thinned" gone "$CACHE/Exponent-58.0.10.app"
+done
 
 fresh
 cat >"$T/bin/rm" <<EOF

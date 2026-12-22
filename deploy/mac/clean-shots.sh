@@ -6,7 +6,7 @@
 #   1. Processes: this user's leftovers (Metro, xcodebuild, anything whose command line holds a work dir) get
 #      SIGTERM, then SIGKILL after 3 s. Never this script, its children or its parents, nor the runner. Its
 #      process group is no reason to spare: the runner's steps, and what they left, may all share one.
-#   2. Simulators: this user's are shut down (simctl sees no one else's).
+#   2. Simulators: this user's are shut down (simctl sees no one else's), in 60 s at most.
 #   3. Folders: each work dir is removed (a link is removed as a link), and so are the temporary folders of
 #      a killed shooter.
 #   4. With --expo-go, the Expo Go cache: every Exponent-*.app but the newest (by modification time) goes, and
@@ -18,6 +18,7 @@
 set -u
 
 KILL_AFTER_S=3
+SHUTDOWN_LIMIT_S=60
 PART_MAX_AGE_MINUTES=$((24 * 60))
 
 usage() {
@@ -179,7 +180,34 @@ end_processes() {
 end_processes
 
 # 2. Simulators.
-xcrun simctl shutdown all || failure "simulators: xcrun simctl shutdown all failed"
+
+# ends_within <seconds> <pid>: whether that child of this script has ended by then.
+ends_within() {
+  local seconds=$1
+  while kill -0 "$2" 2>/dev/null; do
+    [ "$seconds" -gt 0 ] || return 1
+    sleep 1
+    seconds=$((seconds - 1))
+  done
+}
+
+# In the background, with a limit: macOS has no timeout command, and the parts below must run even when
+# simctl hangs. One that survives SIGKILL is left behind, not waited for.
+shut_down_simulators() {
+  local pid
+  xcrun simctl shutdown all &
+  pid=$!
+  if ends_within "$SHUTDOWN_LIMIT_S" "$pid"; then
+    wait "$pid" || failure "simulators: xcrun simctl shutdown all failed"
+    return
+  fi
+  failure "simulators: xcrun simctl shutdown all did not end within $SHUTDOWN_LIMIT_S s"
+  kill -TERM "$pid" 2>/dev/null
+  ends_within "$KILL_AFTER_S" "$pid" && return
+  kill -KILL "$pid" 2>/dev/null
+  ends_within 1 "$pid"
+}
+shut_down_simulators
 
 # 3. Folders.
 
