@@ -14,6 +14,7 @@
 //                           'openurl' among them the hinge test fails too; `after` (0): so many spawns still answer
 //   turnFails: { name: n }  that simulator's first n hinge tests that set only the orientation fail
 //   shutdownFails: { name: n }  that simulator's first n shutdowns after its first screenshot fail
+//   slowShutdownMs: { name: ms }  that simulator's shutdowns take that long, as a guest that hangs does
 //   openFails: { name: n }  that simulator's first n openurl calls fail, as one did on the Mac after a reboot
 //   stickySheet: true       the preset does not stop Expo Go's sheet
 //   sheetOnce: [name]       that simulator's first app start shows the sheet, preset or not

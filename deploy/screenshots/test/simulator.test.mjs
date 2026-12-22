@@ -267,6 +267,15 @@ test('a simctl call that hangs rejects as timed out', { skip }, () =>
     assert.equal(await simulator.shutdown(), 'simctl shutdown timed out'); // hangs too, and still does not reject
   }));
 
+test('a shutdown gets longer than one call: a guest that hangs is slow to go', { skip }, () =>
+  withMac({ slowShutdownMs: { 'izi-shots-iPhone-17': 1500 } }, async (mac) => {
+    const simulator = await ready(mac, { simctlTimeoutMs: 1000 });
+    const began = Date.now();
+    assert.ok(!(await simulator.shutdown()), 'the shutdown was given up');
+    assert.ok(Date.now() - began >= 1500, `took ${Date.now() - began} ms`);
+    assert.equal(await simulator.alive(), false);
+  }));
+
 test('a preset whose shutdown fails writes nothing', { skip }, () =>
   withMac({}, async (mac) => {
     const simulator = await ready(mac, { simctlTimeoutMs: 2000 });
