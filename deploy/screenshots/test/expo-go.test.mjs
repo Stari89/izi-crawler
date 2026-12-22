@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -36,8 +36,9 @@ const APK = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.from('res
 const ensureExpoGo = (options) => ensureExpoGoNow({ retryDelayMs: 0, ...options });
 const pkg = (expo) => JSON.stringify({ dependencies: { expo } });
 
+// By its real path: macOS's temporary folder is behind a link, which the package file's check refuses.
 function tempDir(prefix = 'expo-go-') {
-  return mkdtempSync(path.join(tmpdir(), prefix));
+  return mkdtempSync(path.join(realpathSync(tmpdir()), prefix));
 }
 
 // A fetch stand-in: a map from address to a function that makes the Response. Records every address asked.
