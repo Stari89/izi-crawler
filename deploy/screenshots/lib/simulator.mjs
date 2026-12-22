@@ -30,7 +30,16 @@ const ONBOARDING_KEYS = ['EXDevMenuIsOnboardingFinished', 'ExpoGoOnboardingFinis
 
 export const simulatorName = (deviceType) => `${NAME_PREFIX}${deviceType.split('.').pop()}`;
 
-const firstLine = (text) => String(text).trim().split('\n')[0].trim();
+// A simctl error opens with "An error was encountered processing the command (domain=..., code=N):"; what went
+// wrong is in the last line.
+const ERROR_CODE = /\(domain=([\w.]+), code=(-?\d+)\)/;
+
+// `what` (what failed) with that code and that line. A one-line error is kept as it is.
+function failure(what, { stderr, code }) {
+  const lines = String(stderr).split('\n').map((line) => line.trim()).filter(Boolean);
+  const found = lines.length > 1 ? ERROR_CODE.exec(lines[0]) : null;
+  return `${what}${found ? ` (${found[1]} ${found[2]})` : ''}: ${lines.at(-1) ?? `exit code ${code}`}`;
+}
 
 // A simctl or plutil call that did not end in its time.
 export class CallTimedOut extends Error {}
@@ -38,7 +47,7 @@ export class CallTimedOut extends Error {}
 // A result that must be a success: throws naming the call.
 function must(result, name) {
   if (result.timedOut) throw new CallTimedOut(`${name} timed out`);
-  if (result.code !== 0) throw new Error(`${name} failed: ${firstLine(result.stderr) || `exit code ${result.code}`}`);
+  if (result.code !== 0) throw new Error(failure(`${name} failed`, result));
   return result;
 }
 
@@ -59,8 +68,8 @@ export async function findOrCreate({ deviceType, tools, simctlTimeoutMs = SIMCTL
   const made = await run(tools.xcrun, ['simctl', 'create', name, deviceType, RUNTIME], { timeoutMs: simctlTimeoutMs });
   const udid = made.stdout.toString().trim();
   if (made.timedOut || made.code !== 0 || !/^[0-9A-F-]{36}$/.test(udid)) {
-    const reason = made.timedOut ? 'simctl create timed out' : firstLine(made.stderr) || `exit code ${made.code}`;
-    throw new Error(`cannot create the simulator: ${reason}`);
+    const what = 'cannot create the simulator';
+    throw new Error(made.timedOut ? `${what}: simctl create timed out` : failure(what, made));
   }
   return simulator({ udid, name, created: true, tools, simctlTimeoutMs });
 }

@@ -434,6 +434,35 @@ test("Expo Go's own screen at the start: started again, and given up after three
   assert.doesNotMatch(once.stderr, /the end of Metro's log/);
 });
 
+test('an openurl that fails at the start counts as a failed start: tried again, given up after three', { skip }, async () => {
+  const passes = [PASSES[0], PASSES[5]];
+  const options = { passes, screens: [SCREENS[1]] };
+  const twice = await shoot({ ...options, switches: { openFails: { [PHONE]: 2 } } });
+  assert.equal(twice.code, 0, twice.stderr);
+  assert.equal(taken(twice.results.shots), 2, JSON.stringify(twice.results.shots));
+  await assertRightScreens(twice);
+  const lines = callsOf(twice, PHONE);
+  assert.equal(count(lines, isAppStart), 3);
+  // Terminated before each new try.
+  const starts = lines.filter((line) => isAppStart(line) || isTerminate(line)).map(isTerminate);
+  assert.deepEqual(starts, [false, true, false, true, false]);
+  const reason = 'simctl openurl failed (NSPOSIXErrorDomain 60): Operation timed out';
+  assert.ok(logLines(twice).includes(`${PHONE}: ${reason}; starting the app again (start 2 of 3)`), twice.stderr);
+
+  const always = await shoot({ ...options, switches: { openFails: { [PHONE]: 99 } } });
+  assert.equal(always.code, 0, always.stderr);
+  assertMissing(shotsOf(always, 'iphone-17'), `Expo Go could not load the app: ${reason}`);
+  assertFiles(always, shotsOf(always, 'ipad'));
+  assert.equal(count(callsOf(always, PHONE), isOpen), 3);
+
+  const hung = await shoot({
+    passes: [PASSES[0]], screens: [SCREENS[1]], switches: { openHangs: { [PHONE]: 1 } }, args: ['--simctl-timeout-ms', '3000'],
+  });
+  assert.equal(hung.code, 0, hung.stderr);
+  assertFiles(hung, hung.results.shots);
+  assert.match(hung.stderr, /simctl openurl timed out; starting the app again \(start 2 of 3\)/);
+});
+
 test("a screen that keeps showing Expo Go's own screen is missing, its picture never kept", { skip }, async () => {
   const run = await shoot({ passes: PASSES.slice(0, 2), switches: { errorRoutes: ['/new'] } });
   assert.equal(run.code, 0, run.stderr);

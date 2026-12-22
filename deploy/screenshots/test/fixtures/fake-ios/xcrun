@@ -121,6 +121,16 @@ async function answer() {
   if (command === 'openurl') {
     if (!installed) fail('The operation could not be completed. No application to open the address.', 4);
     const url = args[1];
+    sim.opens = (sim.opens ?? 0) + 1;
+    writeSim(sim);
+    if (sim.opens <= (switches.openHangs?.[sim.name] ?? 0)) return sleepForEver();
+    if (sim.opens <= (switches.openFails?.[sim.name] ?? 0)) {
+      fail(
+        'An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=60):\n' +
+          `Simulator device failed to open ${url}.\nOperation timed out\n`,
+        60,
+      );
+    }
     const at = url.indexOf('/--');
     const route = at === -1 ? 'app' : url.slice(at + 3);
     if (!sim.app) {

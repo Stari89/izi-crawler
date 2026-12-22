@@ -254,6 +254,15 @@ test('a preset whose shutdown fails writes nothing', { skip }, () =>
     assert.ok(!mac.calls().some((line) => line.startsWith('plutil -')));
   }));
 
+test('a failed call names the code and the last line simctl says', { skip }, () =>
+  withMac({ openFails: { 'izi-shots-iPhone-17': 1 } }, async (mac) => {
+    const simulator = await ready(mac);
+    await assert.rejects(simulator.openUrl(APP_URL), {
+      message: 'simctl openurl failed (NSPOSIXErrorDomain 60): Operation timed out',
+    });
+    await simulator.openUrl(APP_URL);
+  }));
+
 test('openUrl refuses a quote', { skip }, () =>
   withMac({}, async (mac) => {
     const simulator = await ready(mac);

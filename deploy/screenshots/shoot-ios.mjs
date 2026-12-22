@@ -243,25 +243,45 @@ async function main() {
     }
   }
 
-  // Opens the app and waits for it. When Expo Go's own screen stays, Expo Go is stopped and the app opened
-  // again, up to APP_STARTS starts; then the group ends.
+  // Opens the app and waits for it. When Expo Go's own screen stays, or the address cannot be opened (seen on a
+  // simulator just booted again), Expo Go is stopped and the app opened again, up to APP_STARTS starts; then the
+  // group ends.
   async function startApp(group, stage, device) {
     let starts = 1;
     for (;;) {
       const startedAt = Date.now();
-      await device.openUrl(appUrl);
-      log(`${device.name}: app opened`);
-      const look = await waitForApp(device, stage.display, startedAt);
-      if (look === 'app') return;
-      if (look === 'sheet') {
-        await presetAgain(group, stage, device);
-        continue;
+      let why;
+      let openFailed = null;
+      try {
+        await device.openUrl(appUrl);
+      } catch (error) {
+        if (error instanceof OutOfTime) throw error;
+        openFailed = shortReason(error);
+        why = openFailed;
       }
-      if (starts === APP_STARTS) throw new AppNotLoading('Expo Go could not load the app');
+      if (!openFailed) {
+        log(`${device.name}: app opened`);
+        const look = await waitForApp(device, stage.display, startedAt);
+        if (look === 'app') return;
+        if (look === 'sheet') {
+          await presetAgain(group, stage, device);
+          continue;
+        }
+        why = look === 'black' ? 'the display is black' : CLIENT_SCREEN;
+      }
+      if (starts === APP_STARTS) {
+        throw new AppNotLoading(`Expo Go could not load the app${openFailed ? `: ${openFailed}` : ''}`);
+      }
       starts += 1;
-      const why = look === 'black' ? 'the display is black' : CLIENT_SCREEN;
       log(`${device.name}: ${why}; starting the app again (start ${starts} of ${APP_STARTS})`);
-      await device.terminateExpoGo();
+      try {
+        await device.terminateExpoGo();
+      } catch (error) {
+        // A simulator too busy to open an address may not answer this either: the next start tells.
+        if (error instanceof OutOfTime || !openFailed) throw error;
+        log(`${device.name}: ${shortReason(error)}`);
+      }
+      await device.wait(options.settleMs);
     }
   }
 
