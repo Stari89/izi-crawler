@@ -4,7 +4,7 @@
 //   calls.log              every call: `simctl ...`, `plutil ...`, `xcodebuild ...`
 // The switches come from the JSON in $FAKE_IOS:
 //   noBoot: [name]          that simulator's `bootstatus` never returns
-//   portraitOnly: true      landscape is shot as portrait (a branch without the rotation unlock)
+//   portraitOnly: true      the picture never turns (a branch without the rotation unlock)
 //   welcomeFirst: [route]   the first screenshot after the first opening of that route shows Welcome
 //   hangAfter: { name: n }  after n screenshots every simctl call for that simulator sleeps for ever
 //   guestHangsAfter: { name: n }  the same, but only for the calls that reach into the simulator (spawn, openurl,
@@ -22,7 +22,7 @@
 //   metroDown: true         Metro exits at once
 //   createFails: [deviceType]
 //   hingeFails: true        the hinge test fails
-//   hingeStuck: true        the hinge test succeeds and the hinge stays where it was
+//   hingeStuck: true        the hinge test succeeds and the hinge stays where it was (an orientation is still set)
 //   buildFails: true        the hinge test does not build
 //   buildHangs: true        the hinge test builds for ever
 // As measured on the Mac: the sheet comes up at every app start unless both preset keys are in the plist and

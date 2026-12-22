@@ -1,5 +1,6 @@
-// The folding simulator's hinge. simctl cannot move it; a UI test can (deploy/mac/hinge/), so it is built
-// once per version of its sources and then run with the wanted angle.
+// The folding simulator's hinge and orientation. simctl cannot move the hinge, and the notification that turns
+// the other simulators does nothing on this one; a UI test can do both (deploy/mac/hinge/), so it is built once
+// per version of its sources and then run with the wanted values.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -15,6 +16,7 @@ const SOURCES = [
 ];
 // Radians: 0 is closed, pi fully open.
 const ANGLES = { closed: '0', open: '3.14159' };
+const ORIENTATIONS = ['portrait', 'landscape'];
 
 const lines = (text) => String(text).split('\n').map((line) => line.trim()).filter(Boolean);
 
@@ -28,7 +30,7 @@ function testRun(derivedDataPath) {
   return name ? path.join(products, name) : null;
 }
 
-// Builds the hinge test, or finds it in the cache: { projectDir, derivedDataPath, xctestrun } for setHinge.
+// Builds the hinge test, or finds it in the cache: { projectDir, derivedDataPath, xctestrun } for setPosture.
 export async function buildHinge({ projectDir, cacheDir, tools }) {
   const hash = createHash('sha256');
   for (const source of SOURCES) hash.update(`${source}\0`).update(readFileSync(path.join(projectDir, source))).update('\0');
@@ -64,21 +66,29 @@ export async function buildHinge({ projectDir, cacheDir, tools }) {
   return built();
 }
 
-// Moves the hinge of a booted simulator; `build` is from buildHinge. The test does not read the angle back
-// (the simulator reports the old one for a moment): the caller tells by its screenshots, where the display
-// not in use is black. The test runner takes the front, so the app has to be opened again.
-export async function setHinge({ build, udid, state, tools }) {
-  if (!Object.hasOwn(ANGLES, state)) throw new Error(`unknown hinge state ${state}`);
+// Moves the hinge of a booted simulator (`hinge`: closed or open), turns it (`orientation`: portrait or
+// landscape), or both in one run of the test; `build` is from buildHinge. The test reads nothing back: the caller
+// tells by its screenshots, where the display not in use is black, and where the picture's shape need not be the
+// orientation's name. The test runner takes the front, so the app has to be opened again.
+export async function setPosture({ build, udid, hinge, orientation, tools }) {
+  if (hinge === undefined && orientation === undefined) throw new Error('nothing to set');
+  if (hinge !== undefined && !Object.hasOwn(ANGLES, hinge)) throw new Error(`unknown hinge state ${hinge}`);
+  if (orientation !== undefined && !ORIENTATIONS.includes(orientation)) throw new Error(`unknown orientation ${orientation}`);
   const result = await run(
     tools.xcodebuild,
     ['test-without-building', ...project(build.projectDir), '-destination', `id=${udid}`,
       '-derivedDataPath', build.derivedDataPath],
-    { timeoutMs: RUN_TIMEOUT_MS, env: { ...process.env, TEST_RUNNER_HINGE_ANGLE: ANGLES[state] } },
+    {
+      timeoutMs: RUN_TIMEOUT_MS,
+      // An undefined value is not passed on, whatever the caller's environment holds.
+      env: { ...process.env, TEST_RUNNER_HINGE_ANGLE: ANGLES[hinge], TEST_RUNNER_ORIENTATION: orientation },
+    },
   );
-  if (result.timedOut) throw new Error('the hinge did not move: xcodebuild timed out');
+  const failed = hinge === undefined ? 'the simulator did not turn' : 'the hinge did not move';
+  if (result.timedOut) throw new Error(`${failed}: xcodebuild timed out`);
   if (result.code !== 0) {
     const said = [...lines(result.stdout), ...lines(result.stderr)];
     const reason = said.find((line) => line.includes('error:'))?.replace(/^.*?error: /, '');
-    throw new Error(`the hinge did not move: ${reason ?? said.at(-1) ?? `exit code ${result.code}`}`);
+    throw new Error(`${failed}: ${reason ?? said.at(-1) ?? `exit code ${result.code}`}`);
   }
 }

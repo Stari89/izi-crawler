@@ -8,17 +8,25 @@ import {
 } from './state.mjs';
 
 const EXPO_GO = 'host.exp.Exponent';
-// Portrait pixels by device type; the Duo has two displays.
+// Portrait pixels by device type; the Duo has two displays (see duoDisplay).
 const SIZES = {
   'iPhone-13-mini': [1080, 2340],
   'iPhone-17': [1206, 2622],
   'iPhone-18-Pro-Max': [1320, 2868],
-  'iPhone-Duo': [1398, 2034],
   'iPad-mini-A20-Pro': [1512, 2316],
   'iPad-A16': [1640, 2360],
   'iPad-Pro-13-inch-M5-12GB': [2064, 2752],
 };
-const DUO_INNER = [2853, 2007];
+const DUO = 'iPhone-Duo';
+
+// The Duo's displays, as measured: { size, off }. The cover display (1) never turns; the inner one (3) is wide
+// in portrait and tall in landscape.
+function duoDisplay(sim, display) {
+  const open = sim.hinge === 'open';
+  if (display !== 3) return { size: open ? [2034, 1398] : [1398, 2034], off: open };
+  if (!open) return { size: [2007, 2853], off: true };
+  return { size: sim.orientation >= 3 && !switches.portraitOnly ? [2007, 2853] : [2853, 2007], off: false };
+}
 
 const argv = process.argv.slice(2);
 logCall(argv.join(' '));
@@ -112,6 +120,7 @@ async function answer() {
       return;
     }
     if (program === 'notifyutil' && rest[0] === '-p') {
+      if (sim.deviceType.endsWith(DUO)) return; // does nothing there
       sim.orientation = sim.pendingOrientation ?? sim.orientation;
       writeSim(sim);
       return;
@@ -188,13 +197,9 @@ function preset(sim) {
 // error screen; black for the Duo's display that is not in use. Cached: sharp is slow to encode.
 async function screenshot(sim, display) {
   const type = sim.deviceType.split('.').pop();
-  let [width, height] = SIZES[type];
-  let off = false;
-  if (type === 'iPhone-Duo') {
-    if (display === 3) [width, height] = DUO_INNER;
-    off = (display === 3) !== (sim.hinge === 'open');
-  }
-  if (sim.orientation >= 3 && !switches.portraitOnly) [width, height] = [height, width];
+  const { size, off } = type === DUO ? duoDisplay(sim, display) : { size: SIZES[type], off: false };
+  let [width, height] = size;
+  if (type !== DUO && sim.orientation >= 3 && !switches.portraitOnly) [width, height] = [height, width];
 
   let route = sim.route ?? 'app';
   if (sim.welcomePending && sim.welcomePending === route) {

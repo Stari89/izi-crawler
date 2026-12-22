@@ -225,7 +225,7 @@ test('the screenshot of a display names it, and leaves no file', { skip }, () =>
     await simulator.boot(10000);
     const before = readdirSync(tmpdir()).filter((name) => name.startsWith('simulator-shot-'));
     const picture = await simulator.screenshot(3);
-    assert.deepEqual(pngSize(picture), { width: 2853, height: 2007 });
+    assert.deepEqual(pngSize(picture), { width: 2007, height: 2853 });
     assert.equal((await sharp(picture).stats()).channels[0].max, 0); // closed: the inner display is black
     assert.match(mac.calls().at(-1), new RegExp(`^simctl io ${simulator.udid} screenshot --display=3 --type=png /`));
     await simulator.screenshot();

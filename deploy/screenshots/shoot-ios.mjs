@@ -12,13 +12,14 @@
 // `[HH:MM:SS +mm:ss] ios: <text>`; the last line on stdout is `ios: <n> of <m> screenshots taken`.
 //
 // The passes of one device type share one simulator and are shot by one worker, the folding phone's closed
-// passes before its open ones. Nothing can tap in a simulator, so Expo Go's developer-menu sheet cannot be
+// passes before its open ones. The folding phone is turned by the UI test that moves its hinge, and told by the
+// shape of its picture. Nothing can tap in a simulator, so Expo Go's developer-menu sheet cannot be
 // closed: Expo Go is preset so it does not come, on every simulator in every run, and when it comes anyway the
 // simulator is preset once more. A shot of the sheet or of Expo Go's own screens is never kept.
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DEVICE_TYPE } from './lib/devices.mjs';
-import { buildHinge, setHinge } from './lib/hinge.mjs';
+import { buildHinge, setPosture } from './lib/hinge.mjs';
 import { OutOfTime, bounded, createLog, createResults, onStop, seconds, shortReason, shotFile, sleep } from './lib/lane.mjs';
 import { parseOptions, readJson, usage } from './lib/options.mjs';
 import {
@@ -44,11 +45,18 @@ const PASS_RESTARTS = 2;
 const NEW_SIMULATOR_SETTLES = 3;
 // After the hinge test: this many looks, a settle time apart, for a display that is no longer black.
 const HINGE_LOOKS = 3;
+// The orientations to try for a picture of the wanted shape on a folding simulator, the likely one first: on
+// the open inner display the names are the other way round (measured), and the cover display never turns.
+const TURNS = {
+  closed: { portrait: ['portrait', 'landscape'], landscape: ['landscape', 'portrait'] },
+  open: { portrait: ['landscape', 'portrait'], landscape: ['portrait', 'landscape'] },
+};
 // This many timeouts in a row and the simulator is given up: simctl can still list one whose system hangs.
 const TIMEOUTS_IN_A_ROW = 2;
 
 const SHEET_STAYS = "Expo Go's sheet would not go away";
 const CLIENT_SCREEN = 'Expo Go shows its own screen';
+const DOES_NOT_TURN = 'the simulator does not turn this display';
 const STOPPED_ANSWERING = 'the simulator stopped answering';
 
 // Ends the simulator's remaining passes; the message is their reason.
@@ -85,7 +93,11 @@ function expoGoClient(options) {
   return { app, version };
 }
 
-// The passes by device type, in plan order. A group's stages are its passes by hinge state, open last.
+const shapeOf = ({ width, height }) => (width > height ? 'landscape' : 'portrait');
+
+// The passes by device type, in plan order. A group's stages are its passes by hinge state, open last. With a
+// hinge, `turned` is the orientation the UI test last set (null: not known) and `inFront` whether the app was
+// opened since that test, whose runner takes the front.
 function groupPasses(passes) {
   const byType = new Map();
   for (const pass of passes) {
@@ -98,7 +110,7 @@ function groupPasses(passes) {
     timeouts: 0, // in a row, screens and probes
     stages: [all.filter((pass) => pass.hinge !== 'open'), all.filter((pass) => pass.hinge === 'open')]
       .filter((stage) => stage.length > 0)
-      .map((stage) => ({ hinge: stage[0].hinge, display: stage[0].display, passes: stage })),
+      .map((stage) => ({ hinge: stage[0].hinge, display: stage[0].display, passes: stage, turned: null, inFront: false })),
   }));
 }
 
@@ -187,7 +199,9 @@ async function main() {
       terminateExpoGo: checked(() => simulator.terminateExpoGo()),
       rotate: checked((orientation) => simulator.rotate(orientation)),
       screenshot: checked((display) => simulator.screenshot(display)),
-      setHinge: checked((state) => setHinge({ build: hinge.build, udid: simulator.udid, state, tools: toolFiles })),
+      setPosture: checked((posture) =>
+        setPosture({ build: hinge.build, udid: simulator.udid, tools: toolFiles, ...posture }),
+      ),
       wait: async (ms) => {
         check();
         await sleep(ms);
@@ -196,20 +210,36 @@ async function main() {
     };
   };
 
-  // Puts a folding simulator into the stage's hinge state, told by its display: the one not in use is black.
-  // With onlyIfBlack a display that already shows something is left as it is.
-  async function moveHinge(device, stage, { onlyIfBlack }) {
-    const isBlack = async () => looksBlack(await device.screenshot(stage.display));
+  // Runs the UI test on a folding simulator: posture is { hinge, orientation }, each optional.
+  async function pose(device, stage, posture) {
+    if (hinge.error) throw hinge.error;
+    log(`${device.name}: setting ${Object.entries(posture).map(([what, value]) => `${what} ${value}`).join(', ')}`);
+    stage.turned = null;
+    stage.inFront = false;
+    await device.setPosture(posture);
+    stage.turned = posture.orientation;
+  }
+
+  // Puts a folding simulator into the stage's hinge state, always: it keeps the state an earlier run left. In
+  // the same run it is turned as it was, or for the stage's first pass. Told by its display: the one not in use
+  // is black. A display that is on although the test failed was in that state already.
+  async function moveHinge(device, stage) {
+    const orientation = stage.turned ?? TURNS[stage.hinge][stage.passes[0].orientation][0];
     try {
-      if (onlyIfBlack && !(await isBlack())) return;
-      if (hinge.error) throw hinge.error;
-      log(`${device.name}: moving the hinge: ${stage.hinge}`);
-      await device.setHinge(stage.hinge);
+      let failed = null;
+      try {
+        await pose(device, stage, { hinge: stage.hinge, orientation });
+      } catch (error) {
+        if (error instanceof OutOfTime) throw error;
+        failed = error;
+      }
       for (let looks = 0; looks < HINGE_LOOKS; looks += 1) {
         await device.wait(options.settleMs);
-        if (!(await isBlack())) return;
+        if (await looksBlack(await device.screenshot(stage.display))) continue;
+        if (failed) log(`${device.name}: ${shortReason(failed)}; its display is on, going on`);
+        return;
       }
-      throw new Error('its display stays black');
+      throw failed ?? new Error('its display stays black');
     } catch (error) {
       if (error instanceof OutOfTime) throw error;
       throw new CannotUnfold(shortReason(`cannot unfold: ${shortReason(error)}`));
@@ -223,7 +253,7 @@ async function main() {
     log(`${device.name}: Expo Go shows its sheet; presetting it again`);
     await device.presetExpoGo();
     await device.boot();
-    if (stage.hinge) await moveHinge(device, stage, { onlyIfBlack: true });
+    if (stage.hinge) await moveHinge(device, stage);
   }
 
   // Looks at the screen until the app is drawn and coldWaitMs have passed since the start. Returns 'app',
@@ -262,7 +292,10 @@ async function main() {
       if (!openFailed) {
         log(`${device.name}: app opened`);
         const look = await waitForApp(device, stage.display, startedAt);
-        if (look === 'app') return;
+        if (look === 'app') {
+          stage.inFront = true;
+          return;
+        }
         if (look === 'sheet') {
           await presetAgain(group, stage, device);
           continue;
@@ -329,9 +362,9 @@ async function main() {
         await device.wait(options.settleMs);
       };
 
-      // Expo Go's sheet or its own screen in a shot: starts the app again. False when the pass has done that
+      // Expo Go's sheet or its own screen in a picture: starts the app again. False when the pass has done that
       // often enough; a sheet that comes back ends the group.
-      const recover = async (look, what) => {
+      const restart = async (look, what) => {
         if (look === 'sheet') {
           await presetAgain(group, stage, device);
         } else {
@@ -341,25 +374,62 @@ async function main() {
           await device.terminateExpoGo();
         }
         await startApp(group, stage, device);
-        await turn(pass.orientation);
         return true;
+      };
+
+      // The size of the app's picture as the simulator stands; null when the app was started again instead.
+      const look = async (what) => {
+        const data = await device.screenshot(pass.display);
+        const seen = await lookOf(data);
+        if (seen === 'app') return pngSize(data);
+        if (seen === 'black') throw new Error(`${pass.hinge ? 'cannot unfold: ' : ''}the display is black`);
+        if (!(await restart(seen, what))) throw new Error(CLIENT_SCREEN);
+        return null;
       };
 
       // The size of the picture with the simulator turned this way.
       const probe = async (orientation) => {
         for (;;) {
           await turn(orientation);
-          const data = await device.screenshot(pass.display);
-          const look = await lookOf(data);
-          if (look === 'app') return pngSize(data);
-          if (look === 'black') throw new Error(`${pass.hinge ? 'cannot unfold: ' : ''}the display is black`);
-          if (!(await recover(look, `the ${orientation} probe`))) throw new Error(CLIENT_SCREEN);
+          const size = await look(`the ${orientation} probe`);
+          if (size) return size;
         }
       };
 
-      const portrait = await probe('portrait');
-      want = portrait;
-      if (pass.orientation === 'landscape') {
+      // A folding simulator: turned by the UI test until its picture has the pass's shape. The app is in front at
+      // every look, since the picture turns with the app. The size, or null when no orientation gives that shape.
+      const probeShape = async () => {
+        if (!stage.inFront) await startApp(group, stage, device);
+        const names = TURNS[pass.hinge][pass.orientation].filter((name) => name !== stage.turned);
+        for (;;) {
+          const size = await look('the probe');
+          if (!size) continue;
+          if (shapeOf(size) === pass.orientation) return size;
+          if (names.length === 0) return null;
+          await pose(device, stage, { orientation: names.shift() });
+          await device.wait(options.settleMs);
+          await startApp(group, stage, device);
+        }
+      };
+
+      // After the app was started again in the middle of the pass: turned for the pass as before.
+      const turnBack = async () => {
+        if (!pass.hinge) await turn(pass.orientation);
+        else if (!(await probeShape())) throw new Error(DOES_NOT_TURN);
+      };
+      const recover = async (seen, what) => {
+        if (!(await restart(seen, what))) return false;
+        await turnBack();
+        return true;
+      };
+
+      want = pass.hinge ? await probeShape() : await probe('portrait');
+      if (!want) {
+        recordRest(DOES_NOT_TURN);
+        return;
+      }
+      if (pass.orientation === 'landscape' && !pass.hinge) {
+        const portrait = want;
         want = { width: portrait.height, height: portrait.width };
         const turned = await probe('landscape');
         if (!sameSize(turned, want)) {
@@ -455,7 +525,7 @@ async function main() {
             log(`${where}: ${screen.route}: still looks like Welcome; starting the app again`);
             await device.terminateExpoGo();
             await startApp(group, stage, device);
-            await turn(pass.orientation);
+            await turnBack();
           } else {
             if (shot.stillWelcome) log(`${where}: ${screen.route}: still looks like Welcome; kept`);
             if (screen.route === '/') welcome = await thumbnail(shot.data);
@@ -485,8 +555,8 @@ async function main() {
     }
     if (stopper.stopping) return null;
     // Not left sideways for the next pass, or the next run. The next pass turns it upright too, so a failure
-    // here shows there.
-    if (pass.orientation === 'landscape' && !ends) await simulator.rotate('portrait').catch(() => {});
+    // here shows there. A folding simulator is turned at the start of every stage and pass.
+    if (pass.orientation === 'landscape' && !pass.hinge && !ends) await simulator.rotate('portrait').catch(() => {});
     if (stopper.stopping) return null;
     finish();
     return ends;
@@ -528,8 +598,7 @@ async function main() {
       let started = false;
       for (const stage of group.stages) {
         try {
-          // A new folding simulator is closed, but this one may have been left open: its display tells.
-          if (stage.hinge) await moveHinge(device, stage, { onlyIfBlack: stage.hinge === 'closed' });
+          if (stage.hinge) await moveHinge(device, stage);
           // After the hinge test the app is not in front, so it is opened again.
           await (started ? startApp : firstAppStart)(group, stage, device);
           started = true;

@@ -37,6 +37,7 @@ const PASSES = [
 const PHONE = 'izi-shots-iPhone-17';
 const DUO = 'izi-shots-iPhone-Duo';
 const IPAD = 'izi-shots-iPad-A16';
+const CLOSED_LANDSCAPE = pass('iphone-duo-closed', 'landscape', 'iPhone-Duo', CLOSED);
 const screen = (index, route, slug) => ({ index, title: slug, group: 'Test', route, slug });
 const SCREENS = [
   screen(0, '/', '00-welcome'),
@@ -51,6 +52,7 @@ const FAST = [
 ];
 const LOG_LINE = /^\[\d\d:\d\d:\d\d \+\d\d:\d\d\] ios: /;
 const CLIENT_SCREEN = 'Expo Go shows its own screen';
+const DOES_NOT_TURN = 'the simulator does not turn this display';
 const SHEET_STAYS = "Expo Go's sheet would not go away";
 
 function freePort() {
@@ -216,7 +218,13 @@ const isOpen = (line) => line.startsWith('simctl openurl ');
 const isAppStart = (line) => isOpen(line) && line.endsWith('?__expo_disable_fab=1');
 const isTerminate = (line) => line.startsWith('simctl terminate ');
 const isPlistWrite = (line) => line.startsWith('plutil -replace ');
-const isUnfold = (line) => line.startsWith('xcodebuild test-without-building ');
+const isTestRun = (line) => line.startsWith('xcodebuild test-without-building ');
+// What each run of the hinge test set.
+const postures = (lines) =>
+  lines.filter(isTestRun).map((line) => line.split(' ').filter((word) => word.startsWith('TEST_RUNNER_')).join(' '));
+const FOLD = 'TEST_RUNNER_HINGE_ANGLE=0';
+const UNFOLD = 'TEST_RUNNER_HINGE_ANGLE=3.14159';
+const TURN = 'TEST_RUNNER_ORIENTATION=';
 const count = (lines, test) => lines.filter(test).length;
 // A preset writes two keys.
 const presets = (lines) => count(lines, isPlistWrite) / 2;
@@ -274,8 +282,8 @@ test('shoots every pass at its size, both ways round', { skip }, async () => {
   assert.deepEqual(size('ios/iphone-17-portrait/01-crawls.png'), { width: 1206, height: 2622 });
   assert.deepEqual(size('ios/iphone-17-landscape/01-crawls.png'), { width: 2622, height: 1206 });
   assert.deepEqual(size('ios/iphone-duo-closed-portrait/01-crawls.png'), { width: 1398, height: 2034 });
-  assert.deepEqual(size('ios/iphone-duo-open-portrait/01-crawls.png'), { width: 2853, height: 2007 });
-  assert.deepEqual(size('ios/iphone-duo-open-landscape/01-crawls.png'), { width: 2007, height: 2853 });
+  assert.deepEqual(size('ios/iphone-duo-open-portrait/01-crawls.png'), { width: 2007, height: 2853 });
+  assert.deepEqual(size('ios/iphone-duo-open-landscape/01-crawls.png'), { width: 2853, height: 2007 });
   for (const line of run.stderr.trim().split('\n')) assert.match(line, LOG_LINE, 'a line without the log format');
 });
 
@@ -293,7 +301,7 @@ test('one simulator per device type, never more than --simulators booted', { ski
   }
   assert.equal(most, 2);
   assert.deepEqual(simulators(run).map((sim) => sim.state), ['Shutdown', 'Shutdown', 'Shutdown']);
-  assert.deepEqual(simulators(run).map((sim) => sim.orientation), [1, 1, 1], 'a simulator is left sideways');
+  for (const sim of simulators(run)) assert.equal(sim.orientation, 1, `${sim.name} is left sideways`);
 });
 
 test('presets every simulator while it is shut down, before the first app start', { skip }, async () => {
@@ -328,16 +336,49 @@ test('the Duo is unfolded once, between its closed and its open passes', { skip 
   const run = await normal();
   const lines = callsOf(run, DUO);
   assert.equal(count(calls(run), (line) => line.startsWith('xcodebuild build-for-testing ')), 1);
-  assert.equal(count(lines, isUnfold), 1);
-  const unfold = lines.findIndex(isUnfold);
-  assert.match(lines[unfold], /TEST_RUNNER_HINGE_ANGLE=3\.14159$/);
+  // The hinge is set for both stages, turned for the first pass in the same run; on the open display portrait
+  // gives the wide picture and landscape the tall one.
+  assert.deepEqual(postures(lines), [`${FOLD} ${TURN}portrait`, `${UNFOLD} ${TURN}landscape`, `${TURN}portrait`]);
+  const unfold = lines.findIndex((line) => isTestRun(line) && line.includes(UNFOLD));
   const before = lines.slice(0, unfold).filter(isShot);
   const behind = lines.slice(unfold).filter(isShot);
   assert.ok(before.length > 5 && before.every((line) => line.includes(' --display=1 ')), before.join('\n'));
   assert.ok(behind.length > 10 && behind.every((line) => line.includes(' --display=3 ')), behind.join('\n'));
-  // The test runner took the front: the app is opened before any route.
-  assert.ok(isAppStart(lines.slice(unfold).find(isOpen)));
+  // Each time the test runner took the front: the app is opened before any route.
+  lines.forEach((line, i) => {
+    if (isTestRun(line)) assert.ok(isAppStart(lines.slice(i).find(isOpen)), lines.slice(i).join('\n'));
+  });
+  assert.ok(!lines.some((line) => line.includes('rawOrientation')), 'the notification does nothing on a Duo');
   for (const name of [PHONE, IPAD]) assert.ok(!callsOf(run, name).some((line) => line.includes('--display')), name);
+});
+
+test('the closed display that never turns: its landscape pass says so, the others are shot', { skip }, async () => {
+  const passes = [PASSES[2], CLOSED_LANDSCAPE, PASSES[3], PASSES[4]];
+  const run = await shoot({ passes, screens: SCREENS.slice(0, 2) });
+  assert.equal(run.code, 0, run.stderr);
+  const missing = shotsOf(run, 'iphone-duo-closed-landscape');
+  assert.equal(missing.length, 2);
+  assertMissing(missing, DOES_NOT_TURN);
+  assert.equal(taken(run.results.shots), 6, JSON.stringify(run.results.shots));
+  await assertRightScreens(run);
+  // Portrait was looked at already, so landscape is the only one left to try.
+  assert.deepEqual(postures(callsOf(run, DUO)), [
+    `${FOLD} ${TURN}portrait`, `${TURN}landscape`, `${UNFOLD} ${TURN}landscape`, `${TURN}portrait`,
+  ]);
+
+  // Alone, both are tried.
+  const alone = await shoot({ passes: [CLOSED_LANDSCAPE], screens: [SCREENS[1]] });
+  assert.equal(alone.code, 1);
+  assertMissing(alone.results.shots, DOES_NOT_TURN);
+  assert.deepEqual(postures(callsOf(alone, DUO)), [`${FOLD} ${TURN}landscape`, `${TURN}portrait`]);
+});
+
+test('a sheet in the middle of an open Duo pass: unfolded and turned again after the reboot', { skip }, async () => {
+  const run = await shoot({ passes: [PASSES[4]], switches: { sheetAfter: { [DUO]: 6 } } });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run.results.shots), 5, JSON.stringify(run.results.shots));
+  await assertRightScreens(run);
+  assert.deepEqual(postures(callsOf(run, DUO)), [`${UNFOLD} ${TURN}portrait`, `${UNFOLD} ${TURN}portrait`]);
 });
 
 test('a plan without a folding device never builds the hinge test', { skip }, async () => {
@@ -368,7 +409,7 @@ test('a Duo left open is folded first; one that stays open still gets its open p
     addSimulator(setup, { type: 'iPhone-Duo', version: '58.0.9', hinge: 'open' });
     const run = await shootIn(setup, { switches: { hingeStuck } });
     assert.equal(run.code, 0, run.stderr);
-    assert.match(callsOf(run, DUO).find(isUnfold), /TEST_RUNNER_HINGE_ANGLE=0$/);
+    assert.equal(postures(callsOf(run, DUO))[0], `${FOLD} ${TURN}portrait`);
     assertFiles(run, shotsOf(run, 'iphone-duo-open'));
     if (hingeStuck) assertMissing(shotsOf(run, 'iphone-duo-closed'), 'cannot unfold: its display stays black');
     else assertFiles(run, shotsOf(run, 'iphone-duo-closed'));
@@ -379,10 +420,14 @@ test('a branch without the rotation unlock', { skip }, async () => {
   const run = await shoot({ switches: { portraitOnly: true } });
   assert.equal(run.code, 0, run.stderr);
   assert.equal(run.results.shots.length, 35);
-  const sideways = run.results.shots.filter((shot) => shot.passId.endsWith('-landscape'));
-  assert.equal(sideways.length, 15);
-  assertMissing(sideways, 'this branch does not unlock rotation');
-  assertFiles(run, run.results.shots.filter((shot) => shot.passId.endsWith('-portrait')));
+  for (const id of ['iphone-17', 'ipad']) {
+    assertMissing(shotsOf(run, `${id}-landscape`), 'this branch does not unlock rotation');
+    assertFiles(run, shotsOf(run, `${id}-portrait`));
+  }
+  // The open Duo stays wide: its landscape is shot, and its portrait does not blame the branch.
+  assertMissing(shotsOf(run, 'iphone-duo-open-portrait'), DOES_NOT_TURN);
+  assertFiles(run, shotsOf(run, 'iphone-duo-open-landscape'));
+  assertFiles(run, shotsOf(run, 'iphone-duo-closed-portrait'));
 });
 
 test('a sheet is preset away once, then the pass says so', { skip }, async () => {

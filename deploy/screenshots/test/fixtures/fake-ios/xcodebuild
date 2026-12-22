@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Fake `xcodebuild` for the hinge test: build-for-testing writes a .xctestrun, test-without-building sets
-// the simulator's hinge from TEST_RUNNER_HINGE_ANGLE.
+// the simulator's hinge from TEST_RUNNER_HINGE_ANGLE and its orientation from TEST_RUNNER_ORIENTATION.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { logCall, readSim, stateDir, switches, writeSim } from './state.mjs';
 
 const argv = process.argv.slice(2);
 const after = (flag) => argv[argv.indexOf(flag) + 1];
-const angle = process.env.TEST_RUNNER_HINGE_ANGLE;
-logCall(`xcodebuild ${argv.join(' ')}${angle === undefined ? '' : ` TEST_RUNNER_HINGE_ANGLE=${angle}`}`);
+const { TEST_RUNNER_HINGE_ANGLE: angle, TEST_RUNNER_ORIENTATION: orientation } = process.env;
+const given = [['TEST_RUNNER_HINGE_ANGLE', angle], ['TEST_RUNNER_ORIENTATION', orientation]]
+  .filter(([, value]) => value !== undefined)
+  .map(([name, value]) => ` ${name}=${value}`);
+logCall(`xcodebuild ${argv.join(' ')}${given.join('')}`);
 
 if (argv[0] === 'build-for-testing') {
   const products = path.join(after('-derivedDataPath'), 'Build/Products');
@@ -31,8 +34,12 @@ if (argv[0] === 'build-for-testing') {
   }
   const sim = readSim(after('-destination').replace(/^id=/, ''));
   // The test runner takes the front, whether the hinge moves or not.
-  const hinge = Number(angle) === 0 ? 'closed' : 'open';
-  if (sim) writeSim({ ...sim, route: 'the test runner', hinge: switches.hingeStuck ? sim.hinge : hinge });
+  if (sim) {
+    sim.route = 'the test runner';
+    if (angle !== undefined && !switches.hingeStuck) sim.hinge = Number(angle) === 0 ? 'closed' : 'open';
+    if (orientation !== undefined) sim.orientation = orientation === 'landscape' ? 3 : 1;
+    writeSim(sim);
+  }
   console.log('** TEST EXECUTE SUCCEEDED **');
 } else {
   console.error(`fake xcodebuild: unexpected ${argv.join(' ')}`);

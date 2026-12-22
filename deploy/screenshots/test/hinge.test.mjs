@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildHinge, setHinge } from '../lib/hinge.mjs';
+import { buildHinge, setPosture } from '../lib/hinge.mjs';
 import { tools } from '../lib/proc.mjs';
 
 const skip = process.platform === 'win32' ? 'process groups and shebang files need Linux or macOS' : false;
@@ -71,24 +71,41 @@ test('a build that fails rejects and leaves no cache entry', { skip }, () =>
     assert.deepEqual(readdirSync(project.cacheDir), []);
   }));
 
-test('open sends pi, closed sends 0', { skip }, () =>
+test('open sends pi, closed sends 0, an orientation its name, each alone or both in one run', { skip }, () =>
   withProject({}, async (project) => {
     const built = await build(project);
-    await setHinge({ build: built, udid: UDID, state: 'open', tools: FAKE_TOOLS });
-    await setHinge({ build: built, udid: UDID, state: 'closed', tools: FAKE_TOOLS });
-    const [open, closed] = project.calls('test-without-building');
+    const set = (posture) => setPosture({ build: built, udid: UDID, tools: FAKE_TOOLS, ...posture });
+    // What the caller's environment holds does not count.
+    Object.assign(process.env, { TEST_RUNNER_HINGE_ANGLE: '1', TEST_RUNNER_ORIENTATION: 'x' });
+    try {
+      await set({ hinge: 'open' });
+      await set({ hinge: 'closed' });
+      await set({ orientation: 'landscape' });
+      await set({ hinge: 'open', orientation: 'portrait' });
+    } finally {
+      delete process.env.TEST_RUNNER_HINGE_ANGLE;
+      delete process.env.TEST_RUNNER_ORIENTATION;
+    }
+    const [open, closed, turned, both, ...more] = project.calls('test-without-building');
+    assert.deepEqual(more, []);
     const common =
       `xcodebuild test-without-building -project ${path.join(project.projectDir, 'Hinge.xcodeproj')} -scheme Hinge ` +
       `-destination id=${UDID} -derivedDataPath ${built.derivedDataPath}`;
     assert.equal(open, `${common} TEST_RUNNER_HINGE_ANGLE=3.14159`);
     assert.equal(closed, `${common} TEST_RUNNER_HINGE_ANGLE=0`);
-    await assert.rejects(setHinge({ build: built, udid: UDID, state: 'half', tools: FAKE_TOOLS }), /hinge state/);
+    assert.equal(turned, `${common} TEST_RUNNER_ORIENTATION=landscape`);
+    assert.equal(both, `${common} TEST_RUNNER_HINGE_ANGLE=3.14159 TEST_RUNNER_ORIENTATION=portrait`);
+    await assert.rejects(set({ hinge: 'half' }), /hinge state/);
+    await assert.rejects(set({ orientation: 'sideways' }), /orientation/);
+    await assert.rejects(set({}), /nothing to set/);
   }));
 
 test('a failed test rejects with a reason', { skip }, () =>
   withProject({ hingeFails: true }, async (project) => {
     const built = await build(project);
-    await assert.rejects(setHinge({ build: built, udid: UDID, state: 'open', tools: FAKE_TOOLS }), {
+    const set = (posture) => setPosture({ build: built, udid: UDID, tools: FAKE_TOOLS, ...posture });
+    await assert.rejects(set({ hinge: 'open', orientation: 'portrait' }), {
       message: /^the hinge did not move: .*this device has no hinge/,
     });
+    await assert.rejects(set({ orientation: 'portrait' }), { message: /^the simulator did not turn: / });
   }));
