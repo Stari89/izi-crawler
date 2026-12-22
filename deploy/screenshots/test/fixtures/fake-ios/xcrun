@@ -93,6 +93,8 @@ async function answer() {
       fail('the simulator is busy', 1);
     }
     if (sim.state !== 'Booted') fail('Unable to shutdown device in current state: Shutdown', 149);
+    const slow = switches.slowShutdownMs?.[sim.name];
+    if (slow) await new Promise((done) => setTimeout(done, slow));
     Object.assign(sim, { state: 'Shutdown', app: false, route: null, sheet: false, error: false });
     writeSim(sim);
     return;

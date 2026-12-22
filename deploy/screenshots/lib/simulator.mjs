@@ -17,6 +17,9 @@ export const ROTATION = { portrait: 1, landscape: 4 };
 
 const INSTALL_TIMEOUT_MS = 180000;
 const ALIVE_TIMEOUT_MS = 5000;
+// A shutdown gets this many times a call's limit: shutting down a guest that no longer answers took about 34 s on
+// the Mac (measured with its launchd_sim stopped), and the boot that cures it needs the shutdown first.
+const SHUTDOWN_LIMITS = 3;
 // A guest that answers does so in well under a second; one that hangs never does. Between them there is room for a
 // simulator that is still busy after its boot, since giving up on it costs another boot.
 const ANSWER_TIMEOUT_MS = 10000;
@@ -96,7 +99,7 @@ function simulator({ udid, name, created, tools, simctlTimeoutMs }) {
 
   // Shutting down a simulator that is shut down is a success.
   async function stop() {
-    const result = await simctl(['shutdown', udid]);
+    const result = await simctl(['shutdown', udid], { timeoutMs: SHUTDOWN_LIMITS * simctlTimeoutMs });
     if (/current state: Shutdown/.test(result.stderr)) return { ...result, code: 0 };
     return result;
   }
