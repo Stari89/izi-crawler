@@ -410,8 +410,25 @@ async function main() {
       let restarts = 0; // for Expo Go's own screen, at most PASS_RESTARTS in a pass
       let welcomeRestarted = false;
 
+      // After a turn that failed: the simulator is booted again and the app opened, for one more try. A timeout
+      // counts as one in a row, so when that try times out too the group ends (TIMEOUTS_IN_A_ROW).
+      const bootAfterTurn = async (error) => {
+        if (error instanceof OutOfTime) throw error;
+        passCheck();
+        if (error instanceof CallTimedOut) group.timeouts += 1;
+        log(`${where}: ${shortReason(error)}`);
+        await bootAgain(stage, device);
+        await device.wait(options.settleMs);
+        await startApp(group, stage, device);
+      };
+
       const turn = async (orientation) => {
-        await device.rotate(orientation);
+        try {
+          await device.rotate(orientation);
+        } catch (error) {
+          await bootAfterTurn(error);
+          await device.rotate(orientation);
+        }
         await device.wait(options.settleMs);
       };
 
@@ -458,6 +475,7 @@ async function main() {
       const probeShape = async () => {
         if (!stage.inFront) await startApp(group, stage, device);
         const tried = new Set();
+        let bootedAgain = false;
         for (;;) {
           const size = await appSize('the probe');
           if (!size) continue;
@@ -465,7 +483,15 @@ async function main() {
           if (stage.turnedAlone) tried.add(stage.turned);
           const next = TURNS[pass.hinge][pass.orientation].find((name) => !tried.has(name));
           if (!next) return null;
-          await pose(device, stage, { orientation: next });
+          try {
+            await pose(device, stage, { orientation: next });
+          } catch (error) {
+            // A test that was never built is not the simulator's fault.
+            if (bootedAgain || hinge.error) throw error;
+            bootedAgain = true;
+            await bootAfterTurn(error);
+            continue;
+          }
           await device.wait(options.settleMs);
           await startApp(group, stage, device);
         }

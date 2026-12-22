@@ -593,6 +593,55 @@ test('a boot counts only when the simulator answers: three boots at most', { ski
   assert.deepEqual(simulators(never).map((sim) => sim.state), ['Shutdown', 'Shutdown']);
 });
 
+test('a turn that hangs in a pass: booted again and turned again, given up when that hangs too', { skip }, async () => {
+  const args = ['--simctl-timeout-ms', '3000'];
+  // The check after the boot is the one spawn that answers: the first turn hangs.
+  const hungTurn = (list) => ({ hungBoots: { [PHONE]: { boots: list, calls: ['spawn'], after: 1 } } });
+  const options = { passes: [...PASSES.slice(0, 2), PASSES[5]], screens: [SCREENS[1]], args };
+  const once = await shoot({ ...options, switches: hungTurn([2]) });
+  assert.equal(once.code, 0, once.stderr);
+  assertFiles(once, once.results.shots);
+  await assertRightScreens(once);
+  assert.equal(boots(once, PHONE), 3);
+  assert.equal(count(logLines(once), (line) => line === `${PHONE}: ${BOOTING_AGAIN}`), 1);
+
+  const never = await shoot({ ...options, switches: hungTurn([2, 3, 4, 5, 6]) });
+  assert.equal(never.code, 0, never.stderr);
+  assertMissing(shotsOf(never, 'iphone-17-portrait'), 'simctl spawn timed out');
+  assertMissing(shotsOf(never, 'iphone-17-landscape'), 'the simulator stopped answering');
+  assert.equal(boots(never, PHONE), 3);
+  assertFiles(never, shotsOf(never, 'ipad'));
+  assert.deepEqual(simulators(never).map((sim) => sim.state), ['Shutdown', 'Shutdown']);
+});
+
+test('a turn that hangs after a restart in the middle of a pass: that screen is shot again', { skip }, async () => {
+  // Before /new: the check, and two spawns for each of the two probes.
+  const run = await shoot({
+    passes: [PASSES[1]],
+    switches: { errorOnce: ['/new'], hungBoots: { [PHONE]: { boots: [2], calls: ['spawn'], after: 5 } } },
+    args: ['--simctl-timeout-ms', '3000'],
+  });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(taken(run.results.shots), 5, JSON.stringify(run.results.shots));
+  await assertRightScreens(run);
+  assert.equal(boots(run, PHONE), 3);
+});
+
+test('a Duo whose turn fails in a pass: booted again once, then that pass is lost', { skip }, async () => {
+  const options = { passes: PASSES.slice(3, 5), screens: [SCREENS[1]] };
+  const once = await shoot({ ...options, switches: { turnFails: { [DUO]: 1 } } });
+  assert.equal(once.code, 0, once.stderr);
+  assertFiles(once, once.results.shots);
+  await assertRightScreens(once);
+  assert.equal(boots(once, DUO), 3);
+
+  const never = await shoot({ ...options, switches: { turnFails: { [DUO]: 99 } } });
+  assert.equal(never.code, 0, never.stderr);
+  assertFiles(never, shotsOf(never, 'iphone-duo-open-portrait'));
+  assertMissing(shotsOf(never, 'iphone-duo-open-landscape'), /^the simulator did not turn: /);
+  assert.equal(boots(never, DUO), 3);
+});
+
 test('a terminate that hangs in the middle of a pass: booted again, and the pass goes on', { skip }, async () => {
   const run = await shoot({
     passes: [PASSES[1]], switches: { errorOnce: ['/new'], hungTerminates: { [PHONE]: 1 } }, args: ['--simctl-timeout-ms', '3000'],
