@@ -11,7 +11,8 @@ name: Screenshots
 # - The Mac did not take the job: the page says so in its iOS cells, and the job end-without-ios cancels the
 #   run, which would otherwise wait for the Mac and hold up the next run. Such a run shows as cancelled; its page
 #   and its Discord message are out. That job runs after publish however publish ended, and never cancels a run
-#   whose iOS job the Mac has taken.
+#   whose iOS job the Mac has taken. When it cannot settle this it fails and posts to Discord: the run may have
+#   to be cancelled by hand.
 # - The Mac is still shooting: the page says so, and publish-ios publishes it again when the ios job has ended.
 # - The ios job has ended: the first page is the whole one, and publish-ios is skipped.
 #
@@ -911,14 +912,28 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: end-without-ios
-          sparse-checkout: deploy/screenshots
+          sparse-checkout: |
+            deploy/screenshots
+            deploy/scripts
           persist-credentials: false
 
-      # The two minutes are for a Mac that is just taking the job, when publish ended at once.
+      # The two minutes are for a Mac that is just taking the job, when publish ended at once. The limit is
+      # under the job's: a step that runs out is a failure and is told below, a job that runs out is not.
       - name: Cancel the run if the Mac did not take the iOS job
+        timeout-minutes: 12
         env:
           TOKEN: ${{ github.token }}
         run: exec end-without-ios/deploy/screenshots/end-without-ios.sh --wait 120
+
+      # The run may still wait for the Mac and hold up the next one. Before the clean-up, which removes the script.
+      - name: Notify Discord on failure
+        if: failure()
+        timeout-minutes: 2
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          note=' (it may still wait for the Mac: if its iOS job is queued, cancel the run)'
+          end-without-ios/deploy/scripts/notify-discord.sh "Screenshots of $REF failed$note: $RUN_URL"
 
       - name: Clean up
         if: always()
