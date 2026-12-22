@@ -1,4 +1,4 @@
-// The one layer that starts processes for the native lanes (adb, the emulator, Metro), always with a limit.
+// The one layer that starts processes for the native lanes (adb, the emulator, simctl, Metro), always with a limit.
 // Every child runs in its own process group, so a hung one is killed with everything it started.
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
@@ -18,7 +18,19 @@ export function tools(env = process.env) {
     emulator: env.IZI_EMULATOR || 'emulator',
     avdmanager: env.IZI_AVDMANAGER || 'avdmanager',
     npx: env.IZI_NPX || 'npx',
+    xcrun: env.IZI_XCRUN || 'xcrun',
+    xcodebuild: env.IZI_XCODEBUILD || 'xcodebuild',
+    plutil: env.IZI_PLUTIL || 'plutil',
   };
+}
+
+// The children run() is waiting for.
+const running = new Set();
+
+// Kills every child run() is waiting for, each with its group; their calls then answer with code null. For a
+// lane that stops: a long call (xcodebuild) would outlive it.
+export function killRunning() {
+  for (const child of running) killGroup(child);
 }
 
 function killGroup(child) {
@@ -55,6 +67,7 @@ export function run(file, args, { timeoutMs, input, env, cwd } = {}) {
     const finish = () => {
       if (settled) return;
       settled = true;
+      running.delete(child);
       clearTimeout(timer);
       clearTimeout(grace);
       resolve({ code: timedOut ? null : code, stdout: Buffer.concat(stdout), stderr, timedOut });
@@ -74,6 +87,7 @@ export function run(file, args, { timeoutMs, input, env, cwd } = {}) {
       finish();
       return;
     }
+    running.add(child);
 
     child.stdout.on('data', (chunk) => stdout.push(chunk));
     child.stderr.setEncoding('utf8');

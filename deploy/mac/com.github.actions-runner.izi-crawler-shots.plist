@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The screenshots lane's own GitHub Actions runner as a system service (LaunchDaemon), running as
+  shots-runner: branch code runs there, away from the build runner. It boots simulators with nobody logged
+  in as that user. Installed by `install-runner.sh shots-runner` to /Library/LaunchDaemons/.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.github.actions-runner.izi-crawler-shots</string>
+  <key>UserName</key>
+  <string>shots-runner</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/shots-runner/actions-runner/run.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/shots-runner/actions-runner</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/shots-runner</string>
+    <!-- The same as ~shots-runner/tools/env.sh (written by setup-shots-user.sh): no Homebrew, no Ruby. -->
+    <key>PATH</key>
+    <string>/Users/shots-runner/tools/node/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+    <key>LC_ALL</key>
+    <string>en_US.UTF-8</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>/Users/shots-runner/actions-runner/_diag/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/shots-runner/actions-runner/_diag/launchd.err.log</string>
+</dict>
+</plist>

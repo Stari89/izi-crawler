@@ -1,0 +1,155 @@
+name: Publish the screenshots page
+description: Builds the page from this run's plan and every shots-* artifact there is, publishes it and writes the summary
+
+# For the jobs publish and publish-ios of the Screenshots workflow, on the mini PC, from main's checkout at the
+# workspace root. The work folder must exist with plan/ and in/ empty in it. The workflow's env (REF, RUN_URL,
+# IZI_ROOT) reaches these steps too. No secret comes in here: the Discord steps are the jobs' own.
+inputs:
+  work:
+    description: The job's work folder, absolute
+    required: true
+  sha:
+    description: The commit that was shot
+    required: true
+  reasons:
+    description: What lane-reasons.sh printed, one --reason=<platform>=<text> per line
+    default: ''
+  later:
+    description: true when a later job of this run publishes again, so that no screenshot at all is no failure
+    default: 'false'
+outputs:
+  link:
+    description: The page's address, empty when nothing was published
+    value: ${{ steps.publish.outputs.link }}
+  ios:
+    description: true when the page has iOS screenshots
+    value: ${{ steps.missing.outputs.ios }}
+
+runs:
+  using: composite
+  steps:
+    # The plan has its own folder, so no lane's artifact can replace it.
+    - name: Get the plan
+      uses: actions/download-artifact@v8
+      with:
+        name: plan
+        path: ${{ inputs.work }}/plan
+
+    - name: Get the screenshots
+      uses: actions/download-artifact@v8
+      with:
+        pattern: shots-*
+        merge-multiple: true
+        path: ${{ inputs.work }}/in
+
+    - name: Look for screenshots
+      id: look
+      if: inputs.later == 'true'
+      shell: bash
+      env:
+        WORK: ${{ inputs.work }}
+      run: |
+        if [ -z "$(find "$WORK/in" -type f -name '*.png' -print -quit)" ]; then
+          echo "none=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::no screenshot yet, so nothing was published: publish-ios does it when the iOS job ends"
+          echo "No screenshot yet, so nothing was published. The publish-ios job does it when the iOS job ends." >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    # The lanes' files are untrusted data: they go only into build-page.mjs, without a network. It exits 1,
+    # writing nothing, when there is no screenshot at all. It shows a lane's reason only when that lane left no
+    # results file. A lane switched off is not in the plan.
+    - name: Build the page
+      id: page
+      if: steps.look.outputs.none != 'true'
+      shell: bash
+      env:
+        WORK: ${{ inputs.work }}
+        REASONS: ${{ inputs.reasons }}
+      run: |
+        reasons=()
+        while IFS= read -r reason; do
+          if [ -n "$reason" ]; then reasons+=("$reason"); fi
+        done <<<"$REASONS"
+        exec deploy/screenshots/no-commands.sh -- \
+          deploy/screenshots/run-in-container.sh nonet izi-shots-page - "$WORK" -- \
+          node /tools/build-page.mjs --plan /work/plan/plan.json --in /work/in --out /work/page "${reasons[@]}"
+
+    - name: Say why nothing was published
+      if: failure() && steps.page.outcome == 'failure'
+      shell: bash
+      env:
+        WORK: ${{ inputs.work }}
+        REASONS: ${{ inputs.reasons }}
+      run: |
+        echo "::error::no page was built (see Build the page), so nothing was published"
+        {
+          echo "No page was built, so nothing was published. The Build the page step says why."
+          echo
+          # As on the page: only for a lane that left no results.
+          while IFS= read -r reason; do
+            lane="${reason#--reason=}"
+            lane="${lane%%=*}"
+            if [ -n "$reason" ] && [ ! -e "$WORK/in/results-$lane.json" ]; then echo "- $lane: ${reason#--reason=*=}"; fi
+          done <<<"$REASONS"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    # Titles and reasons come from the branch: control characters and backticks become spaces, so the list
+    # cannot leave its code block.
+    - name: List the missing shots
+      id: missing
+      if: steps.look.outputs.none != 'true'
+      shell: bash
+      env:
+        WORK: ${{ inputs.work }}
+      run: |
+        jq -r '
+          def clean: tostring | gsub("[[:cntrl:]`]"; " ");
+          (.screens | map({key: (.index | tostring), value: .title}) | from_entries) as $titles
+          | (.passes | map({key: .id, value: .name}) | from_entries) as $names
+          | ((.platforms // {}) | to_entries[] | select(.value.state != "shot")
+              | "\(.key | clean): \(.value.state | clean)\(if .value.reason then " (\(.value.reason | clean))" else "" end)"),
+            ((.shots // {}) | to_entries[] | .key as $pass | .value | to_entries[] | select(.value.missing)
+              | "\($names[$pass] // $pass | clean) | \($titles[.key] // .key | clean): \(.value.missing | clean)")
+        ' "$WORK/page/run.json" >"$WORK/missing.txt"
+        if jq -e '.platforms.ios.state == "shot"' "$WORK/page/run.json" >/dev/null; then
+          echo "ios=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Publish the page
+      id: publish
+      if: steps.look.outputs.none != 'true'
+      shell: bash
+      env:
+        WORK: ${{ inputs.work }}
+        SHA: ${{ inputs.sha }}
+      run: |
+        path="$(deploy/screenshots/publish-page.sh "$WORK/page" "$REF" "$SHA" "$RUN_URL")"
+        if ! [[ "$path" =~ ^screenshots/[a-z0-9._-]+/$ ]]; then
+          echo "error: publish-page.sh printed an unexpected path" >&2
+          exit 1
+        fi
+        echo "link=https://izi-crawler.dko.si/$path" >> "$GITHUB_OUTPUT"
+
+    - name: Write the summary
+      if: steps.look.outputs.none != 'true'
+      shell: bash
+      env:
+        WORK: ${{ inputs.work }}
+        SHA: ${{ inputs.sha }}
+        LINK: ${{ steps.publish.outputs.link }}
+      run: |
+        count="$(wc -l <"$WORK/missing.txt")"
+        {
+          echo "Screenshots of \`$REF\` (${SHA:0:7}): $LINK"
+          echo
+          if [ "$count" -eq 0 ]; then
+            echo "Every screen was shot."
+          else
+            echo "Missing ($count):"
+            echo
+            echo '````text'
+            head -n 300 "$WORK/missing.txt"
+            if [ "$count" -gt 300 ]; then echo "... and $((count - 300)) more"; fi
+            echo '````'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"

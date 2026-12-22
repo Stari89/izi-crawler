@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+// Fake `plutil`: the plist is JSON. Next to it, <plist>.meta says in which state the simulator that owns it
+// was when each key was written (see state.mjs).
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { logCall, readJson, readSim, stateDir, writeJson } from './state.mjs';
+
+const argv = process.argv.slice(2);
+logCall(`plutil ${argv.join(' ')}`);
+const [action] = argv;
+const file = argv.at(-1);
+
+if (action === '-create' && argv[1] === 'binary1' && argv.length === 3) {
+  writeJson(file, {});
+} else if (!existsSync(file)) {
+  console.error(`${file}: file does not exist`);
+  process.exit(1);
+} else if (action === '-replace' && argv[2] === '-bool') {
+  const key = argv[1];
+  writeJson(file, { ...readJson(file, {}), [key]: argv[3] === 'true' });
+  const udid = path.relative(path.join(stateDir, 'containers'), file).split(path.sep)[0];
+  writeJson(`${file}.meta`, { ...readJson(`${file}.meta`, {}), [key]: readSim(udid)?.state });
+} else if (action === '-extract' && argv[2] === 'raw') {
+  const value = readJson(file, {})[argv[1]];
+  if (value === undefined) {
+    console.error(`${file}: Could not extract value`);
+    process.exit(1);
+  }
+  console.log(String(value));
+} else {
+  console.error(`fake plutil: unexpected ${argv.join(' ')}`);
+  process.exit(1);
+}

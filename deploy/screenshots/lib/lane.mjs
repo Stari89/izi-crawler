@@ -13,6 +13,36 @@ export function withTimeout(work, ms) {
   return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 }
 
+// Thrown by a check once its time limit has passed or the lane is stopping.
+export class OutOfTime extends Error {}
+
+// Runs work(check) under a limit. When the limit passes, check() throws from then on, so the work stops at
+// its next step; the work is awaited to its end (every step is a call with its own limit) before the
+// timeout is thrown, so nothing it still does overlaps what comes next on the same device.
+export async function bounded(ms, work, outerCheck) {
+  let over = false;
+  const check = () => {
+    outerCheck();
+    if (over) throw new OutOfTime('stopped');
+  };
+  const running = work(check);
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      over = true;
+      reject(new OutOfTime(`timed out after ${Math.round(ms / 1000)} s`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([running, limit]);
+  } catch (error) {
+    if (over) await running.catch(() => {});
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const two = (number) => String(number).padStart(2, '0');
 
 // A duration as m:ss.
@@ -20,6 +50,9 @@ export function minutes(ms) {
   const seconds = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(seconds / 60)}:${two(seconds % 60)}`;
 }
+
+// The time since `since` (a Date.now()) in whole seconds.
+export const seconds = (since) => `${Math.round((Date.now() - since) / 1000)} s`;
 
 // The lane's progress log: log(text) prints `[HH:MM:SS +mm:ss] <lane>: <text>` to stderr, the clock in UTC
 // and the time since the log was created. The text must hold only the shooter's own words and what it has

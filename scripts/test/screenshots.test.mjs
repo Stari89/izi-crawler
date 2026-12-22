@@ -45,7 +45,7 @@ test('dispatchArgs', () => {
 
 test('dispatchArgs: the platform switches pass through', () => {
   assert.deepEqual(
-    dispatchArgs('feature/x', ['-f', 'android=false', '-f', 'skip_phone_landscape=false']),
+    dispatchArgs('feature/x', ['-f', 'android=false', '-f', 'ios=false', '-f', 'skip_phone_landscape=false']),
     [
       'workflow',
       'run',
@@ -56,6 +56,8 @@ test('dispatchArgs: the platform switches pass through', () => {
       'ref=feature/x',
       '-f',
       'android=false',
+      '-f',
+      'ios=false',
       '-f',
       'skip_phone_landscape=false',
     ],

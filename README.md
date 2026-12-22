@@ -105,7 +105,7 @@ npm run typecheck -w @izi-crawler/mobile
 
 ## Screenshots of a branch
 
-The "Screenshots" workflow (Actions tab) shoots every screen on the Dev list at several browser window sizes and publishes a page per branch at `https://izi-crawler.dko.si/screenshots/`. Push the branch, then run it from the branch:
+The "Screenshots" workflow (Actions tab) shoots every screen on the Dev list on the web, Android and iOS, at several device and window sizes, and publishes a page per branch at `https://izi-crawler.dko.si/screenshots/`. Push the branch, then run it from the branch:
 
 ```
 npm run screenshots

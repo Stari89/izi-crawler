@@ -239,10 +239,20 @@ jobs:
         run: deploy/builder/test/test-init-keystore.sh
       - name: Test build-ios.sh
         run: deploy/mac/test/test-build-ios.sh
+      - name: Test install-runner.sh
+        run: deploy/mac/test/test-install-runner.sh
+      - name: Test clean-shots.sh
+        run: deploy/mac/test/test-clean-shots.sh
       - name: Test image-meta.sh
         run: scripts/test/test-image-meta.sh
       - name: Test resolve-ref.sh
         run: deploy/screenshots/test/test-resolve-ref.sh
+      - name: Test ios-job-state.sh
+        run: deploy/screenshots/test/test-ios-job-state.sh
+      - name: Test end-without-ios.sh
+        run: deploy/screenshots/test/test-end-without-ios.sh
+      - name: Test lane-reasons.sh
+        run: deploy/screenshots/test/test-lane-reasons.sh
       - name: Test run-in-container.sh
         run: deploy/screenshots/test/test-run-in-container.sh
       - name: Test no-commands.sh

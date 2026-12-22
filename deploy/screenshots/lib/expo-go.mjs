@@ -1,14 +1,17 @@
 // Expo Go for a branch's Expo SDK: the SDK from the branch's package file, the client from Expo's versions
-// list, a checked download into the cache. Runs in the fetch container, the only writer of the cache, so
-// everything that comes from the branch or the network is data to check, never code or a path to follow.
+// list, a checked download into the cache. Android's is an .apk; iOS's is a .tar.gz, unpacked into a folder
+// named .app. Everything that comes from the branch or the network is data to check, never code or a path to
+// follow (Android's cache has one writer, the fetch container).
 import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import {
-  closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, unlinkSync, utimesSync,
+  closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, rmSync,
+  unlinkSync, utimesSync,
 } from 'node:fs';
-import { open, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { run } from './proc.mjs';
 
 export const VERSIONS_URL = 'https://api.expo.dev/v2/versions/latest';
 // Where GitHub sends a release asset download: the one host a real fetch went to (21 Dec 2026). If GitHub
@@ -18,7 +21,8 @@ export const REDIRECT_HOSTS = ['release-assets.githubusercontent.com'];
 
 // The whole tool, every try and wait included, ends inside this: the workflow's "Fetch Expo Go" step has 12
 // minutes, container start included, and the fallback to an older cached client must still get to run. A
-// try is cut short when the budget ends, and none starts after it.
+// try is cut short when the budget ends, and none starts after it. Unpacking the iOS client is not cut short
+// by it: it has its own limit, UNPACK_TIMEOUT_MS, on top.
 export const BUDGET_MS = 600_000;
 const VERSIONS_TIMEOUT_MS = 30_000;
 const VERSIONS_MAX_BYTES = 1024 * 1024;
@@ -31,7 +35,11 @@ const MAX_REDIRECTS = 5;
 // A .part file this old belongs to a run that was killed: the clean-up may take it.
 const STALE_PART_MS = 60 * 60 * 1000;
 const PACKAGE_MAX_BYTES = 1024 * 1024;
+const UNPACK_TIMEOUT_MS = 60_000;
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const GZIP_MAGIC = Buffer.from([0x1f, 0x8b]);
+// What an app must hold at its top: its description and Expo Go's executable.
+const APP_FILES = ['Info.plist', 'Expo Go'];
 
 const SDK_ERROR = 'cannot read the Expo SDK from the package file';
 
@@ -113,43 +121,89 @@ export function apkName(version) {
   return `Expo-Go-${version}.apk`;
 }
 
-export function pickClient(versions, major) {
+export function appName(version) {
+  return `Exponent-${version}.app`;
+}
+
+// What differs between the two clients. `asset` is the file name the download address must end with, `file`
+// the name in the cache, `part` the name the download's .part file starts with.
+const PLATFORMS = {
+  android: {
+    label: 'Android',
+    versionKey: 'androidClientVersion',
+    urlKey: 'androidClientUrl',
+    asset: apkName,
+    file: apkName,
+    part: apkName,
+    prefix: 'Expo-Go-',
+    suffix: '.apk',
+    magic: ZIP_MAGIC,
+    wrongMagic: 'not an APK (no zip header)',
+  },
+  ios: {
+    label: 'iOS',
+    versionKey: 'iosClientVersion',
+    urlKey: 'iosClientUrl',
+    asset: (version) => `Expo-Go-${version}.tar.gz`,
+    file: appName,
+    part: (version) => `Exponent-${version}.tar.gz`,
+    prefix: 'Exponent-',
+    suffix: '.app',
+    magic: GZIP_MAGIC,
+    wrongMagic: 'not a gzip archive',
+  },
+};
+
+export function pickClient(versions, major, platform = 'android') {
+  const { label, versionKey, urlKey, asset } = PLATFORMS[platform];
   const entry = versions?.data?.sdkVersions?.[`${major}.0.0`];
-  const version = entry?.androidClientVersion;
-  const url = entry?.androidClientUrl;
+  const version = entry?.[versionKey];
+  const url = entry?.[urlKey];
   if (version === undefined || version === null || url === undefined || url === null) {
-    throw new Error(`Expo has no Android client for SDK ${major}`);
+    throw new Error(`Expo has no ${label} client for SDK ${major}`);
   }
   if (typeof version !== 'string' || !new RegExp(`^${major}\\.\\d{1,3}\\.\\d{1,3}$`).test(version)) {
     throw new Error('unexpected Expo Go version');
   }
   // The address must also name the version the list gives, so the file we name after it is that client.
-  if (typeof url !== 'string' || !allowedDownloadUrl(url) || !new URL(url).pathname.endsWith(`/${apkName(version)}`)) {
+  if (typeof url !== 'string' || !allowedDownloadUrl(url) || !new URL(url).pathname.endsWith(`/${asset(version)}`)) {
     throw new Error('unexpected Expo Go address');
   }
   return { version, url };
 }
 
-function cachedVersions(cacheDir, major) {
-  const pattern = new RegExp(`^Expo-Go-(${major}\\.(\\d{1,3})\\.(\\d{1,3}))\\.apk$`);
-  const found = [];
-  for (const entry of readdirSync(cacheDir, { withFileTypes: true })) {
-    const match = entry.isFile() ? pattern.exec(entry.name) : null;
-    if (match) found.push({ name: entry.name, version: match[1], minor: Number(match[2]), patch: Number(match[3]) });
-  }
-  return found.sort((a, b) => b.minor - a.minor || b.patch - a.patch);
-}
-
-export function newestCached(cacheDir, major) {
-  return cachedVersions(cacheDir, major)[0]?.name ?? null;
-}
-
-function isCachedFile(file) {
+function isFile(file) {
   try {
     return lstatSync(file).isFile();
   } catch {
     return false;
   }
+}
+
+// A client in the cache, never a link: Android's is a file, iOS's a folder with its Info.plist.
+function isClient(file, platform) {
+  if (platform === 'android') return isFile(file);
+  try {
+    return lstatSync(file).isDirectory() && isFile(path.join(file, 'Info.plist'));
+  } catch {
+    return false;
+  }
+}
+
+function cachedVersions(cacheDir, major, platform) {
+  const { prefix, suffix } = PLATFORMS[platform];
+  const pattern = new RegExp(`^${prefix}(${major}\\.(\\d{1,3})\\.(\\d{1,3}))\\${suffix}$`);
+  const found = [];
+  for (const name of readdirSync(cacheDir)) {
+    const match = pattern.exec(name);
+    if (!match || !isClient(path.join(cacheDir, name), platform)) continue;
+    found.push({ name, version: match[1], minor: Number(match[2]), patch: Number(match[3]) });
+  }
+  return found.sort((a, b) => b.minor - a.minor || b.patch - a.patch);
+}
+
+export function newestCached(cacheDir, major, platform = 'android') {
+  return cachedVersions(cacheDir, major, platform)[0]?.name ?? null;
 }
 
 function touch(file) {
@@ -257,21 +311,89 @@ async function writeAll(handle, bytes) {
   }
 }
 
-// .part files of runs that were killed: those older than an hour go, fresh ones (a run going on) stay.
-function removeStaleParts(cacheDir) {
+// .part files (and, for iOS, half-unpacked folders) of runs that were killed: those older than an hour go,
+// fresh ones (a run going on) stay.
+function removeStaleParts(cacheDir, platform) {
   for (const name of readdirSync(cacheDir)) {
-    if (!name.startsWith('Expo-Go-') || !name.endsWith('.part')) continue;
+    if (!name.startsWith(PLATFORMS[platform].prefix)) continue;
+    const download = name.endsWith('.part');
+    const unpacked = platform === 'ios' && /\.app\.part-\d+-[0-9a-f]{8}$/.test(name);
+    if (!download && !unpacked) continue;
     const file = path.join(cacheDir, name);
     try {
       const stat = lstatSync(file);
-      if ((stat.isFile() || stat.isSymbolicLink()) && Date.now() - stat.mtimeMs > STALE_PART_MS) unlinkSync(file);
+      if (Date.now() - stat.mtimeMs <= STALE_PART_MS) continue;
+      if (download && (stat.isFile() || stat.isSymbolicLink())) unlinkSync(file);
+      else if (unpacked && stat.isDirectory()) rmSync(file, { recursive: true, force: true });
     } catch {
       // Gone already, or not ours to take.
     }
   }
 }
 
-async function downloadOnce({ url, cacheDir, name, fetchImpl, maxBytes, openFile, timeoutMs }) {
+// The default unpacking: a fixed program, and both paths are names this tool made.
+async function unpackWithTar(archive, dir) {
+  const result = await run('/usr/bin/tar', ['-xzf', archive, '-C', dir], { timeoutMs: UNPACK_TIMEOUT_MS });
+  if (result.timedOut) throw new Error(`cannot unpack: longer than ${UNPACK_TIMEOUT_MS} ms`);
+  if (result.code !== 0) throw new Error(`cannot unpack: ${result.stderr.trim().slice(0, 500)}`);
+}
+
+// A link stays inside when it is relative (the folder gets another name) and what it resolves to, as the
+// system resolves it, is in the folder. realpathSync.native: the other one reads `a/..` as text.
+function linkStaysInside(link, root) {
+  if (path.isAbsolute(readlinkSync(link))) return false;
+  let real;
+  try {
+    real = realpathSync.native(link);
+  } catch {
+    return false;
+  }
+  return real === root || real.startsWith(root + path.sep);
+}
+
+function checkApp(dir) {
+  for (const name of APP_FILES) {
+    if (!isFile(path.join(dir, name))) throw new Error(`the archive does not hold the app (no file ${name} at its top)`);
+  }
+  const root = realpathSync.native(dir);
+  const walk = (folder) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isSymbolicLink() && !linkStaysInside(full, root)) {
+        throw new Error('the archive holds a link that leaves the app');
+      }
+    }
+  };
+  walk(dir);
+}
+
+// Unpacked beside the target, checked, then renamed: the client's name never holds half an app.
+async function installApp(archive, target, untar) {
+  const staging = `${target}.part-${process.pid}-${randomBytes(4).toString('hex')}`;
+  await mkdir(staging);
+  try {
+    await untar(archive, staging);
+    // The archive may set the folder's time, and the clean-ups go by it.
+    touch(staging);
+    checkApp(staging);
+    // A client there now is another run's, made since this one looked, and may be in use.
+    if (isClient(target, 'ios')) {
+      touch(target);
+      await rm(staging, { recursive: true, force: true });
+      return;
+    }
+    await rm(target, { recursive: true, force: true });
+    await rename(staging, target);
+  } catch (error) {
+    // What cannot be removed is left to a later clean-up: the reason is what counts.
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+// Downloads into a .part file, checks it, hands it to store, and leaves no .part behind.
+async function downloadOnce({ url, cacheDir, name, magic, wrongMagic, store, fetchImpl, maxBytes, openFile, timeoutMs }) {
   const signal = AbortSignal.timeout(timeoutMs);
   // Unique per attempt (a pid alone repeats from container to container); wx never writes through a link.
   const partFile = path.join(cacheDir, `${name}.${process.pid}.${randomBytes(4).toString('hex')}.part`);
@@ -288,23 +410,24 @@ async function downloadOnce({ url, cacheDir, name, fetchImpl, maxBytes, openFile
     let total = 0;
     const head = [];
     await eachChunk(response, async (bytes) => {
-      if (total < ZIP_MAGIC.length) head.push(bytes.subarray(0, ZIP_MAGIC.length - total));
+      if (total < magic.length) head.push(bytes.subarray(0, magic.length - total));
       total += bytes.length;
       if (total > maxBytes) throw new Error(`larger than ${maxBytes} bytes`);
-      if (total >= ZIP_MAGIC.length && head.length > 0) {
-        if (!Buffer.concat(head).equals(ZIP_MAGIC)) throw new Error('not an APK (no zip header)');
+      if (total >= magic.length && head.length > 0) {
+        if (!Buffer.concat(head).equals(magic)) throw new Error(wrongMagic);
         head.length = 0;
       }
       await writeAll(handle, bytes);
     });
-    if (total < ZIP_MAGIC.length) throw new Error('not an APK (no zip header)');
+    if (total < magic.length) throw new Error(wrongMagic);
     if (expected !== null && total !== expected) throw new Error(`ended after ${total} bytes, expected ${expected}`);
     await handle.sync();
     const { size } = await handle.stat();
     if (size !== total) throw new Error(`the cache holds ${size} bytes of the ${total} received`);
     await handle.close();
     handle = undefined;
-    await rename(partFile, path.join(cacheDir, name));
+    await store(partFile);
+    await rm(partFile, { force: true });
   } catch (error) {
     await handle?.close().catch(() => {});
     await rm(partFile, { force: true });
@@ -323,7 +446,8 @@ function useCached(cacheDir, cached, sdk, why) {
   };
 }
 
-// Options past maxBytes are for tests: retryDelayMs (1 s, then 2 s), openFile (fs/promises open), budgetMs.
+// Options past maxBytes are for tests: retryDelayMs (1 s, then 2 s), openFile (fs/promises open), budgetMs,
+// untar (iOS: unpacks the archive into the folder).
 export async function ensureExpoGo({
   packageText,
   cacheDir,
@@ -332,6 +456,8 @@ export async function ensureExpoGo({
   retryDelayMs = 1000,
   openFile = open,
   budgetMs = BUDGET_MS,
+  platform = 'android',
+  untar = unpackWithTar,
 }) {
   const sdk = sdkMajor(packageText);
   const deadline = Date.now() + budgetMs;
@@ -342,7 +468,7 @@ export async function ensureExpoGo({
     });
   } catch (error) {
     const why = `cannot reach Expo for the versions list (${error.message})`;
-    const cached = cachedVersions(cacheDir, sdk)[0];
+    const cached = cachedVersions(cacheDir, sdk, platform)[0];
     if (!cached) {
       throw new Error(`cannot reach Expo for the versions list and no Expo Go for SDK ${sdk} is cached (${error.message})`, {
         cause: error,
@@ -350,23 +476,28 @@ export async function ensureExpoGo({
     }
     return useCached(cacheDir, cached, sdk, why);
   }
-  const { version, url } = pickClient(versions, sdk);
-  const file = apkName(version);
+  const { version, url } = pickClient(versions, sdk, platform);
+  const { file: fileName, part, magic, wrongMagic } = PLATFORMS[platform];
+  const file = fileName(version);
   const target = path.join(cacheDir, file);
-  if (isCachedFile(target)) {
+  if (isClient(target, platform)) {
     touch(target);
     return { sdk, version, file, source: 'cache' };
   }
-  removeStaleParts(cacheDir);
+  removeStaleParts(cacheDir, platform);
+  const store = platform === 'ios'
+    ? (partFile) => installApp(partFile, target, untar)
+    : (partFile) => rename(partFile, target);
+  const download = { url, cacheDir, name: part(version), magic, wrongMagic, store, fetchImpl, maxBytes, openFile };
   try {
     await withRetries(
-      (timeoutMs) => downloadOnce({ url, cacheDir, name: file, fetchImpl, maxBytes, openFile, timeoutMs }),
+      (timeoutMs) => downloadOnce({ ...download, timeoutMs }),
       { attempts: DOWNLOAD_ATTEMPTS, timeoutMs: DOWNLOAD_TIMEOUT_MS, retryDelayMs, deadline },
     );
   } catch (error) {
     const why = `cannot download ${file}: ${error.message}`;
     // Only when the network failed: a refused address or a bad file stops the run, loud.
-    const cached = error instanceof NetworkError ? cachedVersions(cacheDir, sdk)[0] : undefined;
+    const cached = error instanceof NetworkError ? cachedVersions(cacheDir, sdk, platform)[0] : undefined;
     if (!cached) throw new Error(why, { cause: error });
     return useCached(cacheDir, cached, sdk, why);
   }
