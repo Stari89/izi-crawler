@@ -59,12 +59,31 @@ async function writeMe(tx: Queries, values: MeValues): Promise<void> {
   );
 }
 
-// The name in the server's record. A name still waiting to be sent stays the one that shows.
-export async function writeServerName(tx: Queries, name: string | null): Promise<void> {
-  const waiting = await tx.get(
+async function isNameWaiting(tx: Queries): Promise<boolean> {
+  const row = await tx.get(
     "SELECT 1 FROM outbox WHERE type = 'set-name' AND status = 'waiting' LIMIT 1",
   );
-  await writeMe(tx, waiting ? { server_name: name } : { name, server_name: name });
+  return row !== null;
+}
+
+// The name in the server's record. A name still waiting to be sent stays the one that shows.
+export async function writeServerName(tx: Queries, name: string | null): Promise<void> {
+  await writeMe(
+    tx,
+    (await isNameWaiting(tx)) ? { server_name: name } : { name, server_name: name },
+  );
+}
+
+async function enqueueName(tx: Queries, name: string): Promise<void> {
+  const id = newId();
+  await writeMe(tx, { name, name_action_id: id });
+  await enqueue(tx, { id, type: 'set-name', happenedAt: nowIso(), name });
+}
+
+// For a server that lost the name. A name still waiting to be sent is enough.
+export async function sendNameAgain(tx: Queries): Promise<void> {
+  const me = await tx.get<{ name: string | null }>('SELECT name FROM me WHERE id = 1');
+  if (me && me.name !== null && !(await isNameWaiting(tx))) await enqueueName(tx, me.name);
 }
 
 // Throws nameSchema's ZodError on a bad name.
@@ -72,9 +91,7 @@ export async function setName(database: Database, name: string): Promise<void> {
   const trimmed = nameSchema.parse(name);
   await database.transaction(async (tx) => {
     if (!(await readIdentity(tx))) throw new Error('Setting a name needs an identity');
-    const id = newId();
-    await writeMe(tx, { name: trimmed, name_action_id: id });
-    await enqueue(tx, { id, type: 'set-name', happenedAt: nowIso(), name: trimmed });
+    await enqueueName(tx, trimmed);
   });
 }
 

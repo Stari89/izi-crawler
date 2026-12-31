@@ -143,3 +143,80 @@ it('a crawl started after the server forgot the device is read', async () => {
   const { result } = await renderDataHook(db, useCrawls);
   await waitFor(() => expect(result.current).toMatchObject([{ id: crawlId, sendState: 'sent' }]));
 });
+
+describe('the server forgot the device', () => {
+  const crawls = () => db.all('SELECT id, pending_action_id FROM crawls');
+  const names = () => db.all("SELECT status FROM outbox WHERE type = 'set-name'");
+
+  it('a crawl it had accepted and no pull had seen is gone, and a new one can start', async () => {
+    await startCrawl(db);
+    await pushOutbox(deps());
+    server.forgetDevice(me.deviceId);
+    await syncOnce(deps());
+    expect(await crawls()).toEqual([]);
+    expect(await db.all('SELECT * FROM crawl_members')).toEqual([]);
+
+    const crawlId = await startCrawl(db);
+    await syncOnce(deps());
+    expect(await crawls()).toEqual([{ id: crawlId, pending_action_id: null }]);
+  });
+
+  it('a crawl still waiting to be sent stays and is sent', async () => {
+    await syncOnce(deps());
+    const crawlId = await startCrawl(db);
+    server.forgetDevice(me.deviceId);
+    await syncOnce(deps());
+    expect(await crawls()).toEqual([{ id: crawlId, pending_action_id: null }]);
+    expect([...server.crawls.keys()]).toEqual([crawlId]);
+  });
+
+  it('a refused crawl stays', async () => {
+    const crawlId = await startCrawl(db);
+    server.refuseNext('start-crawl', 'already_in_crawl');
+    await syncOnce(deps());
+    server.forgetDevice(me.deviceId);
+    await syncOnce(deps());
+    expect(await crawls()).toEqual([{ id: crawlId, pending_action_id: expect.any(String) }]);
+    expect(await db.all('SELECT status FROM outbox')).toEqual([{ status: 'refused' }]);
+  });
+
+  it('the name stays and is sent again', async () => {
+    await setName(db, 'Ana');
+    await syncOnce(deps());
+    server.forgetDevice(me.deviceId);
+    // Nothing waits, so it is the pull that finds out. The name waits for the next cycle, which
+    // the runner starts because the outbox was written.
+    await syncOnce(deps());
+    expect(await readMe()).toEqual({ name: 'Ana', server_name: null });
+    expect(await names()).toEqual([{ status: 'waiting' }]);
+
+    await syncOnce(deps());
+    expect(await db.all('SELECT name, server_name, name_action_id FROM me')).toEqual([
+      { name: 'Ana', server_name: 'Ana', name_action_id: null },
+    ]);
+    expect(await names()).toEqual([]);
+    expect(server.persons.get(me.personId)).toEqual({ name: 'Ana' });
+  });
+
+  it('a name already waiting is not added a second time', async () => {
+    await setName(db, 'Ana');
+    await syncOnce(deps());
+    await setName(db, 'Anja');
+    server.forgetDevice(me.deviceId);
+    // The device registers again, and the push itself is lost.
+    server.failNext('push', new ApiUnreachableError('lost'));
+    await expect(syncOnce(deps())).rejects.toThrow(ApiUnreachableError);
+    expect(await names()).toEqual([{ status: 'waiting' }]);
+
+    await syncOnce(deps());
+    expect(await readMe()).toEqual({ name: 'Anja', server_name: 'Anja' });
+    expect(server.persons.get(me.personId)).toEqual({ name: 'Anja' });
+  });
+
+  it('a person with no name gets none', async () => {
+    await syncOnce(deps());
+    server.forgetDevice(me.deviceId);
+    await syncOnce(deps());
+    expect(await names()).toEqual([]);
+  });
+});

@@ -1,0 +1,22 @@
+import type { Queries } from '../db/types';
+import { markRegistered } from '../identity/identity';
+import { sendNameAgain } from '../me';
+import { restartPersonFeed } from './pull';
+
+// The server accepted these, and no pull has brought them back yet.
+const UNSEEN = 'pending_action_id IS NOT NULL AND pending_action_id NOT IN (SELECT id FROM outbox)';
+
+// The server no longer knows this device or its person, who registers again as a new one. Runs in
+// one transaction, before that. What is still in the outbox stays and is sent to the new person.
+export async function forgottenByServer(tx: Queries): Promise<void> {
+  await markRegistered(tx, false);
+  // The new feed starts from 1, and could grow past the stored position before the next pull.
+  await restartPersonFeed(tx);
+  // Deleted on the server, and never in a feed: no answer would ever say that they are gone.
+  await tx.run(
+    `DELETE FROM crawl_members WHERE crawl_id IN (SELECT id FROM crawls WHERE ${UNSEEN})`,
+  );
+  await tx.run(`DELETE FROM crawls WHERE ${UNSEEN}`);
+  // Or the new person's profile, which has no name, would take it away.
+  await sendNameAgain(tx);
+}

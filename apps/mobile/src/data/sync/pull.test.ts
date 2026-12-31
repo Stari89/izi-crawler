@@ -249,6 +249,31 @@ describe('what goes', () => {
     expect(await positions()).toEqual({ person: 5, [crawlId]: 4 });
   });
 
+  it('a crawl removed after it was read to its end is read again when it is named again', async () => {
+    const crawlId = await pushCrawl();
+    // One change a page. The crawl has three, and is read before the person's feed removes it.
+    for (let i = 0; i < 4; i++) server.deliverCrawlGone(me.personId, newId());
+    server.deliverCrawlGone(me.personId, crawlId);
+    server.endCrawl(crawlId);
+    server.setPageSize(1);
+    await pull();
+    expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: PINNED_TIME }]);
+    expect(await memberNames()).toEqual(['Ana']);
+    expect(await positions()).toEqual({ person: 9, [crawlId]: 3 });
+  });
+
+  it('a crawl gone from its own feed is removed again when it is named again', async () => {
+    const crawlId = await pushCrawl();
+    // One change a page. The crawl's last one is its removal, and the person's feed still has its end.
+    for (let i = 0; i < 4; i++) server.deliverCrawlGone(me.personId, newId());
+    server.endCrawl(crawlId);
+    server.deliverGone(crawlId, 'crawl', crawlId);
+    server.setPageSize(1);
+    await pull();
+    expect(await readCrawls()).toEqual([]);
+    expect(await positions()).toEqual({ person: 8 });
+  });
+
   it('a crawl that answers unavailable is dropped', async () => {
     const crawlId = await pushCrawl();
     await pull();
@@ -365,6 +390,15 @@ describe('the requests', () => {
     expect(await positions()).toEqual({ person: 1 });
     expect(await readCrawls()).toEqual([]);
     expect(await readMembers()).toEqual([]);
+  });
+
+  it("a page's position replaces a higher stored one", async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    await db.run('UPDATE feed_positions SET position = 9');
+    await pull();
+    expect(requests().at(-1)).toEqual({ person: { after: 9 }, crawls: [{ crawlId, after: 9 }] });
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 2 });
   });
 
   it('a feed that never ends is given up after 1000 requests', async () => {

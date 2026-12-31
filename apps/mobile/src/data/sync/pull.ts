@@ -32,7 +32,11 @@ export async function pullFeeds({ database, api, session }: Deps): Promise<void>
     const request = await nextRequest(database, done);
     const response = await session.withToken((accessToken) => api.pull(accessToken, request));
     checkAnswer(request, response);
-    const read = await database.transaction((tx) => writeAnswer(tx, request, response));
+    const { read, removed } = await database.transaction((tx) =>
+      writeAnswer(tx, request, response),
+    );
+    // First the removed ones: a crawl that was removed and named again has to be read again.
+    for (const crawlId of removed) done.delete(crawlId);
     for (const crawlId of read) done.add(crawlId);
     if (!response.person.more && (await crawlsToAsk(database, done)).length === 0) return;
   }
@@ -68,13 +72,17 @@ function checkAnswer({ crawls: asked }: PullRequest, { person, crawls }: PullRes
   if (!isForRequest || isBroken) throw new ApiResponseError(200, null);
 }
 
-// Returns the crawls that were read to their end.
+// Returns the crawls that were read to their end, and those that were removed.
 async function writeAnswer(
   tx: Queries,
   request: PullRequest,
   { person, crawls }: PullResponse,
-): Promise<string[]> {
-  for (const change of person.changes) await writePersonChange(tx, change);
+): Promise<{ read: string[]; removed: string[] }> {
+  const removed: string[] = [];
+  for (const change of person.changes) {
+    await writePersonChange(tx, change);
+    if ('gone' in change && change.kind === 'crawl') removed.push(change.id);
+  }
   await writePosition(tx, PERSON_FEED, person.position);
 
   const read: string[] = [];
@@ -86,10 +94,10 @@ async function writeAnswer(
     // The person's page may have removed the crawl, and even named it again at 0. This page then
     // follows on rows that are gone: the crawl is asked for again, if it still has a position.
     if ((await positionOf(tx, crawl.crawlId)) !== request.crawls[i]!.after) continue;
-    await writeCrawlPage(tx, crawl);
-    if (!crawl.more) read.push(crawl.crawlId);
+    const isGone = await writeCrawlPage(tx, crawl);
+    if (!crawl.more && !isGone) read.push(crawl.crawlId);
   }
-  return read;
+  return { read, removed };
 }
 
 async function writePersonChange(tx: Queries, change: PersonChange): Promise<void> {
@@ -106,16 +114,21 @@ async function writePersonChange(tx: Queries, change: PersonChange): Promise<voi
   }
 }
 
-async function writeCrawlPage(tx: Queries, { crawlId, changes, position }: OkCrawl): Promise<void> {
+// Returns whether the page removed the crawl.
+async function writeCrawlPage(
+  tx: Queries,
+  { crawlId, changes, position }: OkCrawl,
+): Promise<boolean> {
   for (const change of changes) {
     if ('gone' in change && change.kind === 'crawl') {
       // The end of the feed: no position is left behind.
       await removeCrawl(tx, crawlId);
-      return;
+      return true;
     }
     await writeCrawlChange(tx, crawlId, change);
   }
   await writePosition(tx, crawlId, position);
+  return false;
 }
 
 async function writeCrawlChange(tx: Queries, crawlId: string, change: CrawlChange): Promise<void> {
