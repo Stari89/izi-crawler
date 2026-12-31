@@ -367,8 +367,8 @@ export function createAppData(deps: AppDataDeps): AppData {
         crawlId,
       ]);
     }
-    // Also after a cycle in flight: its pull may have asked before the crawl ended, and would
-    // write the crawl back as it was.
+    // Also after a cycle in flight: its pull may have asked before the crawl ended, and only
+    // one that asks after it brings the end's own record and moves the feeds past it.
     s.runner?.requestSync({ always: true });
     return endedAt === null ? 'failed' : 'ended';
   }
