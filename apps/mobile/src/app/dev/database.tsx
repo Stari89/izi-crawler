@@ -20,6 +20,7 @@ import type { Database } from '@/data/db/types';
 import { useAppDataState } from '@/data/app/AppDataProvider';
 import { useDatabase } from '@/data/DatabaseProvider';
 import { fixturesEnabled } from '@/data/fixtures/enabled';
+import { keepSiteData, siteDataState, type SiteDataState } from '@/data/keep-site-data';
 import { fonts, colors } from '@/theme/tokens';
 
 type State =
@@ -54,6 +55,41 @@ function Counter({ database }: { database: Database }) {
         }}
       />
       {error !== null && <Text variant="muted">{`Could not add: ${error}`}</Text>}
+    </>
+  );
+}
+
+const SITE_DATA_TEXT: Record<SiteDataState, string> = {
+  kept: 'kept by the browser',
+  'not-kept': 'the browser may delete it',
+  unsupported: 'nothing to ask on this device',
+};
+
+// Whether the browser keeps the site's data (the web), with a way to ask it. The app itself
+// asks when a name is saved.
+function SiteData() {
+  const [siteData, setSiteData] = useState<SiteDataState | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void siteDataState().then((value) => {
+      if (!cancelled) setSiteData(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return (
+    <>
+      <Card>
+        <Text variant="muted">{`Site data: ${siteData ? SITE_DATA_TEXT[siteData] : '-'}`}</Text>
+      </Card>
+      {siteData !== null && siteData !== 'unsupported' && (
+        <Button
+          variant="outline"
+          label="Ask the browser to keep the data"
+          onPress={() => void keepSiteData().then(setSiteData)}
+        />
+      )}
     </>
   );
 }
@@ -134,6 +170,7 @@ export default function DatabaseScreen() {
           <Text variant="muted">{`${check.name}: ${check.ok ? 'ok' : 'FAILED'}: ${check.detail}`}</Text>
         </Card>
       ))}
+      <SiteData />
     </FormScreen>
   );
 }

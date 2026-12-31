@@ -1,4 +1,4 @@
-import { CircleAlert } from 'lucide-react-native';
+import { CircleAlert, type LucideIcon } from 'lucide-react-native';
 import { View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
@@ -12,11 +12,23 @@ type AppProblemProps = {
   hint?: string;
   retryLabel?: string;
   onRetry?: () => void;
+  // The icon in the circle; an alert when left out.
+  icon?: LucideIcon;
+  // The button is the screen's one way on, not a second try: it is drawn as the main button.
+  isMainAction?: boolean;
 };
 
-// A full-screen message for a fault that leaves nothing else to show: the app's data did not
-// open, or a screen failed. Not red: red is for SOS.
-export function AppProblem({ title, detail, hint, retryLabel, onRetry }: AppProblemProps) {
+// A full-screen message for when there is nothing else to show: the app's data did not open, a
+// screen failed, or (in a browser) the app is open in another tab. Not red: red is for SOS.
+export function AppProblem({
+  title,
+  detail,
+  hint,
+  retryLabel,
+  onRetry,
+  icon: Icon = CircleAlert,
+  isMainAction = false,
+}: AppProblemProps) {
   return (
     <View
       style={{
@@ -40,7 +52,7 @@ export function AppProblem({ title, detail, hint, retryLabel, onRetry }: AppProb
           justifyContent: 'center',
         }}
       >
-        <CircleAlert size={30} color={colors.mutedForeground} />
+        <Icon size={30} color={colors.mutedForeground} />
       </View>
       <Text
         accessibilityRole="header"
@@ -59,8 +71,13 @@ export function AppProblem({ title, detail, hint, retryLabel, onRetry }: AppProb
         </Text>
       )}
       {onRetry && (
-        <View style={{ marginTop: 8, alignSelf: 'stretch' }}>
-          <Button variant="outline" label={retryLabel ?? 'Try again'} onPress={onRetry} />
+        // As wide as a phone at most: on a wide window a full-width button reads as a banner.
+        <View style={{ marginTop: 8, width: '100%', maxWidth: 420 }}>
+          <Button
+            variant={isMainAction ? 'primary' : 'outline'}
+            label={retryLabel ?? 'Try again'}
+            onPress={onRetry}
+          />
         </View>
       )}
     </View>

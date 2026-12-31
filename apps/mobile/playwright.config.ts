@@ -6,6 +6,8 @@ const devServer =
 const external = process.env.WEB_BASE_URL ?? devServer;
 const baseURL = external ?? 'http://localhost:8098';
 
+const viewport = { width: 412, height: 915 };
+
 export default defineConfig({
   testDir: './e2e',
   // Fails at the start, with what to do, when the API is not answering or does not allow this page's origin.
@@ -16,9 +18,27 @@ export default defineConfig({
     trace: 'retain-on-failure',
     ...devices['Desktop Chrome'],
     baseURL,
-    viewport: { width: 412, height: 915 },
+    viewport,
   },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    // The tabs' rule leans on each browser's own locks, so its tests also run in Firefox and
+    // WebKit, when asked: WEB_ALL_BROWSERS=1 (CI installs Chromium only).
+    ...(process.env.WEB_ALL_BROWSERS === '1'
+      ? [
+          {
+            name: 'firefox',
+            testMatch: /tabs\.spec\.ts/,
+            use: { ...devices['Desktop Firefox'], viewport },
+          },
+          {
+            name: 'webkit',
+            testMatch: /tabs\.spec\.ts/,
+            use: { ...devices['Desktop Safari'], viewport },
+          },
+        ]
+      : []),
+  ],
   // Without WEB_BASE_URL the tests run against the web export, served locally.
   webServer: external
     ? undefined

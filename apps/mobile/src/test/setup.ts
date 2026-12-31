@@ -22,6 +22,7 @@ jest.mock('@/data/db/expo-engine', () => ({
     await mockFiles.get(name)?.close();
     mockFiles.delete(name);
   },
+  releaseExpoFiles: async () => true,
 }));
 
 jest.mock('expo-crypto', () => jest.requireActual('@/data/testing/expo-crypto-node'));

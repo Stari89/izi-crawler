@@ -12,10 +12,11 @@ import { appApiUrl } from '@/api/app-api-url';
 
 import { DatabaseProvider } from '../DatabaseProvider';
 import { createDeviceKeyStore } from '../identity/key-store';
-import { openAppDatabase, resolveFixtureName } from '../open';
+import { openAppDatabase, releaseAppFiles, resolveFixtureName } from '../open';
 import { createHttpApi } from '../sync/http-api';
 import { type AppData, type AppDataState, createAppData } from './app-data';
 import { sharedAppData } from './shared-app-data';
+import { browserTabHold } from './tab-hold';
 
 const AppDataContext = createContext<AppData | null>(null);
 
@@ -27,6 +28,9 @@ function createDeviceAppData(): AppData {
       return url ? createHttpApi(url) : null;
     },
     deviceKeyStore: createDeviceKeyStore(),
+    // Only a browser has it: there, one tab has the data at a time.
+    tabHold: browserTabHold(),
+    releaseFiles: releaseAppFiles,
   });
 }
 

@@ -5,6 +5,7 @@ import { nowIso } from './clock';
 import type { Database, Queries } from './db/types';
 import { readIdentity } from './identity/identity';
 import { newId } from './ids';
+import { keepSiteData } from './keep-site-data';
 import type { ActionKind } from './outbox/action-kinds';
 import { enqueue, type EntryStatus, type SendState, sendStateOf } from './outbox/entries';
 import { useRows } from './use-query';
@@ -119,6 +120,10 @@ export function isValidName(name: string): boolean {
 // Throws nameSchema's ZodError on a bad name.
 export async function setName(database: Database, name: string): Promise<void> {
   const trimmed = nameSchema.parse(name);
+  // From here on there is something to lose, so the browser is asked to keep the site's data.
+  // First thing, before anything is awaited: a browser that asks the person needs the press.
+  // Every time, not only the first: a browser that said no may say yes later.
+  void keepSiteData();
   await database.transaction(async (tx) => {
     if (!(await readIdentity(tx))) throw new Error('Setting a name needs an identity');
     await enqueueName(tx, trimmed);
