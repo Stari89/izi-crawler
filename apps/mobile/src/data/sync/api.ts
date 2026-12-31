@@ -27,6 +27,11 @@ export interface SyncApi {
   endCrawl(accessToken: string, crawlId: string): Promise<EndCrawlResponse>;
   /** Deletes the caller's person, their devices and what hangs off them. Not part of a sync cycle. */
   deleteMe(accessToken: string): Promise<void>;
+  /**
+   * Ends every call in flight, and every later one, with `ApiUnreachableError`, at once. For
+   * a browser tab that lost the data to a newer tab, which waits for this one to finish.
+   */
+  close?(): void;
 }
 
 /** No answer from the API: no network, a timeout, or a gateway that cannot reach it. */

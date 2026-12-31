@@ -1,6 +1,7 @@
-import { Redirect, router, Tabs, useLocalSearchParams } from 'expo-router';
+import { type Href, Redirect, router, Tabs, useLocalSearchParams } from 'expo-router';
 import { ListOrdered, Map, MapPinCheck, MessageCircle, Users } from 'lucide-react-native';
-import { View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { CrawlProvider } from '@/components/crawl-tabs/crawl-context';
 import { CrawlTitleRow } from '@/components/CrawlTitleRow';
@@ -69,26 +70,47 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   const data = useCrawl(crawlId);
   const endedExit = useEndedExit(data?.crawl);
   const pastHref = useCrawlHref(crawlId, 'past');
+  // What the tabs were last drawn with. While the database changes for another (a fixture a
+  // later address names) the crawl is not known for a moment. The tabs stay mounted through
+  // it, under a blank cover: a navigator that is unmounted and mounted again starts from its
+  // first tab with no parameters, and the address's `fixture` would be lost with them.
+  const [drawn, setDrawn] = useState<NonNullable<typeof data> | null>(null);
+  // Where the screen is leaving to, kept as it was when that was decided. When the tabs give
+  // way to the redirect their navigator is unmounted, the address loses its `fixture` for a
+  // moment, and a redirect that followed it would lead to the device's own database.
+  const [leavingTo, setLeavingTo] = useState<Href | null>(null);
   const blank = <View style={{ flex: 1, backgroundColor: colors.background }} />;
-  if (data === undefined) return blank;
-  // A crawl whose start the server refused is not one the person is in: Home has its row.
-  if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
-  // An ended crawl has no tabs. Ended while they were open: they are leaving for Crawls. Opened
-  // when it had ended already: its Past crawl.
-  if (endedExit === 'blank') return blank;
-  if (endedExit === 'past') return <Redirect href={pastHref} />;
-  const name = crawlTitle(data.crawl);
+  // An ended crawl that is opened has no tabs: it goes to its Past crawl.
+  if (leavingTo === null && endedExit === 'past') setLeavingTo(pastHref);
+  if (leavingTo !== null) return <Redirect href={leavingTo} />;
+  const isLive = data != null && data.crawl.sendState !== 'refused' && endedExit === 'none';
+  if (isLive && drawn !== data) setDrawn(data);
+  if (data === undefined && drawn === null) return blank;
+  if (data !== undefined && !isLive) {
+    // A crawl whose start the server refused is not one the person is in: Home has its row.
+    if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
+    // An ended crawl has no tabs. Ended while they were open: they are leaving for Crawls.
+    // (Opened when it had ended already, it left for its Past crawl above.)
+    return blank;
+  }
+  const shown = data ?? drawn!;
+  const name = crawlTitle(shown.crawl);
   return (
-    <RealCrawlProvider value={data}>
-      <Tabs
-        screenOptions={{
-          header: () => <CrawlTitleRow name={name} mode="member" />,
-          sceneStyle: { backgroundColor: colors.background },
-        }}
-        tabBar={(props) => <RouterTabBar {...props} icons={icons} />}
-      >
-        {tabScreens}
-      </Tabs>
-    </RealCrawlProvider>
+    <View style={{ flex: 1 }}>
+      <RealCrawlProvider value={shown}>
+        <Tabs
+          screenOptions={{
+            header: () => <CrawlTitleRow name={name} mode="member" />,
+            sceneStyle: { backgroundColor: colors.background },
+          }}
+          tabBar={(props) => <RouterTabBar {...props} icons={icons} />}
+        >
+          {tabScreens}
+        </Tabs>
+      </RealCrawlProvider>
+      {data === undefined && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />
+      )}
+    </View>
   );
 }

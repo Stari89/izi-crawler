@@ -438,7 +438,10 @@ describe('the fixtures', () => {
   });
 
   // The screens beneath stay mounted while a later address names another fixture, and read the
-  // same crawl ID from it. None of them may redirect: that would replace the screen on top.
+  // same crawl ID from it. This shows that the journey ends on the right screens. It does not
+  // show that a screen beneath keeps from redirecting: this router lets it redirect without
+  // moving the screen on top, and the phones do not. That rule is tested where the router is
+  // replaced, in src/components/real-crawl/use-ended-exit.test.tsx.
   it('an address that names another fixture opens its screen over the ones beneath', async () => {
     const past = `/crawl/${FIXTURE_CRAWL_ID}/past?fixture=ended-crawl`;
     const settings = `/crawl/${FIXTURE_CRAWL_ID}/settings?fixture=in-a-crawl`;
@@ -460,6 +463,40 @@ describe('the fixtures', () => {
     await quietMoment();
     expect(app.getPathname()).toBe(`/crawl/${FIXTURE_CRAWL_ID}/crew`);
     expect(screen.queryByText('Going out?')).toBeNull();
+  });
+
+  // Seen on Android with addresses opened one after the other. An address of the tabs goes back
+  // to the tabs that are already in the stack. Their navigator must stay mounted while the
+  // database changes, or it starts again without the address's `fixture`, and every screen then
+  // reads the device's own database: "Crawl not found".
+  it('an address that goes back to tabs beneath, in another fixture, keeps that fixture', async () => {
+    const at = (page: string, fixture: string) =>
+      `/crawl/${FIXTURE_CRAWL_ID}/${page}?fixture=${fixture}` as const;
+    const app = await renderApp(at('past', 'ended-crawl'));
+    expect(await screen.findByText('Ended')).toBeTruthy();
+    await act(async () => router.push(at('chat', 'started-offline')));
+    expect(await screen.findByText('Ana started the crawl')).toBeTruthy();
+    await act(async () => router.push(at('settings', 'in-a-crawl')));
+    expect(await screen.findByRole('button', { name: 'End the crawl' })).toBeTruthy();
+
+    // Back to the tabs, on another tab and in the fixture where the crawl has ended.
+    await act(async () => router.dismissTo(at('map', 'ended-crawl')));
+    await waitFor(() => expect(app.getPathname()).toBe(`/crawl/${FIXTURE_CRAWL_ID}/past`));
+    await quietMoment();
+    expect(app.getPathname()).toBe(`/crawl/${FIXTURE_CRAWL_ID}/past`);
+    expect(screen.queryByText('Crawl not found')).toBeNull();
+    expect(screen.getAllByText('Ended').length).toBeGreaterThan(0);
+
+    // And to the tabs of a fixture where it is on.
+    await act(async () => router.push(at('crew', 'in-a-crawl')));
+    expect(await screen.findByText('Members · 1')).toBeTruthy();
+    await act(async () => router.push(at('settings', 'in-a-crawl')));
+    await screen.findByRole('button', { name: 'End the crawl' });
+    await act(async () => router.dismissTo(at('stops', 'started-offline')));
+    expect(await screen.findByText('No stops yet')).toBeTruthy();
+    await quietMoment();
+    expect(screen.queryByText('Crawl not found')).toBeNull();
+    expect(app.getPathname()).toBe(`/crawl/${FIXTURE_CRAWL_ID}/stops`);
   });
 
   it('started offline: "Discard", and no "End the crawl"', async () => {

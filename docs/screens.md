@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.9)
+# Izi Crawler: Screens (draft v0.10)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -299,7 +299,10 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 
 ## Open in another tab
 
-- On the web only one tab holds the app's data, and the newest tab wins. A tab that lost it shows one full-screen message: "Izi Crawler is open in another tab", with the button "Use it here", which takes it back and stops the other tab.
+- On the web only one tab holds the app's data, and the newest tab wins. A tab that lost it shows one full-screen message: "Izi Crawler is open in another tab", the line "It works in one tab at a time. Nothing you did here is lost." and the button "Use it here", which takes it back and stops the other tab. The tab comes back to the screen it was on, with what was typed there. Nothing beneath the message can be reached while it shows.
+- When the newer tab is closed, the tab that lost carries on by itself after about a second, with no press. It never takes the data from a tab that has it: of two tabs that wait, one carries on and the other keeps its message.
+- A tab that took the data while the other tab was still busy shows "Waiting for another tab" ("Izi Crawler is open in another tab, which is still busy. If this stays, close that tab.") until the other lets go. It has no button.
+- If the other tab cannot let go of the data at all, the new tab shows the general problem screen, "Izi Crawler could not open its data", with "It may be open in another tab. Close that tab and try again." and "Try again".
 
 ## No connection
 

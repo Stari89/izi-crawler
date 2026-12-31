@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.24)
+# Izi Crawler: Product Spec (draft v0.25)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -173,8 +173,8 @@ The crew does not see each other with no connection. Each device shows its own a
 - **One app:** the web client is the same app as the native app, built from the same Expo codebase, with the same features, the same data on the device and the same behaviour with no connection. There is no separate web client.
 - **Native (iOS and Android):** the only way to take part in a crawl.
 - **Web:** the rule is that on the web a user can only be an observer, never a member. Anything that requires membership (creating, joining, checking in, SOS) is unavailable on the web, and so are admin actions, because an admin is a member. **This rule is not built yet:** the app is first built to work the same everywhere, and the rule is added on top later. "(native)" in the feature list below marks what the rule will cover.
-- **One browser tab at a time:** only one tab can hold the app's data. The newest tab wins: opening the app in a second tab takes over at once, and the first tab stops and says "Izi Crawler is open in another tab", with "Use it here" to take it back. Nothing unsent is lost, because it is kept on the device and the tab that holds the data sends it.
-- **The browser is a weaker home for data than a phone:** it has no secure storage, it may delete a site's data after a period without visits, and it sends nothing while the page is closed. Signing in matters more there.
+- **One browser tab at a time:** only one tab can hold the app's data. The newest tab wins: opening the app in a second tab takes over at once, and the first tab stops and says "Izi Crawler is open in another tab", with "Use it here" to take it back. It comes back to the screen it was on. When the newer tab is closed, the first one carries on by itself. Nothing unsent is lost, because it is kept on the device and the tab that holds the data sends it.
+- **The browser is a weaker home for data than a phone:** it has no secure storage, it may delete a site's data after a period without visits, and it sends nothing while the page is closed. Signing in matters more there. When a name is saved the app asks the browser to keep the site's data; the browser decides, and some ask the person.
 - **Join link:** opens the app if it is installed. If it isn't, the link goes to the app store, and on the web it offers to observe the crawl instead.
 
 ### Observers

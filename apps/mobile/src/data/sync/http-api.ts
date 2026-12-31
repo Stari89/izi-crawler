@@ -30,6 +30,9 @@ export function createHttpApi(
   const { fetchImpl = fetch, timeoutMs = 10_000 } = opts;
   const root = baseUrl.replace(/\/+$/, '');
 
+  let isClosed = false;
+  const inFlight = new Set<() => void>();
+
   // A null schema is for an answer with no body.
   async function send<T>(
     method: 'POST' | 'DELETE',
@@ -38,8 +41,17 @@ export function createHttpApi(
     schema: Schema<T> | null,
     accessToken?: string,
   ): Promise<T> {
+    if (isClosed) throw new ApiUnreachableError(`${method} ${path} was not sent: closed`);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let endNow!: () => void;
+    const closed = new Promise<never>((_resolve, reject) => {
+      endNow = () => {
+        controller.abort();
+        reject(new ApiUnreachableError(`${method} ${path} was ended: closed`));
+      };
+    });
+    inFlight.add(endNow);
 
     // Race against a timer as well, so a fetch that ignores the abort signal still settles.
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -76,13 +88,14 @@ export function createHttpApi(
     };
 
     try {
-      return await Promise.race([request(), timeout]);
+      return await Promise.race([request(), timeout, closed]);
     } catch (error) {
       if (error instanceof ApiResponseError || error instanceof ApiUnreachableError) throw error;
       // The thrown message is left out: it can quote the request's headers, and so the token.
       throw new ApiUnreachableError(`${method} ${path} failed`);
     } finally {
       clearTimeout(timer);
+      inFlight.delete(endNow);
     }
   }
 
@@ -103,5 +116,9 @@ export function createHttpApi(
     token: (body) => post('/auth/token', body, tokenResponseSchema),
     push: (accessToken, body) => post('/sync/push', body, receivedPushResponseSchema, accessToken),
     pull: (accessToken, body) => post('/sync/pull', body, receivedPullResponseSchema, accessToken),
+    close() {
+      isClosed = true;
+      for (const endNow of [...inFlight]) endNow();
+    },
   };
 }

@@ -11,6 +11,7 @@ import { useFonts } from 'expo-font';
 import { DefaultTheme, type ErrorBoundaryProps, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { AppWindow, Hourglass } from 'lucide-react-native';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -18,6 +19,7 @@ import { AppHeader } from '@/components/AppHeader';
 import { AppProblem } from '@/components/AppProblem';
 import { SosLock } from '@/components/SosLock';
 import { headerRightNode } from '@/components/header-right';
+import type { AppDataState } from '@/data/app/app-data';
 import { AppDataProvider, useAppData, useAppDataState } from '@/data/app/AppDataProvider';
 import { goBack } from '@/navigation/go-back';
 import { isWeb } from '@/theme/platform';
@@ -58,8 +60,8 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   );
 }
 
-// The app's data did not open. In the browser the usual reason is a second tab: one tab holds
-// the database at a time.
+// The app's data did not open. In a browser one reason is left after the tabs' rule below: a tab
+// that had the data and could not let go of its files (or a browser with no locks).
 function DataProblem({ message }: { message: string }) {
   const appData = useAppData();
   return (
@@ -70,6 +72,41 @@ function DataProblem({ message }: { message: string }) {
       onRetry={appData.retry}
     />
   );
+}
+
+// The web only: one browser tab has the app's data at a time, and the newest tab wins. This is
+// what the tab that lost shows, in place of every screen.
+function OtherTab() {
+  const appData = useAppData();
+  return (
+    <AppProblem
+      icon={AppWindow}
+      title="Izi Crawler is open in another tab"
+      hint="It works in one tab at a time. Nothing you did here is lost."
+      retryLabel="Use it here"
+      onRetry={appData.useHere}
+      isMainAction
+    />
+  );
+}
+
+// The web only: this tab took the data, and the tab that had it has not let go of it yet.
+function WaitingForTab() {
+  return (
+    <AppProblem
+      icon={Hourglass}
+      title="Waiting for another tab"
+      hint="Izi Crawler is open in another tab, which is still busy. If this stays, close that tab."
+    />
+  );
+}
+
+// What stands in place of the screens while no database is open for them, if anything does.
+function dataMessage(data: AppDataState) {
+  if (data.kind === 'failed') return <DataProblem message={data.message} />;
+  if (data.kind === 'elsewhere') return <OtherTab />;
+  if (data.kind === 'opening' && data.waitsForTab) return <WaitingForTab />;
+  return null;
 }
 
 export default function RootLayout() {
@@ -94,21 +131,26 @@ function App({ fontsDone }: { fontsDone: boolean }) {
   const data = useAppDataState();
   // Nothing is drawn, and the splash stays, until the fonts are there and the first opening of
   // the database has ended, well or not: every screen reads the database.
-  const isWaiting = !fontsDone || (data.kind === 'opening' && data.isFirst);
+  const isWaiting =
+    !fontsDone || (data.kind === 'opening' && data.isFirst && data.waitsForTab !== true);
 
   useEffect(() => {
     if (!isWaiting) SplashScreen.hideAsync().catch(() => {});
   }, [isWaiting]);
 
   if (isWaiting) return null;
-  if (data.kind === 'failed' && data.isFirst) {
+  // No database has been open yet, so there are no screens to keep beneath the message.
+  if (data.kind !== 'open' && data.isFirst) {
     return (
       <>
         <StatusBar style="light" />
-        <DataProblem message={data.message} />
+        {dataMessage(data)}
       </>
     );
   }
+  // The tab that lost the data keeps its screens, so "Use it here" comes back to where it was,
+  // but nothing of them may be reached: not by the keyboard and not by a screen reader.
+  const isStackHidden = isWeb && data.kind === 'elsewhere';
 
   const stack = (
     <Stack
@@ -151,18 +193,30 @@ function App({ fontsDone }: { fontsDone: boolean }) {
   return (
     <>
       <StatusBar style="light" />
-      {isWeb ? <ThemeProvider value={webTheme}>{stack}</ThemeProvider> : stack}
+      {isWeb ? (
+        <ThemeProvider value={webTheme}>
+          <View style={isStackHidden ? styles.hidden : styles.fill}>{stack}</View>
+        </ThemeProvider>
+      ) : (
+        stack
+      )}
       <SosLock />
-      {/* The database is changing for another (a fixture a route names, or back). The stack
-          stays mounted beneath, or the route would be lost; its screens' queries wait. */}
+      {/* The database is changing for another (a fixture a route names, or back), or another
+          tab has it. The stack stays mounted beneath, or the route would be lost; its screens'
+          queries wait. */}
       {data.kind !== 'open' && (
         <View
           testID="data-cover"
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
         >
-          {data.kind === 'failed' && <DataProblem message={data.message} />}
+          {dataMessage(data)}
         </View>
       )}
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  hidden: { display: 'none' },
+});

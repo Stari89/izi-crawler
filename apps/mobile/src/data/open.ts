@@ -181,3 +181,13 @@ export async function openAppDatabase(
     };
   });
 }
+
+// The web only: lets go of the database files themselves, for another browser tab, once every
+// database here is closed. True when they are free (always, on the phones). Never rejects.
+export async function releaseAppFiles(): Promise<boolean> {
+  try {
+    return await loadEngineModule().releaseExpoFiles();
+  } catch {
+    return false;
+  }
+}

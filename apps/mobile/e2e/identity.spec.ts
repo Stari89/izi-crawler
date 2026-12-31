@@ -111,6 +111,8 @@ test('with no connection a name waits and Delete my data needs a connection', as
 
   await page.goto('/profile');
   await expect(nameField(page)).toHaveValue('Bo');
+  // The page's first sync has ended: a request cut off by going offline is a console error.
+  await page.waitForLoadState('networkidle');
   await context.setOffline(true);
   const row = page.getByRole('button', { name: 'Delete my data' });
   await expect(page.getByText('Needs a connection', { exact: true })).toBeVisible();

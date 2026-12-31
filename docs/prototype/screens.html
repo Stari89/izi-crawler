@@ -207,7 +207,7 @@ const groups = [
   ['Observers', ['observer', 'observer-stops', 'observer-chat', 'observer-crew', 'observer-hidden', 'observer-ended']],
   ['After the crawl', ['montage', 'montage-2', 'montage-last', 'past']],
   ['Profile', ['profile', 'profile-signed-in', 'signin', 'signup']],
-  ['Other', ['not-found']],
+  ['Other', ['not-found', 'other-tab']],
 ];
 
 const screens = {
@@ -1104,6 +1104,18 @@ const screens = {
     <div class="title">Crawl not found</div>
     <div class="hint">It may have ended, or the link is wrong.</div>
     <div class="link" data-go="home">Back to Crawls</div>
+    <div class="grow"></div>` },
+
+  'other-tab': { name: 'Open in another tab', notes: [
+    'The web only. One browser tab has the app\'s data at a time, and the newest tab wins.',
+    'The tab that lost shows this in place of every screen. "Use it here" takes the data back and comes back to the screen the tab was on; the other tab then shows this.',
+    'When the newer tab is closed, this tab carries on by itself.',
+    'While the other tab is still busy, the new tab shows "Waiting for another tab" with no button.',
+  ], html: `
+    <div class="grow"></div>
+    <div class="title">Izi Crawler is open in another tab</div>
+    <div class="hint">It works in one tab at a time. Nothing you did here is lost.</div>
+    <div class="btn" data-go="home">Use it here</div>
     <div class="grow"></div>` },
 
 };
