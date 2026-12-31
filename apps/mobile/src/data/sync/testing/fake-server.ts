@@ -1,0 +1,449 @@
+// An API in memory for the tests of the sync. Its rules are those of apps/api that a device can
+// see; a script makes it offline, slow or refusing, or changes what it holds.
+// The test file mocks expo-crypto (see src/data/testing/expo-crypto-node.ts).
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  type ActionEnvelope,
+  type ActionResult,
+  type ApiErrorCode,
+  CHALLENGE_TTL_SECONDS,
+  type ChallengeRequest,
+  challengeRequestSchema,
+  type ChallengeResponse,
+  challengeResponseSchema,
+  CLOCK_TOLERANCE_SECONDS,
+  type CrawlChange,
+  type CrawlRecord,
+  FEED_PAGE_SIZE,
+  type MemberRecord,
+  memberRecordSchema,
+  type PersonChange,
+  type PullRequest,
+  pullRequestSchema,
+  type PullResponse,
+  pullResponseSchema,
+  type PushRequest,
+  pushRequestSchema,
+  type PushResponse,
+  pushResponseSchema,
+  REFUSALS,
+  type RefusalCode,
+  type RegisterDeviceRequest,
+  registerDeviceRequestSchema,
+  type RegisterDeviceResponse,
+  registerDeviceResponseSchema,
+  registrationMessage,
+  setNameActionSchema,
+  startCrawlActionSchema,
+  tokenMessage,
+  type TokenRequest,
+  tokenRequestSchema,
+  type TokenResponse,
+  tokenResponseSchema,
+} from '@izi-crawler/shared';
+
+import { now } from '../../clock';
+import { fromBase64Url, toBase64Url } from '../../identity/base64url';
+import { newId } from '../../ids';
+import { randomBytes } from '../../random';
+import { verify } from '../../signing';
+import { ApiResponseError, ApiUnreachableError, type SyncApi } from '../api';
+
+export const FAKE_SERVER_MARKER = 'izi-fake-server-marker';
+
+export type FakeServer = SyncApi & {
+  // The script.
+  /** Every call rejects with ApiUnreachableError, before anything is applied. */
+  offline(on: boolean): void;
+  /** Every answer waits this long, after the call was applied. 0 turns it off. */
+  slow(ms: number): void;
+  /** The next call of this kind rejects with this error, once. */
+  failNext(call: keyof SyncApi, error: Error): void;
+  /** The push is applied and its answers are stored, and then it rejects: a lost answer. */
+  failNext(call: 'push', error: Error, opts: { afterApplying: true }): void;
+  /** Refuses the next action of this type that has no stored answer. */
+  refuseNext(type: string, code: RefusalCode): void;
+  expireTokens(): void;
+  /** Deletes the device's person with everything of theirs, as DELETE /me does. */
+  forgetDevice(deviceId: string): void;
+  /** A member change in a crawl's feed. Its person is registered, and is a member from now on. */
+  deliver(crawlId: string, record: MemberRecord): void;
+  endCrawl(crawlId: string): void;
+  dropFromCrawl(personId: string, crawlId: string): void;
+  setPageSize(n: number): void;
+  /** The server's now is the device's now plus this. */
+  setServerClockOffset(ms: number): void;
+  // What tests look at.
+  readonly calls: { call: keyof SyncApi; body: unknown }[];
+  readonly persons: ReadonlyMap<string, { name: string | null }>;
+  readonly crawls: ReadonlyMap<string, CrawlRecord>;
+};
+
+type Identity = { personId: string; deviceId: string };
+type Outcome = { status: 'accepted' } | { status: 'refused'; code: RefusalCode };
+type Failure = { call: keyof SyncApi; error: Error; afterApplying: boolean };
+type Unnumbered<C> = C extends unknown ? Omit<C, 'seq'> : never;
+
+interface Schema<T> {
+  parse(value: unknown): T;
+  safeParse(value: unknown): { success: true; data: T } | { success: false };
+}
+
+const ACCEPTED: Outcome = { status: 'accepted' };
+const refusal = (code: RefusalCode): Outcome => ({ status: 'refused', code });
+
+const apiError = (status: number, code: ApiErrorCode) => new ApiResponseError(status, code);
+const scriptError = (message: string) => new Error(`${FAKE_SERVER_MARKER}: ${message}`);
+
+const toSeconds = (ms: number) => Math.floor(ms / 1000);
+const toIso = (ms: number) => new Date(ms).toISOString();
+
+function read<T>(schema: Schema<T>, body: unknown): T {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw apiError(400, 'invalid_request');
+  return parsed.data;
+}
+
+async function isSignedBy(publicKey: string, message: string, signature: string) {
+  try {
+    const bytes = new TextEncoder().encode(message);
+    return await verify(fromBase64Url(signature), bytes, fromBase64Url(publicKey));
+  } catch {
+    return false;
+  }
+}
+
+// When an action happened, by the server's clock.
+function correctTime(happenedAt: string, sentAt: string, serverNow: number): number {
+  const offset = serverNow - Date.parse(sentAt);
+  const isOff = Math.abs(offset) > CLOCK_TOLERANCE_SECONDS * 1000;
+  return Math.min(Date.parse(happenedAt) + (isOff ? offset : 0), serverNow);
+}
+
+function toResult(id: string, outcome: Outcome): ActionResult {
+  if (outcome.status === 'accepted') return { id, status: 'accepted' };
+  return { id, status: 'refused', code: outcome.code, reason: REFUSALS[outcome.code] };
+}
+
+export function createFakeServer(): FakeServer {
+  // The state. Records are replaced and never changed, so a feed keeps what it was given.
+  const persons = new Map<string, { name: string | null }>();
+  const nameChangedAt = new Map<string, number>();
+  const devices = new Map<string, { personId: string; publicKey: string }>();
+  const challenges = new Map<string, { deviceId: string; nonce: string; endsAt: number }>();
+  // Kept when the device is deleted, as the real tokens are: only the device's row is gone.
+  const tokens = new Map<string, { deviceId: string; endsAtSeconds: number }>();
+  const processed = new Map<string, { personId: string; outcome: Outcome }>();
+  const crawls = new Map<string, CrawlRecord>();
+  const members = new Map<string, Map<string, Pick<MemberRecord, 'isAdmin' | 'joinedAt'>>>();
+  const personFeeds = new Map<string, PersonChange[]>();
+  const crawlFeeds = new Map<string, CrawlChange[]>();
+
+  // The script's state.
+  const calls: FakeServer['calls'] = [];
+  const failures: Failure[] = [];
+  const refusals: { type: string; code: RefusalCode }[] = [];
+  let isOffline = false;
+  let delayMs = 0;
+  let pageSize = FEED_PAGE_SIZE;
+  let clockOffset = 0;
+
+  const serverNow = () => now().getTime() + clockOffset;
+
+  function append<C extends PersonChange | CrawlChange>(feed: C[], change: Unnumbered<C>) {
+    feed.push({ ...change, seq: feed.length + 1 } as unknown as C);
+  }
+  const appendToPerson = (personId: string, change: Unnumbered<PersonChange>) =>
+    append(personFeeds.get(personId)!, change);
+  const appendToCrawl = (crawlId: string, change: Unnumbered<CrawlChange>) =>
+    append(crawlFeeds.get(crawlId)!, change);
+
+  function readFeed<C extends { seq: number }>(feed: C[], after: number) {
+    const start = after > feed.length ? 0 : after;
+    const changes = feed.slice(start, start + pageSize);
+    return {
+      changes,
+      position: changes.at(-1)?.seq ?? feed.length,
+      more: feed.length > start + pageSize,
+    };
+  }
+
+  const crawlIdsOf = (personId: string) =>
+    [...members].filter(([, of]) => of.has(personId)).map(([crawlId]) => crawlId);
+
+  function appendMember(crawlId: string, personId: string) {
+    const member = members.get(crawlId)!.get(personId)!;
+    const { name } = persons.get(personId)!;
+    const record = { crawlId, personId, name, ...member };
+    appendToCrawl(crawlId, { kind: 'member', id: personId, record });
+  }
+
+  function removeMember(crawlId: string, personId: string) {
+    members.get(crawlId)!.delete(personId);
+    appendToCrawl(crawlId, { kind: 'member', id: personId, gone: true });
+  }
+
+  // The five API calls.
+
+  // Runs one call as the network and the script let it. `work` changes the state in one go, with
+  // no await between its reads and its writes, as a transaction does.
+  async function answer<T>(
+    call: keyof SyncApi,
+    body: unknown,
+    schema: Schema<T>,
+    work: (sent: unknown) => T | Promise<T>,
+  ): Promise<T> {
+    const sent: unknown = JSON.parse(JSON.stringify(body));
+    calls.push({ call, body: sent });
+    if (isOffline) throw new ApiUnreachableError('The fake server is offline');
+    const next = failures.findIndex((failure) => failure.call === call);
+    const failure = next < 0 ? undefined : failures.splice(next, 1)[0];
+    try {
+      if (failure && !failure.afterApplying) throw failure.error;
+      try {
+        const result = schema.parse(await work(sent));
+        if (!failure) return result;
+      } catch (error) {
+        // The scripted error hides the server's own, but never a fault of this file.
+        if (!failure || !(error instanceof ApiResponseError)) throw error;
+      }
+      throw failure.error;
+    } finally {
+      const ms = delayMs;
+      if (ms > 0) await new Promise<void>((resolve) => setTimeout(resolve, ms));
+    }
+  }
+
+  function identify(accessToken: string): Identity {
+    if (!/^\S+$/.test(accessToken)) throw apiError(401, 'token_missing');
+    const token = tokens.get(accessToken);
+    if (!token) throw apiError(401, 'token_invalid');
+    if (token.endsAtSeconds <= toSeconds(serverNow())) throw apiError(401, 'token_expired');
+    const device = devices.get(token.deviceId);
+    if (!device) throw apiError(401, 'token_invalid');
+    return { personId: device.personId, deviceId: token.deviceId };
+  }
+
+  async function register(request: RegisterDeviceRequest): Promise<RegisterDeviceResponse> {
+    const { deviceId, personId, publicKey, signature } = request;
+    if (!(await isSignedBy(publicKey, registrationMessage(request), signature))) {
+      throw apiError(401, 'signature_invalid');
+    }
+    const known = devices.get(deviceId);
+    if (known) {
+      if (known.personId === personId && known.publicKey === publicKey) {
+        return { deviceId, personId };
+      }
+      throw apiError(409, 'device_exists');
+    }
+    if ([...devices.values()].some((device) => device.publicKey === publicKey)) {
+      throw apiError(409, 'device_exists');
+    }
+    if (persons.has(personId)) throw apiError(409, 'person_exists');
+
+    persons.set(personId, { name: null });
+    devices.set(deviceId, { personId, publicKey });
+    personFeeds.set(personId, []);
+    appendToPerson(personId, { kind: 'profile', id: personId, record: { personId, name: null } });
+    return { deviceId, personId };
+  }
+
+  function challenge({ deviceId }: ChallengeRequest): ChallengeResponse {
+    if (!devices.has(deviceId)) throw apiError(404, 'device_unknown');
+    const challengeId = newId();
+    const nonce = toBase64Url(randomBytes(32));
+    const endsAt = serverNow() + CHALLENGE_TTL_SECONDS * 1000;
+    challenges.set(challengeId, { deviceId, nonce, endsAt });
+    return { challengeId, nonce, expiresInSeconds: CHALLENGE_TTL_SECONDS };
+  }
+
+  async function token({ challengeId, signature }: TokenRequest): Promise<TokenResponse> {
+    const taken = challenges.get(challengeId);
+    // Taken before the signature is checked: a challenge works once, also for a wrong one.
+    challenges.delete(challengeId);
+    const device = taken && devices.get(taken.deviceId);
+    if (!taken || !device || taken.endsAt <= serverNow()) throw apiError(401, 'challenge_failed');
+    const message = tokenMessage({ challengeId, nonce: taken.nonce });
+    if (!(await isSignedBy(device.publicKey, message, signature))) {
+      throw apiError(401, 'challenge_failed');
+    }
+    const accessToken = toBase64Url(randomBytes(32));
+    const endsAtSeconds = toSeconds(serverNow()) + ACCESS_TOKEN_TTL_SECONDS;
+    tokens.set(accessToken, { deviceId: taken.deviceId, endsAtSeconds });
+    return { accessToken, expiresInSeconds: ACCESS_TOKEN_TTL_SECONDS };
+  }
+
+  function setName(personId: string, name: string, happenedAt: number): Outcome {
+    // A newer name stands. On a tie the later one in outbox order wins.
+    if ((nameChangedAt.get(personId) ?? -Infinity) > happenedAt) return ACCEPTED;
+    persons.set(personId, { name });
+    nameChangedAt.set(personId, happenedAt);
+    appendToPerson(personId, { kind: 'profile', id: personId, record: { personId, name } });
+    for (const crawlId of crawlIdsOf(personId)) appendMember(crawlId, personId);
+    return ACCEPTED;
+  }
+
+  function startCrawl(personId: string, crawlId: string, happenedAt: number): Outcome {
+    if (crawls.has(crawlId)) return refusal('invalid_action');
+    if (crawlIdsOf(personId).some((id) => crawls.get(id)!.endedAt === null)) {
+      return refusal('already_in_crawl');
+    }
+    const startedAt = toIso(happenedAt);
+    const record: CrawlRecord = { id: crawlId, name: null, startedAt, endedAt: null };
+    crawls.set(crawlId, record);
+    members.set(crawlId, new Map([[personId, { isAdmin: true, joinedAt: startedAt }]]));
+    crawlFeeds.set(crawlId, []);
+    appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
+    appendMember(crawlId, personId);
+    appendToPerson(personId, { kind: 'crawl', id: crawlId, record });
+    return ACCEPTED;
+  }
+
+  function decide(personId: string, action: ActionEnvelope, happenedAt: number): Outcome {
+    const scripted = refusals.findIndex(({ type }) => type === action.type);
+    if (scripted >= 0) return refusal(refusals.splice(scripted, 1)[0]!.code);
+
+    const isAccepted = (id: string) => {
+      const stored = processed.get(id);
+      return stored?.personId === personId && stored.outcome.status === 'accepted';
+    };
+    if (!(action.dependsOn ?? []).every(isAccepted)) return refusal('depends_on_refused');
+
+    if (action.type === 'set-name') {
+      const parsed = setNameActionSchema.safeParse(action);
+      if (parsed.success) return setName(personId, parsed.data.name, happenedAt);
+      // `name_length` only when the length is all that is wrong.
+      const onlyLength = parsed.error.issues.every(
+        ({ path, code }) => path[0] === 'name' && (code === 'too_small' || code === 'too_big'),
+      );
+      return refusal(onlyLength ? 'name_length' : 'invalid_action');
+    }
+    if (action.type === 'start-crawl') {
+      const parsed = startCrawlActionSchema.safeParse(action);
+      if (parsed.success) return startCrawl(personId, parsed.data.crawlId, happenedAt);
+    }
+    return refusal('invalid_action');
+  }
+
+  function push({ personId }: Identity, { sentAt, actions }: PushRequest): PushResponse {
+    const batchNow = serverNow();
+    const results = actions.map((action) => {
+      const stored = processed.get(action.id);
+      if (stored) {
+        // An ID another person used first is refused, and nothing is stored.
+        const isOwn = stored.personId === personId;
+        return toResult(action.id, isOwn ? stored.outcome : refusal('invalid_action'));
+      }
+      const outcome = decide(personId, action, correctTime(action.happenedAt, sentAt, batchNow));
+      processed.set(action.id, { personId, outcome });
+      return toResult(action.id, outcome);
+    });
+    return { results };
+  }
+
+  function pull({ personId }: Identity, request: PullRequest): PullResponse {
+    return {
+      person: readFeed(personFeeds.get(personId)!, request.person.after),
+      crawls: request.crawls.map(({ crawlId, after }) =>
+        members.get(crawlId)?.has(personId)
+          ? { crawlId, status: 'ok', ...readFeed(crawlFeeds.get(crawlId)!, after) }
+          : { crawlId, status: 'unavailable' },
+      ),
+    };
+  }
+
+  return {
+    registerDevice: (body) =>
+      answer('registerDevice', body, registerDeviceResponseSchema, (sent) =>
+        register(read(registerDeviceRequestSchema, sent)),
+      ),
+    challenge: (body) =>
+      answer('challenge', body, challengeResponseSchema, (sent) =>
+        challenge(read(challengeRequestSchema, sent)),
+      ),
+    token: (body) =>
+      answer('token', body, tokenResponseSchema, (sent) => token(read(tokenRequestSchema, sent))),
+    // The token is checked before the body.
+    push: (accessToken, body) =>
+      answer('push', body, pushResponseSchema, (sent) =>
+        push(identify(accessToken), read(pushRequestSchema, sent)),
+      ),
+    pull: (accessToken, body) =>
+      answer('pull', body, pullResponseSchema, (sent) =>
+        pull(identify(accessToken), read(pullRequestSchema, sent)),
+      ),
+
+    // The script.
+
+    offline(on) {
+      isOffline = on;
+    },
+    slow(ms) {
+      delayMs = ms;
+    },
+    failNext(call: keyof SyncApi, error: Error, opts?: { afterApplying: true }) {
+      failures.push({ call, error, afterApplying: opts?.afterApplying ?? false });
+    },
+    refuseNext(type, code) {
+      refusals.push({ type, code });
+    },
+    expireTokens() {
+      for (const [accessToken, { deviceId }] of tokens) {
+        tokens.set(accessToken, { deviceId, endsAtSeconds: -Infinity });
+      }
+    },
+    forgetDevice(deviceId) {
+      const device = devices.get(deviceId);
+      if (!device) throw scriptError(`no device ${deviceId}`);
+      const { personId } = device;
+      for (const crawlId of crawlIdsOf(personId)) {
+        removeMember(crawlId, personId);
+        if (members.get(crawlId)!.size > 0) continue;
+        for (const table of [crawls, members, crawlFeeds]) table.delete(crawlId);
+      }
+      for (const [id, { personId: owner }] of devices) if (owner === personId) devices.delete(id);
+      for (const [id, { deviceId: owner }] of challenges) {
+        if (!devices.has(owner)) challenges.delete(id);
+      }
+      for (const [id, { personId: owner }] of processed) {
+        if (owner === personId) processed.delete(id);
+      }
+      for (const table of [persons, nameChangedAt, personFeeds]) table.delete(personId);
+    },
+    deliver(crawlId, record) {
+      const { personId, isAdmin, joinedAt } = memberRecordSchema.parse(record);
+      if (!crawls.has(crawlId)) throw scriptError(`no crawl ${crawlId}`);
+      if (record.crawlId !== crawlId) throw scriptError(`a record of crawl ${record.crawlId}`);
+      if (!persons.has(personId)) throw scriptError(`no person ${personId}, register them first`);
+      members.get(crawlId)!.set(personId, { isAdmin, joinedAt });
+      appendToCrawl(crawlId, { kind: 'member', id: personId, record: { ...record } });
+    },
+    endCrawl(crawlId) {
+      const crawl = crawls.get(crawlId);
+      if (!crawl) throw scriptError(`no crawl ${crawlId}`);
+      if (crawl.endedAt !== null) return;
+      const record = { ...crawl, endedAt: toIso(serverNow()) };
+      crawls.set(crawlId, record);
+      appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
+      for (const personId of members.get(crawlId)!.keys()) {
+        appendToPerson(personId, { kind: 'crawl', id: crawlId, record });
+      }
+    },
+    dropFromCrawl(personId, crawlId) {
+      if (!members.get(crawlId)?.has(personId)) {
+        throw scriptError(`no person ${personId} in a crawl ${crawlId}`);
+      }
+      removeMember(crawlId, personId);
+    },
+    setPageSize(n) {
+      pageSize = n;
+    },
+    setServerClockOffset(ms) {
+      clockOffset = ms;
+    },
+
+    calls,
+    persons,
+    crawls,
+  };
+}

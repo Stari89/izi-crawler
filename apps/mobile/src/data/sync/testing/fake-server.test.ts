@@ -1,0 +1,768 @@
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  type ActionEnvelope,
+  CHALLENGE_TTL_SECONDS,
+  type CrawlFeedResult,
+  FEED_PAGE_SIZE,
+  type MemberRecord,
+  PULL_MAX_CRAWLS,
+  PUSH_MAX_ACTIONS,
+  REFUSALS,
+  type RefusalCode,
+  registrationMessage,
+  tokenMessage,
+} from '@izi-crawler/shared';
+
+import { now, nowIso, resetClock, setClock } from '../../clock';
+import { toBase64Url } from '../../identity/base64url';
+import { newId } from '../../ids';
+import { generateKeyPair, sign } from '../../signing';
+import { ApiResponseError, ApiUnreachableError } from '../api';
+import { createFakeServer, type FakeServer } from './fake-server';
+
+jest.mock('expo-crypto', () => jest.requireActual('../../testing/expo-crypto-node'));
+
+type Device = { deviceId: string; personId: string; publicKey: string; privateKey: Uint8Array };
+type SignedIn = Device & { token: string };
+
+const START = Date.parse('2026-12-31T18:00:00.000Z');
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+let server: FakeServer;
+
+const at = (ms: number) => new Date(START + ms).toISOString();
+const moveClock = (ms: number) => {
+  const moved = now().getTime() + ms;
+  setClock(() => new Date(moved));
+};
+
+beforeEach(() => {
+  setClock(() => new Date(START));
+  server = createFakeServer();
+});
+
+afterEach(() => {
+  resetClock();
+  jest.useRealTimers();
+});
+
+const signed = async (message: string, privateKey: Uint8Array) =>
+  toBase64Url(await sign(new TextEncoder().encode(message), privateKey));
+
+async function newDevice(): Promise<Device> {
+  const { publicKey, privateKey } = await generateKeyPair();
+  return { deviceId: newId(), personId: newId(), publicKey: toBase64Url(publicKey), privateKey };
+}
+
+async function registration(device: Device) {
+  const { deviceId, personId, publicKey, privateKey } = device;
+  const signature = await signed(registrationMessage(device), privateKey);
+  return { deviceId, personId, publicKey, signature };
+}
+
+const register = async (device: Device) => server.registerDevice(await registration(device));
+
+async function tokenRequest(device: Device) {
+  const { challengeId, nonce } = await server.challenge({ deviceId: device.deviceId });
+  const signature = await signed(tokenMessage({ challengeId, nonce }), device.privateKey);
+  return { challengeId, signature };
+}
+
+const signIn = async (device: Device) =>
+  (await server.token(await tokenRequest(device))).accessToken;
+
+async function signedIn(): Promise<SignedIn> {
+  const device = await newDevice();
+  await register(device);
+  return { ...device, token: await signIn(device) };
+}
+
+const setName = (name: unknown, extra: object = {}): ActionEnvelope => ({
+  id: newId(),
+  type: 'set-name',
+  happenedAt: nowIso(),
+  name,
+  ...extra,
+});
+
+const startCrawl = (crawlId = newId(), extra: object = {}): ActionEnvelope => ({
+  id: newId(),
+  type: 'start-crawl',
+  happenedAt: nowIso(),
+  crawlId,
+  ...extra,
+});
+
+const push = async (device: SignedIn, actions: ActionEnvelope[]) =>
+  (await server.push(device.token, { sentAt: nowIso(), actions })).results;
+
+const pull = (device: SignedIn, after = 0, ...crawls: { crawlId: string; after: number }[]) =>
+  server.pull(device.token, { person: { after }, crawls });
+
+async function crawlFeed(device: SignedIn, crawlId: string, after = 0) {
+  const result: CrawlFeedResult = (await pull(device, 0, { crawlId, after })).crawls[0]!;
+  if (result.status !== 'ok') throw new Error('Expected an ok crawl');
+  return result;
+}
+
+async function withCrawl(name = 'Ana'): Promise<SignedIn & { crawlId: string }> {
+  const device = await signedIn();
+  const crawlId = newId();
+  const results = await push(device, [setName(name), startCrawl(crawlId)]);
+  expect(results.map((r) => r.status)).toEqual(['accepted', 'accepted']);
+  return { ...device, crawlId };
+}
+
+const accepted = ({ id }: ActionEnvelope) => ({ id, status: 'accepted' });
+const refused = ({ id }: ActionEnvelope, code: RefusalCode) => ({
+  id,
+  status: 'refused',
+  code,
+  reason: REFUSALS[code],
+});
+
+const memberOf = (crawlId: string, personId: string, name: string): MemberRecord => ({
+  crawlId,
+  personId,
+  name,
+  isAdmin: false,
+  joinedAt: nowIso(),
+});
+
+async function expectError(promise: Promise<unknown>, status: number, code: string) {
+  const error = await promise.then(
+    () => 'no error',
+    (e: unknown) => e,
+  );
+  expect(error).toBeInstanceOf(ApiResponseError);
+  expect(error).toMatchObject({ status, code });
+}
+
+describe('registering', () => {
+  it('makes the person and the first change of their feed', async () => {
+    const device = await newDevice();
+    const { deviceId, personId } = device;
+    expect(await register(device)).toEqual({ deviceId, personId });
+    expect([...server.persons]).toEqual([[personId, { name: null }]]);
+
+    const answer = await pull({ ...device, token: await signIn(device) });
+    expect(answer).toEqual({
+      person: {
+        changes: [{ seq: 1, kind: 'profile', id: personId, record: { personId, name: null } }],
+        position: 1,
+        more: false,
+      },
+      crawls: [],
+    });
+  });
+
+  it('the same request again changes nothing', async () => {
+    const device = await withCrawl();
+    const { deviceId, personId } = device;
+    expect(await register(device)).toEqual({ deviceId, personId });
+    expect((await pull(device)).person.position).toBe(3);
+  });
+
+  it('refuses a signature by another key or over another person', async () => {
+    const device = await newDevice();
+    const other = await newDevice();
+    const request = await registration(device);
+    const byOther = await signed(registrationMessage(device), other.privateKey);
+
+    const wrongKey = server.registerDevice({ ...request, signature: byOther });
+    await expectError(wrongKey, 401, 'signature_invalid');
+    const wrongPerson = server.registerDevice({ ...request, personId: other.personId });
+    await expectError(wrongPerson, 401, 'signature_invalid');
+    expect(server.persons.size).toBe(0);
+  });
+
+  it('refuses an ID or a key that is taken', async () => {
+    const known = await newDevice();
+    await register(known);
+    const other = await newDevice();
+
+    const { deviceId, personId, publicKey, privateKey } = known;
+    await expectError(register({ ...other, deviceId }), 409, 'device_exists');
+    await expectError(register({ ...known, personId: other.personId }), 409, 'device_exists');
+    await expectError(register({ ...other, publicKey, privateKey }), 409, 'device_exists');
+    await expectError(register({ ...other, personId }), 409, 'person_exists');
+  });
+
+  it('refuses a body that does not fit the schema', async () => {
+    const request = await registration(await newDevice());
+    const call = server.registerDevice({ ...request, deviceId: 'device' });
+    await expectError(call, 400, 'invalid_request');
+  });
+});
+
+describe('signing in', () => {
+  it('gives a challenge and a token with their lifetimes', async () => {
+    const device = await newDevice();
+    await register(device);
+    const challenge = await server.challenge({ deviceId: device.deviceId });
+    expect(challenge.expiresInSeconds).toBe(CHALLENGE_TTL_SECONDS);
+    const token = await server.token(await tokenRequest(device));
+    expect(token.expiresInSeconds).toBe(ACCESS_TOKEN_TTL_SECONDS);
+  });
+
+  it('has no challenge for an unknown device', async () => {
+    await expectError(server.challenge({ deviceId: newId() }), 404, 'device_unknown');
+  });
+
+  it('takes a challenge once, also when asked twice at the same moment', async () => {
+    const device = await newDevice();
+    await register(device);
+    const request = await tokenRequest(device);
+
+    const answers = await Promise.allSettled([server.token(request), server.token(request)]);
+    expect(answers.map((a) => a.status).sort()).toEqual(['fulfilled', 'rejected']);
+    await expectError(server.token(request), 401, 'challenge_failed');
+  });
+
+  it('refuses a wrong signature, and the challenge is used', async () => {
+    const device = await newDevice();
+    await register(device);
+    const request = await tokenRequest(device);
+    const signature = await signed('something else', device.privateKey);
+
+    await expectError(server.token({ ...request, signature }), 401, 'challenge_failed');
+    await expectError(server.token(request), 401, 'challenge_failed');
+  });
+
+  it('ends a challenge after its lifetime', async () => {
+    const device = await newDevice();
+    await register(device);
+    const inTime = await tokenRequest(device);
+    const late = await tokenRequest(device);
+
+    moveClock(CHALLENGE_TTL_SECONDS * 1000 - 1);
+    await expect(server.token(inTime)).resolves.toBeDefined();
+    moveClock(1);
+    await expectError(server.token(late), 401, 'challenge_failed');
+  });
+});
+
+describe('the access token', () => {
+  it('ends after its lifetime', async () => {
+    const device = await signedIn();
+    moveClock(ACCESS_TOKEN_TTL_SECONDS * 1000 - 1);
+    await expect(pull(device)).resolves.toBeDefined();
+    moveClock(1);
+    await expectError(pull(device), 401, 'token_expired');
+    await expectError(push(device, []), 401, 'token_expired');
+  });
+
+  it('is needed, and must be one the server gave', async () => {
+    const device = await signedIn();
+    await expectError(pull({ ...device, token: '' }), 401, 'token_missing');
+    await expectError(pull({ ...device, token: 'other' }), 401, 'token_invalid');
+  });
+
+  it('is checked before the body', async () => {
+    const device = { ...(await signedIn()), token: 'other' };
+    const tooMany = Array.from({ length: PUSH_MAX_ACTIONS + 1 }, () => setName('Ana'));
+    await expectError(push(device, tooMany), 401, 'token_invalid');
+  });
+});
+
+describe('pushing', () => {
+  it('sets a name, trimmed, with a change in the feed of the person and of the crawl', async () => {
+    const device = await withCrawl('Ana');
+    const { personId, crawlId } = device;
+    const action = setName('  Bea ');
+    expect(await push(device, [action])).toEqual([accepted(action)]);
+
+    expect(server.persons.get(personId)).toEqual({ name: 'Bea' });
+    expect((await pull(device, 3)).person.changes).toEqual([
+      { seq: 4, kind: 'profile', id: personId, record: { personId, name: 'Bea' } },
+    ]);
+    expect((await crawlFeed(device, crawlId, 2)).changes).toEqual([
+      {
+        seq: 3,
+        kind: 'member',
+        id: personId,
+        record: { crawlId, personId, name: 'Bea', isAdmin: true, joinedAt: at(0) },
+      },
+    ]);
+  });
+
+  it('a new name reaches ended crawls too', async () => {
+    const device = await withCrawl();
+    server.endCrawl(device.crawlId);
+    await push(device, [setName('Bea')]);
+    const { changes } = await crawlFeed(device, device.crawlId);
+    expect(changes.map((c) => c.kind)).toEqual(['crawl', 'member', 'crawl', 'member']);
+  });
+
+  it('starts a crawl, with its changes in both feeds', async () => {
+    const device = await signedIn();
+    const { personId } = device;
+    const crawlId = newId();
+    await push(device, [setName('Ana'), startCrawl(crawlId)]);
+
+    const record = { id: crawlId, name: null, startedAt: at(0), endedAt: null };
+    expect([...server.crawls]).toEqual([[crawlId, record]]);
+    const answer = await pull(device, 2, { crawlId, after: 0 });
+    expect(answer.person.changes).toEqual([{ seq: 3, kind: 'crawl', id: crawlId, record }]);
+    expect(answer.crawls).toEqual([
+      {
+        crawlId,
+        status: 'ok',
+        changes: [
+          { seq: 1, kind: 'crawl', id: crawlId, record },
+          {
+            seq: 2,
+            kind: 'member',
+            id: personId,
+            record: { crawlId, personId, name: 'Ana', isAdmin: true, joinedAt: at(0) },
+          },
+        ],
+        position: 2,
+        more: false,
+      },
+    ]);
+  });
+
+  it('repeats the stored answer and does nothing twice', async () => {
+    const device = await signedIn();
+    const crawlId = newId();
+    const name = setName('Ana');
+    const first = startCrawl(crawlId);
+    const second = startCrawl();
+    const answers = [accepted(name), accepted(first), refused(second, 'already_in_crawl')];
+    expect(await push(device, [name, first, second])).toEqual(answers);
+
+    // The second start would be accepted now, were its answer not stored.
+    server.endCrawl(crawlId);
+    expect(await push(device, [name, first, second, name])).toEqual([...answers, accepted(name)]);
+    expect((await pull(device)).person.position).toBe(4);
+    expect(server.crawls.size).toBe(1);
+  });
+
+  it('refuses an action ID that another person used, and stores nothing', async () => {
+    const ana = await signedIn();
+    const bea = await signedIn();
+    const action = setName('Ana');
+    await push(ana, [action]);
+    expect(await push(bea, [action])).toEqual([refused(action, 'invalid_action')]);
+    expect(server.persons.get(bea.personId)).toEqual({ name: null });
+    expect(await push(ana, [action])).toEqual([accepted(action)]);
+  });
+
+  it('takes a new start after the crawl ended', async () => {
+    const device = await withCrawl();
+    server.endCrawl(device.crawlId);
+    const next = startCrawl();
+    expect(await push(device, [next])).toEqual([accepted(next)]);
+  });
+
+  it('refuses a start with a crawl ID that exists', async () => {
+    const { crawlId } = await withCrawl();
+    const action = startCrawl(crawlId);
+    expect(await push(await signedIn(), [action])).toEqual([refused(action, 'invalid_action')]);
+  });
+
+  it('refuses what depends on a refused, unknown or foreign action', async () => {
+    const device = await withCrawl();
+    const foreign = setName('Bea');
+    await push(await signedIn(), [foreign]);
+
+    const start = startCrawl();
+    const onRefused = setName('A', { dependsOn: [start.id] });
+    const onUnknown = setName('B', { dependsOn: [newId()] });
+    const onForeign = setName('C', { dependsOn: [foreign.id] });
+    expect(await push(device, [start, onRefused, onUnknown, onForeign])).toEqual([
+      refused(start, 'already_in_crawl'),
+      refused(onRefused, 'depends_on_refused'),
+      refused(onUnknown, 'depends_on_refused'),
+      refused(onForeign, 'depends_on_refused'),
+    ]);
+    expect(server.persons.get(device.personId)).toEqual({ name: 'Ana' });
+  });
+
+  it('takes what depends on an accepted action, named twice or in an earlier batch', async () => {
+    const device = await signedIn();
+    const first = setName('Ana');
+    const second = setName('Bea', { dependsOn: [first.id, first.id] });
+    expect(await push(device, [first, second])).toEqual([accepted(first), accepted(second)]);
+    const third = setName('Cene', { dependsOn: [second.id] });
+    expect(await push(device, [third])).toEqual([accepted(third)]);
+  });
+
+  it.each<[string, unknown, RefusalCode]>([
+    ['empty after trimming', '  ', 'name_length'],
+    ['of 41 characters', 'x'.repeat(41), 'name_length'],
+    ['that is a number', 42, 'invalid_action'],
+    ['with a NUL', `Ana${String.fromCharCode(0)}`, 'invalid_action'],
+    ['with a lone surrogate', `Ana${String.fromCharCode(0xd83d)}`, 'invalid_action'],
+  ])('refuses a name %s and handles the others', async (_name, name, code) => {
+    const device = await signedIn();
+    const bad = setName(name);
+    const good = setName('Ana');
+    expect(await push(device, [bad, good])).toEqual([refused(bad, code), accepted(good)]);
+    expect((await pull(device)).person.position).toBe(2);
+  });
+
+  it('refuses an unknown type and a start without a crawl ID', async () => {
+    const unknown = { id: newId(), type: 'fly', happenedAt: nowIso() };
+    const noCrawl = { id: newId(), type: 'start-crawl', happenedAt: nowIso() };
+    expect(await push(await signedIn(), [unknown, noCrawl])).toEqual([
+      refused(unknown, 'invalid_action'),
+      refused(noCrawl, 'invalid_action'),
+    ]);
+  });
+
+  it('answers 400 to too many actions or one with no ID, and applies nothing', async () => {
+    const device = await signedIn();
+    const actions = Array.from({ length: PUSH_MAX_ACTIONS + 1 }, () => setName('Ana'));
+    await expectError(push(device, actions), 400, 'invalid_request');
+    const noId = { type: 'set-name', name: 'Ana' } as unknown as ActionEnvelope;
+    await expectError(push(device, [setName('Ana'), noId]), 400, 'invalid_request');
+    expect(server.persons.get(device.personId)).toEqual({ name: null });
+
+    expect(await push(device, actions.slice(1))).toHaveLength(PUSH_MAX_ACTIONS);
+  });
+
+  it('keeps the newer name when an older one comes later; on a tie the later one wins', async () => {
+    const device = await signedIn();
+    const newer = setName('Newer');
+    const older = setName('Older', { happenedAt: at(-HOUR) });
+    expect(await push(device, [newer, older])).toEqual([accepted(newer), accepted(older)]);
+    expect(server.persons.get(device.personId)).toEqual({ name: 'Newer' });
+    expect((await pull(device)).person.position).toBe(2);
+
+    await push(device, [setName('Tie')]);
+    expect(server.persons.get(device.personId)).toEqual({ name: 'Tie' });
+  });
+});
+
+describe("the server's clock", () => {
+  const startedAt = async (offset: number, happenedAt: string) => {
+    server.setServerClockOffset(offset);
+    const crawlId = newId();
+    await push(await signedIn(), [startCrawl(crawlId, { happenedAt })]);
+    return server.crawls.get(crawlId)!.startedAt;
+  };
+
+  it('moves the times of a device that is off by more than the tolerance', async () => {
+    expect(await startedAt(-2 * HOUR, at(-10 * MINUTE))).toBe(at(-2 * HOUR - 10 * MINUTE));
+    expect(await startedAt(24 * HOUR, at(-5 * MINUTE))).toBe(at(24 * HOUR - 5 * MINUTE));
+  });
+
+  it('leaves the times of a device within the tolerance', async () => {
+    expect(await startedAt(30_000, at(-MINUTE))).toBe(at(-MINUTE));
+    expect(await startedAt(-30_000, at(-MINUTE))).toBe(at(-MINUTE));
+    expect(await startedAt(30_001, at(-MINUTE))).toBe(at(30_001 - MINUTE));
+  });
+
+  it("never gives a time after the server's now", async () => {
+    expect(await startedAt(0, at(MINUTE))).toBe(at(0));
+    expect(await startedAt(-10_000, at(0))).toBe(at(-10_000));
+  });
+
+  it('gives the time a crawl ended', async () => {
+    const { crawlId } = await withCrawl();
+    server.setServerClockOffset(HOUR);
+    server.endCrawl(crawlId);
+    expect(server.crawls.get(crawlId)!.endedAt).toBe(at(HOUR));
+  });
+});
+
+describe('pulling', () => {
+  it('gives only what came after a position, and keeps the position when nothing did', async () => {
+    const device = await withCrawl();
+    const { crawlId } = device;
+    const answer = await pull(device, 2, { crawlId, after: 1 });
+    expect(answer.person.changes.map((c) => c.seq)).toEqual([3]);
+    expect(answer.crawls).toMatchObject([{ changes: [{ seq: 2 }], position: 2 }]);
+
+    expect(await pull(device, 3, { crawlId, after: 2 })).toEqual({
+      person: { changes: [], position: 3, more: false },
+      crawls: [{ crawlId, status: 'ok', changes: [], position: 2, more: false }],
+    });
+  });
+
+  it('reads a position past the end as 0', async () => {
+    const device = await withCrawl();
+    const answer = await pull(device, 4, { crawlId: device.crawlId, after: 3 });
+    expect(answer.person.changes.map((c) => c.seq)).toEqual([1, 2, 3]);
+    expect(answer.crawls).toMatchObject([{ changes: [{ seq: 1 }, { seq: 2 }], position: 2 }]);
+  });
+
+  it("answers in the request's order, unavailable for a foreign or an unknown crawl", async () => {
+    const ana = await withCrawl('Ana');
+    const bea = await withCrawl('Bea');
+    const unknown = newId();
+    const asked = [bea.crawlId, ana.crawlId, unknown, ana.crawlId];
+    const answer = await pull(ana, 0, ...asked.map((crawlId) => ({ crawlId, after: 0 })));
+
+    expect(answer.crawls.map((c) => c.crawlId)).toEqual(asked);
+    expect(answer.crawls[0]).toEqual({ crawlId: bea.crawlId, status: 'unavailable' });
+    expect(answer.crawls[2]).toEqual({ crawlId: unknown, status: 'unavailable' });
+    expect(answer.crawls[1]).toMatchObject({ status: 'ok', position: 2 });
+    expect(answer.crawls[3]).toEqual(answer.crawls[1]);
+    expect(JSON.stringify(answer)).not.toContain(bea.personId);
+  });
+
+  it('comes in pages', async () => {
+    const device = await withCrawl();
+    const { crawlId } = device;
+    await push(device, [setName('Bea')]);
+    server.setPageSize(2);
+
+    const first = await pull(device, 0, { crawlId, after: 0 });
+    expect(first.person).toMatchObject({ changes: [{ seq: 1 }, { seq: 2 }], more: true });
+    expect(first.person.position).toBe(2);
+    expect(first.crawls).toMatchObject([{ position: 2, more: true }]);
+
+    // A last page that is exactly full has no more after it.
+    const second = await pull(device, 2, { crawlId, after: 2 });
+    expect(second.person).toMatchObject({ changes: [{ seq: 3 }, { seq: 4 }], more: false });
+    expect(second.crawls).toMatchObject([{ position: 3, more: false }]);
+  });
+
+  it("has the real server's page size", async () => {
+    const device = await withCrawl();
+    const { crawlId, personId } = device;
+    for (let i = 2; i < FEED_PAGE_SIZE + 1; i++) {
+      server.deliver(crawlId, memberOf(crawlId, personId, `Ana ${i}`));
+    }
+    const page = await crawlFeed(device, crawlId);
+    expect(page.changes).toHaveLength(FEED_PAGE_SIZE);
+    expect(page).toMatchObject({ position: FEED_PAGE_SIZE, more: true });
+  });
+
+  it('answers 400 to too many crawls', async () => {
+    const crawls = Array.from({ length: PULL_MAX_CRAWLS + 1 }, () => ({
+      crawlId: newId(),
+      after: 0,
+    }));
+    await expectError(pull(await signedIn(), 0, ...crawls), 400, 'invalid_request');
+  });
+});
+
+describe('the script', () => {
+  it('offline rejects every call and applies nothing, until it is off', async () => {
+    const device = await signedIn();
+    const other = await registration(await newDevice());
+    const request = await tokenRequest(device);
+    const action = setName('Ana');
+
+    server.offline(true);
+    const attempts = [
+      server.registerDevice(other),
+      server.challenge({ deviceId: device.deviceId }),
+      server.token(request),
+      push(device, [action]),
+      pull(device),
+    ];
+    for (const attempt of await Promise.allSettled(attempts)) {
+      expect(attempt).toMatchObject({ reason: expect.any(ApiUnreachableError) });
+    }
+
+    server.offline(false);
+    expect([...server.persons]).toEqual([[device.personId, { name: null }]]);
+    await expect(server.token(request)).resolves.toBeDefined();
+    expect(await push(device, [action])).toEqual([accepted(action)]);
+  });
+
+  it('slow holds back every answer, an error too, until it is off', async () => {
+    const device = await signedIn();
+    jest.useFakeTimers();
+    server.slow(5_000);
+    const settled = jest.fn();
+    const answer = push(device, [setName('Ana')]).then(settled);
+    const error = server.challenge({ deviceId: newId() }).catch(settled);
+
+    await jest.advanceTimersByTimeAsync(4_999);
+    expect(settled).not.toHaveBeenCalled();
+    expect(server.persons.get(device.personId)).toEqual({ name: 'Ana' });
+    await jest.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledTimes(2);
+    expect(settled).toHaveBeenCalledWith(expect.any(ApiResponseError));
+    await Promise.all([answer, error]);
+
+    server.slow(0);
+    await pull(device);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('failNext rejects the next call of its kind, once, before it is applied', async () => {
+    const device = await signedIn();
+    const error = new ApiResponseError(500, null);
+    const action = setName('Ana');
+    server.failNext('push', error);
+
+    await expect(pull(device)).resolves.toBeDefined();
+    await expect(push(device, [action])).rejects.toBe(error);
+    expect(server.persons.get(device.personId)).toEqual({ name: null });
+    expect(await push(device, [action])).toEqual([accepted(action)]);
+  });
+
+  it('failNext twice rejects two calls, in order', async () => {
+    const device = await signedIn();
+    const errors = [new ApiUnreachableError('one'), new ApiUnreachableError('two')];
+    for (const error of errors) server.failNext('pull', error);
+    await expect(pull(device)).rejects.toBe(errors[0]);
+    await expect(pull(device)).rejects.toBe(errors[1]);
+    await expect(pull(device)).resolves.toBeDefined();
+  });
+
+  it('failNext after applying loses the answer of a push that was applied', async () => {
+    const device = await withCrawl();
+    const error = new ApiUnreachableError('lost');
+    const name = setName('Bea');
+    const start = startCrawl();
+    server.failNext('push', error, { afterApplying: true });
+
+    await expect(push(device, [name, start])).rejects.toBe(error);
+    expect(server.persons.get(device.personId)).toEqual({ name: 'Bea' });
+    server.endCrawl(device.crawlId);
+    expect(await push(device, [name, start])).toEqual([
+      accepted(name),
+      refused(start, 'already_in_crawl'),
+    ]);
+    expect((await pull(device)).person.position).toBe(5);
+  });
+
+  it('failNext after applying also loses an error answer', async () => {
+    const device = await signedIn();
+    const error = new ApiUnreachableError('lost');
+    server.expireTokens();
+    server.failNext('push', error, { afterApplying: true });
+    await expect(push(device, [setName('Ana')])).rejects.toBe(error);
+    expect(server.persons.get(device.personId)).toEqual({ name: null });
+  });
+
+  it('refuseNext refuses the next new action of its type and stores the answer', async () => {
+    const device = await signedIn();
+    const earlier = setName('Ana');
+    await push(device, [earlier]);
+    server.refuseNext('set-name', 'name_length');
+
+    const start = startCrawl();
+    const name = setName('Bea');
+    const next = setName('Cene');
+    expect(await push(device, [earlier, start, name, next])).toEqual([
+      accepted(earlier),
+      accepted(start),
+      refused(name, 'name_length'),
+      accepted(next),
+    ]);
+    expect(await push(device, [name])).toEqual([refused(name, 'name_length')]);
+    expect(server.persons.get(device.personId)).toEqual({ name: 'Cene' });
+  });
+
+  it('expireTokens ends the tokens given so far', async () => {
+    const device = await signedIn();
+    server.expireTokens();
+    await expectError(pull(device), 401, 'token_expired');
+    await expect(pull({ ...device, token: await signIn(device) })).resolves.toBeDefined();
+  });
+
+  it('forgetDevice deletes the person with everything of theirs', async () => {
+    const device = await withCrawl();
+    const other = await withCrawl('Bea');
+    const action = setName('Cene');
+    await push(device, [action]);
+    const request = await tokenRequest(device);
+    server.forgetDevice(device.deviceId);
+
+    expect([...server.persons.keys()]).toEqual([other.personId]);
+    expect([...server.crawls.keys()]).toEqual([other.crawlId]);
+    await expectError(pull(device), 401, 'token_invalid');
+    await expectError(server.token(request), 401, 'challenge_failed');
+    await expectError(server.challenge({ deviceId: device.deviceId }), 404, 'device_unknown');
+
+    // The same device registers again: the feed starts from 1 and no answer is remembered.
+    await register(device);
+    const again = { ...device, token: await signIn(device) };
+    const answer = await pull(again, 0, { crawlId: device.crawlId, after: 0 });
+    expect(answer.person).toMatchObject({ changes: [{ seq: 1 }], position: 1 });
+    expect(answer.crawls).toEqual([{ crawlId: device.crawlId, status: 'unavailable' }]);
+    expect(await push(again, [action])).toEqual([accepted(action)]);
+    expect(server.persons.get(device.personId)).toEqual({ name: 'Cene' });
+  });
+
+  it('forgetDevice leaves a crawl that has another member, with a gone change', async () => {
+    const ana = await withCrawl();
+    const bea = await signedIn();
+    const { crawlId } = ana;
+    server.deliver(crawlId, memberOf(crawlId, bea.personId, 'Bea'));
+    server.forgetDevice(ana.deviceId);
+    expect((await crawlFeed(bea, crawlId, 3)).changes).toEqual([
+      { seq: 4, kind: 'member', id: ana.personId, gone: true },
+    ]);
+  });
+
+  it("deliver adds a member to the crawl's feed", async () => {
+    const ana = await withCrawl();
+    const bea = await signedIn();
+    const { crawlId } = ana;
+    const record = memberOf(crawlId, bea.personId, 'Bea');
+    server.deliver(crawlId, record);
+
+    const change = { seq: 3, kind: 'member', id: bea.personId, record };
+    expect((await crawlFeed(ana, crawlId, 2)).changes).toEqual([change]);
+    expect((await crawlFeed(bea, crawlId, 2)).changes).toEqual([change]);
+  });
+
+  it("endCrawl writes the ended crawl to the crawl's and every member's feed, once", async () => {
+    const ana = await withCrawl();
+    const bea = await signedIn();
+    const { crawlId } = ana;
+    server.deliver(crawlId, memberOf(crawlId, bea.personId, 'Bea'));
+    moveClock(MINUTE);
+    server.endCrawl(crawlId);
+    moveClock(MINUTE);
+    server.endCrawl(crawlId);
+
+    const record = { id: crawlId, name: null, startedAt: at(0), endedAt: at(MINUTE) };
+    expect(server.crawls.get(crawlId)).toEqual(record);
+    const change = { kind: 'crawl', id: crawlId, record };
+    expect((await crawlFeed(ana, crawlId, 3)).changes).toEqual([{ seq: 4, ...change }]);
+    expect((await pull(ana, 3)).person.changes).toEqual([{ seq: 4, ...change }]);
+    expect((await pull(bea, 1)).person.changes).toEqual([{ seq: 2, ...change }]);
+  });
+
+  it('dropFromCrawl makes the crawl unavailable to the person', async () => {
+    const device = await withCrawl();
+    const { crawlId } = device;
+    server.dropFromCrawl(device.personId, crawlId);
+    expect((await pull(device, 0, { crawlId, after: 0 })).crawls).toEqual([
+      { crawlId, status: 'unavailable' },
+    ]);
+    const next = startCrawl();
+    expect(await push(device, [next])).toEqual([accepted(next)]);
+  });
+
+  it('throws for a crawl, a person or a device it does not know', async () => {
+    const { crawlId, personId } = await withCrawl();
+    const other = await signedIn();
+    const unknown = newId();
+    expect(() => server.deliver(unknown, memberOf(unknown, personId, 'Ana'))).toThrow(unknown);
+    expect(() => server.deliver(crawlId, memberOf(crawlId, unknown, 'Bea'))).toThrow(unknown);
+    expect(() => server.deliver(crawlId, memberOf(unknown, personId, 'Ana'))).toThrow(unknown);
+    expect(() => server.endCrawl(unknown)).toThrow(unknown);
+    expect(() => server.dropFromCrawl(personId, unknown)).toThrow(unknown);
+    expect(() => server.dropFromCrawl(unknown, crawlId)).toThrow(unknown);
+    expect(() => server.dropFromCrawl(other.personId, crawlId)).toThrow(other.personId);
+    expect(() => server.forgetDevice(unknown)).toThrow(unknown);
+  });
+
+  it('calls keeps every call in order, a rejected one too, as it was sent', async () => {
+    const device = await signedIn();
+    expect(server.calls.map((c) => c.call)).toEqual(['registerDevice', 'challenge', 'token']);
+    expect(server.calls[1]!.body).toEqual({ deviceId: device.deviceId });
+
+    server.offline(true);
+    const action = setName(' Ana ');
+    const body = { sentAt: nowIso(), actions: [action] };
+    await expect(server.push(device.token, body)).rejects.toThrow(ApiUnreachableError);
+    body.actions = [];
+    expect(server.calls.slice(3)).toEqual([
+      { call: 'push', body: { sentAt: at(0), actions: [action] } },
+    ]);
+  });
+});
