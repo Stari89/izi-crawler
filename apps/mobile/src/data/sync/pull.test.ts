@@ -229,6 +229,22 @@ describe('what arrives', () => {
     await pull();
     expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: PINNED_TIME }]);
   });
+
+  // "End the crawl" writes the end from its own answer; a page built before it may come after.
+  it('an older record does not put an ended crawl back on', async () => {
+    const crawlId = await pushCrawl();
+    await db.run('UPDATE crawls SET ended_at = ? WHERE id = ?', [
+      '2026-12-31T23:00:00.000Z',
+      crawlId,
+    ]);
+    await pull();
+    expect(await readCrawls()).toMatchObject([
+      { id: crawlId, ended_at: '2026-12-31T23:00:00.000Z' },
+    ]);
+    server.crawlEnds(crawlId);
+    await pull();
+    expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: PINNED_TIME }]);
+  });
 });
 
 describe('a change the app cannot read', () => {

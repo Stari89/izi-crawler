@@ -255,6 +255,15 @@ describe('createHttpApi', () => {
     expect(init.headers).toEqual({ authorization: 'Bearer t1' });
   });
 
+  it('a crawl ID cannot change the address the end goes to', async () => {
+    const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(
+      async () => new Response('{}', { status: 404 }),
+    );
+    const api = apiWith(fetchImpl, 'http://api.test');
+    await expect(api.endCrawl('t1', '../me?x=1')).rejects.toBeInstanceOf(ApiResponseError);
+    expect(fetchImpl.mock.calls[0]![0]).toBe('http://api.test/crawls/..%2Fme%3Fx%3D1/end');
+  });
+
   it('ends a crawl with a POST to its address that has the token and no body', async () => {
     const crawl = {
       id: newId(),

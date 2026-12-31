@@ -306,6 +306,35 @@ describe('fixtures', () => {
     await other.close();
   });
 
+  it('a database asked for while another attaches gets the reads, not that one', async () => {
+    const seen: unknown[] = [];
+    let isAsked = false;
+    const other: AppData = createAppData({
+      open: async (fixture) => {
+        const opened = await openAppDatabase(fixture);
+        if (fixture !== null) return opened;
+        const { database } = opened;
+        // The attach reads the table names: the fixture is asked for at that moment.
+        const all: typeof database.all = (sql, params) => {
+          if (!isAsked && sql.includes('sqlite_master')) {
+            isAsked = true;
+            other.open('named');
+            void other.database.get('SELECT name FROM me').then((row) => seen.push(row));
+          }
+          return database.all(sql, params);
+        };
+        return { ...opened, database: { ...database, all } };
+      },
+      createApi: () => null,
+      deviceKeyStore: keyStore,
+    });
+    other.open(null);
+    await until(() => seen.length === 1, 'the read is answered');
+    expect(isAsked).toBe(true);
+    expect(seen).toEqual([{ name: 'Ana' }]);
+    await other.close();
+  });
+
   it('asking for the database that is open does nothing', async () => {
     await opened();
     mockEvents.length = 0;

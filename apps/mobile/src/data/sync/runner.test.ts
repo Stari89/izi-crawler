@@ -176,6 +176,13 @@ describe('the triggers', () => {
     requestSync({ always: true });
     await advance(120_000);
     expect(count('pull')).toBe(4);
+
+    // It held for that one cycle only: a plain trigger during a cycle adds none again.
+    requestSync();
+    await advance(50);
+    requestSync();
+    await advance(120_000);
+    expect(count('pull')).toBe(5);
   });
 
   it('uses the session it is given', async () => {

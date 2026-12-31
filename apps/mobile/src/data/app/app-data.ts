@@ -205,11 +205,16 @@ export function createAppData(deps: AppDataDeps): AppData {
     await s.database.close().catch(() => undefined);
   }
 
+  // Lets the screens read `database`, unless another one has been asked for by now, or is asked
+  // for while this attaches: then the reads go on waiting for that one.
+  async function attachIfWanted(database: Database, fixture: string | null): Promise<void> {
+    isHeldBack = !(await switching.attach(database, () => wanted === fixture));
+  }
+
   async function openWanted(): Promise<void> {
     if (session && session.fixture === wanted) {
       // open() may have held the reads back for a change that was then asked back again.
-      if (isHeldBack) await switching.attach(session.database);
-      isHeldBack = false;
+      if (isHeldBack) await attachIfWanted(session.database, session.fixture);
       return;
     }
     isHeldBack = false;
@@ -251,8 +256,7 @@ export function createAppData(deps: AppDataDeps): AppData {
       };
       // Another database was asked for meanwhile: this one answers nobody, and the queue's next
       // turn replaces it.
-      if (wanted === asked) await switching.attach(database);
-      else isHeldBack = true;
+      await attachIfWanted(database, asked);
       session = s;
       hasOpened = true;
       await arrangeSync(s);

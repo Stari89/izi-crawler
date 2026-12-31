@@ -342,12 +342,15 @@ describe('ending with no connection', () => {
     expect(await screen.findByText('Past')).toBeTruthy();
   });
 
-  it("the server's refusal is said, and the crawl stays", async () => {
+  it.each([
+    [new ApiResponseError(403, 'not_admin'), 'Only an admin can end the crawl.'],
+    [new ApiResponseError(500, null), 'The server could not end the crawl. Try again.'],
+  ])("the server's refusal is said, and the crawl stays (%#)", async (failure, said) => {
     const { app, crawlId } = await inSettings();
-    server.failNext('endCrawl', new ApiResponseError(403, 'not_admin'));
+    server.failNext('endCrawl', failure);
     await fireEvent.press(button('End the crawl'));
     await fireEvent.press(button('End the crawl'));
-    expect(await screen.findByText('Only an admin can end the crawl.')).toBeTruthy();
+    expect(await screen.findByText(said)).toBeTruthy();
     expect(button('End the crawl')).toBeEnabled();
     expect(app.getPathname()).toMatch(/\/settings$/);
     expect((await deviceCrawl(crawlId))!.ended_at).toBeNull();
