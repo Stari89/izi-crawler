@@ -5,6 +5,8 @@ import {
   personChangeSchema,
   pullRequestSchema,
   pushRequestSchema,
+  receivedPullResponseSchema,
+  receivedPushResponseSchema,
 } from './index';
 
 const id = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b';
@@ -51,5 +53,61 @@ describe('personChangeSchema', () => {
     expect(personChangeSchema.safeParse({ seq: 2, kind: 'member', id, gone: true }).success).toBe(
       false,
     );
+  });
+});
+
+describe('receivedPullResponseSchema', () => {
+  const known = { seq: 1, kind: 'crawl', id, gone: true };
+  const page = (...changes: unknown[]) => ({ changes, position: changes.length, more: false });
+  const answer = (...changes: unknown[]) => ({
+    person: page(...changes),
+    crawls: [
+      { crawlId: id, status: 'ok', ...page(...changes) },
+      { crawlId: id, status: 'unavailable' },
+    ],
+  });
+
+  it('keeps a known change and only the number of one it cannot read', () => {
+    const unknownKind = { seq: 2, kind: 'photo', id, record: { size: 3 } };
+    const brokenRecord = { seq: 3, kind: 'crawl', id, record: { id } };
+    expect(receivedPullResponseSchema.parse(answer(known, unknownKind, brokenRecord))).toEqual(
+      answer(known, { seq: 2, skipped: true }, { seq: 3, skipped: true }),
+    );
+  });
+  it('refuses a change with no usable number, in either feed', () => {
+    for (const seq of [undefined, null, '2', -1, 1.5]) {
+      const broken = answer(known, { ...known, seq });
+      expect(receivedPullResponseSchema.safeParse(broken).success).toBe(false);
+      expect(receivedPullResponseSchema.safeParse({ ...broken, person: page() }).success).toBe(
+        false,
+      );
+    }
+  });
+  it('refuses a broken envelope and an unknown crawl status', () => {
+    const good = answer(known);
+    for (const broken of [
+      { ...good, person: { ...good.person, more: undefined } },
+      { ...good, person: { ...good.person, position: -1 } },
+      { ...good, crawls: [{ crawlId: id, status: 'paused' }] },
+    ]) {
+      expect(receivedPullResponseSchema.safeParse(broken).success).toBe(false);
+    }
+  });
+});
+
+describe('receivedPushResponseSchema', () => {
+  const parse = (result: object) =>
+    receivedPushResponseSchema.safeParse({ results: [{ id, ...result }] });
+
+  it('keeps an unknown refusal code, with or without a reason', () => {
+    const refused = { status: 'refused', code: 'too_late' };
+    expect(parse(refused).data).toEqual({ results: [{ id, ...refused }] });
+    const withReason = { ...refused, reason: 'It is over' };
+    expect(parse(withReason).data).toEqual({ results: [{ id, ...withReason }] });
+  });
+  it('refuses an unknown status, and a refusal with no code', () => {
+    expect(parse({ status: 'postponed' }).success).toBe(false);
+    expect(parse({ status: 'refused', reason: 'x' }).success).toBe(false);
+    expect(parse({ status: 'refused', code: '', reason: 'x' }).success).toBe(false);
   });
 });

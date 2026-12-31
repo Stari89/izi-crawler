@@ -2,11 +2,11 @@ import {
   ACCESS_TOKEN_TTL_SECONDS,
   type ActionEnvelope,
   CHALLENGE_TTL_SECONDS,
-  type CrawlFeedResult,
   FEED_PAGE_SIZE,
   type MemberRecord,
   PULL_MAX_CRAWLS,
   PUSH_MAX_ACTIONS,
+  type ReceivedCrawlFeedResult,
   REFUSALS,
   type RefusalCode,
   registrationMessage,
@@ -101,7 +101,7 @@ const pull = (device: SignedIn, after = 0, ...crawls: { crawlId: string; after: 
   server.pull(device.token, { person: { after }, crawls });
 
 async function crawlFeed(device: SignedIn, crawlId: string, after = 0) {
-  const result: CrawlFeedResult = (await pull(device, 0, { crawlId, after })).crawls[0]!;
+  const result: ReceivedCrawlFeedResult = (await pull(device, 0, { crawlId, after })).crawls[0]!;
   if (result.status !== 'ok') throw new Error('Expected an ok crawl');
   return result;
 }
@@ -292,7 +292,8 @@ describe('pushing', () => {
     server.endCrawl(device.crawlId);
     await push(device, [setName('Bea')]);
     const { changes } = await crawlFeed(device, device.crawlId);
-    expect(changes.map((c) => c.kind)).toEqual(['crawl', 'member', 'crawl', 'member']);
+    const kinds = ['crawl', 'member', 'crawl', 'member'];
+    expect(changes).toMatchObject(kinds.map((kind) => ({ kind })));
   });
 
   it('starts a crawl, with its changes in both feeds', async () => {
@@ -782,6 +783,21 @@ describe('the script', () => {
     expect((await pull(device, 3)).person.changes).toEqual([
       { seq: 4, kind: 'crawl', id: crawlId, gone: true },
     ]);
+  });
+
+  it('deliverRaw numbers any change in the feed of a person or a crawl', async () => {
+    const device = await withCrawl();
+    const { crawlId, personId } = device;
+    const change = { kind: 'photo', id: newId(), gone: true };
+    server.deliverRaw(personId, change);
+    server.deliverRaw(crawlId, change);
+    expect((await pull(device, 3)).person).toMatchObject({
+      changes: [{ seq: 4, skipped: true }],
+      position: 4,
+    });
+    expect((await crawlFeed(device, crawlId, 2)).changes).toEqual([{ seq: 3, skipped: true }]);
+    const unknown = newId();
+    expect(() => server.deliverRaw(unknown, change)).toThrow(unknown);
   });
 
   it("corruptNextPull changes the next pull's answer, once", async () => {

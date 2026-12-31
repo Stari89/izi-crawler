@@ -53,3 +53,12 @@ export const actionResultSchema = z.union([
   }),
 ]);
 export type ActionResult = z.infer<typeof actionResultSchema>;
+
+const [acceptedResultSchema, refusedResultSchema] = actionResultSchema.options;
+
+/** A result as a device accepts it: a newer server may refuse with a code its app does not know. */
+export const receivedActionResultSchema = z.union([
+  acceptedResultSchema,
+  refusedResultSchema.extend({ code: z.string().min(1), reason: z.string().optional() }),
+]);
+export type ReceivedActionResult = z.infer<typeof receivedActionResultSchema>;

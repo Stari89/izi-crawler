@@ -1,12 +1,12 @@
 import {
-  type CrawlChange,
-  type CrawlFeedResult,
   type CrawlRecord,
   type MemberRecord,
-  type PersonChange,
   PULL_MAX_CRAWLS,
   type PullRequest,
-  type PullResponse,
+  type ReceivedCrawlChange,
+  type ReceivedCrawlFeedResult,
+  type ReceivedPersonChange,
+  type ReceivedPullResponse,
 } from '@izi-crawler/shared';
 
 import type { Database, Queries } from '../db/types';
@@ -15,7 +15,7 @@ import { ApiResponseError, type SyncApi } from './api';
 import type { Session } from './session';
 
 type Deps = { database: Database; api: SyncApi; session: Session };
-type OkCrawl = Extract<CrawlFeedResult, { status: 'ok' }>;
+type OkCrawl = Extract<ReceivedCrawlFeedResult, { status: 'ok' }>;
 
 // The row of the person's feed. Every other row is a crawl's, named by its ID.
 const PERSON_FEED = 'person';
@@ -23,7 +23,8 @@ const MAX_REQUESTS = 1000;
 
 // Reads the person's feed and the feed of every crawl it names to their ends. Each answer is
 // written in one transaction with its positions, so an error loses nothing: the next pull goes on
-// from the last answer written.
+// from the last answer written. A change this version of the app cannot read is skipped, and its
+// number still counts.
 // Nothing here guards against two calls at the same time: the caller runs one at a time.
 export async function pullFeeds({ database, api, session }: Deps): Promise<void> {
   // The crawls read to their end in this pull.
@@ -73,7 +74,7 @@ function isBrokenPage(
   return position !== last || (first.seq !== after + 1 && !isRestart);
 }
 
-function checkAnswer(request: PullRequest, { person, crawls }: PullResponse): void {
+function checkAnswer(request: PullRequest, { person, crawls }: ReceivedPullResponse): void {
   const { crawls: asked } = request;
   const isForRequest =
     crawls.length === asked.length &&
@@ -89,7 +90,7 @@ function checkAnswer(request: PullRequest, { person, crawls }: PullResponse): vo
 async function writeAnswer(
   tx: Queries,
   request: PullRequest,
-  { person, crawls }: PullResponse,
+  { person, crawls }: ReceivedPullResponse,
 ): Promise<{ read: string[]; removed: string[] }> {
   const removed: string[] = [];
   for (const change of person.changes) {
@@ -113,7 +114,8 @@ async function writeAnswer(
   return { read, removed };
 }
 
-async function writePersonChange(tx: Queries, change: PersonChange): Promise<void> {
+async function writePersonChange(tx: Queries, change: ReceivedPersonChange): Promise<void> {
+  if ('skipped' in change) return;
   if ('gone' in change) {
     if (change.kind === 'crawl') await removeCrawl(tx, change.id);
   } else if (change.kind === 'profile') {
@@ -144,7 +146,12 @@ async function writeCrawlPage(
   return false;
 }
 
-async function writeCrawlChange(tx: Queries, crawlId: string, change: CrawlChange): Promise<void> {
+async function writeCrawlChange(
+  tx: Queries,
+  crawlId: string,
+  change: ReceivedCrawlChange,
+): Promise<void> {
+  if ('skipped' in change) return;
   if ('gone' in change) {
     await tx.run('DELETE FROM crawl_members WHERE crawl_id = ? AND person_id = ?', [
       crawlId,

@@ -1,8 +1,13 @@
 import { z } from 'zod';
 import { PULL_MAX_CRAWLS, PUSH_MAX_ACTIONS } from './limits';
 import { idSchema, timeSchema } from './ids';
-import { actionEnvelopeSchema, actionResultSchema } from './actions';
-import { crawlChangeSchema, personChangeSchema } from './records';
+import { actionEnvelopeSchema, actionResultSchema, receivedActionResultSchema } from './actions';
+import {
+  crawlChangeSchema,
+  personChangeSchema,
+  receivedCrawlChangeSchema,
+  receivedPersonChangeSchema,
+} from './records';
 
 const afterSchema = z.number().int().nonnegative();
 
@@ -22,6 +27,12 @@ export const pushResponseSchema = z.object({
   results: z.array(actionResultSchema),
 });
 export type PushResponse = z.infer<typeof pushResponseSchema>;
+
+/** The push's answer as a device accepts it: see `receivedActionResultSchema`. */
+export const receivedPushResponseSchema = pushResponseSchema.extend({
+  results: z.array(receivedActionResultSchema),
+});
+export type ReceivedPushResponse = z.infer<typeof receivedPushResponseSchema>;
 
 export const pullRequestSchema = z.object({
   person: z.object({ after: afterSchema }),
@@ -54,3 +65,21 @@ export const pullResponseSchema = z.object({
   crawls: z.array(crawlFeedResultSchema),
 });
 export type PullResponse = z.infer<typeof pullResponseSchema>;
+
+const [okCrawlSchema, unavailableCrawlSchema] = crawlFeedResultSchema.options;
+
+export const receivedCrawlFeedResultSchema = z.union([
+  okCrawlSchema.extend({ changes: z.array(receivedCrawlChangeSchema) }),
+  unavailableCrawlSchema,
+]);
+export type ReceivedCrawlFeedResult = z.infer<typeof receivedCrawlFeedResultSchema>;
+
+/**
+ * The pull's answer as a device accepts it: a change of a kind or a shape it does not know is
+ * `skipped`, with its number. Everything else is as strict as in `pullResponseSchema`.
+ */
+export const receivedPullResponseSchema = pullResponseSchema.extend({
+  person: personFeedPageSchema.extend({ changes: z.array(receivedPersonChangeSchema) }),
+  crawls: z.array(receivedCrawlFeedResultSchema),
+});
+export type ReceivedPullResponse = z.infer<typeof receivedPullResponseSchema>;

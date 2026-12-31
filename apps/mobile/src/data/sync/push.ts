@@ -1,7 +1,7 @@
 import {
-  type ActionResult,
   PUSH_MAX_ACTIONS,
-  type PushResponse,
+  type ReceivedActionResult,
+  type ReceivedPushResponse,
   REFUSALS,
   type RefusalCode,
 } from '@izi-crawler/shared';
@@ -14,7 +14,11 @@ import { ApiResponseError, type SyncApi } from './api';
 import type { Session } from './session';
 
 type Deps = { database: Database; api: SyncApi; session: Session };
-type Refusal = { code: RefusalCode; reason: string };
+// The code is the server's own, also when this version of the app does not know it.
+type Refusal = { code: string; reason?: string };
+
+// For a refusal that comes with no reason.
+const NO_REASON = 'The server did not accept this';
 
 const refusal = (code: RefusalCode): Refusal => ({ code, reason: REFUSALS[code] });
 
@@ -63,17 +67,19 @@ const isUnreadable = (error: unknown) =>
 async function send(
   { api, session }: Deps,
   entries: OutboxEntry[],
-): Promise<ActionResult[] | null> {
+): Promise<ReceivedActionResult[] | null> {
   const actions = entries.map((entry) => entry.action);
-  const response = await session.withToken(async (accessToken): Promise<PushResponse | null> => {
-    try {
-      return await api.push(accessToken, { sentAt: nowIso(), actions });
-    } catch (error) {
-      // Caught here, so that an error of the session's own calls never refuses an action.
-      if (isUnreadable(error)) return null;
-      throw error;
-    }
-  });
+  const response = await session.withToken(
+    async (accessToken): Promise<ReceivedPushResponse | null> => {
+      try {
+        return await api.push(accessToken, { sentAt: nowIso(), actions });
+      } catch (error) {
+        // Caught here, so that an error of the session's own calls never refuses an action.
+        if (isUnreadable(error)) return null;
+        throw error;
+      }
+    },
+  );
   if (!response) return null;
   const { results } = response;
   const isForBatch =
@@ -105,7 +111,7 @@ async function isWaiting(db: Queries, { id }: OutboxEntry): Promise<boolean> {
 function applyAnswers(
   database: Database,
   entries: OutboxEntry[],
-  results: ActionResult[],
+  results: ReceivedActionResult[],
 ): Promise<void> {
   return database.transaction(async (tx) => {
     const refused = new Set<string>();
@@ -138,7 +144,7 @@ async function refuseDependents(tx: Queries, refused: Set<string>): Promise<void
 async function refuse(tx: Queries, entry: OutboxEntry, { code, reason }: Refusal): Promise<void> {
   await tx.run(
     "UPDATE outbox SET status = 'refused', refusal_code = ?, refusal_reason = ? WHERE id = ?",
-    [code, reason, entry.id],
+    [code, reason || NO_REASON, entry.id],
   );
   await kindOf(entry)?.refused(tx, entry.action);
 }

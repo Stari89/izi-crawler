@@ -4,7 +4,6 @@
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   type ActionEnvelope,
-  type ActionResult,
   type ApiErrorCode,
   CHALLENGE_TTL_SECONDS,
   type ChallengeRequest,
@@ -13,19 +12,23 @@ import {
   challengeResponseSchema,
   CLOCK_TOLERANCE_SECONDS,
   type CrawlChange,
+  crawlChangeSchema,
   type CrawlRecord,
   FEED_PAGE_SIZE,
   type MemberRecord,
   memberRecordSchema,
   type PersonChange,
+  personChangeSchema,
   type PullRequest,
   pullRequestSchema,
   type PullResponse,
-  pullResponseSchema,
   type PushRequest,
   pushRequestSchema,
-  type PushResponse,
-  pushResponseSchema,
+  type ReceivedActionResult,
+  type ReceivedPullResponse,
+  receivedPullResponseSchema,
+  type ReceivedPushResponse,
+  receivedPushResponseSchema,
   REFUSALS,
   type RefusalCode,
   type RegisterDeviceRequest,
@@ -63,6 +66,8 @@ export type FakeServer = SyncApi & {
   failNext(call: 'push', error: Error, opts: { afterApplying: true }): void;
   /** Refuses the next action of this type that has no stored answer. */
   refuseNext(type: string, code: RefusalCode): void;
+  /** The same as a newer server would: with any code, and a reason or none. */
+  refuseNextRaw(type: string, refusal: { code: string; reason?: string }): void;
   /** Answers 400 to a push that holds a matching action, before anything is applied. Null turns it off. */
   rejectBatchesWith(predicate: ((action: unknown) => boolean) | null): void;
   expireTokens(): void;
@@ -74,10 +79,12 @@ export type FakeServer = SyncApi & {
   deliverGone(crawlId: string, kind: 'member' | 'crawl', id: string): void;
   /** A gone crawl in a person's feed, and nothing else: the crawl still answers them. */
   deliverCrawlGone(personId: string, crawlId: string): void;
+  /** Any change, as a newer server could send it, in the feed of this person or crawl. */
+  deliverRaw(feedId: string, change: object): void;
   endCrawl(crawlId: string): void;
   dropFromCrawl(personId: string, crawlId: string): void;
   /** Changes the next pull's answer, once, after the schema check: it can break any rule. */
-  corruptNextPull(change: (response: PullResponse) => PullResponse): void;
+  corruptNextPull(change: (response: ReceivedPullResponse) => ReceivedPullResponse): void;
   setPageSize(n: number): void;
   /** The server's now is the device's now plus this. */
   setServerClockOffset(ms: number): void;
@@ -88,7 +95,8 @@ export type FakeServer = SyncApi & {
 };
 
 type Identity = { personId: string; deviceId: string };
-type Outcome = { status: 'accepted' } | { status: 'refused'; code: RefusalCode };
+type Refused = { status: 'refused'; code: string; reason?: string };
+type Outcome = { status: 'accepted' } | Refused;
 type Failure = { call: keyof SyncApi; error: Error; afterApplying: boolean };
 type Unnumbered<C> = C extends unknown ? Omit<C, 'seq'> : never;
 
@@ -98,7 +106,11 @@ interface Schema<T> {
 }
 
 const ACCEPTED: Outcome = { status: 'accepted' };
-const refusal = (code: RefusalCode): Outcome => ({ status: 'refused', code });
+const refusal = (code: RefusalCode): Refused => ({
+  status: 'refused',
+  code,
+  reason: REFUSALS[code],
+});
 
 const apiError = (status: number, code: ApiErrorCode) => new ApiResponseError(status, code);
 const scriptError = (message: string) => new Error(`${FAKE_SERVER_MARKER}: ${message}`);
@@ -128,10 +140,7 @@ function correctTime(happenedAt: string, sentAt: string, serverNow: number): num
   return Math.min(Date.parse(happenedAt) + (isOff ? offset : 0), serverNow);
 }
 
-function toResult(id: string, outcome: Outcome): ActionResult {
-  if (outcome.status === 'accepted') return { id, status: 'accepted' };
-  return { id, status: 'refused', code: outcome.code, reason: REFUSALS[outcome.code] };
-}
+const toResult = (id: string, outcome: Outcome): ReceivedActionResult => ({ id, ...outcome });
 
 export function createFakeServer(): FakeServer {
   // The state. Records are replaced and never changed, so a feed keeps what it was given.
@@ -150,9 +159,9 @@ export function createFakeServer(): FakeServer {
   // The script's state.
   const calls: FakeServer['calls'] = [];
   const failures: Failure[] = [];
-  const refusals: { type: string; code: RefusalCode }[] = [];
+  const refusals: { type: string; outcome: Refused }[] = [];
   let isUnreadable: ((action: unknown) => boolean) | null = null;
-  let corruptPull: ((response: PullResponse) => PullResponse) | null = null;
+  let corruptPull: Parameters<FakeServer['corruptNextPull']>[0] | null = null;
   let isOffline = false;
   let delayMs = 0;
   let pageSize = FEED_PAGE_SIZE;
@@ -160,13 +169,18 @@ export function createFakeServer(): FakeServer {
 
   const serverNow = () => now().getTime() + clockOffset;
 
-  function append<C extends PersonChange | CrawlChange>(feed: C[], change: Unnumbered<C>) {
-    feed.push({ ...change, seq: feed.length + 1 } as unknown as C);
+  // Checked here, because the answer's schema lets a change it cannot read through as a skipped one.
+  function append<C extends PersonChange | CrawlChange>(
+    feed: C[],
+    schema: Schema<C>,
+    change: Unnumbered<C>,
+  ) {
+    feed.push(schema.parse({ ...change, seq: feed.length + 1 }));
   }
   const appendToPerson = (personId: string, change: Unnumbered<PersonChange>) =>
-    append(personFeeds.get(personId)!, change);
+    append(personFeeds.get(personId)!, personChangeSchema, change);
   const appendToCrawl = (crawlId: string, change: Unnumbered<CrawlChange>) =>
-    append(crawlFeeds.get(crawlId)!, change);
+    append(crawlFeeds.get(crawlId)!, crawlChangeSchema, change);
 
   function readFeed<C extends { seq: number }>(feed: C[], after: number) {
     const start = after > feed.length ? 0 : after;
@@ -311,7 +325,7 @@ export function createFakeServer(): FakeServer {
 
   function decide(personId: string, action: ActionEnvelope, happenedAt: number): Outcome {
     const scripted = refusals.findIndex(({ type }) => type === action.type);
-    if (scripted >= 0) return refusal(refusals.splice(scripted, 1)[0]!.code);
+    if (scripted >= 0) return refusals.splice(scripted, 1)[0]!.outcome;
 
     const isAccepted = (id: string) => {
       const stored = processed.get(id);
@@ -335,7 +349,7 @@ export function createFakeServer(): FakeServer {
     return refusal('invalid_action');
   }
 
-  function push({ personId }: Identity, { sentAt, actions }: PushRequest): PushResponse {
+  function push({ personId }: Identity, { sentAt, actions }: PushRequest): ReceivedPushResponse {
     if (isUnreadable && actions.some(isUnreadable)) throw apiError(400, 'invalid_request');
     const batchNow = serverNow();
     const results = actions.map((action) => {
@@ -376,11 +390,11 @@ export function createFakeServer(): FakeServer {
       answer('token', body, tokenResponseSchema, (sent) => token(read(tokenRequestSchema, sent))),
     // The token is checked before the body.
     push: (accessToken, body) =>
-      answer('push', body, pushResponseSchema, (sent) =>
+      answer('push', body, receivedPushResponseSchema, (sent) =>
         push(identify(accessToken), read(pushRequestSchema, sent)),
       ),
     async pull(accessToken, body) {
-      const response = await answer('pull', body, pullResponseSchema, (sent) =>
+      const response = await answer('pull', body, receivedPullResponseSchema, (sent) =>
         pull(identify(accessToken), read(pullRequestSchema, sent)),
       );
       const corrupt = corruptPull;
@@ -400,7 +414,10 @@ export function createFakeServer(): FakeServer {
       failures.push({ call, error, afterApplying: opts?.afterApplying ?? false });
     },
     refuseNext(type, code) {
-      refusals.push({ type, code });
+      refusals.push({ type, outcome: refusal(code) });
+    },
+    refuseNextRaw(type, { code, reason }) {
+      refusals.push({ type, outcome: { status: 'refused', code, reason } });
     },
     rejectBatchesWith(predicate) {
       isUnreadable = predicate;
@@ -444,6 +461,11 @@ export function createFakeServer(): FakeServer {
     deliverCrawlGone(personId, crawlId) {
       if (!persons.has(personId)) throw scriptError(`no person ${personId}`);
       appendToPerson(personId, { kind: 'crawl', id: crawlId, gone: true });
+    },
+    deliverRaw(feedId, change) {
+      const feed: unknown[] | undefined = personFeeds.get(feedId) ?? crawlFeeds.get(feedId);
+      if (!feed) throw scriptError(`no person or crawl ${feedId}`);
+      feed.push({ ...change, seq: feed.length + 1 });
     },
     endCrawl(crawlId) {
       const crawl = crawls.get(crawlId);

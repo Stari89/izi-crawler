@@ -1,8 +1,8 @@
 import {
-  type CrawlFeedResult,
   type MemberRecord,
   type PullRequest,
-  type PullResponse,
+  type ReceivedCrawlFeedResult,
+  type ReceivedPullResponse,
   registrationMessage,
 } from '@izi-crawler/shared';
 import { act, waitFor } from '@testing-library/react-native';
@@ -21,6 +21,7 @@ import { setName } from '../me';
 import { generateKeyPair, sign } from '../signing';
 import { pinClockAndIds, PINNED_TIME, renderDataHook } from '../testing/device-database';
 import type { SyncApi } from './api';
+import { createHttpApi } from './http-api';
 import { pullFeeds } from './pull';
 import { pushOutbox } from './push';
 import { createSession, type Session } from './session';
@@ -28,7 +29,7 @@ import { createFakeServer, type FakeServer } from './testing/fake-server';
 
 jest.mock('expo-crypto', () => jest.requireActual('../testing/expo-crypto-node'));
 
-type OkCrawl = Extract<CrawlFeedResult, { status: 'ok' }>;
+type OkCrawl = Extract<ReceivedCrawlFeedResult, { status: 'ok' }>;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -205,6 +206,53 @@ describe('what arrives', () => {
     server.endCrawl(crawlId);
     await pull();
     expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: PINNED_TIME }]);
+  });
+});
+
+describe('a change the app cannot read', () => {
+  it.each<[string, () => object]>([
+    ['of an unknown kind', () => ({ kind: 'photo', id: newId(), record: { size: 3 } })],
+    ['of an unknown kind that is gone', () => ({ kind: 'photo', id: newId(), gone: true })],
+    ['of a known kind with a broken record', () => ({ kind: 'crawl', id: newId(), record: {} })],
+  ])("%s is skipped in the person's feed", async (_name, unreadable) => {
+    await setName(db, 'Ana');
+    await push();
+    server.deliverRaw(me.personId, unreadable());
+    const crawlId = await startCrawl(db);
+    await push();
+
+    await pull();
+    // The name before it and the crawl after it.
+    expect(await readMe()).toMatchObject({ server_name: 'Ana' });
+    expect(await readCrawls()).toMatchObject([{ id: crawlId, pending_action_id: null }]);
+    expect(await positions()).toEqual({ person: 4, [crawlId]: 2 });
+
+    await pull();
+    expect(requests().at(-1)).toEqual({ person: { after: 4 }, crawls: [{ crawlId, after: 2 }] });
+  });
+
+  it.each<[string, () => object]>([
+    ['of an unknown kind', () => ({ kind: 'photo', id: newId(), record: { size: 3 } })],
+    ['of a known kind with a broken record', () => ({ kind: 'member', id: newId(), record: {} })],
+  ])("%s is skipped in a crawl's feed", async (_name, unreadable) => {
+    const crawlId = await pushCrawl();
+    server.deliverRaw(crawlId, unreadable());
+    await addBea(crawlId);
+
+    await pull();
+    expect(await memberNames()).toEqual(['Ana', 'Bea']);
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 4 });
+
+    await pull();
+    expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 4 }] });
+  });
+
+  it('is skipped when it is all a page has', async () => {
+    await pushCrawl();
+    server.deliverRaw(me.personId, { kind: 'photo', id: newId(), gone: true });
+    server.setPageSize(1);
+    await pull();
+    expect((await positions()).person).toBe(4);
   });
 });
 
@@ -421,6 +469,34 @@ describe('the requests', () => {
 describe('an answer that cannot be used', () => {
   const unusable = { name: 'ApiResponseError', status: 200, code: null };
 
+  it('a change with no number writes nothing and rejects', async () => {
+    await pushCrawl();
+    const before = await readTables();
+    const { personId } = me;
+    const changes = [
+      { seq: 1, kind: 'profile', id: personId, record: { personId, name: 'Bor' } },
+      { kind: 'photo', id: newId(), gone: true },
+    ];
+    const body = { person: { changes, position: 2, more: false }, crawls: [] };
+    const fetchImpl = jest.fn(async () => new Response(JSON.stringify(body)));
+    const http = createHttpApi('http://api', { fetchImpl });
+    await expect(pull({ ...server, pull: http.pull })).rejects.toMatchObject(unusable);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(await readTables()).toEqual(before);
+  });
+
+  it('a gap next to a skipped change writes nothing and rejects', async () => {
+    await pushCrawl();
+    server.deliverRaw(me.personId, { kind: 'photo', id: newId(), gone: true });
+    const before = await readTables();
+    server.corruptNextPull((response) => {
+      const { person } = response;
+      return { ...response, person: { ...person, changes: person.changes.toSpliced(2, 1) } };
+    });
+    await expect(pull()).rejects.toMatchObject(unusable);
+    expect(await readTables()).toEqual(before);
+  });
+
   it('a page with a gap writes nothing and rejects', async () => {
     await pushCrawl();
     const before = await readTables();
@@ -445,7 +521,7 @@ describe('an answer that cannot be used', () => {
     const before = await readTables();
     server.corruptNextPull((response) => ({
       ...response,
-      crawls: response.crawls.map((crawl): CrawlFeedResult =>
+      crawls: response.crawls.map((crawl): ReceivedCrawlFeedResult =>
         crawl.status === 'ok' ? { ...crawl, changes: crawl.changes.toSpliced(1, 1) } : crawl,
       ),
     }));
@@ -453,7 +529,7 @@ describe('an answer that cannot be used', () => {
     expect(await readTables()).toEqual(before);
   });
 
-  it.each<[string, (page: PullResponse['person']) => PullResponse['person']]>([
+  it.each<[string, (page: ReceivedPullResponse['person']) => ReceivedPullResponse['person']]>([
     [
       'does not start after the position asked from',
       (page) => ({ ...page, changes: page.changes.slice(1) }),

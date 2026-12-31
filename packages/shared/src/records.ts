@@ -69,3 +69,15 @@ export const crawlChangeSchema = z.union([
   }),
 ]);
 export type CrawlChange = z.infer<typeof crawlChangeSchema>;
+
+// What a device accepts from a server that may be newer than its app: a change it cannot read
+// keeps only its number, so the feed can move past it. The API checks nothing with these.
+const skippedChangeSchema = z
+  .object({ seq: seqSchema })
+  .transform(({ seq }) => ({ seq, skipped: true as const }));
+
+export const receivedPersonChangeSchema = z.union([personChangeSchema, skippedChangeSchema]);
+export type ReceivedPersonChange = z.infer<typeof receivedPersonChangeSchema>;
+
+export const receivedCrawlChangeSchema = z.union([crawlChangeSchema, skippedChangeSchema]);
+export type ReceivedCrawlChange = z.infer<typeof receivedCrawlChangeSchema>;

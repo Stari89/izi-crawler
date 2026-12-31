@@ -1,8 +1,8 @@
 import {
   apiErrorSchema,
   challengeResponseSchema,
-  pullResponseSchema,
-  pushResponseSchema,
+  receivedPullResponseSchema,
+  receivedPushResponseSchema,
   registerDeviceResponseSchema,
   tokenResponseSchema,
 } from '@izi-crawler/shared';
@@ -85,7 +85,7 @@ export function createHttpApi(
     registerDevice: (body) => post('/devices', body, registerDeviceResponseSchema),
     challenge: (body) => post('/auth/challenge', body, challengeResponseSchema),
     token: (body) => post('/auth/token', body, tokenResponseSchema),
-    push: (accessToken, body) => post('/sync/push', body, pushResponseSchema, accessToken),
-    pull: (accessToken, body) => post('/sync/pull', body, pullResponseSchema, accessToken),
+    push: (accessToken, body) => post('/sync/push', body, receivedPushResponseSchema, accessToken),
+    pull: (accessToken, body) => post('/sync/pull', body, receivedPullResponseSchema, accessToken),
   };
 }

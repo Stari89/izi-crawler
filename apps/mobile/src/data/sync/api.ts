@@ -3,9 +3,9 @@ import type {
   ChallengeRequest,
   ChallengeResponse,
   PullRequest,
-  PullResponse,
   PushRequest,
-  PushResponse,
+  ReceivedPullResponse,
+  ReceivedPushResponse,
   RegisterDeviceRequest,
   RegisterDeviceResponse,
   TokenRequest,
@@ -20,8 +20,8 @@ export interface SyncApi {
   registerDevice(body: RegisterDeviceRequest): Promise<RegisterDeviceResponse>;
   challenge(body: ChallengeRequest): Promise<ChallengeResponse>;
   token(body: TokenRequest): Promise<TokenResponse>;
-  push(accessToken: string, body: PushRequest): Promise<PushResponse>;
-  pull(accessToken: string, body: PullRequest): Promise<PullResponse>;
+  push(accessToken: string, body: PushRequest): Promise<ReceivedPushResponse>;
+  pull(accessToken: string, body: PullRequest): Promise<ReceivedPullResponse>;
 }
 
 /** No answer from the API: no network, a timeout, or a gateway that cannot reach it. */

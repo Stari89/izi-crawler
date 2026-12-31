@@ -333,6 +333,47 @@ describe('the answers', () => {
     ]);
   });
 
+  it.each([
+    ["the server's reason", 'The crawl is over', 'The crawl is over'],
+    ['a fixed reason when the server gives none', undefined, 'The server did not accept this'],
+    ['a fixed reason when the server gives an empty one', '', 'The server did not accept this'],
+  ])('a refusal with a code the app does not know has %s', async (_name, reason, stored) => {
+    const start = await addStart();
+    const dependent = await addDependent('Dependent', [start]);
+    const unrelated = await addName('Ana');
+    server.refuseNextRaw('start-crawl', { code: 'too_late', reason });
+
+    expect(await push()).toBe(3);
+    expect(sentIds()).toEqual([[start, dependent, unrelated]]);
+    expect(await outbox()).toEqual([
+      expect.objectContaining({
+        id: start,
+        status: 'refused',
+        refusal_code: 'too_late',
+        refusal_reason: stored,
+      }),
+      refusedRow(dependent, 'depends_on_refused'),
+    ]);
+    expect(await readMe()).toEqual({ name: 'Ana', server_name: 'Ana', name_action_id: null });
+    expect(await push()).toBe(0);
+  });
+
+  it('what depends on a refusal with an unknown code is refused on the device', async () => {
+    const start = await addStart();
+    let dependent: string | undefined;
+    const api = withPush(async (accessToken, body) => {
+      dependent ??= await addDependent('Dependent', [start]);
+      return server.push(accessToken, body);
+    });
+    server.refuseNextRaw('start-crawl', { code: 'too_late' });
+    expect(await push(api)).toBe(1);
+    expect(sentIds()).toEqual([[start]]);
+    expect(await outbox()).toEqual([
+      expect.objectContaining({ id: start, refusal_code: 'too_late' }),
+      refusedRow(dependent!, 'depends_on_refused'),
+    ]);
+  });
+
   it("a dependent answered in the same batch keeps the server's answer", async () => {
     const start = await addStart();
     const dependent = await addDependent('Dependent', [start]);
@@ -536,8 +577,8 @@ describe('an answer that cannot be used', () => {
     expect(bodies()).toHaveLength(1);
   });
 
-  it('an answer with an unknown refusal code leaves everything and rejects', async () => {
-    const results = waiting.map((id) => ({ id, status: 'refused', code: 'too_late', reason: 'x' }));
+  it('an answer with an unknown status leaves everything and rejects', async () => {
+    const results = [accepted(waiting[0]!), { id: waiting[1]!, status: 'postponed' }];
     const fetchImpl = jest.fn(() =>
       Promise.resolve({
         ok: true,

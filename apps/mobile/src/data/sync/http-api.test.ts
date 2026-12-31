@@ -108,6 +108,32 @@ describe('createHttpApi', () => {
     expect(error).toMatchObject({ name: 'ApiResponseError', status: 200, code: null });
   });
 
+  it('gives a change it cannot read as a skipped one, with its number', async () => {
+    const known = { seq: 1, kind: 'crawl', id: newId(), gone: true };
+    const unknown = { seq: 2, kind: 'photo', id: newId(), record: { size: 3 } };
+    const broken = { seq: 3, kind: 'crawl', id: newId(), record: {} };
+    const answer = (...changes: object[]) => {
+      const page = { changes, position: 3, more: false };
+      return { person: page, crawls: [{ crawlId: known.id, status: 'ok', ...page }] };
+    };
+    const api = apiWith(stub(200, answer(known, unknown, broken)));
+
+    await expect(api.pull('t1', pullBody)).resolves.toEqual(
+      answer(known, { seq: 2, skipped: true }, { seq: 3, skipped: true }),
+    );
+  });
+
+  it('gives a refusal with a code it does not know as it came', async () => {
+    const id = newId();
+    const answer = {
+      results: [
+        { id, status: 'refused', code: 'too_late', reason: 'The crawl is over' },
+        { id, status: 'refused', code: 'too_late' },
+      ],
+    };
+    await expect(apiWith(stub(200, answer)).push('t1', pushBody)).resolves.toEqual(answer);
+  });
+
   it('gives the code of an API error, and names it with the status', async () => {
     const body = { statusCode: 404, code: 'device_unknown', message: 'No such device' };
 
