@@ -70,8 +70,14 @@ export type FakeServer = SyncApi & {
   forgetDevice(deviceId: string): void;
   /** A member change in a crawl's feed. Its person is registered, and is a member from now on. */
   deliver(crawlId: string, record: MemberRecord): void;
+  /** A gone change in a crawl's feed. A member's also ends the membership. */
+  deliverGone(crawlId: string, kind: 'member' | 'crawl', id: string): void;
+  /** A gone crawl in a person's feed, and nothing else: the crawl still answers them. */
+  deliverCrawlGone(personId: string, crawlId: string): void;
   endCrawl(crawlId: string): void;
   dropFromCrawl(personId: string, crawlId: string): void;
+  /** Changes the next pull's answer, once, after the schema check: it can break any rule. */
+  corruptNextPull(change: (response: PullResponse) => PullResponse): void;
   setPageSize(n: number): void;
   /** The server's now is the device's now plus this. */
   setServerClockOffset(ms: number): void;
@@ -146,6 +152,7 @@ export function createFakeServer(): FakeServer {
   const failures: Failure[] = [];
   const refusals: { type: string; code: RefusalCode }[] = [];
   let isUnreadable: ((action: unknown) => boolean) | null = null;
+  let corruptPull: ((response: PullResponse) => PullResponse) | null = null;
   let isOffline = false;
   let delayMs = 0;
   let pageSize = FEED_PAGE_SIZE;
@@ -372,10 +379,14 @@ export function createFakeServer(): FakeServer {
       answer('push', body, pushResponseSchema, (sent) =>
         push(identify(accessToken), read(pushRequestSchema, sent)),
       ),
-    pull: (accessToken, body) =>
-      answer('pull', body, pullResponseSchema, (sent) =>
+    async pull(accessToken, body) {
+      const response = await answer('pull', body, pullResponseSchema, (sent) =>
         pull(identify(accessToken), read(pullRequestSchema, sent)),
-      ),
+      );
+      const corrupt = corruptPull;
+      corruptPull = null;
+      return corrupt ? corrupt(response) : response;
+    },
 
     // The script.
 
@@ -425,6 +436,15 @@ export function createFakeServer(): FakeServer {
       members.get(crawlId)!.set(personId, { isAdmin, joinedAt });
       appendToCrawl(crawlId, { kind: 'member', id: personId, record: { ...record } });
     },
+    deliverGone(crawlId, kind, id) {
+      if (!crawls.has(crawlId)) throw scriptError(`no crawl ${crawlId}`);
+      if (kind === 'member') removeMember(crawlId, id);
+      else appendToCrawl(crawlId, { kind, id, gone: true });
+    },
+    deliverCrawlGone(personId, crawlId) {
+      if (!persons.has(personId)) throw scriptError(`no person ${personId}`);
+      appendToPerson(personId, { kind: 'crawl', id: crawlId, gone: true });
+    },
     endCrawl(crawlId) {
       const crawl = crawls.get(crawlId);
       if (!crawl) throw scriptError(`no crawl ${crawlId}`);
@@ -441,6 +461,9 @@ export function createFakeServer(): FakeServer {
         throw scriptError(`no person ${personId} in a crawl ${crawlId}`);
       }
       removeMember(crawlId, personId);
+    },
+    corruptNextPull(change) {
+      corruptPull = change;
     },
     setPageSize(n) {
       pageSize = n;

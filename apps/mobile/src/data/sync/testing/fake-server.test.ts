@@ -751,6 +751,52 @@ describe('the script', () => {
     expect(await push(device, [next])).toEqual([accepted(next)]);
   });
 
+  it("deliverGone ends a membership with a gone change in the crawl's feed", async () => {
+    const ana = await withCrawl();
+    const bea = await signedIn();
+    const { crawlId } = ana;
+    server.deliver(crawlId, memberOf(crawlId, bea.personId, 'Bea'));
+    server.deliverGone(crawlId, 'member', bea.personId);
+
+    expect((await crawlFeed(ana, crawlId, 3)).changes).toEqual([
+      { seq: 4, kind: 'member', id: bea.personId, gone: true },
+    ]);
+    expect((await pull(bea, 0, { crawlId, after: 0 })).crawls).toEqual([
+      { crawlId, status: 'unavailable' },
+    ]);
+  });
+
+  it("deliverGone puts a gone crawl in the crawl's feed", async () => {
+    const device = await withCrawl();
+    const { crawlId } = device;
+    server.deliverGone(crawlId, 'crawl', crawlId);
+    expect((await crawlFeed(device, crawlId, 2)).changes).toEqual([
+      { seq: 3, kind: 'crawl', id: crawlId, gone: true },
+    ]);
+  });
+
+  it("deliverCrawlGone puts a gone crawl in the person's feed", async () => {
+    const device = await withCrawl();
+    const { crawlId, personId } = device;
+    server.deliverCrawlGone(personId, crawlId);
+    expect((await pull(device, 3)).person.changes).toEqual([
+      { seq: 4, kind: 'crawl', id: crawlId, gone: true },
+    ]);
+  });
+
+  it("corruptNextPull changes the next pull's answer, once", async () => {
+    const device = await signedIn();
+    const answer = await pull(device);
+    // Not an answer the schema allows.
+    const broken = { ...answer, person: { ...answer.person, position: -1 } };
+    server.corruptNextPull((response) => {
+      expect(response).toEqual(answer);
+      return broken;
+    });
+    expect(await pull(device)).toEqual(broken);
+    expect(await pull(device)).toEqual(answer);
+  });
+
   it('throws for a crawl, a person or a device it does not know', async () => {
     const { crawlId, personId } = await withCrawl();
     const other = await signedIn();
@@ -758,6 +804,9 @@ describe('the script', () => {
     expect(() => server.deliver(unknown, memberOf(unknown, personId, 'Ana'))).toThrow(unknown);
     expect(() => server.deliver(crawlId, memberOf(crawlId, unknown, 'Bea'))).toThrow(unknown);
     expect(() => server.deliver(crawlId, memberOf(unknown, personId, 'Ana'))).toThrow(unknown);
+    expect(() => server.deliverGone(unknown, 'member', personId)).toThrow(unknown);
+    expect(() => server.deliverGone(unknown, 'crawl', unknown)).toThrow(unknown);
+    expect(() => server.deliverCrawlGone(unknown, crawlId)).toThrow(unknown);
     expect(() => server.endCrawl(unknown)).toThrow(unknown);
     expect(() => server.dropFromCrawl(personId, unknown)).toThrow(unknown);
     expect(() => server.dropFromCrawl(unknown, crawlId)).toThrow(unknown);

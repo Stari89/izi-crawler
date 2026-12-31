@@ -47,17 +47,33 @@ export function useMe(): Me | null | undefined {
   }, [rows]);
 }
 
+type MeValues = { name?: string | null; server_name?: string | null; name_action_id?: string };
+
+// Writes only the columns it is given. The first write makes the row.
+async function writeMe(tx: Queries, values: MeValues): Promise<void> {
+  const columns = Object.keys(values);
+  await tx.run(
+    `INSERT INTO me (id, ${columns.join(', ')}) VALUES (1${', ?'.repeat(columns.length)})
+     ON CONFLICT (id) DO UPDATE SET ${columns.map((c) => `${c} = excluded.${c}`).join(', ')}`,
+    Object.values(values),
+  );
+}
+
+// The name in the server's record. A name still waiting to be sent stays the one that shows.
+export async function writeServerName(tx: Queries, name: string | null): Promise<void> {
+  const waiting = await tx.get(
+    "SELECT 1 FROM outbox WHERE type = 'set-name' AND status = 'waiting' LIMIT 1",
+  );
+  await writeMe(tx, waiting ? { server_name: name } : { name, server_name: name });
+}
+
 // Throws nameSchema's ZodError on a bad name.
 export async function setName(database: Database, name: string): Promise<void> {
   const trimmed = nameSchema.parse(name);
   await database.transaction(async (tx) => {
     if (!(await readIdentity(tx))) throw new Error('Setting a name needs an identity');
     const id = newId();
-    await tx.run(
-      `INSERT INTO me (id, name, name_action_id) VALUES (1, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET name = excluded.name, name_action_id = excluded.name_action_id`,
-      [trimmed, id],
-    );
+    await writeMe(tx, { name: trimmed, name_action_id: id });
     await enqueue(tx, { id, type: 'set-name', happenedAt: nowIso(), name: trimmed });
   });
 }

@@ -1,0 +1,428 @@
+import {
+  type CrawlFeedResult,
+  type MemberRecord,
+  type PullRequest,
+  registrationMessage,
+} from '@izi-crawler/shared';
+import { waitFor } from '@testing-library/react-native';
+
+import { nowIso, resetClock } from '../clock';
+import { startCrawl, useCrawls } from '../crawls';
+import { migrate } from '../db/migrate';
+import { migrations } from '../db/migrations';
+import { createTestDatabase } from '../db/testing/test-database';
+import type { Database } from '../db/types';
+import { toBase64Url } from '../identity/base64url';
+import { ensureIdentity, type Identity } from '../identity/identity';
+import { createMemoryKeyStore, type KeyStore } from '../identity/key-store';
+import { newId, resetIdSource } from '../ids';
+import { setName } from '../me';
+import { generateKeyPair, sign } from '../signing';
+import { pinClockAndIds, PINNED_TIME, renderDataHook } from '../testing/device-database';
+import type { SyncApi } from './api';
+import { pullFeeds } from './pull';
+import { pushOutbox } from './push';
+import { createSession, type Session } from './session';
+import { createFakeServer, type FakeServer } from './testing/fake-server';
+
+jest.mock('expo-crypto', () => jest.requireActual('../testing/expo-crypto-node'));
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+let db: Database;
+let server: FakeServer;
+let session: Session;
+let keyStore: KeyStore;
+let me: Identity;
+
+beforeEach(async () => {
+  pinClockAndIds();
+  db = createTestDatabase();
+  await migrate(db, migrations);
+  keyStore = createMemoryKeyStore();
+  me = await ensureIdentity(db, keyStore);
+  server = createFakeServer();
+  session = createSession({ database: db, api: server, keyStore });
+});
+
+afterEach(async () => {
+  resetClock();
+  resetIdSource();
+  await db.close();
+});
+
+const push = () => pushOutbox({ database: db, api: server, session });
+const pull = (api: SyncApi = server) => pullFeeds({ database: db, api, session });
+
+const requests = () =>
+  server.calls.filter(({ call }) => call === 'pull').map(({ body }) => body as PullRequest);
+
+const later = (ms: number) => new Date(Date.parse(PINNED_TIME) + ms).toISOString();
+
+const readMe = () => db.get('SELECT name, server_name, name_action_id FROM me');
+const readCrawls = () => db.all('SELECT * FROM crawls');
+const readMembers = () => db.all('SELECT * FROM crawl_members ORDER BY rowid');
+const memberNames = async () => (await readMembers()).map(({ name }) => name);
+
+async function positions(): Promise<Record<string, number>> {
+  const rows = await db.all<{ feed: string; position: number }>('SELECT * FROM feed_positions');
+  return Object.fromEntries(rows.map(({ feed, position }) => [feed, position]));
+}
+
+const readTables = async () => ({
+  me: await readMe(),
+  crawls: await readCrawls(),
+  members: await readMembers(),
+  positions: await positions(),
+});
+
+// Ana has a crawl, and the server has both. Nothing is pulled yet.
+// The person's feed: profile, name, crawl. The crawl's feed: crawl, member.
+async function pushCrawl(): Promise<string> {
+  await setName(db, 'Ana');
+  const crawlId = await startCrawl(db);
+  await push();
+  return crawlId;
+}
+
+// Another person, known to the server only.
+async function registerOther(): Promise<string> {
+  const { publicKey, privateKey } = await generateKeyPair();
+  const ids = { deviceId: newId(), personId: newId(), publicKey: toBase64Url(publicKey) };
+  const message = new TextEncoder().encode(registrationMessage(ids));
+  await server.registerDevice({ ...ids, signature: toBase64Url(await sign(message, privateKey)) });
+  return ids.personId;
+}
+
+const memberOf = (crawlId: string, personId: string, name: string): MemberRecord => ({
+  crawlId,
+  personId,
+  name,
+  isAdmin: false,
+  joinedAt: nowIso(),
+});
+
+async function addBea(crawlId: string): Promise<string> {
+  const personId = await registerOther();
+  server.deliver(crawlId, memberOf(crawlId, personId, 'Bea'));
+  return personId;
+}
+
+describe('what arrives', () => {
+  it("the person's feed is written", async () => {
+    server.setServerClockOffset(HOUR);
+    const crawlId = await pushCrawl();
+    await pull();
+    expect(await readMe()).toEqual({ name: 'Ana', server_name: 'Ana', name_action_id: null });
+    expect(await readCrawls()).toEqual([
+      {
+        id: crawlId,
+        name: null,
+        started_at: later(HOUR),
+        ended_at: null,
+        pending_action_id: null,
+      },
+    ]);
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 2 });
+  });
+
+  it('a person with no name yet gets their row', async () => {
+    await pull();
+    expect(await readMe()).toEqual({ name: null, server_name: null, name_action_id: null });
+    expect(await positions()).toEqual({ person: 1 });
+  });
+
+  it("the crawl's feed is written in the same pull", async () => {
+    server.setServerClockOffset(HOUR);
+    const crawlId = await pushCrawl();
+    await pull();
+    expect(requests()).toEqual([
+      { person: { after: 0 }, crawls: [] },
+      { person: { after: 3 }, crawls: [{ crawlId, after: 0 }] },
+    ]);
+    expect(await readMembers()).toEqual([
+      {
+        crawl_id: crawlId,
+        person_id: me.personId,
+        name: 'Ana',
+        is_admin: 1,
+        joined_at: later(HOUR),
+        pending_action_id: null,
+      },
+    ]);
+  });
+
+  it("the server's record replaces the waiting row", async () => {
+    // More than the tolerance, so the server corrects the device's time.
+    server.setServerClockOffset(MINUTE);
+    const crawlId = await pushCrawl();
+    const { result } = await renderDataHook(db, useCrawls);
+    await waitFor(() =>
+      expect(result.current).toMatchObject([{ startedAt: PINNED_TIME, sendState: 'waiting' }]),
+    );
+    await pull();
+    const startedAt = later(MINUTE);
+    await waitFor(() =>
+      expect(result.current).toMatchObject([{ id: crawlId, startedAt, sendState: 'sent' }]),
+    );
+  });
+
+  it('an older profile record does not overwrite a waiting name', async () => {
+    await setName(db, 'Ana');
+    await push();
+    await setName(db, 'Anja');
+    const waiting = await db.get<{ id: string }>('SELECT id FROM outbox');
+    await pull();
+    expect(await readMe()).toEqual({
+      name: 'Anja',
+      server_name: 'Ana',
+      name_action_id: waiting!.id,
+    });
+    expect(await db.all('SELECT id, status FROM outbox')).toEqual([
+      { id: waiting!.id, status: 'waiting' },
+    ]);
+  });
+
+  it('a late change is written', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    await addBea(crawlId);
+    await pull();
+    expect(await readMembers()).toMatchObject([
+      { name: 'Ana', is_admin: 1 },
+      { name: 'Bea', is_admin: 0 },
+    ]);
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 3 });
+  });
+
+  it('an ended crawl gets its end', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.endCrawl(crawlId);
+    await pull();
+    expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: PINNED_TIME }]);
+  });
+});
+
+describe('what goes', () => {
+  it('a gone change removes its row', async () => {
+    const crawlId = await pushCrawl();
+    const bea = await addBea(crawlId);
+    await pull();
+    expect(await memberNames()).toEqual(['Ana', 'Bea']);
+
+    server.deliverGone(crawlId, 'member', bea);
+    await pull();
+    expect(await memberNames()).toEqual(['Ana']);
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 4 });
+  });
+
+  it("a crawl gone from the person's feed takes its members and its position with it", async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.deliverCrawlGone(me.personId, crawlId);
+    await pull();
+    expect(await readCrawls()).toEqual([]);
+    expect(await readMembers()).toEqual([]);
+    expect(await positions()).toEqual({ person: 4 });
+  });
+
+  it('a crawl gone from its own feed takes its members and its position with it', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.deliverGone(crawlId, 'crawl', crawlId);
+    await pull();
+    expect(await readCrawls()).toEqual([]);
+    expect(await readMembers()).toEqual([]);
+    expect(await positions()).toEqual({ person: 3 });
+  });
+
+  it('a crawl that goes and comes back in one answer is read again from its start', async () => {
+    const crawlId = await pushCrawl();
+    await addBea(crawlId);
+    await pull();
+    server.deliverCrawlGone(me.personId, crawlId);
+    server.endCrawl(crawlId);
+    await pull();
+    expect(await memberNames()).toEqual(['Ana', 'Bea']);
+    expect(await positions()).toEqual({ person: 5, [crawlId]: 4 });
+  });
+
+  it('a crawl that answers unavailable is dropped', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.dropFromCrawl(me.personId, crawlId);
+    await pull();
+    expect(await readCrawls()).toEqual([]);
+    expect(await readMembers()).toEqual([]);
+    expect(await positions()).toEqual({ person: 3 });
+
+    await pull();
+    expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [] });
+  });
+
+  it('a crawl named again after it answered unavailable is dropped again', async () => {
+    const crawlId = await pushCrawl();
+    // One change a page. The new name comes with the unavailable answer, and the end after it.
+    await setName(db, 'Anja');
+    await push();
+    server.endCrawl(crawlId);
+    server.dropFromCrawl(me.personId, crawlId);
+    server.setPageSize(1);
+    await pull();
+    expect(await readCrawls()).toEqual([]);
+    expect(await positions()).toEqual({ person: 5 });
+  });
+
+  it('a crawl still waiting to be sent is not asked for and stays', async () => {
+    const crawlId = await startCrawl(db);
+    await pull();
+    expect(requests()).toEqual([{ person: { after: 0 }, crawls: [] }]);
+    expect(await readCrawls()).toMatchObject([{ id: crawlId }]);
+    expect(await db.all('SELECT status FROM outbox')).toEqual([{ status: 'waiting' }]);
+  });
+});
+
+describe('the requests', () => {
+  it('a feed with more is read to its end', async () => {
+    for (const name of ['A', 'B', 'C', 'D', 'E', 'F']) await setName(db, name);
+    await push();
+    server.setPageSize(2);
+    const stored: Promise<Record<string, number>>[] = [];
+    const stop = db.onChange((tables) => {
+      if (tables.has('feed_positions')) stored.push(positions());
+    });
+    await pull();
+    stop();
+    expect(requests().map(({ person }) => person.after)).toEqual([0, 2, 4, 6]);
+    expect(await Promise.all(stored)).toEqual([2, 4, 6, 7].map((person) => ({ person })));
+    expect(await readMe()).toMatchObject({ name: 'F', server_name: 'F' });
+  });
+
+  it("a crawl's feed with more is read to its end", async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    for (let i = 0; i < 5; i++) server.deliver(crawlId, memberOf(crawlId, me.personId, `Ana ${i}`));
+    server.setPageSize(2);
+    const before = requests().length;
+    await pull();
+    const asked = requests().slice(before);
+    expect(asked.map(({ crawls }) => crawls)).toEqual(
+      [2, 4, 6].map((after) => [{ crawlId, after }]),
+    );
+    expect(await memberNames()).toEqual(['Ana 4']);
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 7 });
+  });
+
+  it('150 crawls are asked for as 100 and 50', async () => {
+    const ids = Array.from({ length: 150 }, () => newId());
+    await db.transaction(async (tx) => {
+      for (const id of ids) {
+        await tx.run('INSERT INTO crawls (id, started_at) VALUES (?, ?)', [id, nowIso()]);
+        await tx.run('INSERT INTO feed_positions (feed, position) VALUES (?, 4)', [id]);
+      }
+    });
+    await pull();
+    expect(requests().map(({ crawls }) => crawls.length)).toEqual([100, 50]);
+    const asked = requests().flatMap(({ crawls }) => crawls);
+    expect(asked).toEqual([...ids].sort().map((crawlId) => ({ crawlId, after: 4 })));
+    expect(await readCrawls()).toEqual([]);
+    expect(await positions()).toEqual({ person: 1 });
+  });
+
+  it('the positions survive a restart', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    const before = await readTables();
+    const count = requests().length;
+
+    session = createSession({ database: db, api: server, keyStore });
+    const answers: unknown[] = [];
+    await pull({
+      ...server,
+      async pull(...args) {
+        const response = await server.pull(...args);
+        answers.push(response);
+        return response;
+      },
+    });
+    expect(requests().slice(count)).toEqual([
+      { person: { after: 3 }, crawls: [{ crawlId, after: 2 }] },
+    ]);
+    expect(answers).toMatchObject([{ person: { changes: [] }, crawls: [{ changes: [] }] }]);
+    expect(await readTables()).toEqual(before);
+  });
+
+  it('a server that starts again from 1 is followed', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 2 });
+
+    server.forgetDevice(me.deviceId);
+    // The session registers the device again.
+    await pull();
+    expect(await positions()).toEqual({ person: 1 });
+    expect(await readCrawls()).toEqual([]);
+    expect(await readMembers()).toEqual([]);
+  });
+
+  it('a feed that never ends is given up after 1000 requests', async () => {
+    let count = 0;
+    const endless: SyncApi = {
+      ...server,
+      async pull() {
+        count += 1;
+        return { person: { changes: [], position: 0, more: true }, crawls: [] };
+      },
+    };
+    await expect(pull(endless)).rejects.toThrow('1000');
+    expect(count).toBe(1000);
+  });
+});
+
+describe('an answer that cannot be used', () => {
+  const unusable = { name: 'ApiResponseError', status: 200, code: null };
+
+  it('a page with a gap writes nothing and rejects', async () => {
+    await pushCrawl();
+    const before = await readTables();
+    server.corruptNextPull((response) => {
+      const { person } = response;
+      return { ...response, person: { ...person, changes: person.changes.toSpliced(1, 1) } };
+    });
+    await expect(pull()).rejects.toMatchObject(unusable);
+    expect(await readTables()).toEqual(before);
+
+    await pull();
+    expect((await positions()).person).toBe(3);
+  });
+
+  it("a gap in a crawl's page also keeps the person's page from being written", async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    await addBea(crawlId);
+    server.endCrawl(crawlId);
+    await setName(db, 'Anja');
+    await push();
+    const before = await readTables();
+    server.corruptNextPull((response) => ({
+      ...response,
+      crawls: response.crawls.map((crawl): CrawlFeedResult =>
+        crawl.status === 'ok' ? { ...crawl, changes: crawl.changes.toSpliced(1, 1) } : crawl,
+      ),
+    }));
+    await expect(pull()).rejects.toMatchObject(unusable);
+    expect(await readTables()).toEqual(before);
+  });
+
+  it('an answer without a crawl that was asked for writes nothing and rejects', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    await addBea(crawlId);
+    const before = await readTables();
+    server.corruptNextPull((response) => ({ ...response, crawls: [] }));
+    await expect(pull()).rejects.toMatchObject(unusable);
+    expect(await readTables()).toEqual(before);
+  });
+});
