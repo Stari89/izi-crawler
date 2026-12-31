@@ -74,6 +74,7 @@ export const screenList: ScreenEntry[] = [
     href: '/crawls?fixture=in-a-crawl',
     path: '/crawls',
     variant: 'in a crawl',
+    needsFixture: true,
   },
   {
     group: 'Home',
@@ -81,6 +82,7 @@ export const screenList: ScreenEntry[] = [
     href: '/crawls?fixture=started-offline',
     path: '/crawls',
     variant: 'crawl waiting to send',
+    needsFixture: true,
   },
   {
     group: 'Home',
@@ -88,6 +90,7 @@ export const screenList: ScreenEntry[] = [
     href: '/crawls?fixture=start-refused',
     path: '/crawls',
     variant: 'start not sent',
+    needsFixture: true,
   },
   {
     group: 'Home',
@@ -95,6 +98,7 @@ export const screenList: ScreenEntry[] = [
     href: '/crawls?fixture=ended-crawl',
     path: '/crawls',
     variant: 'a past crawl',
+    needsFixture: true,
   },
   { group: 'Home', title: 'Routes', href: '/routes?fixture=named', path: '/routes' },
   { group: 'Home', title: 'Plus button', href: '/new?fixture=named', path: '/new' },
@@ -104,6 +108,7 @@ export const screenList: ScreenEntry[] = [
     href: '/new?fixture=in-a-crawl',
     path: '/new',
     variant: 'in a crawl',
+    needsFixture: true,
   },
   {
     group: 'Routes',

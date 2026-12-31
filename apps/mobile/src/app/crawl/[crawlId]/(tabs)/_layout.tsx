@@ -69,9 +69,8 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   if (data === undefined) return <View style={{ flex: 1, backgroundColor: colors.background }} />;
   // A crawl whose start the server refused is not one the person is in: Home has its row.
   if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
-  if (data.crawl.endedAt !== null) {
-    return <Redirect href={{ pathname: '/crawl/[crawlId]/past', params: { crawlId } }} />;
-  }
+  // An ended crawl has no tabs. Its own screen comes with slice 6; until then Crawls lists it.
+  if (data.crawl.endedAt !== null) return <Redirect href="/crawls" />;
   const name = crawlTitle(data.crawl);
   return (
     <RealCrawlProvider value={data}>

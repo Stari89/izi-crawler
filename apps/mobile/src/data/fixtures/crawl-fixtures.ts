@@ -7,7 +7,8 @@ import { enqueue } from '../outbox/entries';
 import { insertFixtureIdentity } from './named';
 import type { Fixture } from './types';
 
-// A Friday night wherever the clock is at most nine hours east or fourteen hours west of UTC.
+// "Friday night" on a clock from two hours west to nine hours east of UTC; further west it is a
+// Friday morning or afternoon, further east a Saturday morning.
 const CLOCK = '2026-12-18T21:40:00.000Z';
 const STARTED_AT = '2026-12-18T19:10:00.000Z';
 const PERSON_ID = '00000000-0000-7000-8000-0000000b0001';

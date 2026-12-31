@@ -85,13 +85,14 @@ export default function CrawlsScreen() {
 
   return (
     <ScrollView
+      testID="crawls-list"
       contentContainerClassName="gap-5 px-5 pb-6 pt-2"
       refreshControl={
         <RefreshControl
           refreshing={isRefreshing}
           onRefresh={onRefresh}
           tintColor={colors.mutedForeground}
-          colors={[colors.orange]}
+          colors={[colors.foreground]}
           progressBackgroundColor={colors.card}
         />
       }
@@ -103,7 +104,8 @@ export default function CrawlsScreen() {
             <HomeCard
               state="active"
               name={crawlTitle(active)}
-              line={active.sendState === 'waiting' ? 'Waiting to send' : 'No stops yet'}
+              // Not `sendState`: that is still "waiting" for a start the server took until its record is pulled.
+              line={active.startActionId !== null ? 'Waiting to send' : 'No stops yet'}
               onBack={() =>
                 router.push({ pathname: '/crawl/[crawlId]/map', params: { crawlId: active.id } })
               }
@@ -118,9 +120,9 @@ export default function CrawlsScreen() {
             planned={[]}
             past={past}
             onOpenPlanned={() => {}}
-            onOpenPast={(crawlId) =>
-              router.push({ pathname: '/crawl/[crawlId]/past', params: { crawlId } })
-            }
+            // The past crawl's own screen comes with "End the crawl" (feature 1, slice 6): until
+            // then the row leads nowhere, which is better than "Crawl not found".
+            onOpenPast={() => {}}
           />
         </>
       )}

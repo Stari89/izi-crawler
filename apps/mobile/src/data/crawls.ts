@@ -19,6 +19,9 @@ export type Crawl = {
   // The outbox entry of the start while it has one, waiting or refused: what `discard` takes.
   // Null also for a start the server took whose record has not come back yet.
   startActionId: string | null;
+  // The start is waiting and a push request went out with it once: it may have reached the server,
+  // so it cannot be discarded until the server answers.
+  startOnItsWay: boolean;
 };
 
 export type CrawlMember = {
@@ -37,10 +40,11 @@ type CrawlRow = {
   pending_action_id: string | null;
   status: EntryStatus | null;
   refusal_reason: string | null;
+  first_sent_at: string | null;
 };
 
 const CRAWL_COLUMNS =
-  'c.id, c.name, c.started_at, c.ended_at, c.pending_action_id, o.status, o.refusal_reason';
+  'c.id, c.name, c.started_at, c.ended_at, c.pending_action_id, o.status, o.refusal_reason, o.first_sent_at';
 
 const toCrawl = (row: CrawlRow): Crawl => ({
   id: row.id,
@@ -50,6 +54,7 @@ const toCrawl = (row: CrawlRow): Crawl => ({
   sendState: sendStateOf(row.pending_action_id, row.status),
   refusalReason: row.refusal_reason,
   startActionId: row.status === null ? null : row.pending_action_id,
+  startOnItsWay: row.status === 'waiting' && row.first_sent_at !== null,
 });
 
 // The name a crawl shows: its own, or one made from when it started, on this device's clock.

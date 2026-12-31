@@ -70,15 +70,29 @@ async function reopenAt(url: string) {
   return renderApp(url);
 }
 
+// Long enough for a sync that should not have started to have made its first call: the database
+// reads before it are promises, with no timer between them.
+async function quietMoment() {
+  for (let turn = 0; turn < 200; turn++) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+// The fixtures' crawls have no name: their title depends on the time zone the tests run in.
+const FIXTURE_TITLE = crawlTitle({ name: null, startedAt: '2026-12-18T19:10:00.000Z' });
+const ENDED_FIXTURE_TITLE = crawlTitle({ name: null, startedAt: '2026-12-11T19:10:00.000Z' });
+
 // For what is read from the database: waitFor's own callback cannot await.
 async function eventually(check: () => Promise<void>) {
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 500; tries++) {
     try {
       await check();
       return;
     } catch {
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await Promise.resolve();
       });
     }
   }
@@ -100,6 +114,7 @@ describe('Home, before any crawl', () => {
     for (const gone of ['Live now', 'Planned', 'Past', 'Offline']) {
       expect(screen.queryByText(gone)).toBeNull();
     }
+    await quietMoment();
     expect(server.calls).toEqual([]);
   });
 });
@@ -202,6 +217,29 @@ describe('while in a crawl', () => {
     await fireEvent.press(button('Back to crawl'));
     expect(app.getPathname()).toBe(`/crawl/${crawlId}/map`);
     await testRouter.back('/crawls');
+  });
+
+  it('pulling Crawls down asks the server for anything new', async () => {
+    const app = await renderApp('/crawls');
+    await startFromHome(app);
+    await waitFor(() => expect(server.crawls.size).toBe(1));
+    await fireEvent.press(button('Back'));
+    await waitFor(() => expect(screen.getByText('No stops yet')).toBeTruthy());
+    const before = server.calls.length;
+    const { refreshControl } = screen.getByTestId('crawls-list').props;
+    await act(async () => refreshControl.props.onRefresh());
+    await waitFor(() => expect(server.calls.slice(before).map((c) => c.call)).toContain('pull'));
+  });
+
+  it('"Who are you?" opened again starts no second crawl: it leads to Crawls', async () => {
+    const app = await renderApp('/crawls');
+    const crawlId = await startFromHome(app);
+    await waitFor(() => expect(server.crawls.size).toBe(1));
+    const again = await reopenAt('/who');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(again.getPathname()).toBe('/crawls'));
+    expect(await screen.findByText('Live now')).toBeTruthy();
+    expect((await deviceCrawls()).map((crawl) => crawl.id)).toEqual([crawlId]);
   });
 
   it('the plus sheet offers neither starting nor joining', async () => {
@@ -312,7 +350,7 @@ describe('with no connection', () => {
     expect(server.crawls.size).toBe(0);
   });
 
-  it('a start that is already on its way cannot be discarded, and the screen says so', async () => {
+  it('a start that is already on its way cannot be discarded, and its row says so', async () => {
     const app = await renderApp('/crawls');
     const first = await startFromHome(app);
     await waitFor(() => expect(server.crawls.size).toBe(1));
@@ -332,12 +370,15 @@ describe('with no connection', () => {
     );
     await fireEvent.press(tab('Crew'));
     await fireEvent.press(button('Crawl settings'));
-    await fireEvent.press(button('Discard'));
+    // The row says why it is off, and a press does nothing.
     expect(
       await screen.findByText(
-        'The crawl is already on its way to the server and cannot be discarded.',
+        'On its way to the server. It can be discarded only if the server does not take it.',
       ),
     ).toBeTruthy();
+    expect(screen.queryByText(/Not sent yet/)).toBeNull();
+    expect(button('Discard').props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(button('Discard'));
     expect(app.getPathname()).toMatch(/\/settings$/);
     expect(await deviceCrawls()).toHaveLength(2);
   });
@@ -390,16 +431,16 @@ describe('the fixtures of the dev list', () => {
   it('in a crawl: Home, the crawl and its settings', async () => {
     await renderApp('/crawls?fixture=in-a-crawl');
     expect(await screen.findByText('Live now')).toBeTruthy();
-    expect(screen.getByText('Friday night')).toBeTruthy();
+    expect(screen.getByText(FIXTURE_TITLE)).toBeTruthy();
     expect(screen.getByText('No stops yet')).toBeTruthy();
     expect(screen.getByLabelText('Profile')).toHaveTextContent('A');
 
     await reopenAt(at('crew', 'in-a-crawl'));
     expect(await screen.findByText('Members · 1')).toBeTruthy();
-    expect(screen.getByText('Friday night')).toBeTruthy();
+    expect(screen.getByText(FIXTURE_TITLE)).toBeTruthy();
 
     await reopenAt(at('settings', 'in-a-crawl'));
-    expect((await screen.findByLabelText('Name')).props.value).toBe('Friday night');
+    expect((await screen.findByLabelText('Name')).props.value).toBe(FIXTURE_TITLE);
     expect(screen.queryByText('Discard')).toBeNull();
   });
 
@@ -414,7 +455,7 @@ describe('the fixtures of the dev list', () => {
     await renderApp('/crawls?fixture=start-refused');
     expect(await screen.findByText('Not sent: You are already in a crawl')).toBeTruthy();
     expect(screen.getByText('Going out?')).toBeTruthy();
-    await fireEvent.press(button('Discard Friday night'));
+    await fireEvent.press(button(`Discard ${FIXTURE_TITLE}`));
     await waitFor(() => expect(screen.queryByText(/^Not sent:/)).toBeNull());
 
     await reopenAt(at('map', 'start-refused'));
@@ -424,17 +465,28 @@ describe('the fixtures of the dev list', () => {
   });
 
   it('ended crawl: under Past, and the idle card', async () => {
-    await renderApp('/crawls?fixture=ended-crawl');
+    const app = await renderApp('/crawls?fixture=ended-crawl');
     expect(await screen.findByText('Past')).toBeTruthy();
-    expect(screen.getByText('Friday night')).toBeTruthy();
+    expect(screen.getByText(ENDED_FIXTURE_TITLE)).toBeTruthy();
     expect(screen.getByText(/^Ended (Fri 11|Sat 12) Dec$/)).toBeTruthy();
     expect(screen.getByText('Going out?')).toBeTruthy();
     expect(screen.queryByText('Planned and past crawls will show up here.')).toBeNull();
+    // Its own screen is not built yet: the row leads nowhere, and never to "not found".
+    await fireEvent.press(screen.getByText(ENDED_FIXTURE_TITLE));
+    expect(app.getPathname()).toBe('/crawls');
+    expect(screen.queryByText(/not found/i)).toBeNull();
+  });
+
+  it.each(['map', 'settings'])('ended crawl: its %s leads to Crawls', async (page) => {
+    const app = await renderApp(`/crawl/${FIXTURE_CRAWL_ID}/${page}?fixture=ended-crawl`);
+    await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
+    expect(screen.queryByText(/not found/i)).toBeNull();
   });
 
   it('nothing of a fixture reaches the server', async () => {
     await renderApp('/crawls?fixture=started-offline');
     await screen.findByText('Waiting to send');
+    await quietMoment();
     expect(server.calls).toEqual([]);
   });
 });

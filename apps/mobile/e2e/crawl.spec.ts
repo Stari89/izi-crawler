@@ -162,6 +162,32 @@ test('a crawl started with no connection can be discarded, and the server never 
   await deleteMyData(page);
 });
 
+test('with a name already, the plus sheet starts a crawl in one tap and is gone', async ({
+  page,
+}) => {
+  await page.goto('/profile');
+  await page.getByLabel('Your name').fill('Di');
+  await page.getByLabel('Your name').blur();
+  await expect(page.getByTestId('profile-name')).toHaveText('Di');
+
+  await page.goto('/crawls');
+  await page.getByRole('button', { name: 'Crawl!' }).click();
+  await expect(page).toHaveURL(/\/new$/);
+  // The sheet's row, by its second line: Crawls, beneath the sheet, has a button of the same name.
+  await page.getByText('Right now, one tap', { exact: true }).click();
+  await expect(page).toHaveURL(CRAWL_URL);
+  await expect(title(page)).toBeVisible();
+  await expect(page.getByTestId('sheet-handle')).toHaveCount(0);
+  // Only Crawls is beneath the crawl: the sheet is not in the history.
+  await back(page).click();
+  await expect(page).toHaveURL(/\/crawls$/);
+  await expect(page.getByText('Live now', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('sheet-handle')).toHaveCount(0);
+
+  await crawlIsSent(page);
+  await deleteMyData(page);
+});
+
 test('a crawl the device does not have is not found', async ({ page }) => {
   await page.goto('/crawl/00000000-0000-7000-8000-00000000dead/map');
   await expect(page.getByText('Crawl not found', { exact: true })).toBeVisible();

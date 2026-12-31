@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
 import { Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -31,6 +31,8 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
   if (data === null) return isLeaving ? blank : <NotFound what="Crawl" />;
   const { crawl } = data;
   if (crawl.sendState === 'refused') return <NotFound what="Crawl" />;
+  // An ended crawl has no settings: Crawls lists it.
+  if (crawl.endedAt !== null) return <Redirect href="/crawls" />;
 
   const { startActionId } = crawl;
   const onDiscard = async (actionId: string) => {
@@ -68,9 +70,13 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
             <ActionRow
               plain
               title="Discard"
-              note="Not sent yet. Discarding removes the crawl from this device."
+              note={
+                crawl.startOnItsWay
+                  ? 'On its way to the server. It can be discarded only if the server does not take it.'
+                  : 'Not sent yet. Discarding removes the crawl from this device.'
+              }
               icon={<Trash2 size={18} color={colors.mutedForeground} />}
-              disabled={isLeaving}
+              disabled={isLeaving || crawl.startOnItsWay}
               onPress={() => void onDiscard(startActionId)}
             />
           </CardRows>

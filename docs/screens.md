@@ -49,7 +49,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
   - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
 - A crawl whose start the server refused is not a crawl the user is in. It shows as a row above "Planned", with its name, "Not sent: <reason>" and "Discard". It does not block a new start, and the app does not open to it.
 - A past crawl's row has its name and the day it ended ("Ended Sat 12 Dec"), and opens "Past crawl".
-- Pulling the Crawls tab down asks the server for anything new. Nothing else on Home needs it: changes arrive on their own.
+- On the phones, pulling the Crawls tab down asks the server for anything new. The web has no such gesture and needs none: the app asks when the page comes to the front.
 - A group of crawls with no rows loses its heading: "Planned" and "Past" show only when they hold a crawl. With neither, one line says "Planned and past crawls will show up here."
 - **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl". While the user is in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl".
 - **Routes tab:** see Routes.
@@ -136,7 +136,7 @@ A route is a reusable list of stops with a name. It has no date and no members.
 One screen with four tabs and a "Check in" button, in a bottom bar like the one on Home (a round gradient button, labelled "Check in").
 
 ### Shared parts
-- **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab. The name stays on one line. With no connection, a small muted "Offline" pill sits beside the name. An observer sees the name and an "observing" pill, with no back arrow and no SOS.
+- **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab. The name stays on one line. A crawl with no name shows the one made from its start ("Friday night", see the spec), by the clock of the device that shows it. With no connection, a small muted "Offline" pill sits beside the name. An observer sees the name and an "observing" pill, with no back arrow and no SOS.
 - **Bottom bar:** Map, Stops, "Check in", Chat (with the unread count), Crew. The places are on the left, the people on the right, and "Check in" is in the middle, on every tab.
 - **Crew strip** (Map and Chat): where the crew is, for how long, and the next stop with its distance, for example "Crew is at Lajbah, 35 min, next: Kavarna Rog, 400 m". Tapping it opens the Stops tab. With no connection it shows its age in place of the duration: "Crew is at Lajbah, as of 22:40".
 - **SOS banner:** while someone else's SOS is open, a red bar sits under the header on every screen that has one (for members; observers get none), with the sender and the distance. A tap opens the SOS receiver screen. The sender sees no banner, because their only screen is "SOS sent". Dev has a "Sample SOS" switch (Off, Theirs, Mine) to show it.

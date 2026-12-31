@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.23)
+# Izi Crawler: Product Spec (draft v0.24)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -201,7 +201,7 @@ The crew does not see each other with no connection. Each device shows its own a
 ### 1. Start a crawl (native)
 - The creator becomes the crawl's first admin, and can make other members admins.
 - **Ad-hoc:** one tap starts it. The name is optional and there is no plan.
-- A crawl with no name is shown by when it started: the weekday and the part of the day, such as "Friday night". Morning is from 05:00, afternoon from 12:00, and night from 17:00 to 04:59; the hours after midnight belong to the day before, so 01:30 on Saturday is "Friday night".
+- A crawl with no name is shown by when it started: the weekday and the part of the day, such as "Friday night". Morning is from 05:00, afternoon from 12:00, and night from 17:00 to 04:59; the hours after midnight belong to the day before, so 01:30 on Saturday is "Friday night". The time is read on the clock of the device that shows the name, so members in different time zones can see different names.
 - **One active crawl at a time:** a person is in at most one active crawl. While in one, starting or joining another is not offered. A start made on another device with no connection is refused when it arrives, with the reason "You are already in a crawl".
 - **Planned:** set a date and time, choose a saved route or build one on the spot, invite members. An admin starts a planned crawl by hand; nothing starts at the planned time on its own.
 - An ad-hoc crawl can gain stops as it goes. A planned crawl can go off-route.
