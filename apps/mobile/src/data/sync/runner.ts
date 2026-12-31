@@ -1,0 +1,179 @@
+import { useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+
+import type { Database } from '../db/types';
+import { IdentityKeyMissingError } from '../identity/identity';
+import type { KeyStore } from '../identity/key-store';
+import { isSystemOnline, onOnlineChange, setApiReachable, watchSystemConnection } from '../online';
+import { hasWaiting } from '../outbox/outbox';
+import { ApiResponseError, ApiUnreachableError, type SyncApi } from './api';
+import { createSession } from './session';
+import { syncOnce } from './sync-once';
+
+// The pause after each failed cycle in a row. The last one repeats.
+export const RETRY_PAUSES_MS = [2000, 5000, 15000, 30000, 60000] as const;
+
+export type SyncStatus =
+  | { kind: 'idle' }
+  | { kind: 'syncing' }
+  | { kind: 'waiting-to-retry' }
+  | { kind: 'stopped'; reason: string };
+
+export type SyncRunner = {
+  // At once, or once more after the running cycle.
+  requestSync(): void;
+  // The same object until it changes.
+  status(): SyncStatus;
+  onStatus(listener: () => void): () => void;
+  // For good: no more cycles, and the timer and the listeners are removed.
+  stop(): void;
+};
+
+const IDLE: SyncStatus = { kind: 'idle' };
+const SYNCING: SyncStatus = { kind: 'syncing' };
+const WAITING_TO_RETRY: SyncStatus = { kind: 'waiting-to-retry' };
+
+// Why trying again by itself would not help, or null when it may.
+function stopReason(error: unknown): string | null {
+  if (error instanceof IdentityKeyMissingError) return "The device's key is missing";
+  if (error instanceof ApiResponseError && error.status === 409) return error.code ?? error.message;
+  return null;
+}
+
+// Decides when the device syncs, one cycle at a time: now, when the app returns to the foreground,
+// when the connection comes back, when an action is added, on demand, and after a failure.
+export function startSync(deps: {
+  database: Database;
+  api: SyncApi;
+  keyStore: KeyStore;
+}): SyncRunner {
+  const { database, api } = deps;
+  const session = createSession(deps);
+  const statusListeners = new Set<() => void>();
+  let status = IDLE;
+  let isEnded = false;
+  let isRunning = false;
+  let isOneMoreWanted = false;
+  let failedCycles = 0;
+  let nextPause = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  function setStatus(next: SyncStatus): void {
+    if (next === status) return;
+    status = next;
+    [...statusListeners].forEach((listener) => listener());
+  }
+
+  function cancelTimer(): void {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  }
+
+  function trigger(): void {
+    // Not remembered with no connection: its return is a trigger.
+    if (isEnded || !isSystemOnline()) return;
+    if (isRunning) {
+      isOneMoreWanted = true;
+      return;
+    }
+    cancelTimer();
+    void runCycle();
+  }
+
+  async function runCycle(): Promise<void> {
+    isRunning = true;
+    setStatus(SYNCING);
+    try {
+      await syncOnce({ database, api, session });
+    } catch (error) {
+      if (!isEnded) endFailed(error);
+      return;
+    }
+    if (!isEnded) endWell();
+  }
+
+  function endWell(): void {
+    const runAgain = isOneMoreWanted;
+    isRunning = isOneMoreWanted = false;
+    nextPause = 0;
+    setStatus(IDLE);
+    setApiReachable(true);
+    if (runAgain) trigger();
+  }
+
+  function endFailed(error: unknown): void {
+    // One more now would hammer an API that fails: the pause decides.
+    isRunning = isOneMoreWanted = false;
+    failedCycles += 1;
+    const pause = RETRY_PAUSES_MS[nextPause];
+    nextPause = Math.min(nextPause + 1, RETRY_PAUSES_MS.length - 1);
+    const reason = stopReason(error);
+    if (reason !== null) {
+      setStatus({ kind: 'stopped', reason });
+    } else if (isSystemOnline()) {
+      timer = setTimeout(trigger, pause);
+      setStatus(WAITING_TO_RETRY);
+    } else {
+      // The connection coming back runs the next one.
+      setStatus(IDLE);
+    }
+    if (error instanceof ApiUnreachableError) setApiReachable(false);
+    else if (error instanceof ApiResponseError) setApiReachable(true);
+  }
+
+  async function onOutboxWrite(): Promise<void> {
+    const failedBefore = failedCycles;
+    // A database that cannot be read has nothing to send now.
+    const isWaiting = await hasWaiting(database).catch(() => false);
+    // A cycle that failed meanwhile has set its pause, which covers this write too.
+    if (isWaiting && failedCycles === failedBefore) trigger();
+  }
+
+  let wasOnline = isSystemOnline();
+  function onConnection(): void {
+    const isOnline = isSystemOnline();
+    if (isOnline === wasOnline) return;
+    wasOnline = isOnline;
+    if (isOnline) {
+      trigger();
+    } else if (timer !== null) {
+      cancelTimer();
+      setStatus(IDLE);
+    }
+  }
+
+  const appState = AppState.addEventListener('change', (state) => {
+    if (state === 'active') trigger();
+  });
+  const removers = [
+    onOnlineChange(onConnection),
+    watchSystemConnection(),
+    database.onChange((tables) => {
+      if (tables.has('outbox')) void onOutboxWrite();
+    }),
+    () => appState.remove(),
+  ];
+  trigger();
+
+  return {
+    requestSync: trigger,
+    status: () => status,
+    onStatus(listener) {
+      statusListeners.add(listener);
+      return () => {
+        statusListeners.delete(listener);
+      };
+    },
+    stop() {
+      if (isEnded) return;
+      isEnded = true;
+      cancelTimer();
+      removers.forEach((remove) => remove());
+      statusListeners.clear();
+    },
+  };
+}
+
+export function useSyncStatus(runner: SyncRunner): SyncStatus {
+  return useSyncExternalStore(runner.onStatus, runner.status, runner.status);
+}
