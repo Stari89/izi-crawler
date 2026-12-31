@@ -1,0 +1,200 @@
+import type {
+  ChallengeRequest,
+  PullRequest,
+  PushRequest,
+  RegisterDeviceRequest,
+  TokenRequest,
+} from '@izi-crawler/shared';
+import { newId } from '../ids';
+import { ApiResponseError, ApiUnreachableError, type SyncApi } from './api';
+import { createHttpApi } from './http-api';
+
+const deviceId = newId();
+const personId = newId();
+const challengeId = '00000000-0000-4000-8000-000000000001';
+
+const registerBody: RegisterDeviceRequest = {
+  deviceId,
+  personId,
+  publicKey: 'key',
+  signature: 'sig',
+};
+const challengeBody: ChallengeRequest = { deviceId };
+const tokenBody: TokenRequest = { challengeId, signature: 'sig' };
+const pushBody: PushRequest = { sentAt: '2026-12-31T10:00:00.000Z', actions: [] };
+const pullBody: PullRequest = { person: { after: 0 }, crawls: [] };
+
+const answers = {
+  register: { deviceId, personId },
+  challenge: { challengeId, nonce: 'n'.repeat(43), expiresInSeconds: 60 },
+  token: { accessToken: 't1', expiresInSeconds: 900 },
+  push: { results: [] },
+  pull: { person: { changes: [], position: 0, more: false }, crawls: [] },
+};
+
+function stub(status: number, body: unknown) {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  return jest.fn<Promise<Response>, [string, RequestInit]>(
+    async () => new Response(text, { status }),
+  );
+}
+
+function apiWith(fetchImpl: unknown, baseUrl = 'http://api'): SyncApi {
+  return createHttpApi(baseUrl, { fetchImpl: fetchImpl as typeof fetch });
+}
+
+const failureOf = (promise: Promise<unknown>): Promise<unknown> =>
+  promise.then(
+    () => {
+      throw new Error('Expected a rejection');
+    },
+    (error: unknown) => error,
+  );
+
+const calls: [string, string, unknown, unknown, (api: SyncApi) => Promise<unknown>][] = [
+  [
+    'registerDevice',
+    '/devices',
+    registerBody,
+    answers.register,
+    (a) => a.registerDevice(registerBody),
+  ],
+  [
+    'challenge',
+    '/auth/challenge',
+    challengeBody,
+    answers.challenge,
+    (a) => a.challenge(challengeBody),
+  ],
+  ['token', '/auth/token', tokenBody, answers.token, (a) => a.token(tokenBody)],
+  ['push', '/sync/push', pushBody, answers.push, (a) => a.push('t1', pushBody)],
+  ['pull', '/sync/pull', pullBody, answers.pull, (a) => a.pull('t1', pullBody)],
+];
+
+describe('createHttpApi', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it.each(calls)('%s posts its body to %s', async (name, path, body, answer, call) => {
+    const fetchImpl = stub(200, answer);
+
+    await expect(call(apiWith(fetchImpl))).resolves.toEqual(answer);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`http://api${path}`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual(body);
+    const headers = init.headers as Record<string, string>;
+    expect(headers['content-type']).toBe('application/json');
+    expect(headers.authorization).toBe(
+      name === 'push' || name === 'pull' ? 'Bearer t1' : undefined,
+    );
+  });
+
+  it('takes a 201 from registering as success', async () => {
+    const api = apiWith(stub(201, answers.register));
+    await expect(api.registerDevice(registerBody)).resolves.toEqual(answers.register);
+  });
+
+  it.each([
+    ['of the wrong shape', { results: 'none' }],
+    ['not JSON', '<html>'],
+  ])('rejects a 200 body %s with no code', async (_name, body) => {
+    const error = await failureOf(apiWith(stub(200, body)).push('t1', pushBody));
+
+    expect(error).toBeInstanceOf(ApiResponseError);
+    expect(error).toMatchObject({ name: 'ApiResponseError', status: 200, code: null });
+  });
+
+  it('gives the code of an API error, and names it with the status', async () => {
+    const body = { statusCode: 404, code: 'device_unknown', message: 'No such device' };
+
+    const error = await failureOf(apiWith(stub(404, body)).challenge(challengeBody));
+
+    expect(error).toBeInstanceOf(ApiResponseError);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({ status: 404, code: 'device_unknown' });
+    expect((error as Error).message).toContain('404');
+    expect((error as Error).message).toContain('device_unknown');
+  });
+
+  it.each([
+    ['a 500 with no code', 500, { statusCode: 500, message: 'Internal server error' }],
+    ['a 400 that is not JSON', 400, 'Bad Request'],
+    ['a 413', 413, { statusCode: 413, message: 'request entity too large' }],
+  ])('rejects %s with no code', async (_name, status, body) => {
+    const error = await failureOf(apiWith(stub(status, body)).push('t1', pushBody));
+
+    expect(error).toBeInstanceOf(ApiResponseError);
+    expect(error).toMatchObject({ status, code: null });
+    expect((error as Error).message).toContain(String(status));
+  });
+
+  it.each([502, 503, 504])('takes a %d as unreachable', async (status) => {
+    const error = await failureOf(apiWith(stub(status, 'Bad gateway')).pull('t1', pullBody));
+
+    expect(error).toBeInstanceOf(ApiUnreachableError);
+    expect(error).toMatchObject({ name: 'ApiUnreachableError' });
+  });
+
+  it('takes a request that throws as unreachable, without repeating the token', async () => {
+    const fetchImpl = jest.fn(async () => {
+      throw new TypeError('Invalid header value: Bearer t1');
+    });
+
+    const error = await failureOf(apiWith(fetchImpl).push('t1', pushBody));
+
+    expect(error).toBeInstanceOf(ApiUnreachableError);
+    expect((error as Error).message).not.toContain('t1');
+  });
+
+  it('takes a body that cannot be read as unreachable', async () => {
+    const fetchImpl = jest.fn(async () => ({
+      status: 200,
+      ok: true,
+      text: async () => {
+        throw new TypeError('connection lost');
+      },
+    }));
+
+    const error = await failureOf(apiWith(fetchImpl).push('t1', pushBody));
+
+    expect(error).toBeInstanceOf(ApiUnreachableError);
+  });
+
+  it('gives up after 10 seconds on a request that never answers', async () => {
+    jest.useFakeTimers();
+    const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(
+      () => new Promise(() => {}),
+    );
+    const settled = jest.fn();
+    const failure = failureOf(apiWith(fetchImpl).push('t1', pushBody));
+    void failure.then(settled);
+
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(settled).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+
+    expect(await failure).toBeInstanceOf(ApiUnreachableError);
+    expect(fetchImpl.mock.calls[0]![1].signal!.aborted).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('leaves no timer behind after an answer', async () => {
+    jest.useFakeTimers();
+
+    await apiWith(stub(200, answers.push)).push('t1', pushBody);
+
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('gives no double slash for a base URL with a trailing slash', async () => {
+    const fetchImpl = stub(200, answers.push);
+
+    await apiWith(fetchImpl, 'http://api//').push('t1', pushBody);
+
+    expect(fetchImpl.mock.calls[0]![0]).toBe('http://api/sync/push');
+  });
+});
