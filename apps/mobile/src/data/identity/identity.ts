@@ -1,7 +1,7 @@
 import { nowIso } from '../clock';
 import type { Database, Queries } from '../db/types';
 import { newId } from '../ids';
-import { generateKeyPair, sign } from '../signing';
+import { generateKeyPair, publicKeyOf, sign } from '../signing';
 import { toBase64Url } from './base64url';
 import type { KeyStore } from './key-store';
 
@@ -46,9 +46,12 @@ async function saveNewKey(keyStore: KeyStore): Promise<string> {
 async function makeOrRepair(database: Database, keyStore: KeyStore): Promise<Identity> {
   const stored = await readIdentity(database);
   if (stored) {
-    if (await keyStore.load()) return stored;
+    const key = await keyStore.load();
+    const storedPublicKey = key && toBase64Url(await publicKeyOf(key));
+    if (storedPublicKey === stored.publicKey) return stored;
+    // The key the server knows is gone. Before registration nobody knows it: the stored key wins.
     if (stored.registered) throw new IdentityKeyMissingError();
-    const publicKey = await saveNewKey(keyStore);
+    const publicKey = storedPublicKey ?? (await saveNewKey(keyStore));
     await database.run('UPDATE identity SET public_key = ? WHERE id = 1', [publicKey]);
     return { ...stored, publicKey };
   }

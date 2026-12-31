@@ -4,7 +4,7 @@ import { migrate } from '../db/migrate';
 import { migrations } from '../db/migrations';
 import { createTestDatabase } from '../db/testing/test-database';
 import type { Database } from '../db/types';
-import { verify } from '../signing';
+import { generateKeyPair, verify } from '../signing';
 import { fromBase64Url } from './base64url';
 import {
   ensureIdentity,
@@ -87,6 +87,40 @@ describe('ensureIdentity', () => {
 
     await expect(ensureIdentity(db, keyStore)).rejects.toThrow(IdentityKeyMissingError);
     expect(await keyStore.load()).toBeNull();
+  });
+});
+
+describe('ensureIdentity with a stored key that does not match the row', () => {
+  it('gives the row of a device that never registered the public key of the stored key', async () => {
+    const first = await ensureIdentity(db, keyStore);
+    await keyStore.save((await generateKeyPair()).privateKey);
+
+    const repaired = await ensureIdentity(db, keyStore);
+    expect(repaired).toEqual({ ...first, publicKey: repaired.publicKey });
+    expect(repaired.publicKey).not.toBe(first.publicKey);
+    expect(await readIdentity(db)).toEqual(repaired);
+    const signature = await signText(keyStore, 'hello');
+    expect(await verifies(signature, 'hello', repaired.publicKey)).toBe(true);
+  });
+
+  it('rejects for a registered device and leaves the row', async () => {
+    await ensureIdentity(db, keyStore);
+    await markRegistered(db, true);
+    const registered = await readIdentity(db);
+    await keyStore.save((await generateKeyPair()).privateKey);
+
+    await expect(ensureIdentity(db, keyStore)).rejects.toThrow(IdentityKeyMissingError);
+    expect(await readIdentity(db)).toEqual(registered);
+  });
+
+  it.each([false, true])('writes nothing when they match (registered: %s)', async (registered) => {
+    await ensureIdentity(db, keyStore);
+    await markRegistered(db, registered);
+    const listener = jest.fn();
+    db.onChange(listener);
+
+    await ensureIdentity(db, keyStore);
+    expect(listener).not.toHaveBeenCalled();
   });
 });
 
