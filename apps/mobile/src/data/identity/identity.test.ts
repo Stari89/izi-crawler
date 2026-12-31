@@ -124,6 +124,42 @@ describe('ensureIdentity with a stored key that does not match the row', () => {
   });
 });
 
+describe('ensureIdentity with a stored key that cannot be read', () => {
+  const failures: [string, () => Promise<void> | void][] = [
+    [
+      'the store rejects',
+      () => {
+        jest.spyOn(keyStore, 'load').mockRejectedValueOnce(new Error('cannot decode'));
+      },
+    ],
+    ['the key has the wrong length', () => keyStore.save(new Uint8Array(3))],
+  ];
+
+  it.each(failures)('makes a new key when it never registered and %s', async (_name, breakKey) => {
+    const first = await ensureIdentity(db, keyStore);
+    await breakKey();
+
+    const repaired = await ensureIdentity(db, keyStore);
+    expect(repaired).toEqual({ ...first, publicKey: repaired.publicKey });
+    expect(repaired.publicKey).not.toBe(first.publicKey);
+    expect(await readIdentity(db)).toEqual(repaired);
+    const signature = await signText(keyStore, 'hello');
+    expect(await verifies(signature, 'hello', repaired.publicKey)).toBe(true);
+  });
+
+  it.each(failures)('rejects for a registered device when %s', async (_name, breakKey) => {
+    await ensureIdentity(db, keyStore);
+    await markRegistered(db, true);
+    const registered = await readIdentity(db);
+    await breakKey();
+    const save = jest.spyOn(keyStore, 'save');
+
+    await expect(ensureIdentity(db, keyStore)).rejects.toThrow(IdentityKeyMissingError);
+    expect(save).not.toHaveBeenCalled();
+    expect(await readIdentity(db)).toEqual(registered);
+  });
+});
+
 describe('signText', () => {
   it('signs the UTF-8 text with the stored key', async () => {
     const identity = await ensureIdentity(db, keyStore);

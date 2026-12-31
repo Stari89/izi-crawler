@@ -11,7 +11,7 @@ import { ensureIdentity } from '../identity/identity';
 import { createMemoryKeyStore, type KeyStore } from '../identity/key-store';
 import { resetIdSource } from '../ids';
 import { setName } from '../me';
-import { isOffline, resetOnline, setSystemOnline } from '../online';
+import { isOffline, onOnlineChange, resetOnline, setSystemOnline } from '../online';
 import { pinClockAndIds } from '../testing/device-database';
 import { ApiResponseError, type SyncApi } from './api';
 import { RETRY_PAUSES_MS, startSync, type SyncRunner, useSyncStatus } from './runner';
@@ -497,6 +497,106 @@ describe('stop', () => {
     await setName(db, 'Ana');
     await settle();
     expect(server.calls).toHaveLength(made);
+  });
+});
+
+describe('a listener that throws', () => {
+  const broken = () => {
+    throw new Error('broken listener');
+  };
+
+  it('on the status stops neither the others nor the next cycle', async () => {
+    const { onStatus, requestSync, status } = await startAndSettle();
+    const other = jest.fn();
+    onStatus(broken);
+    onStatus(other);
+    requestSync();
+    await settle();
+    expect(status()).toEqual({ kind: 'idle' });
+    expect(other).toHaveBeenCalledTimes(2);
+    requestSync();
+    await settle();
+    expect(count('pull')).toBe(3);
+  });
+
+  it('on the online state stops neither the others nor the next cycle', async () => {
+    server.offline(true);
+    const removeBroken = onOnlineChange(broken);
+    const other = jest.fn();
+    const removeOther = onOnlineChange(other);
+    const { requestSync, status } = await startAndSettle();
+    server.offline(false);
+    await advance(2000);
+    expect(status()).toEqual({ kind: 'idle' });
+    expect(other).toHaveBeenCalledTimes(2);
+    requestSync();
+    await settle();
+    expect(count('pull')).toBe(2);
+    removeBroken();
+    removeOther();
+  });
+});
+
+describe('an outbox that cannot be read', () => {
+  let isBroken = false;
+  const breakingDb = (): Database => {
+    const check = (sql: string) => {
+      if (isBroken && sql.includes('FROM outbox')) throw new Error('unreadable');
+    };
+    return {
+      ...db,
+      async get(sql, params) {
+        check(sql);
+        return db.get(sql, params);
+      },
+      async all(sql, params) {
+        check(sql);
+        return db.all(sql, params);
+      },
+    };
+  };
+
+  beforeEach(() => {
+    isBroken = false;
+  });
+
+  // The push fails on the read and the pull still runs: one pull is one cycle.
+  async function expectPausedRetries(pulls: number) {
+    expect(runner!.status()).toEqual({ kind: 'waiting-to-retry' });
+    expect(count('pull')).toBe(pulls);
+    for (const [i, pause] of [2000, 5000, 15000].entries()) {
+      await advance(pause - 1);
+      expect(count('pull')).toBe(pulls + i);
+      await advance(1);
+      expect(count('pull')).toBe(pulls + i + 1);
+    }
+    isBroken = false;
+    await advance(30_000);
+    expect(runner!.status()).toEqual({ kind: 'idle' });
+  }
+
+  it('at the end of a cycle counts as waiting, and the next cycle pauses', async () => {
+    runner = startSync({ database: breakingDb(), api: server, keyStore });
+    await settle();
+    server.slow(100);
+    runner.requestSync();
+    runner.requestSync();
+    await settle();
+    isBroken = true;
+    // The waiting answer keeps its delay. Later calls have none.
+    server.slow(0);
+    await advance(100);
+    // The second pull, which was waiting, and the one more cycle's.
+    await expectPausedRetries(3);
+  });
+
+  it('after a write while idle counts as waiting, and the cycle pauses', async () => {
+    runner = startSync({ database: breakingDb(), api: server, keyStore });
+    await settle();
+    isBroken = true;
+    await db.run("DELETE FROM outbox WHERE status = 'refused'");
+    await settle();
+    await expectPausedRetries(2);
   });
 });
 

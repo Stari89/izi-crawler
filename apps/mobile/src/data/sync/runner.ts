@@ -61,7 +61,13 @@ export function startSync(deps: {
   function setStatus(next: SyncStatus): void {
     if (next === status) return;
     status = next;
-    [...statusListeners].forEach((listener) => listener());
+    for (const listener of [...statusListeners]) {
+      try {
+        listener();
+      } catch {
+        // A listener's fault must not stall the sync, and the runner does not log.
+      }
+    }
   }
 
   function cancelTimer(): void {
@@ -129,8 +135,8 @@ export function startSync(deps: {
     else if (error instanceof ApiResponseError) setApiReachable(true);
   }
 
-  // A database that cannot be read has nothing to send now.
-  const isAnyWaiting = () => hasWaiting(database).catch(() => false);
+  // A database that cannot be read may hold something: the next cycle fails on it and pauses.
+  const isAnyWaiting = () => hasWaiting(database).catch(() => true);
 
   async function onOutboxWrite(): Promise<void> {
     const failedBefore = failedCycles;

@@ -15,7 +15,13 @@ function set(nextSystemOnline: boolean, nextApiReachable: boolean): void {
   if (nextSystemOnline === systemOnline && nextApiReachable === apiReachable) return;
   systemOnline = nextSystemOnline;
   apiReachable = nextApiReachable;
-  [...listeners].forEach((listener) => listener());
+  for (const listener of [...listeners]) {
+    try {
+      listener();
+    } catch {
+      // One listener's fault must not keep the others, or the caller, from going on.
+    }
+  }
 }
 
 export function setSystemOnline(online: boolean): void {

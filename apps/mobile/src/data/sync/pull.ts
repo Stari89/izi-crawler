@@ -59,17 +59,30 @@ async function nextRequest(db: Queries, done: ReadonlySet<string>): Promise<Pull
   return { person: { after }, crawls: crawls.slice(0, PULL_MAX_CRAWLS) };
 }
 
-const hasGap = (changes: { seq: number }[]) =>
-  changes.some(({ seq }, i) => i > 0 && seq !== changes[i - 1]!.seq + 1);
+// A feed's numbers have no gaps, so a page starts right after the position asked from. It starts
+// at 1 instead when the server started its feed again, and then it ends below that position.
+function isBrokenPage(
+  { changes, position }: { changes: { seq: number }[]; position: number },
+  after: number,
+): boolean {
+  const first = changes[0];
+  if (!first) return false;
+  if (changes.some(({ seq }, i) => seq !== first.seq + i)) return true;
+  const last = changes[changes.length - 1]!.seq;
+  const isRestart = first.seq === 1 && last < after;
+  return position !== last || (first.seq !== after + 1 && !isRestart);
+}
 
-function checkAnswer({ crawls: asked }: PullRequest, { person, crawls }: PullResponse): void {
+function checkAnswer(request: PullRequest, { person, crawls }: PullResponse): void {
+  const { crawls: asked } = request;
   const isForRequest =
     crawls.length === asked.length &&
     crawls.every(({ crawlId }, i) => crawlId === asked[i]!.crawlId);
-  const isBroken =
-    hasGap(person.changes) ||
-    crawls.some((crawl) => crawl.status === 'ok' && hasGap(crawl.changes));
-  if (!isForRequest || isBroken) throw new ApiResponseError(200, null);
+  // The crawls are read only when they are the ones asked for.
+  const isBroken = () =>
+    isBrokenPage(person, request.person.after) ||
+    crawls.some((crawl, i) => crawl.status === 'ok' && isBrokenPage(crawl, asked[i]!.after));
+  if (!isForRequest || isBroken()) throw new ApiResponseError(200, null);
 }
 
 // Returns the crawls that were read to their end, and those that were removed.

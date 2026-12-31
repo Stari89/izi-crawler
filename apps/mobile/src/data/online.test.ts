@@ -59,6 +59,18 @@ describe('the state', () => {
     expect(isOffline()).toBe(true);
   });
 
+  it('goes on to the other listeners when one throws', () => {
+    const removeBroken = onOnlineChange(() => {
+      throw new Error('broken listener');
+    });
+    const other = jest.fn();
+    const removeOther = onOnlineChange(other);
+    expect(() => setSystemOnline(false)).not.toThrow();
+    expect(other).toHaveBeenCalledTimes(1);
+    removeBroken();
+    removeOther();
+  });
+
   it('useOffline rerenders', async () => {
     const { result } = await renderHook(() => useOffline());
     expect(result.current).toBe(false);

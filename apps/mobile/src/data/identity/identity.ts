@@ -43,11 +43,20 @@ async function saveNewKey(keyStore: KeyStore): Promise<string> {
   return toBase64Url(publicKey);
 }
 
+// Null when there is no key, or the stored one cannot be read or is not a key.
+async function storedPublicKeyOf(keyStore: KeyStore): Promise<string | null> {
+  try {
+    const key = await keyStore.load();
+    return key && toBase64Url(await publicKeyOf(key));
+  } catch {
+    return null;
+  }
+}
+
 async function makeOrRepair(database: Database, keyStore: KeyStore): Promise<Identity> {
   const stored = await readIdentity(database);
   if (stored) {
-    const key = await keyStore.load();
-    const storedPublicKey = key && toBase64Url(await publicKeyOf(key));
+    const storedPublicKey = await storedPublicKeyOf(keyStore);
     if (storedPublicKey === stored.publicKey) return stored;
     // The key the server knows is gone. Before registration nobody knows it: the stored key wins.
     if (stored.registered) throw new IdentityKeyMissingError();

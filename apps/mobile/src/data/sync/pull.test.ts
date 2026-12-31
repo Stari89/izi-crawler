@@ -2,6 +2,7 @@ import {
   type CrawlFeedResult,
   type MemberRecord,
   type PullRequest,
+  type PullResponse,
   registrationMessage,
 } from '@izi-crawler/shared';
 import { act, waitFor } from '@testing-library/react-native';
@@ -26,6 +27,8 @@ import { createSession, type Session } from './session';
 import { createFakeServer, type FakeServer } from './testing/fake-server';
 
 jest.mock('expo-crypto', () => jest.requireActual('../testing/expo-crypto-node'));
+
+type OkCrawl = Extract<CrawlFeedResult, { status: 'ok' }>;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -445,6 +448,41 @@ describe('an answer that cannot be used', () => {
       crawls: response.crawls.map((crawl): CrawlFeedResult =>
         crawl.status === 'ok' ? { ...crawl, changes: crawl.changes.toSpliced(1, 1) } : crawl,
       ),
+    }));
+    await expect(pull()).rejects.toMatchObject(unusable);
+    expect(await readTables()).toEqual(before);
+  });
+
+  it.each<[string, (page: PullResponse['person']) => PullResponse['person']]>([
+    [
+      'does not start after the position asked from',
+      (page) => ({ ...page, changes: page.changes.slice(1) }),
+    ],
+    ['has a position past its last change', (page) => ({ ...page, position: page.position + 1 })],
+    ['has a position before its last change', (page) => ({ ...page, position: page.position - 1 })],
+  ])("a person's page that %s writes nothing and rejects", async (_name, spoil) => {
+    await pushCrawl();
+    const before = await readTables();
+    server.corruptNextPull((response) => ({ ...response, person: spoil(response.person) }));
+    await expect(pull()).rejects.toMatchObject(unusable);
+    expect(await readTables()).toEqual(before);
+  });
+
+  it.each<[string, (crawl: OkCrawl) => OkCrawl]>([
+    [
+      'does not start after the position asked from',
+      (crawl) => ({ ...crawl, changes: crawl.changes.slice(1) }),
+    ],
+    ['has another position', (crawl) => ({ ...crawl, position: crawl.position + 1 })],
+  ])("a crawl's page that %s writes nothing and rejects", async (_name, spoil) => {
+    const crawlId = await pushCrawl();
+    await pull();
+    await addBea(crawlId);
+    server.endCrawl(crawlId);
+    const before = await readTables();
+    server.corruptNextPull((response) => ({
+      ...response,
+      crawls: response.crawls.map((crawl) => (crawl.status === 'ok' ? spoil(crawl) : crawl)),
     }));
     await expect(pull()).rejects.toMatchObject(unusable);
     expect(await readTables()).toEqual(before);

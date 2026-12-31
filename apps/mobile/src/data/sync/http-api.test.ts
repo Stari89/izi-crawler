@@ -164,6 +164,24 @@ describe('createHttpApi', () => {
     expect(error).toBeInstanceOf(ApiUnreachableError);
   });
 
+  it.each([400, 401, 500])(
+    'takes a %d whose body cannot be read as an answer with no code',
+    async (status) => {
+      const fetchImpl = jest.fn(async () => ({
+        status,
+        ok: false,
+        text: async () => {
+          throw new TypeError('connection lost');
+        },
+      }));
+
+      const error = await failureOf(apiWith(fetchImpl).push('t1', pushBody));
+
+      expect(error).toBeInstanceOf(ApiResponseError);
+      expect(error).toMatchObject({ status, code: null });
+    },
+  );
+
   it('gives up after 10 seconds on a request that never answers', async () => {
     jest.useFakeTimers();
     const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(

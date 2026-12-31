@@ -60,7 +60,9 @@ export function createHttpApi(
         throw new ApiUnreachableError(`POST ${path} was answered ${status}`);
       }
       if (!ok) {
-        const error = apiErrorSchema.safeParse(parseJson(await response.text()));
+        // The API has answered, also when the body of its answer is lost.
+        const text = await response.text().catch(() => '');
+        const error = apiErrorSchema.safeParse(parseJson(text));
         throw new ApiResponseError(status, error.success ? error.data.code : null);
       }
       const answer = schema.safeParse(parseJson(await response.text()));
