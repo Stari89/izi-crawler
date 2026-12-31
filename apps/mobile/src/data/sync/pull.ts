@@ -168,12 +168,14 @@ async function writeCrawlChange(
 // The two below replace the whole row, so it is no longer one that waits for the server.
 
 async function writeCrawl(tx: Queries, { id, name, startedAt, endedAt }: CrawlRecord) {
-  await tx.run('REPLACE INTO crawls (id, name, started_at, ended_at) VALUES (?, ?, ?, ?)', [
-    id,
-    name,
-    startedAt,
-    endedAt,
-  ]);
+  // An end the device already has stays. "End the crawl" writes it from its own answer, outside
+  // the cycle, and a page the server built just before the end may be written after it. A crawl
+  // never starts again, so an older record must not say it is on.
+  await tx.run(
+    `REPLACE INTO crawls (id, name, started_at, ended_at)
+     VALUES (?, ?, ?, COALESCE(?, (SELECT ended_at FROM crawls WHERE id = ?)))`,
+    [id, name, startedAt, endedAt, id],
+  );
 }
 
 async function writeMember(tx: Queries, record: MemberRecord) {

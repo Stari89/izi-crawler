@@ -2,6 +2,7 @@ import type {
   ApiErrorCode,
   ChallengeRequest,
   ChallengeResponse,
+  EndCrawlResponse,
   PullRequest,
   PushRequest,
   ReceivedPullResponse,
@@ -22,6 +23,8 @@ export interface SyncApi {
   token(body: TokenRequest): Promise<TokenResponse>;
   push(accessToken: string, body: PushRequest): Promise<ReceivedPushResponse>;
   pull(accessToken: string, body: PullRequest): Promise<ReceivedPullResponse>;
+  /** Ends a crawl the caller is an admin of, for everyone. Not part of a sync cycle. */
+  endCrawl(accessToken: string, crawlId: string): Promise<EndCrawlResponse>;
   /** Deletes the caller's person, their devices and what hangs off them. Not part of a sync cycle. */
   deleteMe(accessToken: string): Promise<void>;
 }

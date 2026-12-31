@@ -289,7 +289,7 @@ describe('pushing', () => {
 
   it('a new name reaches ended crawls too', async () => {
     const device = await withCrawl();
-    server.endCrawl(device.crawlId);
+    server.crawlEnds(device.crawlId);
     await push(device, [setName('Bea')]);
     const { changes } = await crawlFeed(device, device.crawlId);
     const kinds = ['crawl', 'member', 'crawl', 'member'];
@@ -335,7 +335,7 @@ describe('pushing', () => {
     expect(await push(device, [name, first, second])).toEqual(answers);
 
     // The second start would be accepted now, were its answer not stored.
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     expect(await push(device, [name, first, second, name])).toEqual([...answers, accepted(name)]);
     expect((await pull(device)).person.position).toBe(4);
     expect(server.crawls.size).toBe(1);
@@ -353,7 +353,7 @@ describe('pushing', () => {
 
   it('takes a new start after the crawl ended', async () => {
     const device = await withCrawl();
-    server.endCrawl(device.crawlId);
+    server.crawlEnds(device.crawlId);
     const next = startCrawl();
     expect(await push(device, [next])).toEqual([accepted(next)]);
   });
@@ -465,7 +465,7 @@ describe("the server's clock", () => {
   it('gives the time a crawl ended', async () => {
     const { crawlId } = await withCrawl();
     server.setServerClockOffset(HOUR);
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     expect(server.crawls.get(crawlId)!.endedAt).toBe(at(HOUR));
   });
 });
@@ -619,7 +619,7 @@ describe('the script', () => {
 
     await expect(push(device, [name, start])).rejects.toBe(error);
     expect(server.persons.get(device.personId)).toEqual({ name: 'Bea' });
-    server.endCrawl(device.crawlId);
+    server.crawlEnds(device.crawlId);
     expect(await push(device, [name, start])).toEqual([
       accepted(name),
       refused(start, 'already_in_crawl'),
@@ -743,15 +743,56 @@ describe('the script', () => {
     expect((await crawlFeed(bea, crawlId, 2)).changes).toEqual([change]);
   });
 
-  it("endCrawl writes the ended crawl to the crawl's and every member's feed, once", async () => {
+  it('endCrawl ends the crawl for an admin, writes it to the feeds, and answers the same again', async () => {
+    const ana = await withCrawl();
+    const { crawlId } = ana;
+    moveClock(MINUTE);
+    const record = { id: crawlId, name: null, startedAt: at(0), endedAt: at(MINUTE) };
+    await expect(server.endCrawl(ana.token, crawlId)).resolves.toEqual({ crawl: record });
+    moveClock(MINUTE);
+    await expect(server.endCrawl(ana.token, crawlId)).resolves.toEqual({ crawl: record });
+
+    expect(server.crawls.get(crawlId)).toEqual(record);
+    const change = { kind: 'crawl', id: crawlId, record };
+    expect((await crawlFeed(ana, crawlId, 2)).changes).toEqual([{ seq: 3, ...change }]);
+    expect((await pull(ana, 3)).person.changes).toEqual([{ seq: 4, ...change }]);
+    expect(server.calls.filter(({ call }) => call === 'endCrawl')).toEqual([
+      { call: 'endCrawl', body: { crawlId } },
+      { call: 'endCrawl', body: { crawlId } },
+    ]);
+  });
+
+  it('endCrawl is for an admin of the crawl only, with a token', async () => {
+    const ana = await withCrawl();
+    const bea = await signedIn();
+    const { crawlId } = ana;
+    await expectError(server.endCrawl(bea.token, crawlId), 404, 'crawl_not_found');
+    await expectError(server.endCrawl(ana.token, newId()), 404, 'crawl_not_found');
+    await expectError(server.endCrawl(ana.token, 'not-an-id'), 404, 'crawl_not_found');
+    await expectError(server.endCrawl('nope', crawlId), 401, 'token_invalid');
+    server.deliver(crawlId, memberOf(crawlId, bea.personId, 'Bea'));
+    await expectError(server.endCrawl(bea.token, crawlId), 403, 'not_admin');
+    expect(server.crawls.get(crawlId)?.endedAt).toBeNull();
+  });
+
+  it('endCrawl can lose its answer after the crawl has ended', async () => {
+    const ana = await withCrawl();
+    server.failNext('endCrawl', new ApiUnreachableError('lost'), { afterApplying: true });
+    await expect(server.endCrawl(ana.token, ana.crawlId)).rejects.toBeInstanceOf(
+      ApiUnreachableError,
+    );
+    expect(server.crawls.get(ana.crawlId)?.endedAt).not.toBeNull();
+  });
+
+  it("crawlEnds writes the ended crawl to the crawl's and every member's feed, once", async () => {
     const ana = await withCrawl();
     const bea = await signedIn();
     const { crawlId } = ana;
     server.deliver(crawlId, memberOf(crawlId, bea.personId, 'Bea'));
     moveClock(MINUTE);
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     moveClock(MINUTE);
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
 
     const record = { id: crawlId, name: null, startedAt: at(0), endedAt: at(MINUTE) };
     expect(server.crawls.get(crawlId)).toEqual(record);
@@ -843,7 +884,7 @@ describe('the script', () => {
     expect(() => server.deliverGone(unknown, 'member', personId)).toThrow(unknown);
     expect(() => server.deliverGone(unknown, 'crawl', unknown)).toThrow(unknown);
     expect(() => server.deliverCrawlGone(unknown, crawlId)).toThrow(unknown);
-    expect(() => server.endCrawl(unknown)).toThrow(unknown);
+    expect(() => server.crawlEnds(unknown)).toThrow(unknown);
     expect(() => server.dropFromCrawl(personId, unknown)).toThrow(unknown);
     expect(() => server.dropFromCrawl(unknown, crawlId)).toThrow(unknown);
     expect(() => server.dropFromCrawl(other.personId, crawlId)).toThrow(other.personId);

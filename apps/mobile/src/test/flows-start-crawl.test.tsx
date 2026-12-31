@@ -185,7 +185,7 @@ describe('starting a crawl', () => {
     const first = await startFromHome(app);
     // Out of that crawl, so that a new one can be started.
     await waitFor(() => expect(server.crawls.size).toBe(1));
-    server.endCrawl(first);
+    server.crawlEnds(first);
     await fireEvent.press(button('Back'));
     await connectionReturns();
     expect(await screen.findByText('Going out?')).toBeTruthy();
@@ -354,7 +354,7 @@ describe('with no connection', () => {
     const app = await renderApp('/crawls');
     const first = await startFromHome(app);
     await waitFor(() => expect(server.crawls.size).toBe(1));
-    server.endCrawl(first);
+    server.crawlEnds(first);
     await fireEvent.press(button('Back'));
     await connectionReturns();
     await screen.findByText('Going out?');
@@ -471,16 +471,7 @@ describe('the fixtures of the dev list', () => {
     expect(screen.getByText(/^Ended (Fri 11|Sat 12) Dec$/)).toBeTruthy();
     expect(screen.getByText('Going out?')).toBeTruthy();
     expect(screen.queryByText('Planned and past crawls will show up here.')).toBeNull();
-    // Its own screen is not built yet: the row leads nowhere, and never to "not found".
-    await fireEvent.press(screen.getByText(ENDED_FIXTURE_TITLE));
     expect(app.getPathname()).toBe('/crawls');
-    expect(screen.queryByText(/not found/i)).toBeNull();
-  });
-
-  it.each(['map', 'settings', 'past'])('ended crawl: its %s leads to Crawls', async (page) => {
-    const app = await renderApp(`/crawl/${FIXTURE_CRAWL_ID}/${page}?fixture=ended-crawl`);
-    await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
-    expect(screen.queryByText(/not found/i)).toBeNull();
   });
 
   it('nothing of a fixture reaches the server', async () => {

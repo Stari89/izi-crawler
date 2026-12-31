@@ -4,8 +4,9 @@ import { createMemoryKeyStore, type KeyStore } from '../identity/key-store';
 import { setApiReachable, watchSystemConnection } from '../online';
 import type { Opened } from '../open';
 import { hasWaiting } from '../outbox/outbox';
-import type { SyncApi } from '../sync/api';
+import { ApiResponseError, ApiUnreachableError, type SyncApi } from '../sync/api';
 import { startSync, type SyncRunner } from '../sync/runner';
+import { createSession, type Session as ApiSession } from '../sync/session';
 import {
   clearDevice,
   deleteOnServer,
@@ -42,6 +43,14 @@ export type AppDataState =
 // and on the next call; the sync stays off until then.
 export type DeleteOutcome = 'deleted' | 'not-deleted' | 'pending';
 
+// 'ended': the server ended the crawl, and this device's copy says so already.
+// 'unreached': no answer came. The server may have ended it all the same: the next sync tells.
+// 'not-admin', 'not-found': the server's refusals. 'not-found' also for a crawl it no longer has.
+// 'failed': any other answer of the server.
+// 'off': this database has no server to ask (a fixture, no API address, a lost key, a deletion
+// that has not finished).
+export type EndCrawlOutcome = 'ended' | 'unreached' | 'not-admin' | 'not-found' | 'failed' | 'off';
+
 export type AppData = {
   // The one database of the run, for the screens' hooks and actions. See switching-database.ts.
   readonly database: Database;
@@ -54,6 +63,9 @@ export type AppData = {
   retry(): void;
   // "Delete my data". Rejects only for a fault of the app itself.
   deleteMyData(): Promise<DeleteOutcome>;
+  // "End the crawl": asks the server, which needs a connection. Rejects only for a fault of the
+  // app itself.
+  endCrawl(crawlId: string): Promise<EndCrawlOutcome>;
   // Dev → Sync. Starting also ends the quiet state: the device registers.
   pauseSync(): Promise<void>;
   startSyncNow(): Promise<void>;
@@ -76,6 +88,9 @@ type Session = {
   fixture: string | null;
   keyStore: KeyStore;
   api: SyncApi | null;
+  // What signs this identity's calls in, for the sync and for ending a crawl: one registration
+  // and one token between them. Null when nothing may be asked of the server.
+  apiSession: ApiSession | null;
   runner: SyncRunner | null;
   syncOff: SyncOff | null;
   offOutbox: (() => void) | null;
@@ -96,6 +111,8 @@ export function createAppData(deps: AppDataDeps): AppData {
   let hasOpened = false;
   let session: Session | null = null;
   let wanted: string | null = null;
+  // open() detached the screens' database ahead of the change it queued.
+  let isHeldBack = false;
   let queue: Promise<unknown> = Promise.resolve();
   // The system's word on the connection is followed for as long as a database is open, with a
   // sync or without one: the screens show it either way.
@@ -146,11 +163,24 @@ export function createAppData(deps: AppDataDeps): AppData {
       return identity?.registered || (await hasWaiting(s.database)) ? null : 'quiet';
     })();
     s.syncOff = off;
+    // A new one each time: after "Delete my data" the old one holds a token of the identity that
+    // is gone. A paused sync still leaves the server there to ask; a quiet device has nothing
+    // there.
+    const hasServer = off === null || off === 'paused';
+    s.apiSession =
+      hasServer && s.api
+        ? createSession({ database: s.database, api: s.api, keyStore: s.keyStore })
+        : null;
     // Only a running sync knows whether the API answers. Without one, the last failure would
     // stand for ever: nothing is known, which is not "offline".
     if (off !== null) setApiReachable(true);
     if (off === null) {
-      s.runner = startSync({ database: s.database, api: s.api!, keyStore: s.keyStore });
+      s.runner = startSync({
+        database: s.database,
+        api: s.api!,
+        keyStore: s.keyStore,
+        session: s.apiSession!,
+      });
     } else if (off === 'quiet') {
       // The first action ends the quiet.
       s.offOutbox = s.database.onChange((tables) => {
@@ -175,13 +205,25 @@ export function createAppData(deps: AppDataDeps): AppData {
     await s.database.close().catch(() => undefined);
   }
 
+  // Lets the screens read `database`, unless another one has been asked for by now, or is asked
+  // for while this attaches: then the reads go on waiting for that one.
+  async function attachIfWanted(database: Database, fixture: string | null): Promise<void> {
+    isHeldBack = !(await switching.attach(database, () => wanted === fixture));
+  }
+
   async function openWanted(): Promise<void> {
-    if (session && session.fixture === wanted) return;
+    if (session && session.fixture === wanted) {
+      // open() may have held the reads back for a change that was then asked back again.
+      if (isHeldBack) await attachIfWanted(session.database, session.fixture);
+      return;
+    }
+    isHeldBack = false;
     await closeSession();
     setState({ kind: 'opening', isFirst: !hasOpened });
     let opened: Opened | null = null;
+    const asked = wanted;
     try {
-      opened = await deps.open(wanted);
+      opened = await deps.open(asked);
       stopWatching ??= watchSystemConnection();
       const { database, fixture } = opened;
       // A fixture never gets the device's key store: saving there would replace the real key.
@@ -203,6 +245,7 @@ export function createAppData(deps: AppDataDeps): AppData {
         fixture,
         keyStore,
         api: fixture === null ? deps.createApi() : null,
+        apiSession: null,
         runner: null,
         syncOff: null,
         offOutbox: null,
@@ -211,7 +254,9 @@ export function createAppData(deps: AppDataDeps): AppData {
         deletePending: fixture === null && (await isDeleteRequested(database)),
         keyMissing,
       };
-      await switching.attach(database);
+      // Another database was asked for meanwhile: this one answers nobody, and the queue's next
+      // turn replaces it.
+      await attachIfWanted(database, asked);
       session = s;
       hasOpened = true;
       await arrangeSync(s);
@@ -283,6 +328,51 @@ export function createAppData(deps: AppDataDeps): AppData {
     return 'deleted';
   }
 
+  async function endCrawlNow(crawlId: string): Promise<EndCrawlOutcome> {
+    const s = session;
+    if (!s) throw new Error('No database is open');
+    const { api, apiSession } = s;
+    const row = await s.database.get<{ ended_at: string | null; is_unsent: number }>(
+      `SELECT ended_at, pending_action_id IN (SELECT id FROM outbox) AS is_unsent
+       FROM crawls WHERE id = ?`,
+      [crawlId],
+    );
+    if (!row) return 'not-found';
+    if (row.ended_at !== null) return 'ended';
+    // The server has never heard of it: such a crawl is discarded, not ended.
+    if (row.is_unsent === 1) throw new Error('The crawl has not been sent yet');
+    if (!api || !apiSession) return 'off';
+    let endedAt: string | null;
+    try {
+      const { crawl } = await apiSession.withToken((token) => api.endCrawl(token, crawlId));
+      endedAt = crawl.endedAt;
+    } catch (error) {
+      if (error instanceof ApiUnreachableError) {
+        // The sync finds out too, shows "Offline" and keeps trying; and if the server did end
+        // the crawl, its feed says so then.
+        s.runner?.requestSync({ always: true });
+        return 'unreached';
+      }
+      if (!(error instanceof ApiResponseError)) throw error;
+      // A crawl the server no longer has leaves the device by the pull.
+      s.runner?.requestSync({ always: true });
+      if (error.code === 'not_admin') return 'not-admin';
+      return error.code === 'crawl_not_found' ? 'not-found' : 'failed';
+    }
+    // The feed brings the whole record. Until then the copy has the one thing that changed, so
+    // the screens need not wait for a pull. Never a row that is gone: nothing would remove it.
+    if (endedAt !== null) {
+      await s.database.run('UPDATE crawls SET ended_at = ? WHERE id = ? AND ended_at IS NULL', [
+        endedAt,
+        crawlId,
+      ]);
+    }
+    // Also after a cycle in flight: its pull may have asked before the crawl ended, and only
+    // one that asks after it brings the end's own record and moves the feeds past it.
+    s.runner?.requestSync({ always: true });
+    return endedAt === null ? 'failed' : 'ended';
+  }
+
   async function setSync(change: (s: Session) => void): Promise<void> {
     await enqueue(async () => {
       const s = session;
@@ -304,12 +394,19 @@ export function createAppData(deps: AppDataDeps): AppData {
     },
     open(fixture) {
       wanted = fixture;
+      // At once, not when the queue gets here: a screen that comes with the route that names
+      // another database must not get one answer from the database that is on its way out.
+      if (session && session.fixture !== fixture) {
+        isHeldBack = true;
+        switching.detach();
+      }
       void enqueue(openWanted);
     },
     retry() {
       void enqueue(openWanted);
     },
     deleteMyData: () => enqueue(deleteNow),
+    endCrawl: (crawlId) => enqueue(() => endCrawlNow(crawlId)),
     pauseSync: () =>
       setSync((s) => {
         s.isPaused = true;

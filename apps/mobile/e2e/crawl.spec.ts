@@ -36,6 +36,13 @@ async function crawlIsSent(page: Page) {
   await expect(page.getByText(/^\S+ \(sent\)$/)).toHaveCount(1);
 }
 
+// Two crawls the server has: the ended one and the new one.
+async function crawlIsSent2(page: Page) {
+  await page.goto('/dev/sync');
+  await expect(page.getByText('Nothing waiting', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^\S+ \(sent\)$/)).toHaveCount(2);
+}
+
 async function deleteMyData(page: Page) {
   await page.goto('/profile');
   await page.getByRole('button', { name: 'Delete my data' }).click();
@@ -103,6 +110,97 @@ test('a started crawl opens on its own screens, is sent, and Home leads back to 
   await expect(page.getByText('Going out?', { exact: true })).toBeVisible();
   await page.goto(`/crawl/${crawlId}/map`);
   await expect(page.getByText('Crawl not found', { exact: true })).toBeVisible();
+});
+
+test('a crawl is ended in its settings, moves to Past, and opens as the Past crawl', async ({
+  page,
+}) => {
+  const crawlId = await startFirstCrawl(page, 'Eva');
+  const pastUrl = new RegExp(`/crawl/${crawlId}/past$`);
+  const endTheCrawl = page.getByRole('button', { name: 'End the crawl', exact: true });
+  await tab(page, 'Crew').click();
+  await page.getByRole('button', { name: 'Crawl settings' }).click();
+  await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/settings$`));
+
+  // It asks first, and "Cancel" changes nothing.
+  await endTheCrawl.click();
+  await expect(page.getByText('End the crawl?', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByText('End the crawl?', { exact: true })).toHaveCount(0);
+
+  await endTheCrawl.click();
+  await expect(page.getByText('End the crawl?', { exact: true })).toBeVisible();
+  await endTheCrawl.click();
+
+  // Home, with the crawl under Past and the offer to start another.
+  await expect(page).toHaveURL(/\/crawls$/);
+  await expect(page.getByText('Going out?', { exact: true })).toBeVisible();
+  await expect(page.getByText('Live now', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Past', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(/^Ended (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2}$/),
+  ).toBeVisible();
+
+  // The row opens the Past crawl: only what is true of it.
+  await page.getByText(MADE_NAME).click();
+  await expect(page).toHaveURL(pastUrl);
+  await expect(page.getByText('Ended', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 member · No stops', { exact: true })).toBeVisible();
+  await expect(page.getByText('Watch the montage', { exact: true })).toHaveCount(0);
+  await back(page).click();
+  await expect(page).toHaveURL(/\/crawls$/);
+
+  // The server has the end, and the device's copy is the server's.
+  await page.goto('/dev/sync');
+  await expect(page.getByText('Nothing waiting', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^\S+ \(sent\)$/)).toHaveCount(1);
+  await expect(page.getByText(/^Ended \d{4}-\d\d-\d\dT\S+Z$/)).toHaveCount(1);
+
+  // The crawl's old addresses lead to the Past crawl, which survives a reload; the site's own
+  // address opens Crawls again.
+  await page.goto(`/crawl/${crawlId}/map`);
+  await expect(page).toHaveURL(pastUrl);
+  await expect(page.getByText('1 member · No stops', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('1 member · No stops', { exact: true })).toBeVisible();
+  await page.goto(`/crawl/${crawlId}/settings`);
+  await expect(page).toHaveURL(pastUrl);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/crawls$/);
+
+  // A new crawl can start, in one tap now, and the ended one stays under Past.
+  await page.getByRole('button', { name: 'Start a crawl' }).click();
+  await expect(page).toHaveURL(CRAWL_URL);
+  expect(CRAWL_URL.exec(page.url())![1]).not.toBe(crawlId);
+  await back(page).click();
+  await expect(page.getByText('Live now', { exact: true })).toBeVisible();
+  await expect(page.getByText('Past', { exact: true })).toBeVisible();
+  await crawlIsSent2(page);
+
+  await deleteMyData(page);
+});
+
+test('with no connection "End the crawl" is off, and works when the connection is back', async ({
+  page,
+  context,
+}) => {
+  const crawlId = await startFirstCrawl(page, 'Fin');
+  await crawlIsSent(page);
+  await page.goto(`/crawl/${crawlId}/settings`);
+  const endTheCrawl = page.getByRole('button', { name: 'End the crawl', exact: true });
+  await expect(endTheCrawl).toBeEnabled();
+
+  await context.setOffline(true);
+  await expect(page.getByText('Needs a connection', { exact: true })).toBeVisible();
+  await expect(endTheCrawl).toBeDisabled();
+
+  await context.setOffline(false);
+  await expect(endTheCrawl).toBeEnabled();
+  await endTheCrawl.click();
+  await endTheCrawl.click();
+  await expect(page).toHaveURL(/\/crawls$/);
+  await expect(page.getByText('Past', { exact: true })).toBeVisible();
+  await deleteMyData(page);
 });
 
 test('with no connection a crawl starts, waits, and is sent when the connection is back', async ({

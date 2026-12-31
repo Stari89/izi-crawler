@@ -120,9 +120,9 @@ export default function CrawlsScreen() {
             planned={[]}
             past={past}
             onOpenPlanned={() => {}}
-            // The past crawl's own screen comes with "End the crawl" (feature 1, slice 6): until
-            // then the row leads nowhere, which is better than "Crawl not found".
-            onOpenPast={() => {}}
+            onOpenPast={(crawlId) =>
+              router.push({ pathname: '/crawl/[crawlId]/past', params: { crawlId } })
+            }
           />
         </>
       )}

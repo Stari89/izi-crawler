@@ -1,5 +1,12 @@
 import { useGlobalSearchParams } from 'expo-router';
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { appApiUrl } from '@/api/app-api-url';
 
@@ -32,7 +39,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const { fixture } = useGlobalSearchParams<{ fixture?: string }>();
   const wanted = resolveFixtureName(typeof fixture === 'string' ? fixture : null);
 
-  useEffect(() => {
+  // A layout effect: it runs before the effects of the screens beneath, which start their
+  // queries. Every query then waits for the database the route names, and no screen acts on an
+  // answer from the one that was open (a redirect, a reset of the stack). The source given to
+  // DatabaseProvider drops the answers the screens already had.
+  useLayoutEffect(() => {
     appData.open(wanted);
   }, [appData, wanted]);
 
@@ -45,7 +56,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AppDataContext.Provider value={appData}>
-      <DatabaseProvider database={appData.database}>{children}</DatabaseProvider>
+      <DatabaseProvider database={appData.database} source={wanted ?? ''}>
+        {children}
+      </DatabaseProvider>
     </AppDataContext.Provider>
   );
 }

@@ -4,8 +4,10 @@ export type SwitchingDatabase = {
   // The same object for the whole run. Its close() rejects: the app closes databases, not a screen.
   readonly database: Database;
   // Calls go to `target` from now on, the ones that waited first, and every listener is told
-  // that every table changed.
-  attach(target: Database): Promise<void>;
+  // that every table changed. With `isWanted`, nothing changes when it answers false at the
+  // moment the target would be set (another database was asked for meanwhile); the answer
+  // says whether the target was attached.
+  attach(target: Database, isWanted?: () => boolean): Promise<boolean>;
   // Reads made from now on wait for the next attach. Writes are refused: one that waited would
   // land in whichever database comes next, which may not be the one its screen was showing.
   detach(): void;
@@ -70,16 +72,18 @@ export function createSwitchingDatabase(): SwitchingDatabase {
       },
       close: () => Promise.reject(new Error("The app's database is closed by the app only")),
     },
-    async attach(next) {
+    async attach(next, isWanted) {
       const tables = await next.all<{ name: string }>(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       );
+      if (isWanted && !isWanted()) return false;
       offTarget?.();
       target = next;
       offTarget = next.onChange(notify);
       waiting?.resolve(next);
       waiting = null;
       notify(new Set(tables.map(({ name }) => name.toLowerCase())));
+      return true;
     },
     detach() {
       offTarget?.();

@@ -14,6 +14,8 @@ import {
   type CrawlChange,
   crawlChangeSchema,
   type CrawlRecord,
+  type EndCrawlResponse,
+  endCrawlResponseSchema,
   FEED_PAGE_SIZE,
   type MemberRecord,
   memberRecordSchema,
@@ -63,7 +65,11 @@ export type FakeServer = SyncApi & {
   /** The next call of this kind rejects with this error, once. */
   failNext(call: keyof SyncApi, error: Error): void;
   /** The push is applied and its answers are stored, and then it rejects: a lost answer. */
-  failNext(call: 'push' | 'deleteMe', error: Error, opts: { afterApplying: true }): void;
+  failNext(
+    call: 'push' | 'deleteMe' | 'endCrawl',
+    error: Error,
+    opts: { afterApplying: true },
+  ): void;
   /** Refuses the next action of this type that has no stored answer. */
   refuseNext(type: string, code: RefusalCode): void;
   /** The same as a newer server would: with any code, and a reason or none. */
@@ -81,7 +87,8 @@ export type FakeServer = SyncApi & {
   deliverCrawlGone(personId: string, crawlId: string): void;
   /** Any change, as a newer server could send it, in the feed of this person or crawl. */
   deliverRaw(feedId: string, change: object): void;
-  endCrawl(crawlId: string): void;
+  /** The crawl ends, as when an admin ends it. Once: an ended crawl stays as it is. */
+  crawlEnds(crawlId: string): void;
   dropFromCrawl(personId: string, crawlId: string): void;
   /** Changes the next pull's answer, once, after the schema check: it can break any rule. */
   corruptNextPull(change: (response: ReceivedPullResponse) => ReceivedPullResponse): void;
@@ -213,7 +220,7 @@ export function createFakeServer(): FakeServer {
     appendToCrawl(crawlId, { kind: 'member', id: personId, gone: true });
   }
 
-  // The five API calls.
+  // The API calls.
 
   // Runs one call as the network and the script let it. `work` changes the state in one go, with
   // no await between its reads and its writes, as a transaction does.
@@ -383,6 +390,27 @@ export function createFakeServer(): FakeServer {
     };
   }
 
+  // Ending an ended crawl changes nothing.
+  function endCrawl(crawlId: string): CrawlRecord {
+    const crawl = crawls.get(crawlId)!;
+    if (crawl.endedAt !== null) return crawl;
+    const record = { ...crawl, endedAt: toIso(serverNow()) };
+    crawls.set(crawlId, record);
+    appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
+    for (const personId of members.get(crawlId)!.keys()) {
+      appendToPerson(personId, { kind: 'crawl', id: crawlId, record });
+    }
+    return record;
+  }
+
+  // What POST /crawls/:crawlId/end does: a member who is an admin ends it for everyone.
+  function endCrawlFor({ personId }: Identity, crawlId: string): EndCrawlResponse {
+    const member = members.get(crawlId)?.get(personId);
+    if (!member) throw apiError(404, 'crawl_not_found');
+    if (!member.isAdmin) throw apiError(403, 'not_admin');
+    return { crawl: endCrawl(crawlId) };
+  }
+
   // What DELETE /me does: the device's person goes, with everything of theirs.
   function deletePersonOf(deviceId: string): void {
     const device = devices.get(deviceId);
@@ -407,6 +435,11 @@ export function createFakeServer(): FakeServer {
     // No body either way. The script's failure can come after the person is gone: a lost answer.
     deleteMe: (accessToken) =>
       answer('deleteMe', null, noBody, () => deletePersonOf(identify(accessToken).deviceId)),
+    // No body: the crawl is in the address.
+    endCrawl: (accessToken, crawlId) =>
+      answer('endCrawl', { crawlId }, endCrawlResponseSchema, () =>
+        endCrawlFor(identify(accessToken), crawlId),
+      ),
     registerDevice: (body) =>
       answer('registerDevice', body, registerDeviceResponseSchema, (sent) =>
         register(read(registerDeviceRequestSchema, sent)),
@@ -479,16 +512,9 @@ export function createFakeServer(): FakeServer {
       if (!feed) throw scriptError(`no person or crawl ${feedId}`);
       feed.push({ ...change, seq: feed.length + 1 });
     },
-    endCrawl(crawlId) {
-      const crawl = crawls.get(crawlId);
-      if (!crawl) throw scriptError(`no crawl ${crawlId}`);
-      if (crawl.endedAt !== null) return;
-      const record = { ...crawl, endedAt: toIso(serverNow()) };
-      crawls.set(crawlId, record);
-      appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
-      for (const personId of members.get(crawlId)!.keys()) {
-        appendToPerson(personId, { kind: 'crawl', id: crawlId, record });
-      }
+    crawlEnds(crawlId) {
+      if (!crawls.has(crawlId)) throw scriptError(`no crawl ${crawlId}`);
+      endCrawl(crawlId);
     },
     dropFromCrawl(personId, crawlId) {
       if (!members.get(crawlId)?.has(personId)) {

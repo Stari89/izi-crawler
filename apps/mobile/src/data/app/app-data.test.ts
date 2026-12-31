@@ -3,6 +3,7 @@ import type { Database, Engine } from '../db/types';
 import { readIdentity } from '../identity/identity';
 import { createMemoryKeyStore, type KeyStore } from '../identity/key-store';
 import { resetIdSource } from '../ids';
+import { startCrawl } from '../crawls';
 import { setName } from '../me';
 import { isOffline, resetOnline } from '../online';
 import { openAppDatabase } from '../open';
@@ -258,6 +259,80 @@ describe('fixtures', () => {
     const opens = mockEvents.filter((event) => event.startsWith('open')).length;
     const closes = mockEvents.filter((event) => event.startsWith('close')).length;
     expect(opens - closes).toBe(1);
+  });
+
+  it('a read made right after another database is asked for is answered by that one', async () => {
+    await opened();
+    await setName(app.database, 'Real');
+    app.open('named');
+    // No turn of the queue has passed: the real database is still the open one.
+    const read = app.database.get<{ name: string }>('SELECT name FROM me');
+    await expect(app.database.run('DELETE FROM me')).rejects.toThrow('not open right now');
+    expect(await read).toEqual({ name: 'Ana' });
+    expect(openState().fixture).toBe('named');
+  });
+
+  it('a change asked for and asked back at once leaves the open database answering', async () => {
+    await opened();
+    await setName(app.database, 'Real');
+    app.open('named');
+    app.open(null);
+    expect(await app.database.get('SELECT name FROM me')).toEqual({ name: 'Real' });
+    expect(openState().fixture).toBeNull();
+    await setName(app.database, 'Still');
+    expect(mockEvents.filter((event) => event.startsWith('open fixture'))).toEqual([]);
+  });
+
+  it('a database that opens after another was asked for answers nobody', async () => {
+    const seen: unknown[] = [];
+    let read: Promise<unknown> | null = null;
+    const other: AppData = createAppData({
+      open: async (fixture) => {
+        const result = await openAppDatabase(fixture);
+        if (fixture === null) {
+          // The fixture is asked for while the app's own database opens, and a screen reads.
+          other.open('named');
+          read = other.database.get('SELECT name FROM me').then((row) => seen.push(row));
+        }
+        return result;
+      },
+      createApi: () => null,
+      deviceKeyStore: keyStore,
+    });
+    other.open(null);
+    await until(() => seen.length === 1, 'the read is answered');
+    expect(seen).toEqual([{ name: 'Ana' }]);
+    await read;
+    await other.close();
+  });
+
+  it('a database asked for while another attaches gets the reads, not that one', async () => {
+    const seen: unknown[] = [];
+    let isAsked = false;
+    const other: AppData = createAppData({
+      open: async (fixture) => {
+        const opened = await openAppDatabase(fixture);
+        if (fixture !== null) return opened;
+        const { database } = opened;
+        // The attach reads the table names: the fixture is asked for at that moment.
+        const all: typeof database.all = (sql, params) => {
+          if (!isAsked && sql.includes('sqlite_master')) {
+            isAsked = true;
+            other.open('named');
+            void other.database.get('SELECT name FROM me').then((row) => seen.push(row));
+          }
+          return database.all(sql, params);
+        };
+        return { ...opened, database: { ...database, all } };
+      },
+      createApi: () => null,
+      deviceKeyStore: keyStore,
+    });
+    other.open(null);
+    await until(() => seen.length === 1, 'the read is answered');
+    expect(isAsked).toBe(true);
+    expect(seen).toEqual([{ name: 'Ana' }]);
+    await other.close();
   });
 
   it('asking for the database that is open does nothing', async () => {
@@ -526,6 +601,149 @@ describe('Delete my data', () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
     );
     expect(tables.map(({ name }) => name).sort()).toEqual([...DEVICE_TABLES].sort());
+  });
+});
+
+describe('End the crawl', () => {
+  const crawlRow = (crawlId: string) =>
+    app.database.get<{ ended_at: string | null }>('SELECT ended_at FROM crawls WHERE id = ?', [
+      crawlId,
+    ]);
+
+  // A crawl the server has, and whose record the device has pulled.
+  async function inACrawl(): Promise<string> {
+    await named();
+    const crawlId = await startCrawl(app.database);
+    await until(
+      async () =>
+        (await app.database.get('SELECT 1 FROM crawls WHERE pending_action_id IS NULL')) !== null,
+      'the crawl came back',
+    );
+    await idle();
+    return crawlId;
+  }
+
+  it('ends it on the server, writes the end on the device at once, and pulls', async () => {
+    const crawlId = await inACrawl();
+    const tokens = callsOf().filter((call) => call === 'token').length;
+    const pulls = callsOf().filter((call) => call === 'pull').length;
+
+    expect(await app.endCrawl(crawlId)).toBe('ended');
+    const { endedAt } = server.crawls.get(crawlId)!;
+    expect(endedAt).not.toBeNull();
+    expect(await crawlRow(crawlId)).toEqual({ ended_at: endedAt });
+    // With the sync's own token: no second sign-in.
+    expect(callsOf().filter((call) => call === 'token')).toHaveLength(tokens);
+    await until(
+      () => callsOf().filter((call) => call === 'pull').length > pulls,
+      'a pull followed the end',
+    );
+    await idle();
+    expect(await crawlRow(crawlId)).toEqual({ ended_at: endedAt });
+    // A new crawl can start.
+    await expect(startCrawl(app.database)).resolves.toEqual(expect.any(String));
+  });
+
+  it('a crawl the server took, whose record has not come back yet, can be ended', async () => {
+    await named();
+    server.failNext('pull', new ApiResponseError(500, null));
+    const crawlId = await startCrawl(app.database);
+    await until(
+      async () => (await app.database.all('SELECT 1 FROM outbox')).length === 0,
+      'the start was taken',
+    );
+    // Before the sync tries again.
+    await app.pauseSync();
+    expect(
+      await app.database.get('SELECT 1 FROM crawls WHERE pending_action_id IS NOT NULL'),
+    ).not.toBeNull();
+
+    expect(await app.endCrawl(crawlId)).toBe('ended');
+    expect((await crawlRow(crawlId))?.ended_at).toBe(server.crawls.get(crawlId)!.endedAt);
+  });
+
+  it('with the server out of reach nothing ends, and the sync shows it', async () => {
+    const crawlId = await inACrawl();
+    server.offline(true);
+    expect(await app.endCrawl(crawlId)).toBe('unreached');
+    expect(await crawlRow(crawlId)).toEqual({ ended_at: null });
+    expect(server.crawls.get(crawlId)!.endedAt).toBeNull();
+    await until(isOffline, 'the app says it is offline');
+  });
+
+  it('an end whose answer was lost shows when the sync pulls it', async () => {
+    const crawlId = await inACrawl();
+    server.failNext('endCrawl', new ApiUnreachableError('lost'), { afterApplying: true });
+    expect(await app.endCrawl(crawlId)).toBe('unreached');
+    await until(async () => (await crawlRow(crawlId))?.ended_at != null, 'the end was pulled');
+    expect(await app.endCrawl(crawlId)).toBe('ended');
+  });
+
+  it('a crawl the server no longer has is not found, and the pull takes it off the device', async () => {
+    const crawlId = await inACrawl();
+    server.dropFromCrawl((await identityOf()).personId, crawlId);
+    expect(await app.endCrawl(crawlId)).toBe('not-found');
+    await until(async () => (await crawlRow(crawlId)) === null, 'the crawl left the device');
+  });
+
+  it("gives the server's other refusals", async () => {
+    const crawlId = await inACrawl();
+    server.failNext('endCrawl', new ApiResponseError(403, 'not_admin'));
+    expect(await app.endCrawl(crawlId)).toBe('not-admin');
+    server.failNext('endCrawl', new ApiResponseError(500, null));
+    expect(await app.endCrawl(crawlId)).toBe('failed');
+    expect(await crawlRow(crawlId)).toEqual({ ended_at: null });
+  });
+
+  it('a token the server no longer takes is replaced, and the crawl ends', async () => {
+    const crawlId = await inACrawl();
+    server.expireTokens();
+    expect(await app.endCrawl(crawlId)).toBe('ended');
+  });
+
+  it('asks the server nothing for a crawl the device does not have, or one that has ended', async () => {
+    const crawlId = await inACrawl();
+    expect(await app.endCrawl('00000000-0000-7000-8000-00000000dead')).toBe('not-found');
+    expect(await app.endCrawl(crawlId)).toBe('ended');
+    const calls = callsOf().filter((call) => call === 'endCrawl').length;
+    expect(await app.endCrawl(crawlId)).toBe('ended');
+    expect(callsOf().filter((call) => call === 'endCrawl')).toHaveLength(calls);
+  });
+
+  it('rejects for a crawl that was never sent: that one is discarded', async () => {
+    hasApi = false;
+    await opened();
+    const crawlId = await startCrawl(app.database);
+    await expect(app.endCrawl(crawlId)).rejects.toThrow('has not been sent yet');
+  });
+
+  it('works while the sync is paused', async () => {
+    const crawlId = await inACrawl();
+    await app.pauseSync();
+    expect(await app.endCrawl(crawlId)).toBe('ended');
+    expect(server.crawls.get(crawlId)!.endedAt).not.toBeNull();
+  });
+
+  it('a fixture has no server to ask', async () => {
+    await opened('in-a-crawl');
+    const row = await app.database.get<{ id: string }>('SELECT id FROM crawls');
+    expect(await app.endCrawl(row!.id)).toBe('off');
+    expect(server.calls).toEqual([]);
+    expect(await crawlRow(row!.id)).toEqual({ ended_at: null });
+  });
+
+  it('a delete asked for during an end waits for it', async () => {
+    const crawlId = await inACrawl();
+    server.slow(30);
+    const ending = app.endCrawl(crawlId);
+    const deleting = app.deleteMyData();
+    expect(await ending).toBe('ended');
+    expect(await deleting).toBe('deleted');
+    expect(await app.database.all('SELECT * FROM crawls')).toEqual([]);
+  });
+
+  it('rejects when no database is open', async () => {
+    await expect(app.endCrawl('x')).rejects.toThrow('No database is open');
   });
 });
 

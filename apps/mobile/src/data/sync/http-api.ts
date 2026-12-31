@@ -1,6 +1,7 @@
 import {
   apiErrorSchema,
   challengeResponseSchema,
+  endCrawlResponseSchema,
   receivedPullResponseSchema,
   receivedPushResponseSchema,
   registerDeviceResponseSchema,
@@ -90,6 +91,13 @@ export function createHttpApi(
 
   return {
     deleteMe: (accessToken) => send<void>('DELETE', '/me', undefined, null, accessToken),
+    endCrawl: (accessToken, crawlId) =>
+      post(
+        `/crawls/${encodeURIComponent(crawlId)}/end`,
+        undefined,
+        endCrawlResponseSchema,
+        accessToken,
+      ),
     registerDevice: (body) => post('/devices', body, registerDeviceResponseSchema),
     challenge: (body) => post('/auth/challenge', body, challengeResponseSchema),
     token: (body) => post('/auth/token', body, tokenResponseSchema),

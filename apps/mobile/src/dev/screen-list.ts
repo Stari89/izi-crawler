@@ -26,11 +26,11 @@ export type ScreenEntry = {
 
 const fixtureCrawl = (
   title: string,
-  screen: 'map' | 'stops' | 'chat' | 'crew' | 'settings',
+  screen: 'map' | 'stops' | 'chat' | 'crew' | 'settings' | 'past',
   fixture: string,
   variant: string,
 ): ScreenEntry => ({
-  group: 'Crawl',
+  group: screen === 'past' ? 'After the crawl' : 'Crawl',
   title,
   href: { pathname: `/crawl/[crawlId]/${screen}`, params: { crawlId: FIXTURE_CRAWL_ID, fixture } },
   path: `/crawl/[crawlId]/${screen}`,
@@ -273,6 +273,7 @@ export const screenList: ScreenEntry[] = [
     href: { pathname: '/crawl/[crawlId]/past', params: { crawlId: PAST_CRAWL_ID } },
     path: '/crawl/[crawlId]/past',
   },
+  fixtureCrawl('Past crawl (real crawl)', 'past', 'ended-crawl', 'real crawl'),
   { group: 'Profile', title: 'Profile', href: '/profile?fixture=named', path: '/profile' },
   {
     group: 'Profile',
