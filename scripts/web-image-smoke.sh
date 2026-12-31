@@ -150,6 +150,12 @@ found=$(MSYS_NO_PATHCONV=1 docker exec "$name" grep -rl izi-fixture-marker /srv)
 [ "$rc" != 0 ] || fail "the files hold a fixture (izi-fixture-marker) in: $(echo "$found" | tr '\n' ' ')"
 [ "$rc" = 1 ] || fail "grep in the container exited $rc"
 
+echo "== Checking that the tests' fake server is not in the files"
+rc=0
+found=$(MSYS_NO_PATHCONV=1 docker exec "$name" grep -rl izi-fake-server-marker /srv) || rc=$?
+[ "$rc" != 0 ] || fail "the files hold the fake server (izi-fake-server-marker) in: $(echo "$found" | tr '\n' ' ')"
+[ "$rc" = 1 ] || fail "grep in the container exited $rc"
+
 echo "== Running the browser smoke test"
 (cd apps/mobile && WEB_BASE_URL="$page_base" EXPECTED_WEB_VERSION="$expected_version" npx playwright test) \
   || fail "the browser smoke test failed"

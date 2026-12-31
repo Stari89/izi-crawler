@@ -16,6 +16,7 @@ import { pushOutbox } from './push';
 import { createSession } from './session';
 import { syncOnce } from './sync-once';
 import { createFakeServer, type FakeServer } from './testing/fake-server';
+import { registerNameStartPull } from './testing/scenario';
 
 jest.mock('expo-crypto', () => jest.requireActual('../testing/expo-crypto-node'));
 
@@ -48,6 +49,16 @@ const deps = () => ({
 const syncCalls = () =>
   server.calls.map(({ call }) => call).filter((call) => call === 'push' || call === 'pull');
 const readMe = () => db.get('SELECT name, server_name FROM me');
+
+it('the whole path against the fake', async () => {
+  const { personId, crawlId } = await registerNameStartPull({
+    database: db,
+    api: server,
+    keyStore,
+  });
+  expect(server.persons.get(personId)).toEqual({ name: 'Ana' });
+  expect([...server.crawls.keys()]).toEqual([crawlId]);
+});
 
 it('syncOnce pushes, then pulls', async () => {
   await setName(db, 'Ana');

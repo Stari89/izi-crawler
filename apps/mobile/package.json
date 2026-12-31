@@ -10,6 +10,7 @@
     "web": "expo start --web",
     "typecheck": "expo customize tsconfig.json && tsc --noEmit",
     "test": "jest",
+    "test:api": "jest --config jest.api.config.js",
     "test:web": "playwright test",
     "test:web:dev": "playwright test"
   },
