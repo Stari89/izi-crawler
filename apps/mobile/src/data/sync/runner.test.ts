@@ -139,18 +139,77 @@ describe('the triggers', () => {
     expect(await waiting()).toEqual([]);
   });
 
-  it('triggers during a cycle run one more after it, never two at a time', async () => {
-    await startAndSettle();
-    server.slow(100);
-    runner!.requestSync();
-    runner!.requestSync();
+  it('two triggers at once run one cycle', async () => {
+    const { requestSync, status } = await startAndSettle();
+    requestSync();
     setAppState('active');
-    await advance(99);
+    await settle();
     expect(count('pull')).toBe(2);
-    await advance(1);
-    expect(count('pull')).toBe(3);
+
+    // Nothing is waiting when the cycle ends, so no trigger during it runs a second one.
+    server.slow(100);
+    requestSync();
+    await advance(50);
+    requestSync();
+    setAppState('active');
+    setSystemOnline(false);
+    setSystemOnline(true);
+    await advance(50);
+    expect(status()).toEqual({ kind: 'idle' });
     await advance(120_000);
     expect(count('pull')).toBe(3);
+  });
+
+  it('sending one action is one push and one pull', async () => {
+    await startAndSettle();
+    server.calls.length = 0;
+    await setName(db, 'Ana');
+    await settle();
+    await advance(120_000);
+    expect(server.calls.map(({ call }) => call)).toEqual(['push', 'pull']);
+  });
+
+  it('what a pull itself puts in the outbox is sent by one more cycle', async () => {
+    await startAndSettle();
+    await setName(db, 'Ana');
+    await settle();
+    const { deviceId, personId } = await ensureIdentity(db, keyStore);
+    server.forgetDevice(deviceId);
+    server.calls.length = 0;
+    // The pull finds out, and the recovery sends the name again.
+    runner!.requestSync();
+    await settle();
+    expect(server.persons.get(personId)).toEqual({ name: 'Ana' });
+    expect(count('push')).toBe(1);
+    expect(await waiting()).toEqual([]);
+    const made = server.calls.length;
+    await advance(120_000);
+    expect(server.calls).toHaveLength(made);
+  });
+
+  it('a stop while the end of a cycle looks at the outbox runs nothing more', async () => {
+    let looks = 0;
+    const slowDb: Database = {
+      ...db,
+      async get(sql, params) {
+        if (sql.includes('FROM outbox')) {
+          looks += 1;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return db.get(sql, params);
+      },
+    };
+    server.slow(100);
+    runner = startSync({ database: slowDb, api: server, keyStore });
+    runner.requestSync();
+    // Four calls of 100 ms, and the look has begun.
+    await advance(410);
+    expect(looks).toBe(1);
+    await setName(db, 'Ana');
+    runner.stop();
+    const made = server.calls.length;
+    await advance(120_000);
+    expect(server.calls).toHaveLength(made);
   });
 
   it("the sync's own writes to the outbox do not start an endless loop", async () => {

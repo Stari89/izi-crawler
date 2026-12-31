@@ -20,7 +20,7 @@ export type SyncStatus =
   | { kind: 'stopped'; reason: string };
 
 export type SyncRunner = {
-  // At once, or once more after the running cycle.
+  // At once. During a cycle: once more after it, if something is waiting to be sent then.
   requestSync(): void;
   // The same object until it changes.
   status(): SyncStatus;
@@ -89,16 +89,24 @@ export function startSync(deps: {
       if (!isEnded) endFailed(error);
       return;
     }
-    if (!isEnded) endWell();
+    if (!isEnded) await endWell();
   }
 
-  function endWell(): void {
-    const runAgain = isOneMoreWanted;
-    isRunning = isOneMoreWanted = false;
+  async function endWell(): Promise<void> {
     nextPause = 0;
-    setStatus(IDLE);
     setApiReachable(true);
-    if (runAgain) trigger();
+    // Still running while it looks, so a trigger meanwhile makes it look once more.
+    while (isOneMoreWanted) {
+      isOneMoreWanted = false;
+      const isWaiting = await isAnyWaiting();
+      if (isEnded) return;
+      if (isWaiting && isSystemOnline()) {
+        void runCycle();
+        return;
+      }
+    }
+    isRunning = false;
+    setStatus(IDLE);
   }
 
   function endFailed(error: unknown): void {
@@ -121,10 +129,12 @@ export function startSync(deps: {
     else if (error instanceof ApiResponseError) setApiReachable(true);
   }
 
+  // A database that cannot be read has nothing to send now.
+  const isAnyWaiting = () => hasWaiting(database).catch(() => false);
+
   async function onOutboxWrite(): Promise<void> {
     const failedBefore = failedCycles;
-    // A database that cannot be read has nothing to send now.
-    const isWaiting = await hasWaiting(database).catch(() => false);
+    const isWaiting = await isAnyWaiting();
     // A cycle that failed meanwhile has set its pause, which covers this write too.
     if (isWaiting && failedCycles === failedBefore) trigger();
   }
