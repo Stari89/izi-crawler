@@ -2,7 +2,7 @@ import { migrate } from '../db/migrate';
 import { migrations } from '../db/migrations';
 import { createTestDatabase } from '../db/testing/test-database';
 import type { Database } from '../db/types';
-import { createSwitchingDatabase } from './switching-database';
+import { createSwitchingDatabase, DatabaseChangingError } from './switching-database';
 
 const opened: Database[] = [];
 
@@ -38,7 +38,7 @@ it('passes reads, writes and transactions to the attached database', async () =>
   ]);
 });
 
-it('holds a call made with nothing attached, and answers it from the next database', async () => {
+it('holds a read made with nothing attached, and answers it from the next database', async () => {
   const switching = createSwitchingDatabase();
   const early = which(switching.database);
   await switching.attach(await newDatabase('first'));
@@ -46,11 +46,25 @@ it('holds a call made with nothing attached, and answers it from the next databa
 
   switching.detach();
   const during = which(switching.database);
-  const write = switching.database.run("INSERT INTO meta (key, value) VALUES ('late', 'x')");
   const second = await newDatabase('second');
   await switching.attach(second);
   expect(await during).toEqual({ value: 'second' });
-  await write;
+});
+
+it('refuses a write made with nothing attached: it must not land in the next database', async () => {
+  const switching = createSwitchingDatabase();
+  const insert = "INSERT INTO meta (key, value) VALUES ('late', 'x')";
+  await expect(switching.database.run(insert)).rejects.toBeInstanceOf(DatabaseChangingError);
+  await switching.attach(await newDatabase('first'));
+  switching.detach();
+  await expect(switching.database.run(insert)).rejects.toBeInstanceOf(DatabaseChangingError);
+  await expect(switching.database.transaction((tx) => tx.run(insert))).rejects.toBeInstanceOf(
+    DatabaseChangingError,
+  );
+  const second = await newDatabase('second');
+  await switching.attach(second);
+  expect(await second.get("SELECT value FROM meta WHERE key = 'late'")).toBeNull();
+  await switching.database.run(insert);
   expect(await second.get("SELECT value FROM meta WHERE key = 'late'")).toEqual({ value: 'x' });
 });
 

@@ -46,9 +46,11 @@ export async function clearDevice(database: Database): Promise<void> {
 }
 
 // 'deleted': the server no longer has the person (it deleted now, or it had not known the device).
-// 'not-deleted': the server was not asked, or it refused: it still has everything.
+// 'not-deleted': the server knew the device a moment ago and did not delete: it still has everything.
+// 'unreached': the server gave no usable answer before the request to delete could leave. Nothing
+//   was deleted by this try; whether the server has the person is what it was before.
 // 'unknown': the request to delete went out and no answer came: it may have deleted, or not.
-export type ServerDeletion = 'deleted' | 'not-deleted' | 'unknown';
+export type ServerDeletion = 'deleted' | 'not-deleted' | 'unreached' | 'unknown';
 
 // Asks the server to delete the device's person. It gets its own token and never registers: the
 // sync's session would register a device the server does not know, which here means it is gone.
@@ -58,14 +60,20 @@ export async function deleteOnServer(deps: {
   deviceId: string;
 }): Promise<ServerDeletion> {
   const { api, keyStore, deviceId } = deps;
-  let accessToken: string;
+  let challenge: { challengeId: string; nonce: string };
   try {
-    const { challengeId, nonce } = await api.challenge({ deviceId });
-    const signature = await signText(keyStore, tokenMessage({ challengeId, nonce }));
-    ({ accessToken } = await api.token({ challengeId, signature }));
+    challenge = await api.challenge({ deviceId });
   } catch (error) {
     const isGone = error instanceof ApiResponseError && error.code === 'device_unknown';
-    return isGone ? 'deleted' : 'not-deleted';
+    return isGone ? 'deleted' : 'unreached';
+  }
+  // The server gave a challenge, so it knows the device: nothing has deleted the person so far.
+  let accessToken: string;
+  try {
+    const signature = await signText(keyStore, tokenMessage(challenge));
+    ({ accessToken } = await api.token({ challengeId: challenge.challengeId, signature }));
+  } catch {
+    return 'not-deleted';
   }
   try {
     await api.deleteMe(accessToken);

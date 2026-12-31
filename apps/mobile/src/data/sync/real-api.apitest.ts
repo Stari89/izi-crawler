@@ -109,7 +109,8 @@ describe('the app-wide controller against the real API', () => {
       createApi: () => api,
       deviceKeyStore: createMemoryKeyStore(),
     });
-    await app.open(null);
+    app.open(null);
+    await until(async () => app.state().kind === 'open', 'the database is open');
     const first = await identity();
     expect(first.registered).toBe(false);
     await expect(api.challenge({ deviceId: first.deviceId })).rejects.toMatchObject({

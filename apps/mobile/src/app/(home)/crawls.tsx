@@ -30,7 +30,10 @@ export default function CrawlsScreen() {
           }
         />
       ) : (
-        <HomeCard state="idle" onStart={() => startCrawlFlow(Boolean(me?.name), 'push')} />
+        <HomeCard
+          state="idle"
+          onStart={() => me !== undefined && startCrawlFlow(Boolean(me?.name), 'push')}
+        />
       )}
       <CrawlLists
         planned={planned}

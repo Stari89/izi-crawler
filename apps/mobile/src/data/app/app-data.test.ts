@@ -4,7 +4,7 @@ import { readIdentity } from '../identity/identity';
 import { createMemoryKeyStore, type KeyStore } from '../identity/key-store';
 import { resetIdSource } from '../ids';
 import { setName } from '../me';
-import { resetOnline } from '../online';
+import { isOffline, resetOnline } from '../online';
 import { openAppDatabase } from '../open';
 import { ApiResponseError, ApiUnreachableError } from '../sync/api';
 import { createFakeServer, type FakeServer } from '../sync/testing/fake-server';
@@ -12,11 +12,18 @@ import { type AppData, type AppDataState, createAppData } from './app-data';
 import { DEVICE_TABLES, isDeleteRequested } from './delete-my-data';
 
 jest.mock('expo-crypto', () => jest.requireActual('../testing/expo-crypto-node'));
+const mockNetworkListeners = new Set<(state: { isConnected: boolean }) => void>();
 jest.mock('expo-network', () => ({
   NetworkStateType: { UNKNOWN: 'UNKNOWN' },
   getNetworkStateAsync: async () => ({}),
-  addNetworkStateListener: () => ({ remove: () => undefined }),
+  addNetworkStateListener: (listener: (state: { isConnected: boolean }) => void) => {
+    mockNetworkListeners.add(listener);
+    return { remove: () => void mockNetworkListeners.delete(listener) };
+  },
 }));
+const systemSays = (isConnected: boolean) => {
+  for (const listener of [...mockNetworkListeners]) listener({ isConnected });
+};
 
 // The files of the "device": an engine per file name that outlives a close, as a file does.
 const mockFiles = new Map<string, Engine>();
@@ -173,6 +180,19 @@ describe('opening', () => {
     await until(() => app.state().kind === 'open', 'the retry opened');
   });
 
+  it('an open that fails after the file opened frees the file, so retry opens it', async () => {
+    await openAppDatabase(null).then((o) => o.database.close());
+    const engine = mockFiles.get('izi.db')!;
+    // The identity cannot be read: the opening fails with the file open.
+    await engine.run('ALTER TABLE identity RENAME TO gone', []);
+    app.open(null);
+    await until(() => app.state().kind === 'failed', 'the opening failed');
+    expect(mockEvents.at(-1)).toBe('close izi.db');
+    await engine.run('ALTER TABLE gone RENAME TO identity', []);
+    app.retry();
+    await until(() => app.state().kind === 'open', 'the retry opened it');
+  });
+
   it('a registered identity whose key is gone opens, and does not sync', async () => {
     await named();
     await app.close();
@@ -314,7 +334,7 @@ describe('Delete my data', () => {
 
   it('waits for the sync in flight before it asks the server', async () => {
     await named();
-    server.slow(40);
+    server.slow(200);
     await setName(app.database, 'Bo');
     await until(() => callsOf().at(-1) === 'push', 'the push is on its way');
     const pushes = callsOf().filter((call) => call === 'push').length;
@@ -325,6 +345,18 @@ describe('Delete my data', () => {
     expect(calls.slice(deletion - 2, deletion + 1)).toEqual(['challenge', 'token', 'deleteMe']);
     expect(calls.slice(0, deletion - 2).filter((call) => call === 'push')).toHaveLength(pushes);
     expect(calls.slice(deletion + 1)).toEqual([]);
+    expect(server.persons.size).toBe(0);
+  });
+
+  it('a device that registers while the deletion waits for the sync is deleted on the server too', async () => {
+    await opened();
+    server.slow(40);
+    await setName(app.database, 'Ana');
+    // The first cycle is registering: the device's own row still says "not registered".
+    await until(() => callsOf().length > 0, 'the registration is on its way');
+    expect((await identityOf()).registered).toBe(false);
+    expect(await app.deleteMyData()).toBe('deleted');
+    expect(callsOf().slice(-3)).toEqual(['challenge', 'token', 'deleteMe']);
     expect(server.persons.size).toBe(0);
   });
 
@@ -384,6 +416,48 @@ describe('Delete my data', () => {
     expect(await app.database.get('SELECT name FROM me')).toEqual({ name: 'Ana' });
   });
 
+  it('a pending deletion ends when the server still knows the device and refuses', async () => {
+    await named();
+    // The first request never arrived.
+    server.failNext('deleteMe', new ApiUnreachableError('lost'));
+    expect(await app.deleteMyData()).toBe('pending');
+    server.failNext('deleteMe', new ApiResponseError(500, null));
+    expect(await app.deleteMyData()).toBe('not-deleted');
+    expect(await isDeleteRequested(app.database)).toBe(false);
+    expect(openState()).toMatchObject({ deletePending: false, syncOff: null });
+    expect(server.persons.size).toBe(1);
+  });
+
+  it('the retry at open is for the database it was planned on, never for a fixture opened meanwhile', async () => {
+    await named();
+    server.failNext('deleteMe', new ApiUnreachableError('lost'), { afterApplying: true });
+    expect(await app.deleteMyData()).toBe('pending');
+    await app.close();
+    server.offline(true);
+
+    app.open(null);
+    app.open('named');
+    await until(() => {
+      const state = app.state();
+      return state.kind === 'open' && state.fixture === 'named';
+    }, 'the fixture is open');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(await app.database.get('SELECT name FROM me')).toEqual({ name: 'Ana' });
+  });
+
+  it('a key store that fails after the rows are gone leaves a true state, and the next try works', async () => {
+    server.offline(true);
+    await opened();
+    await setName(app.database, 'Ana');
+    const clear = jest.spyOn(keyStore, 'clear').mockRejectedValueOnce(new Error('store fault'));
+    await expect(app.deleteMyData()).rejects.toThrow('store fault');
+    expect(openState()).toMatchObject({ deletePending: false });
+    expect(await app.database.all('SELECT * FROM outbox')).toEqual([]);
+    clear.mockRestore();
+    expect(await app.deleteMyData()).toBe('deleted');
+    expect(await identityOf()).toMatchObject({ registered: false });
+  });
+
   it('a pending deletion is finished when the app opens again', async () => {
     await named();
     const before = await identityOf();
@@ -437,6 +511,31 @@ describe('Delete my data', () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
     );
     expect(tables.map(({ name }) => name).sort()).toEqual([...DEVICE_TABLES].sort());
+  });
+});
+
+describe('the connection', () => {
+  it("follows the system's word with no sync running, and stops when the app's data closes", async () => {
+    expect(await opened()).toMatchObject({ runner: null, syncOff: 'quiet' });
+    systemSays(false);
+    expect(isOffline()).toBe(true);
+    systemSays(true);
+    expect(isOffline()).toBe(false);
+    await app.close();
+    expect(mockNetworkListeners.size).toBe(0);
+  });
+
+  it('a sync that stopped after the API did not answer does not leave the app offline', async () => {
+    await named();
+    server.failNext('deleteMe', new ApiUnreachableError('lost'), { afterApplying: true });
+    server.offline(true);
+    openState().runner!.requestSync();
+    await until(() => isOffline(), 'the sync saw the API not answering');
+    server.offline(false);
+    expect(await app.deleteMyData()).toBe('pending');
+    // No sync runs now, so nothing would ever say the API is back.
+    expect(openState()).toMatchObject({ runner: null, syncOff: 'delete-pending' });
+    expect(isOffline()).toBe(false);
   });
 });
 

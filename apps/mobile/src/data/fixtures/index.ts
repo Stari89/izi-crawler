@@ -1,5 +1,6 @@
 import { counter } from './counter';
 import { empty } from './empty';
+import { nameRefused } from './name-refused';
 import { nameWaiting } from './name-waiting';
 import { named } from './named';
 import type { Fixture } from './types';
@@ -11,5 +12,11 @@ export const fixtureLibrary: {
   readonly fixtures: Readonly<Record<string, Fixture>>;
 } = {
   marker: 'izi-fixture-marker',
-  fixtures: { empty, counter, named, 'name-waiting': nameWaiting },
+  fixtures: {
+    empty,
+    counter,
+    named,
+    'name-waiting': nameWaiting,
+    'name-refused': nameRefused,
+  },
 };

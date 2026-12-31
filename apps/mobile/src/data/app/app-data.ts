@@ -1,6 +1,7 @@
 import type { Database } from '../db/types';
 import { ensureIdentity, IdentityKeyMissingError, readIdentity } from '../identity/identity';
 import { createMemoryKeyStore, type KeyStore } from '../identity/key-store';
+import { setApiReachable, watchSystemConnection } from '../online';
 import type { Opened } from '../open';
 import { hasWaiting } from '../outbox/outbox';
 import type { SyncApi } from '../sync/api';
@@ -96,6 +97,9 @@ export function createAppData(deps: AppDataDeps): AppData {
   let session: Session | null = null;
   let wanted: string | null = null;
   let queue: Promise<unknown> = Promise.resolve();
+  // The system's word on the connection is followed for as long as a database is open, with a
+  // sync or without one: the screens show it either way.
+  let stopWatching: (() => void) | null = null;
 
   function setState(next: AppDataState): void {
     state = next;
@@ -142,6 +146,9 @@ export function createAppData(deps: AppDataDeps): AppData {
       return identity?.registered || (await hasWaiting(s.database)) ? null : 'quiet';
     })();
     s.syncOff = off;
+    // Only a running sync knows whether the API answers. Without one, the last failure would
+    // stand for ever: nothing is known, which is not "offline".
+    if (off !== null) setApiReachable(true);
     if (off === null) {
       s.runner = startSync({ database: s.database, api: s.api!, keyStore: s.keyStore });
     } else if (off === 'quiet') {
@@ -154,6 +161,8 @@ export function createAppData(deps: AppDataDeps): AppData {
           publish();
         });
       });
+      // An action written between the look above and the listener would wait unseen.
+      if (await hasWaiting(s.database)) await arrangeSync(s);
     }
   }
 
@@ -173,6 +182,7 @@ export function createAppData(deps: AppDataDeps): AppData {
     let opened: Opened | null = null;
     try {
       opened = await deps.open(wanted);
+      stopWatching ??= watchSystemConnection();
       const { database, fixture } = opened;
       // A fixture never gets the device's key store: saving there would replace the real key.
       const keyStore = fixture === null ? deps.deviceKeyStore : createMemoryKeyStore();
@@ -207,7 +217,10 @@ export function createAppData(deps: AppDataDeps): AppData {
       await arrangeSync(s);
       publish();
       // A deletion the server did not answer is finished as soon as the app is open again.
-      if (s.deletePending) void enqueue(deleteNow).catch(() => undefined);
+      if (s.deletePending) {
+        // Only for this database: another may be open by the time the queue gets here.
+        void enqueue(async () => (session === s ? deleteNow() : undefined)).catch(() => undefined);
+      }
     } catch (error) {
       session = null;
       switching.detach();
@@ -219,43 +232,54 @@ export function createAppData(deps: AppDataDeps): AppData {
   async function deleteNow(): Promise<DeleteOutcome> {
     const s = session;
     if (!s) throw new Error('No database is open');
+    // First the sync stops, and its cycle in flight ends: a first cycle may be registering the
+    // device right now, and what it did decides whether the server has anything to delete.
+    await stopSync(s);
     const identity = await readIdentity(s.database);
     // A fixture has no server. A registered identity without its key cannot ask the server
     // for anything, now or later: only the device can be cleared.
     const asksServer = s.fixture === null && identity?.registered === true && !s.keyMissing;
     if (asksServer) {
-      if (!s.api) throw new Error('API URL not configured');
+      if (!s.api) {
+        await arrangeSync(s);
+        throw new Error('API URL not configured');
+      }
       const wasPending = s.deletePending;
       await markDeleteRequested(s.database);
       s.deletePending = true;
       await arrangeSync(s);
+      publish();
       const deletion = await deleteOnServer({
         api: s.api,
         keyStore: s.keyStore,
         deviceId: identity.deviceId,
       });
-      // An earlier attempt may have reached the server: only it can say the person is gone.
-      if (deletion === 'unknown' || (deletion === 'not-deleted' && wasPending)) {
+      // An earlier attempt may have reached the server: only it can say whether the person is
+      // gone. When it says the device is still known ('not-deleted'), nothing is pending any more.
+      if (deletion === 'unknown' || (deletion === 'unreached' && wasPending)) {
         publish();
         return 'pending';
       }
-      if (deletion === 'not-deleted') {
+      if (deletion !== 'deleted') {
         await unmarkDeleteRequested(s.database);
         s.deletePending = false;
         await arrangeSync(s);
         publish();
         return 'not-deleted';
       }
-    } else {
-      await stopSync(s);
     }
     await clearDevice(s.database);
-    await s.keyStore.clear();
-    s.deletePending = s.keyMissing = s.isPaused = s.isForced = false;
-    await ensureIdentity(s.database, s.keyStore);
-    // A new runner: its session holds no token of the identity that is gone.
-    await arrangeSync(s);
-    publish();
+    // The mark went with the rows. Whatever fails from here on, the state says what is true.
+    s.deletePending = s.isPaused = s.isForced = false;
+    try {
+      await s.keyStore.clear();
+      s.keyMissing = false;
+      await ensureIdentity(s.database, s.keyStore);
+    } finally {
+      // A new runner: its session holds no token of the identity that is gone.
+      await arrangeSync(s);
+      publish();
+    }
     return 'deleted';
   }
 
@@ -302,6 +326,8 @@ export function createAppData(deps: AppDataDeps): AppData {
     close: () =>
       enqueue(async () => {
         await closeSession();
+        stopWatching?.();
+        stopWatching = null;
         setState({ kind: 'opening', isFirst: !hasOpened });
       }),
   };

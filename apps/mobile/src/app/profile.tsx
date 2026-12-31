@@ -1,6 +1,6 @@
 import { Link, router, Stack } from 'expo-router';
 import { Clock, Code, Trash2, User } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -31,22 +31,47 @@ function NameSection({ me }: { me: Me }) {
   const stored = me.name ?? '';
   const isBad = draft !== null && draft.trim() !== stored && !isValidName(draft);
 
+  // The name on its way into the database. "Done" on the keyboard submits and then blurs: the
+  // second of the two must not save the same name again.
+  const saving = useRef<string | null>(null);
+
   const save = async () => {
     if (draft === null) return;
-    if (draft.trim() === stored) {
+    const name = draft.trim();
+    if (name === stored) {
       setDraft(null);
       return;
     }
     // What cannot be a name stays in the field, with the rule under it; the stored name stays.
-    if (!isValidName(draft)) return;
+    if (!isValidName(draft) || saving.current === name) return;
+    saving.current = name;
     setError(null);
     try {
-      await setName(database, draft);
-      setDraft(null);
+      await setName(database, name);
+      // Text typed while it was saved stays in the field.
+      setDraft((now) => (now !== null && now.trim() === name ? null : now));
     } catch (e) {
-      setError(messageOf(e));
+      setError(`Could not save the name: ${messageOf(e)}`);
+    } finally {
+      saving.current = null;
     }
   };
+
+  // Leaving the screen with the keyboard still up does not blur the field on the phones: a name
+  // that was typed is saved then too.
+  const latest = useRef({ draft, stored, database });
+  useEffect(() => {
+    latest.current = { draft, stored, database };
+  });
+  useEffect(
+    () => () => {
+      const { draft: left, stored: was, database: db } = latest.current;
+      if (left === null || left.trim() === was || !isValidName(left)) return;
+      if (saving.current === left.trim()) return;
+      void setName(db, left.trim()).catch(() => undefined);
+    },
+    [],
+  );
 
   const discardName = async () => {
     if (me.nameActionId === null) return;

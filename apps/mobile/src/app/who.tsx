@@ -22,7 +22,8 @@ export default function WhoScreen() {
   const isValid = isValidName(name);
 
   const onContinue = async () => {
-    if (!isValid || isSaving) return;
+    // Before the stored name is known, a press would save it once more.
+    if (!isValid || isSaving || me === undefined) return;
     setIsSaving(true);
     setError(null);
     try {

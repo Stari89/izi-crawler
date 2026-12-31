@@ -218,6 +218,13 @@ export const screenList: ScreenEntry[] = [
     path: '/profile',
     variant: 'name waiting to send',
   },
+  {
+    group: 'Profile',
+    title: 'Profile (name not sent)',
+    href: '/profile?fixture=name-refused',
+    path: '/profile',
+    variant: 'name not sent',
+  },
   { group: 'Dev', title: 'All screens', href: '/dev', path: '/dev' },
   { group: 'Dev', title: 'Components', href: '/dev/components', path: '/dev/components' },
   { group: 'Dev', title: 'API health', href: '/dev/health', path: '/dev/health' },

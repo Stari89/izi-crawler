@@ -4,6 +4,7 @@ import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-li
 import path from 'node:path';
 
 import { ErrorBoundary } from '@/app/_layout';
+import { sharedAppData } from '@/data/app/shared-app-data';
 import * as open from '@/data/open';
 
 import { renderApp } from './render-app';
@@ -55,19 +56,63 @@ test('a database that does not open says so in place of the app, and Try again o
   expect(screen.queryByText('Izi Crawler could not open its data')).toBeNull();
 });
 
-test('a fixture that does not open keeps the screens and covers them until the way back', async () => {
+test('a fixture that does not open covers the screens, and the way back uncovers them', async () => {
   const app = await renderApp('/profile');
   await screen.findByText('No name yet');
   mockOpenFailure = new Error('no such fixture file');
-  await waitFor(() => {
-    router.push('/profile?fixture=named');
-    expect(screen.getByTestId('data-cover')).toBeTruthy();
-  });
+  await act(async () => router.push('/profile?fixture=named'));
+  expect(await screen.findByText('no such fixture file')).toBeTruthy();
+  expect(screen.getByTestId('data-cover')).toBeTruthy();
+  // Still failing.
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('no such fixture file')).toBeTruthy();
+
+  // Back on the route of the device's own database, it opens again and the cover goes.
+  mockOpenFailure = null;
+  await act(async () => router.back());
+  await waitFor(() => expect(screen.queryByTestId('data-cover')).toBeNull());
+  expect(app.getPathname()).toBe('/profile');
+  expect(screen.getByText('No name yet')).toBeTruthy();
+});
+
+test('a fixture that opens on Try again shows its data', async () => {
+  await renderApp('/profile');
+  await screen.findByText('No name yet');
+  mockOpenFailure = new Error('no such fixture file');
+  await act(async () => router.push('/profile?fixture=named'));
   expect(await screen.findByText('no such fixture file')).toBeTruthy();
   mockOpenFailure = null;
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(screen.queryByTestId('data-cover')).toBeNull());
-  expect(app.getPathname()).toBe('/profile');
+  await waitFor(() =>
+    expect(screen.getAllByTestId('profile-name').at(-1)).toHaveTextContent('Ana'),
+  );
+});
+
+test('a query that fails reaches the error boundary, and Try again starts the app again', async () => {
+  const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const app = await renderApp('/crawls');
+  const database = sharedAppData(() => {
+    throw new Error('the app is not rendered');
+  }).database;
+  await database.run('ALTER TABLE outbox RENAME TO outbox_gone');
+  await act(async () => router.push('/dev/sync'));
+  expect(await screen.findByRole('header', { name: 'Something went wrong' })).toBeTruthy();
+  expect(screen.getByText(/no such table/)).toBeTruthy();
+
+  // The boundary stands in place of the whole root, so the app's data is closed under it: the
+  // repair goes to the file itself.
+  const { openExpoEngine } = jest.requireMock('@/data/db/expo-engine') as {
+    openExpoEngine(name: string): Promise<{ run(sql: string, params: unknown[]): Promise<void> }>;
+  };
+  await (await openExpoEngine('izi.db')).run('ALTER TABLE outbox_gone RENAME TO outbox', []);
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  // The whole app starts again, with its data open.
+  await waitFor(() => expect(screen.queryByText('Something went wrong')).toBeNull());
+  await act(async () => router.push('/dev/sync'));
+  expect(await screen.findByText('Nothing waiting')).toBeTruthy();
+  expect(app.getPathname()).toBe('/dev/sync');
+  errors.mockRestore();
 });
 
 test('a screen that throws shows the problem and can try again', async () => {

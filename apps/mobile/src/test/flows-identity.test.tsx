@@ -1,7 +1,9 @@
-import { act, waitFor } from '@testing-library/react-native';
+import { act, cleanup, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
 
+import { closeSharedAppData, sharedAppData } from '@/data/app/shared-app-data';
+import { createDeviceKeyStore } from '@/data/identity/key-store';
 import { resetOnline, setSystemOnline } from '@/data/online';
 import { ApiUnreachableError } from '@/data/sync/api';
 import { createHttpApi } from '@/data/sync/http-api';
@@ -30,6 +32,13 @@ afterEach(() => {
 const nameField = () => screen.getByLabelText('Your name');
 const button = (name: string) => screen.getByRole('button', { name });
 const names = () => [...server.persons.values()].map((person) => person.name);
+
+// The app's own database, as the screens have it.
+const appDatabase = () =>
+  sharedAppData(() => {
+    throw new Error('the app is not rendered');
+  }).database;
+const outbox = () => appDatabase().all('SELECT type, status FROM outbox ORDER BY seq');
 
 async function typeName(name: string) {
   await fireEvent.changeText(nameField(), name);
@@ -121,6 +130,15 @@ describe('Profile', () => {
     expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
   });
 
+  it('a name the server refused shows the reason, and Discard removes it', async () => {
+    await renderApp('/profile?fixture=name-refused');
+    expect(await screen.findByText('Not sent: A name is 1 to 40 characters')).toBeTruthy();
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+    await fireEvent.press(button('Discard'));
+    await waitFor(() => expect(screen.queryByText(/^Not sent: /)).toBeNull());
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+  });
+
   it('saves the name when the field is left, and the server gets it', async () => {
     await renderApp('/profile');
     await screen.findByText('No name yet');
@@ -163,7 +181,38 @@ describe('Profile', () => {
     // The same name again, with spaces round it, is no change.
     await typeName(' Ana ');
     expect(screen.getByText('The name your crew sees.')).toBeTruthy();
+    // Nothing was written, and nothing went wrong on the way.
+    expect(await outbox()).toEqual([]);
+    expect(await appDatabase().get('SELECT name FROM me')).toEqual({ name: 'Ana' });
     expect(screen.queryByText('Waiting to send')).toBeNull();
+    expect(screen.queryByText(/^Could not save/)).toBeNull();
+  });
+
+  it('submitting the field saves the name, once, though the field is left right after', async () => {
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await fireEvent.changeText(nameField(), 'Ana');
+    // "Done" on the keyboard: submit, then blur, before the first save has ended.
+    await act(async () => {
+      nameField().props.onSubmitEditing();
+      nameField().props.onBlur();
+    });
+    expect(await screen.findByTestId('profile-name')).toHaveTextContent('Ana');
+    await waitFor(() => expect(names()).toEqual(['Ana']));
+    const pushed = server.calls.flatMap((c) =>
+      c.call === 'push' ? (c.body as { actions: { type: string }[] }).actions : [],
+    );
+    expect(pushed.filter(({ type }) => type === 'set-name')).toHaveLength(1);
+  });
+
+  it('a name typed and not left is saved when the screen goes', async () => {
+    const app = await renderApp('/crawls');
+    await fireEvent.press(screen.getByLabelText('Profile'));
+    await screen.findByText('No name yet');
+    await fireEvent.changeText(nameField(), 'Ana');
+    await fireEvent.press(button('Back'));
+    await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
+    await waitFor(() => expect(screen.getByLabelText('Profile')).toHaveTextContent('A'));
   });
 
   it('a refused name says why and can be discarded', async () => {
@@ -257,6 +306,54 @@ describe('Delete my data', () => {
     await fireEvent.press(button('Delete'));
     expect(await screen.findByText('No name yet')).toBeTruthy();
     expect(screen.queryByText(/Deleting your data did not finish/)).toBeNull();
+  });
+});
+
+describe('a device that lost its key', () => {
+  it('says so, syncs nothing, and Delete my data starts it afresh on the device only', async () => {
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await typeName('Ana');
+    await waitFor(() => expect(names()).toEqual(['Ana']));
+    await waitFor(() => expect(screen.queryByText('Waiting to send')).toBeNull());
+    // The key store is emptied behind the app's back, as a restored backup leaves it.
+    await cleanup();
+    await closeSharedAppData();
+    await createDeviceKeyStore().clear();
+    const calls = server.calls.length;
+
+    await renderApp('/profile');
+    expect(
+      await screen.findByText(/This device lost its key and cannot sync any more/),
+    ).toBeTruthy();
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+    await act(async () => setSystemOnline(false));
+    expect(button('Delete my data')).toBeEnabled();
+    await fireEvent.press(button('Delete my data'));
+    expect(screen.getByText(/What the server holds stays there/)).toBeTruthy();
+    await fireEvent.press(button('Delete'));
+    expect(await screen.findByText('No name yet')).toBeTruthy();
+    expect(screen.queryByText(/This device lost its key/)).toBeNull();
+    expect(server.calls).toHaveLength(calls);
+  });
+});
+
+describe('a registered device with no API address', () => {
+  it('says why it could not delete, and deletes nothing', async () => {
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await typeName('Ana');
+    await waitFor(() => expect(names()).toEqual(['Ana']));
+    await cleanup();
+    await closeSharedAppData();
+    delete process.env.EXPO_PUBLIC_API_URL;
+
+    await renderApp('/profile');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete my data' }));
+    await fireEvent.press(button('Delete'));
+    expect(await screen.findByText('Could not delete: API URL not configured')).toBeTruthy();
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+    expect(names()).toEqual(['Ana']);
   });
 });
 

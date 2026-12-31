@@ -54,7 +54,7 @@ The product and technology decisions are in `docs/spec.md`.
    npm run dev:mobile
    ```
 
-   Scan the QR code with Expo Go. The app opens on the Welcome screen. The health screen is under Dev → API health (the "Dev" link on Welcome or Profile), and should show `ok`. Dev → Database opens the device database and checks secure storage and signing on that device.
+   Scan the QR code with Expo Go. The app opens on Crawls. The health screen is under Dev → API health (the "Dev" link at the bottom of Profile, which is the icon in the top right corner), and should show `ok`. Dev → Database opens the device database and checks secure storage and signing on that device.
 
 ## Running in a browser
 

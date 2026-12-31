@@ -43,7 +43,8 @@ export default function NewScreen() {
         icon={Play}
         title="Start a crawl"
         subtitle="Right now, one tap"
-        onPress={() => startCrawlFlow(Boolean(me?.name), 'replace')}
+        // Until the name is read, nothing says whether "Who are you?" comes first.
+        onPress={() => me !== undefined && startCrawlFlow(Boolean(me?.name), 'replace')}
       />
       <SheetRow
         icon={CalendarClock}
