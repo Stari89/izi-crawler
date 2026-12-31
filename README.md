@@ -97,11 +97,12 @@ npm test
 npm test -w @izi-crawler/api
 npm test -w @izi-crawler/shared
 npm run test:e2e -w @izi-crawler/api
+npm run test:api -w @izi-crawler/mobile
 npm run lint
 npm run typecheck -w @izi-crawler/mobile
 ```
 
-`npm test -w @izi-crawler/api` needs no services. The e2e tests need the dev infrastructure running and the schema migrated (`npm run dev:infra`, `npm run db:migrate`); every test that writes data runs on `DB_NAME_TEST`, not on your dev database (the health and CORS tests boot the app on `DB_NAME` and only read).
+`npm test -w @izi-crawler/api` needs no services. The e2e tests need the dev infrastructure running and the schema migrated (`npm run dev:infra`, `npm run db:migrate`); every test that writes data runs on `DB_NAME_TEST`, not on your dev database (the health and CORS tests boot the app on `DB_NAME` and only read). `test:api` runs the device's sync against a running API (`npm run dev:infra`, `npm run db:migrate`, `npm run dev:api`); it writes to that API's database and deletes the person it made at the end.
 
 ## Screenshots of a branch
 
