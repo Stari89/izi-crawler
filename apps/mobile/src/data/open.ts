@@ -8,6 +8,14 @@ import { resetIdSource, setIdSource } from './ids';
 
 export type Opened = { database: Database; fixture: string | null };
 
+// The file is open already: a second connection would have its own queue and its own listeners.
+export class DatabaseAlreadyOpenError extends Error {
+  constructor(fileName: string) {
+    super(`The database ${fileName} is already open`);
+    this.name = 'DatabaseAlreadyOpenError';
+  }
+}
+
 const APP_DATABASE = 'izi.db';
 
 // A counting source of valid UUID text: the same sequence every time.
@@ -83,6 +91,12 @@ function findFixture(name: string | null | undefined): Fixture | null {
   return null;
 }
 
+// The fixture's name when fixtures are on in this build and the name is one of them; else null,
+// and the app's own database is the one that opens.
+export function resolveFixtureName(name: string | null | undefined): string | null {
+  return findFixture(name)?.name ?? null;
+}
+
 // One chain per file name: an open or a close of a file starts only when the one before it on the
 // same file has settled (succeeded or failed). On the web a file cannot be opened while the
 // connection that held it is still closing.
@@ -97,6 +111,10 @@ function inChain<T>(fileName: string, job: () => Promise<T>): Promise<T> {
   return result;
 }
 
+// The files that are open now. A file leaves when its close has ended, also a failed one: the
+// connection is not usable after it either way.
+const openFiles = new Set<string>();
+
 // The database with a close that is part of its file's chain, and that closes once.
 function chained(fileName: string, database: Database, pinned: symbol | null): Database {
   let closing: Promise<void> | undefined;
@@ -107,6 +125,7 @@ function chained(fileName: string, database: Database, pinned: symbol | null): D
         try {
           await database.close();
         } finally {
+          openFiles.delete(fileName);
           if (pinned) unpin(pinned);
         }
       })),
@@ -121,7 +140,9 @@ export type OpenOptions = {
 
 // Opens izi.db, or fixture-<name>.db rebuilt from the fixture when fixtures are on and the
 // name is known. A rejection (for example a second browser tab) reaches the caller. Openings and
-// closings of one file run one after the other; close the result with its own close().
+// closings of one file run one after the other; close the result with its own close(). A file
+// that is open is not opened again: that rejects with DatabaseAlreadyOpenError until its close
+// has ended.
 export async function openAppDatabase(
   fixtureName?: string | null,
   options: OpenOptions = {},
@@ -133,6 +154,7 @@ export async function openAppDatabase(
   const fileName = fixture ? `fixture-${fixture.name}.db` : APP_DATABASE;
   return inChain(fileName, async () => {
     signal?.throwIfAborted();
+    if (openFiles.has(fileName)) throw new DatabaseAlreadyOpenError(fileName);
     let database: Database;
     if (fixture) {
       await engine.deleteExpoDatabase(fileName);
@@ -152,6 +174,7 @@ export async function openAppDatabase(
       // A fixture visited earlier pinned the clock and the IDs; the real database gets the real ones.
       unpin(null);
     }
+    openFiles.add(fileName);
     return {
       database: chained(fileName, database, pinned),
       fixture: fixture ? fixture.name : null,

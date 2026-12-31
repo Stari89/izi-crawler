@@ -25,8 +25,9 @@ export type SyncRunner = {
   // The same object until it changes.
   status(): SyncStatus;
   onStatus(listener: () => void): () => void;
-  // For good: no more cycles, and the timer and the listeners are removed.
-  stop(): void;
+  // For good: no more cycles, and the timer and the listeners are removed. The promise settles
+  // when the cycle in flight has ended: only then is the database free of the sync.
+  stop(): Promise<void>;
 };
 
 const IDLE: SyncStatus = { kind: 'idle' };
@@ -57,6 +58,8 @@ export function startSync(deps: {
   let failedCycles = 0;
   let nextPause = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  // The cycle in flight, or the last one. It never rejects.
+  let cycle: Promise<void> = Promise.resolve();
 
   function setStatus(next: SyncStatus): void {
     if (next === status) return;
@@ -83,7 +86,7 @@ export function startSync(deps: {
       return;
     }
     cancelTimer();
-    void runCycle();
+    cycle = runCycle();
   }
 
   async function runCycle(): Promise<void> {
@@ -107,7 +110,7 @@ export function startSync(deps: {
       const isWaiting = await isAnyWaiting();
       if (isEnded) return;
       if (isWaiting && isSystemOnline()) {
-        void runCycle();
+        cycle = runCycle();
         return;
       }
     }
@@ -181,11 +184,14 @@ export function startSync(deps: {
       };
     },
     stop() {
-      if (isEnded) return;
-      isEnded = true;
-      cancelTimer();
-      removers.forEach((remove) => remove());
-      statusListeners.clear();
+      if (!isEnded) {
+        isEnded = true;
+        cancelTimer();
+        removers.forEach((remove) => remove());
+        statusListeners.clear();
+      }
+      // No cycle starts once it has ended, so the one in flight is the last.
+      return cycle;
     },
   };
 }

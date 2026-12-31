@@ -4,7 +4,12 @@ import { nowIso, resetClock, setClock } from './clock';
 import { migrations } from './db/migrations';
 import { createNodeEngine } from './db/testing/node-engine';
 import { newId, resetIdSource, setIdSource } from './ids';
-import { openAppDatabase, prepareDatabase } from './open';
+import {
+  DatabaseAlreadyOpenError,
+  openAppDatabase,
+  prepareDatabase,
+  resolveFixtureName,
+} from './open';
 import type { Fixture } from './fixtures/types';
 
 const mockOpen = jest.fn();
@@ -245,6 +250,68 @@ describe('openAppDatabase, one file at a time', () => {
     setClock(() => new Date(0));
     setIdSource(() => 'x');
     expect(nowIso()).toBe('1970-01-01T00:00:00.000Z');
+  });
+});
+
+describe('openAppDatabase, one connection per file', () => {
+  it('refuses a second open of a file that is open', async () => {
+    const first = await openAppDatabase();
+    await expect(openAppDatabase()).rejects.toBeInstanceOf(DatabaseAlreadyOpenError);
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    await first.database.close();
+  });
+
+  it('opens the file again once its close has ended', async () => {
+    const first = await openAppDatabase();
+    void first.database.close();
+    const second = await openAppDatabase();
+    expect(await second.database.get('PRAGMA user_version')).toEqual({
+      user_version: migrations.length,
+    });
+    await second.database.close();
+  });
+
+  it('opens a fixture while the real database is open, and refuses the same fixture twice', async () => {
+    const real = await openAppDatabase();
+    const fixture = await openAppDatabase('counter');
+    await expect(openAppDatabase('counter')).rejects.toBeInstanceOf(DatabaseAlreadyOpenError);
+    await fixture.database.close();
+    await real.database.close();
+  });
+
+  it('frees the file when its close fails', async () => {
+    const engine = createNodeEngine();
+    mockOpen.mockResolvedValueOnce({
+      ...engine,
+      close: async () => {
+        await engine.close();
+        throw new Error('close failed');
+      },
+    });
+    const first = await openAppDatabase();
+    await expect(first.database.close()).rejects.toThrow('close failed');
+    const second = await openAppDatabase();
+    await second.database.close();
+  });
+
+  it('an open that was given up leaves the file free', async () => {
+    const controller = new AbortController();
+    const opening = openAppDatabase(null, { signal: controller.signal });
+    controller.abort(new Error('given up'));
+    await expect(opening).rejects.toThrow('given up');
+    const next = await openAppDatabase();
+    await next.database.close();
+  });
+});
+
+describe('resolveFixtureName', () => {
+  it('gives the name of a fixture that exists, and null otherwise', () => {
+    expect(resolveFixtureName('counter')).toBe('counter');
+    expect(resolveFixtureName('no-such-fixture')).toBeNull();
+    expect(resolveFixtureName('toString')).toBeNull();
+    expect(resolveFixtureName(null)).toBeNull();
+    expect(resolveFixtureName(undefined)).toBeNull();
+    expect(resolveFixtureName('')).toBeNull();
   });
 });
 

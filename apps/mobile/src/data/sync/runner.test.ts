@@ -627,3 +627,29 @@ describe('the status', () => {
     expect(result.current).toEqual({ kind: 'waiting-to-retry' });
   });
 });
+
+describe('stop', () => {
+  it('settles only when the cycle in flight has ended', async () => {
+    server.slow(100);
+    await setName(db, 'Ana');
+    const started = start();
+    await settle();
+    expect(started.status().kind).toBe('syncing');
+    let isStopped = false;
+    void started.stop().then(() => (isStopped = true));
+    await settle();
+    expect(isStopped).toBe(false);
+    await advance(1000);
+    expect(isStopped).toBe(true);
+    const calls = server.calls.length;
+    await advance(120_000);
+    expect(server.calls.length).toBe(calls);
+  });
+
+  it('settles at once when nothing runs, and again when called twice', async () => {
+    const started = await startAndSettle();
+    await advance(1000);
+    await expect(started.stop()).resolves.toBeUndefined();
+    await expect(started.stop()).resolves.toBeUndefined();
+  });
+});

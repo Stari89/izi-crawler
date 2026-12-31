@@ -676,6 +676,26 @@ describe('the script', () => {
     await expect(pull({ ...device, token: await signIn(device) })).resolves.toBeDefined();
   });
 
+  it('deleteMe deletes the caller with everything of theirs, and their token stops', async () => {
+    const device = await withCrawl();
+    await expect(server.deleteMe(device.token)).resolves.toBeUndefined();
+    expect(server.persons.has(device.personId)).toBe(false);
+    expect(server.crawls.has(device.crawlId)).toBe(false);
+    await expectError(server.deleteMe(device.token), 401, 'token_invalid');
+    await expectError(server.challenge({ deviceId: device.deviceId }), 404, 'device_unknown');
+  });
+
+  it('deleteMe can lose its answer after the person is gone', async () => {
+    const device = await withCrawl();
+    server.failNext('deleteMe', new ApiUnreachableError('lost'), { afterApplying: true });
+    await expect(server.deleteMe(device.token)).rejects.toBeInstanceOf(ApiUnreachableError);
+    expect(server.persons.has(device.personId)).toBe(false);
+  });
+
+  it('deleteMe needs a token the server knows', async () => {
+    await expectError(server.deleteMe('nope'), 401, 'token_invalid');
+  });
+
   it('forgetDevice deletes the person with everything of theirs', async () => {
     const device = await withCrawl();
     const other = await withCrawl('Bea');
