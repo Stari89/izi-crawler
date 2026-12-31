@@ -1,0 +1,211 @@
+import { startCrawlActionSchema } from '@izi-crawler/shared';
+import { act, waitFor } from '@testing-library/react-native';
+
+import { resetClock, setClock } from './clock';
+import { AlreadyInCrawlError, startCrawl, useCrawl, useCrawls } from './crawls';
+import type { Database } from './db/types';
+import type { Identity } from './identity/identity';
+import { newId, resetIdSource } from './ids';
+import { setName } from './me';
+import { ACTION_KINDS } from './outbox/action-kinds';
+import { nextBatch } from './outbox/outbox';
+import {
+  createDeviceDatabase,
+  pinClockAndIds,
+  PINNED_TIME,
+  readActionTables,
+  refuseEntry,
+  renderDataHook,
+} from './testing/device-database';
+
+jest.mock('expo-crypto', () => jest.requireActual('./testing/expo-crypto-node'));
+
+let db: Database;
+let identity: Identity;
+
+beforeEach(async () => {
+  pinClockAndIds();
+  ({ db, identity } = await createDeviceDatabase());
+});
+
+afterEach(async () => {
+  resetClock();
+  resetIdSource();
+  await db.close();
+});
+
+const REASON = 'You are already in a crawl';
+
+async function refuseTheStart() {
+  const [entry] = await nextBatch(db, 1);
+  await refuseEntry(db, entry!.id, 'already_in_crawl', REASON);
+}
+
+describe('startCrawl', () => {
+  it('writes the crawl, my member row and the outbox entry together', async () => {
+    await setName(db, 'Ana');
+    const changed = jest.fn();
+    db.onChange(changed);
+    const crawlId = await startCrawl(db);
+
+    const entry = (await nextBatch(db, 50))[1]!;
+    expect(startCrawlActionSchema.parse(entry.action)).toEqual({
+      id: entry.id,
+      type: 'start-crawl',
+      happenedAt: PINNED_TIME,
+      crawlId,
+    });
+    const tables = await readActionTables(db);
+    expect(tables.crawls).toEqual([
+      {
+        id: crawlId,
+        name: null,
+        started_at: PINNED_TIME,
+        ended_at: null,
+        pending_action_id: entry.id,
+      },
+    ]);
+    expect(tables.members).toEqual([
+      {
+        crawl_id: crawlId,
+        person_id: identity.personId,
+        name: 'Ana',
+        is_admin: 1,
+        joined_at: PINNED_TIME,
+        pending_action_id: entry.id,
+      },
+    ]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(changed).toHaveBeenCalledWith(new Set(['crawls', 'crawl_members', 'outbox']));
+  });
+
+  it('works before a name is set', async () => {
+    await startCrawl(db);
+    expect((await readActionTables(db)).members).toMatchObject([{ name: null }]);
+  });
+
+  it('that fails writes nothing', async () => {
+    // Enough of a table for the check before the writes, and too little for the entry.
+    await db.run('DROP TABLE outbox');
+    await db.run('CREATE TABLE outbox (id TEXT, status TEXT)');
+    await expect(startCrawl(db)).rejects.toThrow(/outbox/);
+    expect(await db.all('SELECT * FROM crawls')).toEqual([]);
+    expect(await db.all('SELECT * FROM crawl_members')).toEqual([]);
+  });
+
+  it('throws without an identity', async () => {
+    await db.run('DELETE FROM identity');
+    await expect(startCrawl(db)).rejects.toThrow(/identity/);
+  });
+
+  it('while in a crawl throws AlreadyInCrawlError and writes nothing', async () => {
+    await startCrawl(db);
+    const before = await readActionTables(db);
+    await expect(startCrawl(db)).rejects.toThrow(AlreadyInCrawlError);
+    expect(await readActionTables(db)).toEqual(before);
+
+    // Accepted, and its record not back yet: still in it.
+    await db.run('DELETE FROM outbox');
+    await expect(startCrawl(db)).rejects.toThrow(AlreadyInCrawlError);
+  });
+
+  it('is not blocked by an ended crawl', async () => {
+    const first = await startCrawl(db);
+    await db.run('UPDATE crawls SET ended_at = ? WHERE id = ?', [PINNED_TIME, first]);
+    await expect(startCrawl(db)).resolves.not.toBe(first);
+  });
+
+  it('is not blocked by a refused crawl', async () => {
+    const first = await startCrawl(db);
+    await refuseTheStart();
+    await expect(startCrawl(db)).resolves.not.toBe(first);
+  });
+});
+
+it('the answer to a start leaves the rows', async () => {
+  await startCrawl(db);
+  const before = await readActionTables(db);
+  const [entry] = await nextBatch(db, 1);
+  await db.transaction(async (tx) => {
+    await ACTION_KINDS['start-crawl'].accepted(tx, entry!.action);
+    await ACTION_KINDS['start-crawl'].refused(tx, entry!.action);
+  });
+  expect(await readActionTables(db)).toEqual(before);
+});
+
+describe('useCrawls', () => {
+  it('shows a started crawl as waiting, then as refused, then as sent', async () => {
+    const { result } = await renderDataHook(db, useCrawls);
+    await waitFor(() => expect(result.current).toEqual([]));
+
+    let id = '';
+    await act(async () => {
+      id = await startCrawl(db);
+    });
+    const crawl = { id, name: null, startedAt: PINNED_TIME, endedAt: null };
+    await waitFor(() =>
+      expect(result.current).toEqual([{ ...crawl, sendState: 'waiting', refusalReason: null }]),
+    );
+
+    await act(refuseTheStart);
+    await waitFor(() =>
+      expect(result.current).toEqual([{ ...crawl, sendState: 'refused', refusalReason: REASON }]),
+    );
+
+    await act(() => db.run('UPDATE crawls SET pending_action_id = NULL'));
+    await waitFor(() =>
+      expect(result.current).toEqual([{ ...crawl, sendState: 'sent', refusalReason: null }]),
+    );
+  });
+
+  it('gives the newest start first', async () => {
+    const first = await startCrawl(db);
+    await db.run('UPDATE crawls SET ended_at = ?', [PINNED_TIME]);
+    setClock(() => new Date('2026-12-31T19:00:00.000Z'));
+    const second = await startCrawl(db);
+    const { result } = await renderDataHook(db, useCrawls);
+    await waitFor(() => expect(result.current?.map((c) => c.id)).toEqual([second, first]));
+  });
+});
+
+describe('useCrawl', () => {
+  it('gives the crawl with one admin member with my name', async () => {
+    await setName(db, 'Ana');
+    const id = await startCrawl(db);
+    const { result } = await renderDataHook(db, () => useCrawl(id));
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        crawl: {
+          id,
+          name: null,
+          startedAt: PINNED_TIME,
+          endedAt: null,
+          sendState: 'waiting',
+          refusalReason: null,
+        },
+        members: [
+          {
+            crawlId: id,
+            personId: identity.personId,
+            name: 'Ana',
+            isAdmin: true,
+            joinedAt: PINNED_TIME,
+          },
+        ],
+      }),
+    );
+  });
+
+  it('gives a crawl whose members are not here yet', async () => {
+    const id = newId();
+    await db.run('INSERT INTO crawls (id, started_at) VALUES (?, ?)', [id, PINNED_TIME]);
+    const { result } = await renderDataHook(db, () => useCrawl(id));
+    await waitFor(() => expect(result.current).toMatchObject({ crawl: { id }, members: [] }));
+  });
+
+  it('is null for a crawl that is not here', async () => {
+    const id = newId();
+    const { result } = await renderDataHook(db, () => useCrawl(id));
+    await waitFor(() => expect(result.current).toBeNull());
+  });
+});

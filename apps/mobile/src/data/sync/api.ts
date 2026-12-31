@@ -1,0 +1,47 @@
+import type {
+  ApiErrorCode,
+  ChallengeRequest,
+  ChallengeResponse,
+  PullRequest,
+  PushRequest,
+  ReceivedPullResponse,
+  ReceivedPushResponse,
+  RegisterDeviceRequest,
+  RegisterDeviceResponse,
+  TokenRequest,
+  TokenResponse,
+} from '@izi-crawler/shared';
+
+/**
+ * The one way the device's sync reaches the API. A call rejects with `ApiUnreachableError` or
+ * `ApiResponseError`.
+ */
+export interface SyncApi {
+  registerDevice(body: RegisterDeviceRequest): Promise<RegisterDeviceResponse>;
+  challenge(body: ChallengeRequest): Promise<ChallengeResponse>;
+  token(body: TokenRequest): Promise<TokenResponse>;
+  push(accessToken: string, body: PushRequest): Promise<ReceivedPushResponse>;
+  pull(accessToken: string, body: PullRequest): Promise<ReceivedPullResponse>;
+}
+
+/** No answer from the API: no network, a timeout, or a gateway that cannot reach it. */
+export class ApiUnreachableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ApiUnreachableError';
+  }
+}
+
+/** The API answered, but not with what was asked for. */
+export class ApiResponseError extends Error {
+  readonly status: number;
+  /** Null when the answer carries none of the API's own codes. */
+  readonly code: ApiErrorCode | null;
+
+  constructor(status: number, code: ApiErrorCode | null) {
+    super(`The API answered ${status} (${code ?? 'no code'})`);
+    this.name = 'ApiResponseError';
+    this.status = status;
+    this.code = code;
+  }
+}

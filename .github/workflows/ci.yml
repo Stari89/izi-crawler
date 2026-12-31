@@ -159,6 +159,9 @@ jobs:
           cat api.log >&2
           exit 1
 
+      - name: Test the sync against the API
+        run: npm run test:api -w @izi-crawler/mobile
+
       - name: Get the Playwright version
         id: playwright
         working-directory: apps/mobile

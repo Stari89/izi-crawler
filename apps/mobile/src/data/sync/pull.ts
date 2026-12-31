@@ -1,0 +1,209 @@
+import {
+  type CrawlRecord,
+  type MemberRecord,
+  PULL_MAX_CRAWLS,
+  type PullRequest,
+  type ReceivedCrawlChange,
+  type ReceivedCrawlFeedResult,
+  type ReceivedPersonChange,
+  type ReceivedPullResponse,
+} from '@izi-crawler/shared';
+
+import type { Database, Queries } from '../db/types';
+import { writeServerName } from '../me';
+import { ApiResponseError, type SyncApi } from './api';
+import type { Session } from './session';
+
+type Deps = { database: Database; api: SyncApi; session: Session };
+type OkCrawl = Extract<ReceivedCrawlFeedResult, { status: 'ok' }>;
+
+// The row of the person's feed. Every other row is a crawl's, named by its ID.
+const PERSON_FEED = 'person';
+const MAX_REQUESTS = 1000;
+
+// Reads the person's feed and the feed of every crawl it names to their ends. Each answer is
+// written in one transaction with its positions, so an error loses nothing: the next pull goes on
+// from the last answer written. A change this version of the app cannot read is skipped, and its
+// number still counts.
+// Nothing here guards against two calls at the same time: the caller runs one at a time.
+export async function pullFeeds({ database, api, session }: Deps): Promise<void> {
+  // The crawls read to their end in this pull.
+  const done = new Set<string>();
+  for (let count = 0; count < MAX_REQUESTS; count++) {
+    const request = await nextRequest(database, done);
+    const response = await session.withToken((accessToken) => api.pull(accessToken, request));
+    checkAnswer(request, response);
+    const { read, removed } = await database.transaction((tx) =>
+      writeAnswer(tx, request, response),
+    );
+    // First the removed ones: a crawl that was removed and named again has to be read again.
+    for (const crawlId of removed) done.delete(crawlId);
+    for (const crawlId of read) done.add(crawlId);
+    if (!response.person.more && (await crawlsToAsk(database, done)).length === 0) return;
+  }
+  throw new Error(`The feeds did not end after ${MAX_REQUESTS} requests`);
+}
+
+async function crawlsToAsk(db: Queries, done: ReadonlySet<string>): Promise<PullRequest['crawls']> {
+  const rows = await db.all<{ feed: string; position: number }>(
+    'SELECT feed, position FROM feed_positions WHERE feed <> ? ORDER BY feed',
+    [PERSON_FEED],
+  );
+  return rows
+    .filter(({ feed }) => !done.has(feed))
+    .map(({ feed, position }) => ({ crawlId: feed, after: position }));
+}
+
+async function nextRequest(db: Queries, done: ReadonlySet<string>): Promise<PullRequest> {
+  const after = (await positionOf(db, PERSON_FEED)) ?? 0;
+  const crawls = await crawlsToAsk(db, done);
+  return { person: { after }, crawls: crawls.slice(0, PULL_MAX_CRAWLS) };
+}
+
+// A feed's numbers have no gaps, so a page starts right after the position asked from. It starts
+// at 1 instead when the server started its feed again, and then it ends below that position.
+function isBrokenPage(
+  { changes, position }: { changes: { seq: number }[]; position: number },
+  after: number,
+): boolean {
+  const first = changes[0];
+  if (!first) return false;
+  if (changes.some(({ seq }, i) => seq !== first.seq + i)) return true;
+  const last = changes[changes.length - 1]!.seq;
+  const isRestart = first.seq === 1 && last < after;
+  return position !== last || (first.seq !== after + 1 && !isRestart);
+}
+
+function checkAnswer(request: PullRequest, { person, crawls }: ReceivedPullResponse): void {
+  const { crawls: asked } = request;
+  const isForRequest =
+    crawls.length === asked.length &&
+    crawls.every(({ crawlId }, i) => crawlId === asked[i]!.crawlId);
+  // The crawls are read only when they are the ones asked for.
+  const isBroken = () =>
+    isBrokenPage(person, request.person.after) ||
+    crawls.some((crawl, i) => crawl.status === 'ok' && isBrokenPage(crawl, asked[i]!.after));
+  if (!isForRequest || isBroken()) throw new ApiResponseError(200, null);
+}
+
+// Returns the crawls that were read to their end, and those that were removed.
+async function writeAnswer(
+  tx: Queries,
+  request: PullRequest,
+  { person, crawls }: ReceivedPullResponse,
+): Promise<{ read: string[]; removed: string[] }> {
+  const removed: string[] = [];
+  for (const change of person.changes) {
+    await writePersonChange(tx, change);
+    if ('gone' in change && change.kind === 'crawl') removed.push(change.id);
+  }
+  await writePosition(tx, PERSON_FEED, person.position);
+
+  const read: string[] = [];
+  for (const [i, crawl] of crawls.entries()) {
+    if (crawl.status === 'unavailable') {
+      await removeCrawl(tx, crawl.crawlId);
+      continue;
+    }
+    // The person's page may have removed the crawl, and even named it again at 0. This page then
+    // follows on rows that are gone: the crawl is asked for again, if it still has a position.
+    if ((await positionOf(tx, crawl.crawlId)) !== request.crawls[i]!.after) continue;
+    const isGone = await writeCrawlPage(tx, crawl);
+    if (!crawl.more && !isGone) read.push(crawl.crawlId);
+  }
+  return { read, removed };
+}
+
+async function writePersonChange(tx: Queries, change: ReceivedPersonChange): Promise<void> {
+  if ('skipped' in change) return;
+  if ('gone' in change) {
+    if (change.kind === 'crawl') await removeCrawl(tx, change.id);
+  } else if (change.kind === 'profile') {
+    await writeServerName(tx, change.record.name);
+  } else {
+    await writeCrawl(tx, change.record);
+    await tx.run(
+      'INSERT INTO feed_positions (feed, position) VALUES (?, 0) ON CONFLICT (feed) DO NOTHING',
+      [change.record.id],
+    );
+  }
+}
+
+// Returns whether the page removed the crawl.
+async function writeCrawlPage(
+  tx: Queries,
+  { crawlId, changes, position }: OkCrawl,
+): Promise<boolean> {
+  for (const change of changes) {
+    if ('gone' in change && change.kind === 'crawl') {
+      // The end of the feed: no position is left behind.
+      await removeCrawl(tx, crawlId);
+      return true;
+    }
+    await writeCrawlChange(tx, crawlId, change);
+  }
+  await writePosition(tx, crawlId, position);
+  return false;
+}
+
+async function writeCrawlChange(
+  tx: Queries,
+  crawlId: string,
+  change: ReceivedCrawlChange,
+): Promise<void> {
+  if ('skipped' in change) return;
+  if ('gone' in change) {
+    await tx.run('DELETE FROM crawl_members WHERE crawl_id = ? AND person_id = ?', [
+      crawlId,
+      change.id,
+    ]);
+  } else if (change.kind === 'crawl') {
+    await writeCrawl(tx, change.record);
+  } else {
+    await writeMember(tx, change.record);
+  }
+}
+
+// The two below replace the whole row, so it is no longer one that waits for the server.
+
+async function writeCrawl(tx: Queries, { id, name, startedAt, endedAt }: CrawlRecord) {
+  await tx.run('REPLACE INTO crawls (id, name, started_at, ended_at) VALUES (?, ?, ?, ?)', [
+    id,
+    name,
+    startedAt,
+    endedAt,
+  ]);
+}
+
+async function writeMember(tx: Queries, record: MemberRecord) {
+  const { crawlId, personId, name, isAdmin, joinedAt } = record;
+  await tx.run(
+    `REPLACE INTO crawl_members (crawl_id, person_id, name, is_admin, joined_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    [crawlId, personId, name, isAdmin ? 1 : 0, joinedAt],
+  );
+}
+
+async function removeCrawl(tx: Queries, crawlId: string): Promise<void> {
+  await tx.run('DELETE FROM crawl_members WHERE crawl_id = ?', [crawlId]);
+  await tx.run('DELETE FROM crawls WHERE id = ?', [crawlId]);
+  await tx.run('DELETE FROM feed_positions WHERE feed = ?', [crawlId]);
+}
+
+async function positionOf(db: Queries, feed: string): Promise<number | null> {
+  const row = await db.get<{ position: number }>(
+    'SELECT position FROM feed_positions WHERE feed = ?',
+    [feed],
+  );
+  return row && row.position;
+}
+
+// The next pull reads the person's feed from its first change. The crawls keep their positions.
+export async function restartPersonFeed(tx: Queries): Promise<void> {
+  await tx.run('DELETE FROM feed_positions WHERE feed = ?', [PERSON_FEED]);
+}
+
+// Also when it is lower than the stored one: the server started its feed again.
+async function writePosition(tx: Queries, feed: string, position: number): Promise<void> {
+  await tx.run('REPLACE INTO feed_positions (feed, position) VALUES (?, ?)', [feed, position]);
+}

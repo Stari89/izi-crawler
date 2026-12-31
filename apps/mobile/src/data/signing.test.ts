@@ -1,20 +1,8 @@
 import { resetRandomSource, setRandomSource } from './random';
 import { generateKeyPair, sign, verify } from './signing';
 
-// jest-expo replaces the native module, so its digest returns zeros: hash with Node here.
 // The RFC signature and Node's own Ed25519 below check that the hash we plug in is a real SHA-512.
-jest.mock('expo-crypto', () => ({
-  CryptoDigestAlgorithm: { SHA512: 'SHA-512' },
-  getRandomBytes: (length: number) =>
-    new Uint8Array(
-      jest.requireActual<typeof import('node:crypto')>('node:crypto').randomBytes(length),
-    ),
-  digest: async (_algorithm: string, data: Uint8Array) => {
-    const { createHash } = jest.requireActual<typeof import('node:crypto')>('node:crypto');
-    const out = createHash('sha512').update(data).digest();
-    return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-  },
-}));
+jest.mock('expo-crypto', () => jest.requireActual('./testing/expo-crypto-node'));
 
 function hex(value: string): Uint8Array {
   const out = new Uint8Array(value.length / 2);

@@ -10,10 +10,13 @@ export type KeyPair = { publicKey: Uint8Array; privateKey: Uint8Array };
 ed.hashes.sha512Async = async (message) =>
   new Uint8Array(await digest(CryptoDigestAlgorithm.SHA512, new Uint8Array(message)));
 
+export async function publicKeyOf(privateKey: Uint8Array): Promise<Uint8Array> {
+  return ed.getPublicKeyAsync(privateKey);
+}
+
 export async function generateKeyPair(): Promise<KeyPair> {
   const privateKey = randomBytes(32);
-  const publicKey = await ed.getPublicKeyAsync(privateKey);
-  return { publicKey, privateKey };
+  return { publicKey: await publicKeyOf(privateKey), privateKey };
 }
 
 export async function sign(message: Uint8Array, privateKey: Uint8Array): Promise<Uint8Array> {

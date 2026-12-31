@@ -212,6 +212,7 @@ export const screenList: ScreenEntry[] = [
     href: '/dev/database?fixture=counter',
     path: '/dev/database',
   },
+  { group: 'Dev', title: 'Sync', href: '/dev/sync', path: '/dev/sync' },
   // A URL no route matches: the +not-found route.
   { group: 'Dev', title: 'Unknown URL', href: '/no-such-page' as Href, path: '/+not-found' },
 ];

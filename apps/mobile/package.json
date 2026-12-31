@@ -10,6 +10,7 @@
     "web": "expo start --web",
     "typecheck": "expo customize tsconfig.json && tsc --noEmit",
     "test": "jest",
+    "test:api": "jest --config jest.api.config.js",
     "test:web": "playwright test",
     "test:web:dev": "playwright test"
   },
@@ -43,6 +44,7 @@
     "expo-font": "~58.0.12",
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.17",
+    "expo-network": "~58.0.6",
     "expo-router": "~58.0.34",
     "expo-secure-store": "~58.0.4",
     "expo-splash-screen": "~58.0.15",
