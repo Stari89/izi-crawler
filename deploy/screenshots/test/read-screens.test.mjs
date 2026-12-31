@@ -66,6 +66,8 @@ test('reads the real app', { skip: existsSync(realApp) ? false : 'apps/mobile is
   assert.equal(result.status, 0, result.stderr);
   const screens = JSON.parse(result.stdout);
   assert.ok(screens.length >= 40, `only ${screens.length} screens`);
-  assert.deepEqual(screens[0], { title: 'Welcome', group: 'Entry', route: '/' });
+  // The list has no entry for /: it opens Crawls, and the lanes shoot / themselves for their baseline.
+  assert.deepEqual(screens[0], { title: 'Sign in', group: 'Entry', route: '/sign-in' });
+  assert.equal(screens.some(({ route }) => route === '/'), false);
   assert.equal(result.stderr, '');
 });

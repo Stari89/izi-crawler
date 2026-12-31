@@ -1,24 +1,18 @@
-import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import { CircleAlert, RefreshCw } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { resolveApiUrl } from '@/api/api-url';
+import { appApiUrl } from '@/api/app-api-url';
 import { fetchHealth, type HealthResult } from '@/api/health';
 import { FormScreen } from '@/components/FormScreen';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { LiveDot } from '@/components/ui/pill';
 import { Text } from '@/components/ui/text';
-import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
-const apiUrl = resolveApiUrl(
-  process.env.EXPO_PUBLIC_API_URL,
-  __DEV__ ? Constants.expoConfig?.hostUri : undefined,
-  isWeb ? window.location.hostname : undefined,
-);
+const apiUrl = appApiUrl();
 
 export default function HealthScreen() {
   const [result, setResult] = useState<HealthResult | null>(null);

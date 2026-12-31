@@ -29,10 +29,12 @@ export function createHttpApi(
   const { fetchImpl = fetch, timeoutMs = 10_000 } = opts;
   const root = baseUrl.replace(/\/+$/, '');
 
-  async function post<T>(
+  // A null schema is for an answer with no body.
+  async function send<T>(
+    method: 'POST' | 'DELETE',
     path: string,
     body: unknown,
-    schema: Schema<T>,
+    schema: Schema<T> | null,
     accessToken?: string,
   ): Promise<T> {
     const controller = new AbortController();
@@ -42,22 +44,23 @@ export function createHttpApi(
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         controller.abort();
-        reject(new ApiUnreachableError(`POST ${path} timed out after ${timeoutMs} ms`));
+        reject(new ApiUnreachableError(`${method} ${path} timed out after ${timeoutMs} ms`));
       }, timeoutMs);
     });
 
     const request = async (): Promise<T> => {
-      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      const headers: Record<string, string> = {};
+      if (body !== undefined) headers['content-type'] = 'application/json';
       if (accessToken !== undefined) headers.authorization = `Bearer ${accessToken}`;
       const response = await fetchImpl(`${root}${path}`, {
-        method: 'POST',
+        method,
         headers,
-        body: JSON.stringify(body),
+        body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
       const { status, ok } = response;
       if (GATEWAY_STATUSES.includes(status)) {
-        throw new ApiUnreachableError(`POST ${path} was answered ${status}`);
+        throw new ApiUnreachableError(`${method} ${path} was answered ${status}`);
       }
       if (!ok) {
         // The API has answered, also when the body of its answer is lost.
@@ -65,6 +68,7 @@ export function createHttpApi(
         const error = apiErrorSchema.safeParse(parseJson(text));
         throw new ApiResponseError(status, error.success ? error.data.code : null);
       }
+      if (schema === null) return undefined as T;
       const answer = schema.safeParse(parseJson(await response.text()));
       if (!answer.success) throw new ApiResponseError(status, null);
       return answer.data;
@@ -75,13 +79,17 @@ export function createHttpApi(
     } catch (error) {
       if (error instanceof ApiResponseError || error instanceof ApiUnreachableError) throw error;
       // The thrown message is left out: it can quote the request's headers, and so the token.
-      throw new ApiUnreachableError(`POST ${path} failed`);
+      throw new ApiUnreachableError(`${method} ${path} failed`);
     } finally {
       clearTimeout(timer);
     }
   }
 
+  const post = <T>(path: string, body: unknown, schema: Schema<T>, accessToken?: string) =>
+    send('POST', path, body, schema, accessToken);
+
   return {
+    deleteMe: (accessToken) => send<void>('DELETE', '/me', undefined, null, accessToken),
     registerDevice: (body) => post('/devices', body, registerDeviceResponseSchema),
     challenge: (body) => post('/auth/challenge', body, challengeResponseSchema),
     token: (body) => post('/auth/token', body, tokenResponseSchema),

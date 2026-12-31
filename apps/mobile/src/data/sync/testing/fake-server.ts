@@ -63,7 +63,7 @@ export type FakeServer = SyncApi & {
   /** The next call of this kind rejects with this error, once. */
   failNext(call: keyof SyncApi, error: Error): void;
   /** The push is applied and its answers are stored, and then it rejects: a lost answer. */
-  failNext(call: 'push', error: Error, opts: { afterApplying: true }): void;
+  failNext(call: 'push' | 'deleteMe', error: Error, opts: { afterApplying: true }): void;
   /** Refuses the next action of this type that has no stored answer. */
   refuseNext(type: string, code: RefusalCode): void;
   /** The same as a newer server would: with any code, and a reason or none. */
@@ -99,6 +99,12 @@ type Refused = { status: 'refused'; code: string; reason?: string };
 type Outcome = { status: 'accepted' } | Refused;
 type Failure = { call: keyof SyncApi; error: Error; afterApplying: boolean };
 type Unnumbered<C> = C extends unknown ? Omit<C, 'seq'> : never;
+
+// For a call that answers with no body.
+const noBody: Schema<void> = {
+  parse: () => undefined,
+  safeParse: () => ({ success: true, data: undefined }),
+};
 
 interface Schema<T> {
   parse(value: unknown): T;
@@ -377,7 +383,30 @@ export function createFakeServer(): FakeServer {
     };
   }
 
+  // What DELETE /me does: the device's person goes, with everything of theirs.
+  function deletePersonOf(deviceId: string): void {
+    const device = devices.get(deviceId);
+    if (!device) throw scriptError(`no device ${deviceId}`);
+    const { personId } = device;
+    for (const crawlId of crawlIdsOf(personId)) {
+      removeMember(crawlId, personId);
+      if (members.get(crawlId)!.size > 0) continue;
+      for (const table of [crawls, members, crawlFeeds]) table.delete(crawlId);
+    }
+    for (const [id, { personId: owner }] of devices) if (owner === personId) devices.delete(id);
+    for (const [id, { deviceId: owner }] of challenges) {
+      if (!devices.has(owner)) challenges.delete(id);
+    }
+    for (const [id, { personId: owner }] of processed) {
+      if (owner === personId) processed.delete(id);
+    }
+    for (const table of [persons, nameChangedAt, personFeeds]) table.delete(personId);
+  }
+
   return {
+    // No body either way. The script's failure can come after the person is gone: a lost answer.
+    deleteMe: (accessToken) =>
+      answer('deleteMe', null, noBody, () => deletePersonOf(identify(accessToken).deviceId)),
     registerDevice: (body) =>
       answer('registerDevice', body, registerDeviceResponseSchema, (sent) =>
         register(read(registerDeviceRequestSchema, sent)),
@@ -427,24 +456,7 @@ export function createFakeServer(): FakeServer {
         tokens.set(accessToken, { deviceId, endsAtSeconds: -Infinity });
       }
     },
-    forgetDevice(deviceId) {
-      const device = devices.get(deviceId);
-      if (!device) throw scriptError(`no device ${deviceId}`);
-      const { personId } = device;
-      for (const crawlId of crawlIdsOf(personId)) {
-        removeMember(crawlId, personId);
-        if (members.get(crawlId)!.size > 0) continue;
-        for (const table of [crawls, members, crawlFeeds]) table.delete(crawlId);
-      }
-      for (const [id, { personId: owner }] of devices) if (owner === personId) devices.delete(id);
-      for (const [id, { deviceId: owner }] of challenges) {
-        if (!devices.has(owner)) challenges.delete(id);
-      }
-      for (const [id, { personId: owner }] of processed) {
-        if (owner === personId) processed.delete(id);
-      }
-      for (const table of [persons, nameChangedAt, personFeeds]) table.delete(personId);
-    },
+    forgetDevice: deletePersonOf,
     deliver(crawlId, record) {
       const { personId, isAdmin, joinedAt } = memberRecordSchema.parse(record);
       if (!crawls.has(crawlId)) throw scriptError(`no crawl ${crawlId}`);

@@ -3,7 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { Database } from './db/types';
 import { schemaVersion } from './db/migrate';
 import { randomBytes } from './random';
-import { useQuery } from './use-query';
+import { useRows } from './use-query';
 import { generateKeyPair, sign, verify } from './signing';
 import { isWeb } from '@/theme/platform';
 
@@ -85,7 +85,7 @@ const COUNTER_KEY = 'dev.counter';
 
 // The dev counter in meta: undefined until the first answer, 0 when there is no row.
 export function useCounter(): number | undefined {
-  const { rows } = useQuery<{ value: string }>(
+  const rows = useRows<{ value: string }>(
     'SELECT value FROM meta WHERE key = ?',
     [COUNTER_KEY],
     ['meta'],

@@ -5,8 +5,9 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SheetRow } from '@/components/ui/sheet-row';
+import { useMe } from '@/data/me';
 import { goBack } from '@/navigation/go-back';
-import { ACTIVE_CRAWL_ID } from '@/sample';
+import { startCrawlFlow } from '@/navigation/start-crawl';
 import { withAlpha } from '@/theme/color';
 import { isWeb } from '@/theme/platform';
 import { colors } from '@/theme/tokens';
@@ -14,6 +15,7 @@ import { colors } from '@/theme/tokens';
 // Each choice replaces the sheet.
 export default function NewScreen() {
   const insets = useSafeAreaInsets();
+  const me = useMe();
   // iOS's fitToContents sheet already pads for the home indicator.
   const sheet = (
     <View
@@ -41,12 +43,8 @@ export default function NewScreen() {
         icon={Play}
         title="Start a crawl"
         subtitle="Right now, one tap"
-        onPress={() =>
-          router.replace({
-            pathname: '/crawl/[crawlId]/location',
-            params: { crawlId: ACTIVE_CRAWL_ID },
-          })
-        }
+        // Until the name is read, nothing says whether "Who are you?" comes first.
+        onPress={() => me !== undefined && startCrawlFlow(Boolean(me?.name), 'replace')}
       />
       <SheetRow
         icon={CalendarClock}

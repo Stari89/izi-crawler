@@ -6,7 +6,7 @@ import { readIdentity } from './identity/identity';
 import { newId } from './ids';
 import type { ActionKind } from './outbox/action-kinds';
 import { enqueue, type EntryStatus, type SendState, sendStateOf } from './outbox/entries';
-import { useQuery } from './use-query';
+import { useRows } from './use-query';
 
 export type Crawl = {
   id: string;
@@ -49,7 +49,7 @@ const toCrawl = (row: CrawlRow): Crawl => ({
 
 // Newest start first.
 export function useCrawls(): Crawl[] | undefined {
-  const { rows } = useQuery<CrawlRow>(
+  const rows = useRows<CrawlRow>(
     `SELECT ${CRAWL_COLUMNS}
      FROM crawls c LEFT JOIN outbox o ON o.id = c.pending_action_id
      ORDER BY c.started_at DESC`,
@@ -68,7 +68,7 @@ type CrawlWithMemberRow = CrawlRow & {
 
 // Null when the device has no such crawl. One query, so the crawl and its members always match.
 export function useCrawl(id: string): { crawl: Crawl; members: CrawlMember[] } | null | undefined {
-  const { rows } = useQuery<CrawlWithMemberRow>(
+  const rows = useRows<CrawlWithMemberRow>(
     `SELECT ${CRAWL_COLUMNS}, m.person_id, m.name AS member_name, m.is_admin, m.joined_at
      FROM crawls c
      LEFT JOIN outbox o ON o.id = c.pending_action_id

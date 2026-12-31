@@ -1,7 +1,12 @@
 import { deleteExpoDatabase, isDatabaseNotFound } from './expo-engine';
 
+// The real one: the set-up file replaces it for every other test.
+jest.unmock('./expo-engine');
+
 const mockDelete = jest.fn();
-jest.mock('expo-sqlite', () => ({ deleteDatabaseAsync: (...args: unknown[]) => mockDelete(...args) }));
+jest.mock('expo-sqlite', () => ({
+  deleteDatabaseAsync: (...args: unknown[]) => mockDelete(...args),
+}));
 
 afterEach(() => mockDelete.mockReset());
 
@@ -17,10 +22,14 @@ describe('deleteExpoDatabase', () => {
 
   it('rejects when the database is open or the file cannot be removed', async () => {
     mockDelete.mockRejectedValueOnce(
-      new Error("Unable to delete database 'fixture-a.db' that is currently open. Close it prior to deletion."),
+      new Error(
+        "Unable to delete database 'fixture-a.db' that is currently open. Close it prior to deletion.",
+      ),
     );
     await expect(deleteExpoDatabase('fixture-a.db')).rejects.toThrow('currently open');
-    mockDelete.mockRejectedValueOnce(new Error("Unable to delete the database file for 'a' database"));
+    mockDelete.mockRejectedValueOnce(
+      new Error("Unable to delete the database file for 'a' database"),
+    );
     await expect(deleteExpoDatabase('a')).rejects.toThrow('Unable to delete');
   });
 

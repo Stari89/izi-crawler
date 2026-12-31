@@ -11,3 +11,9 @@ test('shows the title as a heading and the profile avatar', async () => {
   await fireEvent.press(avatar);
   expect(onProfilePress).toHaveBeenCalledTimes(1);
 });
+
+test('shows a person icon before there is a name', async () => {
+  await render(<HomeHeader title="Crawls" initial={null} onProfilePress={() => {}} />);
+  expect(screen.getByTestId('profile-icon')).toBeTruthy();
+  expect(screen.getByLabelText('Profile')).toHaveTextContent('');
+});

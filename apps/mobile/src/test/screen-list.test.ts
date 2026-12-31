@@ -4,7 +4,12 @@ import path from 'node:path';
 import { screenList } from '@/dev/screen-list';
 
 const appDir = path.join(__dirname, '..', 'app');
-const redirects = new Set(['crawl/[crawlId]/index.tsx', 'observe/[crawlId]/index.tsx']);
+// `/` opens Crawls: there is no Welcome screen.
+const redirects = new Set([
+  'index.tsx',
+  'crawl/[crawlId]/index.tsx',
+  'observe/[crawlId]/index.tsx',
+]);
 
 function routeFiles(dir: string, prefix = ''): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

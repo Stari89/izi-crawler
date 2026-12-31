@@ -41,7 +41,8 @@ export function useQuery<T extends Row = Row>(
       const mine = ++latest;
       database.all<T>(sql, latestParams.current).then(
         (rows) => {
-          if (active && mine === latest) setResult({ database, sql, paramsKey, rows, error: undefined });
+          if (active && mine === latest)
+            setResult({ database, sql, paramsKey, rows, error: undefined });
         },
         (error: unknown) => {
           if (active && mine === latest) {
@@ -72,8 +73,25 @@ export function useQuery<T extends Row = Row>(
     };
   }, [database, sql, paramsKey, tablesKey]);
 
-  if (!result || result.database !== database || result.sql !== sql || result.paramsKey !== paramsKey) {
+  if (
+    !result ||
+    result.database !== database ||
+    result.sql !== sql ||
+    result.paramsKey !== paramsKey
+  ) {
     return { rows: undefined, error: undefined };
   }
   return { rows: result.rows, error: result.error };
+}
+
+// The rows of a live query, for a hook a screen uses. A query that fails is a fault of the app or
+// of the database, and nothing a screen could show instead: it is thrown to the error boundary.
+export function useRows<T extends Row = Row>(
+  sql: string,
+  params: readonly SqlValue[],
+  tables: readonly string[],
+): T[] | undefined {
+  const { rows, error } = useQuery<T>(sql, params, tables);
+  if (error) throw error;
+  return rows;
 }

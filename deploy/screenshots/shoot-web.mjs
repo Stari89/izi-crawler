@@ -66,7 +66,10 @@ async function startServer(siteDir) {
 }
 
 /* global document -- only inside the page.evaluate callbacks below, which run in the browser */
-async function shootScreen(context, url, file, timeoutMs) {
+// Every shot gets a browser context of its own: the app keeps its database in the origin's storage
+// and only one page can hold it, so pages that shared a context would show "could not open its data".
+async function shootScreen(browser, contextOptions, url, file, timeoutMs) {
+  const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
   try {
     await withTimeout(
@@ -82,7 +85,7 @@ async function shootScreen(context, url, file, timeoutMs) {
     );
   } finally {
     // A hung page must not hold a slot or the process open: close it, but never wait for it long.
-    await Promise.race([page.close({ runBeforeUnload: false }).catch(() => {}), sleep(5000)]);
+    await Promise.race([context.close().catch(() => {}), sleep(5000)]);
   }
 }
 
@@ -130,12 +133,12 @@ async function main() {
     browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
     for (const pass of passes) {
       await mkdir(path.join(outDir, 'web', pass.id), { recursive: true });
-      const context = await browser.newContext({
+      const contextOptions = {
         viewport: { width: pass.width, height: pass.height },
         deviceScaleFactor: pass.scale,
         hasTouch: pass.touch,
         isMobile: false,
-      });
+      };
       const began = Date.now();
       log(`${pass.id}: started`);
       const passResults = results.begin(pass.id);
@@ -146,7 +149,7 @@ async function main() {
           const screen = plan.screens[next++];
           const relative = shotFile('web', pass.id, screen.slug);
           try {
-            await shootScreen(context, `${server.origin}${screen.route}`, path.join(outDir, relative), timeoutMs);
+            await shootScreen(browser, contextOptions, `${server.origin}${screen.route}`, path.join(outDir, relative), timeoutMs);
             passResults.record({ screenIndex: screen.index, file: relative });
             taken += 1;
           } catch (error) {
@@ -164,7 +167,6 @@ async function main() {
         `${pass.id}: done, ${taken} of ${plan.screens.length} in ${minutes(Date.now() - began)} ` +
           `(${passesDone} of ${passes.length} passes, ${results.taken()} of ${totalShots} shots)`,
       );
-      await Promise.race([context.close().catch(() => {}), sleep(5000)]);
     }
   } finally {
     if (!stopper.stopping) {

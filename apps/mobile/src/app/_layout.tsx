@@ -8,13 +8,17 @@ import {
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono';
 import { Unbounded_500Medium, Unbounded_700Bold } from '@expo-google-fonts/unbounded';
 import { useFonts } from 'expo-font';
-import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, type ErrorBoundaryProps, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
+
 import { AppHeader } from '@/components/AppHeader';
+import { AppProblem } from '@/components/AppProblem';
 import { SosLock } from '@/components/SosLock';
 import { headerRightNode } from '@/components/header-right';
+import { AppDataProvider, useAppData, useAppDataState } from '@/data/app/AppDataProvider';
 import { goBack } from '@/navigation/go-back';
 import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
@@ -47,6 +51,27 @@ const webTheme = {
   colors: { ...DefaultTheme.colors, background: colors.background },
 };
 
+// A screen that threw while rendering, a failed query of its data included.
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return (
+    <AppProblem title="Something went wrong" detail={error.message} onRetry={() => void retry()} />
+  );
+}
+
+// The app's data did not open. In the browser the usual reason is a second tab: one tab holds
+// the database at a time.
+function DataProblem({ message }: { message: string }) {
+  const appData = useAppData();
+  return (
+    <AppProblem
+      title="Izi Crawler could not open its data"
+      hint={isWeb ? 'It may be open in another tab. Close that tab and try again.' : undefined}
+      detail={message}
+      onRetry={appData.retry}
+    />
+  );
+}
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     [fonts.display]: Unbounded_700Bold,
@@ -57,13 +82,33 @@ export default function RootLayout() {
     [fonts.bodyBold]: Inter_700Bold,
     [fonts.label]: JetBrainsMono_500Medium,
   });
-  const fontsDone = fontsLoaded || fontError !== null;
+  // The database opens while the fonts load.
+  return (
+    <AppDataProvider>
+      <App fontsDone={fontsLoaded || fontError !== null} />
+    </AppDataProvider>
+  );
+}
+
+function App({ fontsDone }: { fontsDone: boolean }) {
+  const data = useAppDataState();
+  // Nothing is drawn, and the splash stays, until the fonts are there and the first opening of
+  // the database has ended, well or not: every screen reads the database.
+  const isWaiting = !fontsDone || (data.kind === 'opening' && data.isFirst);
 
   useEffect(() => {
-    if (fontsDone) SplashScreen.hideAsync().catch(() => {});
-  }, [fontsDone]);
+    if (!isWaiting) SplashScreen.hideAsync().catch(() => {});
+  }, [isWaiting]);
 
-  if (!fontsDone) return null;
+  if (isWaiting) return null;
+  if (data.kind === 'failed' && data.isFirst) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <DataProblem message={data.message} />
+      </>
+    );
+  }
 
   const stack = (
     <Stack
@@ -108,6 +153,16 @@ export default function RootLayout() {
       <StatusBar style="light" />
       {isWeb ? <ThemeProvider value={webTheme}>{stack}</ThemeProvider> : stack}
       <SosLock />
+      {/* The database is changing for another (a fixture a route names, or back). The stack
+          stays mounted beneath, or the route would be lost; its screens' queries wait. */}
+      {data.kind !== 'open' && (
+        <View
+          testID="data-cover"
+          style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
+        >
+          {data.kind === 'failed' && <DataProblem message={data.message} />}
+        </View>
+      )}
     </>
   );
 }

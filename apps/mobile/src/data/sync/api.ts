@@ -22,6 +22,8 @@ export interface SyncApi {
   token(body: TokenRequest): Promise<TokenResponse>;
   push(accessToken: string, body: PushRequest): Promise<ReceivedPushResponse>;
   pull(accessToken: string, body: PullRequest): Promise<ReceivedPullResponse>;
+  /** Deletes the caller's person, their devices and what hangs off them. Not part of a sync cycle. */
+  deleteMe(accessToken: string): Promise<void>;
 }
 
 /** No answer from the API: no network, a timeout, or a gateway that cannot reach it. */

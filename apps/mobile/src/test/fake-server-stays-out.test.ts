@@ -18,7 +18,9 @@ const files = ['src', 'e2e']
   .map((file) => path.relative(mobileDir, file).split(path.sep).join('/'))
   .filter((file) => /\.[cm]?[jt]sx?$/.test(file))
   .filter((file) => !file.split('/').includes('testing'))
-  .filter((file) => !/\.(test\.tsx?|apitest\.ts)$/.test(file));
+  .filter((file) => !/\.(test\.tsx?|apitest\.ts)$/.test(file))
+  // Jest's own set-up file: only Jest loads it (package.json, setupFilesAfterEnv).
+  .filter((file) => file !== 'src/test/setup.ts');
 
 describe('the fake server and the test set-up stay out of the app', () => {
   it('reads the app and the browser tests', () => {

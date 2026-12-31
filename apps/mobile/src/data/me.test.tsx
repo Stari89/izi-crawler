@@ -8,7 +8,7 @@ import { createTestDatabase } from './db/testing/test-database';
 import type { Database } from './db/types';
 import type { Identity } from './identity/identity';
 import { resetIdSource } from './ids';
-import { setName, useMe } from './me';
+import { isValidName, setName, useMe } from './me';
 import { ACTION_KINDS } from './outbox/action-kinds';
 import { discard, nextBatch } from './outbox/outbox';
 import {
@@ -162,9 +162,11 @@ describe('the answer to a name', () => {
     await waitFor(() =>
       expect(result.current).toEqual({
         personId: identity.personId,
+        registered: false,
         name: 'Server',
         sendState: 'refused',
         refusalReason: 'A name is 1 to 40 characters',
+        nameActionId: action!.id,
       }),
     );
     await act(() => discard(db, action!.id));
@@ -187,15 +189,51 @@ describe('the answer to a name', () => {
   });
 });
 
+describe('isValidName', () => {
+  it('takes 1 to 40 characters once trimmed', () => {
+    expect(isValidName('A')).toBe(true);
+    expect(isValidName(`  ${'a'.repeat(40)}  `)).toBe(true);
+    expect(isValidName('')).toBe(false);
+    expect(isValidName('   ')).toBe(false);
+    expect(isValidName('a'.repeat(41))).toBe(false);
+  });
+});
+
 describe('useMe', () => {
   it('gives no name before one is set, then the name as waiting', async () => {
     const { result } = await renderDataHook(db, useMe);
-    const me = { personId: identity.personId, refusalReason: null };
-    await waitFor(() => expect(result.current).toEqual({ ...me, name: null, sendState: 'sent' }));
-    await act(() => setName(db, 'Ana'));
+    const me = { personId: identity.personId, registered: false, refusalReason: null };
     await waitFor(() =>
-      expect(result.current).toEqual({ ...me, name: 'Ana', sendState: 'waiting' }),
+      expect(result.current).toEqual({ ...me, name: null, sendState: 'sent', nameActionId: null }),
     );
+    await act(() => setName(db, 'Ana'));
+    const [action] = await db.all<{ id: string }>('SELECT id FROM outbox');
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        ...me,
+        name: 'Ana',
+        sendState: 'waiting',
+        nameActionId: action!.id,
+      }),
+    );
+  });
+
+  it('says when the server knows the device', async () => {
+    const { result } = await renderDataHook(db, useMe);
+    await waitFor(() => expect(result.current).toMatchObject({ registered: false }));
+    await act(() => db.run("UPDATE identity SET registered_at = '2026-12-31T18:00:00.000Z'"));
+    await waitFor(() => expect(result.current).toMatchObject({ registered: true }));
+  });
+
+  it('throws a query that fails, for the error boundary', async () => {
+    await db.run('DROP TABLE me');
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(
+      renderDataHook(db, useMe).then(async (hook) => {
+        await waitFor(() => expect(hook.result.current).toBeDefined());
+      }),
+    ).rejects.toThrow(/no such table/);
+    errors.mockRestore();
   });
 
   it('is still waiting when the entry is gone and the record is not back', async () => {

@@ -71,9 +71,9 @@ test('a deep path loaded directly returns the app', async ({ request }) => {
 });
 
 test('gradient text is painted with the gradient', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/profile');
   await settle(page);
-  const texts = page.getByText('Create an account', { exact: true });
+  const texts = page.getByText('Dev', { exact: true });
   await expect(texts).toHaveCount(1);
   const style = await texts.evaluate((el) => {
     const s = getComputedStyle(el);
@@ -87,10 +87,17 @@ test('gradient text is painted with the gradient', async ({ page }) => {
   expect(style.image).toContain('linear-gradient');
   expect(style.clip).toBe('text');
   expect(style.color).toMatch(/rgba\(\d+, \d+, \d+, 0\)|transparent/);
-  // On Welcome the label sits inside a link that already carries it, so the text itself is hidden
-  // from screen readers and the link is the one readable "Create an account".
+  // On Profile the label sits inside a link that already carries it, so the text itself is hidden
+  // from screen readers and the link is the one readable "Dev".
   expect(style.hidden).toBe(true);
-  await expect(page.getByRole('link', { name: 'Create an account' })).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Dev' })).toHaveCount(1);
+});
+
+test('/ opens Crawls: there is no Welcome screen', async ({ page }) => {
+  await page.goto('/');
+  await settle(page);
+  await expect(page).toHaveURL(/\/crawls$/);
+  await expect(page.getByRole('heading', { name: 'Crawls', exact: true })).toBeVisible();
 });
 
 // The tag of the topmost element painted at the centre of a locator's box ("input", "svg"), pointer-events ignored.
@@ -399,11 +406,11 @@ test('Enter follows a focused link', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Create an account', exact: true })).toBeVisible();
 
-  await page.goto('/');
+  await page.goto('/profile');
   await settle(page);
-  await page.getByRole('link', { name: 'Create an account' }).focus();
+  await page.getByRole('link', { name: 'Dev' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/sign-in\?mode=create$/);
+  await expect(page).toHaveURL(/\/dev$/);
 });
 
 // Loaded directly, these screens have nothing beneath; their buttons go where the phone has the

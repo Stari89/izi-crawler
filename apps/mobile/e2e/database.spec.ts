@@ -33,7 +33,7 @@ test('the database opens, counts and survives a reload', async ({ page }) => {
   await expect(page.getByText(`Counter: ${before + 1}`, { exact: true })).toBeVisible();
 });
 
-test('leaving the screen and coming back opens the database again', async ({ page }) => {
+test('leaving the screen and coming back shows the database again', async ({ page }) => {
   await page.goto('/dev');
   const entry = page.locator('a[href="/dev/database"]');
   await entry.click();
@@ -75,7 +75,10 @@ test('the page is isolated', async ({ page }) => {
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
 });
 
-test('a second tab cannot open the database and says so', async ({ page, context }) => {
+test('a second tab cannot open the database and says so, and opens it once the first is closed', async ({
+  page,
+  context,
+}) => {
   await page.goto('/dev/database');
   await expect(page.getByText(/^Open: /)).toBeVisible();
 
@@ -87,8 +90,18 @@ test('a second tab cannot open the database and says so', async ({ page, context
       problems.push(`console ${message.type()}: ${message.text()}`);
     }
   });
-  await second.goto('/dev/database');
-  await expect(second.getByText(/^Could not open: /)).toBeVisible();
+  // The whole app needs the database: the second tab says so on any route, and can try again.
+  await second.goto('/crawls');
+  await expect(second.getByText('could not open its data', { exact: false })).toBeVisible();
+  await expect(second.getByText('It may be open in another tab.', { exact: false })).toBeVisible();
+  await expect(second.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(second.locator('body')).toHaveText(/\S/);
+  // The first tab keeps working.
+  await page.getByRole('button', { name: 'Add one' }).click();
+  await expect(page.getByText(/^Counter: \d+$/)).toBeVisible();
+
+  await page.close();
+  await second.getByRole('button', { name: 'Try again' }).click();
+  await expect(second.getByRole('heading', { name: 'Crawls', exact: true })).toBeVisible();
   expect(problems).toEqual([]);
 });

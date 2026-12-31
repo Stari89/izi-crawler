@@ -1,35 +1,22 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { Beer, CircleAlert, Play, RefreshCw, Square, User } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { Stack } from 'expo-router';
+import { Beer, Play, RefreshCw, Square, User } from 'lucide-react-native';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { FormScreen } from '@/components/FormScreen';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { LiveDot } from '@/components/ui/pill';
 import { Text } from '@/components/ui/text';
 import { useCrawls } from '@/data/crawls';
-import { DatabaseProvider } from '@/data/DatabaseProvider';
-import type { Database } from '@/data/db/types';
-import type { KeyStore } from '@/data/identity/key-store';
+import type { SyncOff } from '@/data/app/app-data';
+import { useAppData, useAppDataState } from '@/data/app/AppDataProvider';
+import { useDatabase } from '@/data/DatabaseProvider';
 import { useMe } from '@/data/me';
 import { useOffline } from '@/data/online';
-import { openAppDatabase } from '@/data/open';
 import { discard, useOutbox } from '@/data/outbox/outbox';
-import {
-  createDevKeyStore,
-  setTesterName,
-  startDevCrawl,
-  startDevSync,
-  useIdentity,
-} from '@/data/sync/dev-sync';
+import { setTesterName, startDevCrawl, useIdentity } from '@/data/sync/dev-sync';
 import { type SyncRunner, useSyncStatus } from '@/data/sync/runner';
-import { colors, fonts } from '@/theme/tokens';
-
-type State =
-  | { kind: 'opening' }
-  | { kind: 'open'; database: Database; keyStore: KeyStore }
-  | { kind: 'failed'; message: string };
+import { fonts } from '@/theme/tokens';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -105,17 +92,27 @@ function Outbox({ onDiscard }: { onDiscard: (actionId: string) => void }) {
   );
 }
 
-type OpenSyncProps = {
-  database: Database;
-  keyStore: KeyStore;
-  runner: SyncRunner | null;
-  onStart: () => void;
-  onStop: () => void;
+const SYNC_OFF: Record<SyncOff, string> = {
+  fixture: 'off: a fixture never syncs',
+  'no-api-url': 'off: API URL not configured',
+  'key-missing': "off: the device's key is missing",
+  'delete-pending': 'off: a deletion is not finished',
+  paused: 'stopped here',
+  quiet: 'quiet: not registered and nothing to send',
 };
 
-function OpenSync({ database, keyStore, runner, onStart, onStop }: OpenSyncProps) {
+// The app's own database and its own sync, as the root holds them: this screen starts nothing
+// by being opened.
+export default function SyncScreen() {
+  const database = useDatabase();
+  const appData = useAppData();
+  const data = useAppDataState();
   const offline = useOffline();
   const [error, setError] = useState<string | null>(null);
+  const runner = data.kind === 'open' ? data.runner : null;
+  const syncOff = data.kind === 'open' ? data.syncOff : null;
+  // A fixture, a missing key and an unfinished deletion keep the sync off whatever is pressed.
+  const canStart = runner === null && (syncOff === 'paused' || syncOff === 'quiet');
 
   // Every press goes through here: what it throws shows as a line.
   const act = async (action: () => void | Promise<void>) => {
@@ -128,12 +125,17 @@ function OpenSync({ database, keyStore, runner, onStart, onStop }: OpenSyncProps
   };
 
   return (
-    <>
+    <FormScreen>
+      <Stack.Screen options={{ title: 'Sync' }} />
       <Card>
         <View style={{ gap: 6 }}>
           <IdentityLine />
           <Line>{offline ? 'Offline' : 'Online'}</Line>
-          {runner ? <RunningSyncLine runner={runner} /> : <Line>Sync: not started</Line>}
+          {runner ? (
+            <RunningSyncLine runner={runner} />
+          ) : (
+            <Line>{`Sync: ${syncOff === null ? '-' : SYNC_OFF[syncOff]}`}</Line>
+          )}
           <NameLine />
         </View>
       </Card>
@@ -142,114 +144,30 @@ function OpenSync({ database, keyStore, runner, onStart, onStop }: OpenSyncProps
         variant="outline"
         label={runner ? 'Stop the sync' : 'Start the sync'}
         icon={runner ? Square : Play}
-        onPress={() => void act(runner ? onStop : onStart)}
+        disabled={runner === null && !canStart}
+        onPress={() => void act(runner ? appData.pauseSync : appData.startSyncNow)}
       />
       <Button
         variant="outline"
         label="Sync now"
         icon={RefreshCw}
         disabled={runner === null}
-        onPress={() => void act(() => runner?.requestSync())}
+        onPress={() => void act(appData.requestSync)}
       />
       <Button
         variant="outline"
         label="Set the name"
         icon={User}
-        onPress={() => void act(() => setTesterName(database, keyStore))}
+        onPress={() => void act(() => setTesterName(database))}
       />
       <Button
         variant="outline"
         label="Start a crawl"
         icon={Beer}
-        onPress={() => void act(() => startDevCrawl(database, keyStore))}
+        onPress={() => void act(() => startDevCrawl(database))}
       />
       <Crawls />
       <Outbox onDiscard={(actionId) => void act(() => discard(database, actionId))} />
-    </>
-  );
-}
-
-// Keyed by the fixture, so another fixture starts again from "Opening".
-export default function SyncScreen() {
-  const { fixture } = useLocalSearchParams<{ fixture?: string }>();
-  const fixtureName = typeof fixture === 'string' ? fixture : null;
-  return <SyncView key={fixtureName ?? ''} fixtureName={fixtureName} />;
-}
-
-function SyncView({ fixtureName }: { fixtureName: string | null }) {
-  const [state, setState] = useState<State>({ kind: 'opening' });
-  const [runner, setRunner] = useState<SyncRunner | null>(null);
-  // The same runner, for the clean-up and for a second press before the next render.
-  const running = useRef<SyncRunner | null>(null);
-
-  const stop = () => {
-    running.current?.stop();
-    running.current = null;
-    setRunner(null);
-  };
-
-  useEffect(() => {
-    let cancelled = false;
-    let opened: Database | null = null;
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const { database, fixture } = await openAppDatabase(fixtureName, {
-          signal: controller.signal,
-        });
-        if (cancelled) {
-          await database.close().catch(() => undefined);
-          return;
-        }
-        opened = database;
-        setState({ kind: 'open', database, keyStore: createDevKeyStore(fixture) });
-      } catch (error) {
-        if (!cancelled) setState({ kind: 'failed', message: messageOf(error) });
-      }
-    })();
-    return () => {
-      cancelled = true;
-      // The runner first: it uses the database.
-      running.current?.stop();
-      running.current = null;
-      // Gives up an opening still in flight, and closes an open database (see Dev → Database).
-      controller.abort();
-      void opened?.close().catch(() => undefined);
-    };
-  }, [fixtureName]);
-
-  return (
-    <FormScreen>
-      <Stack.Screen options={{ title: 'Sync' }} />
-      {state.kind === 'open' ? (
-        <DatabaseProvider database={state.database}>
-          <OpenSync
-            database={state.database}
-            keyStore={state.keyStore}
-            runner={runner}
-            onStart={() => {
-              running.current ??= startDevSync(state.database, state.keyStore);
-              setRunner(running.current);
-            }}
-            onStop={stop}
-          />
-        </DatabaseProvider>
-      ) : (
-        <Card>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            {state.kind === 'failed' ? (
-              <CircleAlert size={18} color={colors.mutedForeground} />
-            ) : (
-              <LiveDot />
-            )}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Line>
-                {state.kind === 'failed' ? `Could not open: ${state.message}` : 'Opening...'}
-              </Line>
-            </View>
-          </View>
-        </Card>
-      )}
     </FormScreen>
   );
 }

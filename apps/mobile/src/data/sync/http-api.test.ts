@@ -241,4 +241,27 @@ describe('createHttpApi', () => {
 
     expect(fetchImpl.mock.calls[0]![0]).toBe('http://api/sync/push');
   });
+
+  it('deletes the person with a DELETE that has the token and no body', async () => {
+    const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(
+      async () => new Response(null, { status: 204 }),
+    );
+    const api = apiWith(fetchImpl, 'http://api.test');
+    await expect(api.deleteMe('t1')).resolves.toBeUndefined();
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe('http://api.test/me');
+    expect(init.method).toBe('DELETE');
+    expect(init.body).toBeUndefined();
+    expect(init.headers).toEqual({ authorization: 'Bearer t1' });
+  });
+
+  it("gives the code of the API's refusal to delete, and unreachable for a gateway", async () => {
+    const refused = apiWith(stub(401, { statusCode: 401, code: 'token_invalid', message: 'no' }));
+    await expect(refused.deleteMe('t1')).rejects.toMatchObject({
+      status: 401,
+      code: 'token_invalid',
+    });
+    const gateway = apiWith(stub(503, ''));
+    await expect(gateway.deleteMe('t1')).rejects.toBeInstanceOf(ApiUnreachableError);
+  });
 });
