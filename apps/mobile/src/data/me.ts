@@ -83,7 +83,11 @@ export const setNameKind: ActionKind = {
       [older?.name ?? null, older?.id ?? null, action.id],
     );
   },
+  // The name is the server's from now on, before its record comes back: a later name that is
+  // refused or discarded falls back to it.
   async accepted(tx, action) {
+    if (action.type !== 'set-name') return;
+    await tx.run('UPDATE me SET server_name = ?', [action.name]);
     await tx.run('UPDATE me SET name_action_id = NULL WHERE name_action_id = ?', [action.id]);
   },
   // name_action_id stays, so the refusal and its reason show until the entry is discarded.

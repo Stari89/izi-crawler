@@ -140,6 +140,17 @@ describe('the answer to a name', () => {
     expect(await readMe()).toMatchObject({ name: 'Bor', name_action_id: null });
   });
 
+  it('accepted: a newer name that is discarded goes back to the accepted one', async () => {
+    await setServerName('Server');
+    await setName(db, 'Ana');
+    const [ana] = await nameActions();
+    await db.run('DELETE FROM outbox WHERE id = ?', [ana!.id]);
+    await db.transaction((tx) => kind.accepted(tx, ana!));
+    await setName(db, 'Bor');
+    await discard(db, (await nameActions())[0]!.id);
+    expect(await readMe()).toEqual({ name: 'Ana', server_name: 'Ana', name_action_id: null });
+  });
+
   it('refused: the name goes back, and the reason shows until it is discarded', async () => {
     await setServerName('Server');
     await setName(db, 'Ana');

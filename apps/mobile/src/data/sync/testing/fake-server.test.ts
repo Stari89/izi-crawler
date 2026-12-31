@@ -654,6 +654,20 @@ describe('the script', () => {
     expect(server.persons.get(device.personId)).toEqual({ name: 'Cene' });
   });
 
+  it('rejectBatchesWith answers 400 to a push with a matching action, and applies nothing', async () => {
+    const device = await signedIn();
+    const good = setName('Ana');
+    const bad = setName('Bea');
+    server.rejectBatchesWith((action) => (action as ActionEnvelope).id === bad.id);
+
+    await expectError(push(device, [good, bad]), 400, 'invalid_request');
+    expect(server.persons.get(device.personId)).toEqual({ name: null });
+    expect(await push(device, [good])).toEqual([accepted(good)]);
+
+    server.rejectBatchesWith(null);
+    expect(await push(device, [bad])).toEqual([accepted(bad)]);
+  });
+
   it('expireTokens ends the tokens given so far', async () => {
     const device = await signedIn();
     server.expireTokens();

@@ -63,6 +63,8 @@ export type FakeServer = SyncApi & {
   failNext(call: 'push', error: Error, opts: { afterApplying: true }): void;
   /** Refuses the next action of this type that has no stored answer. */
   refuseNext(type: string, code: RefusalCode): void;
+  /** Answers 400 to a push that holds a matching action, before anything is applied. Null turns it off. */
+  rejectBatchesWith(predicate: ((action: unknown) => boolean) | null): void;
   expireTokens(): void;
   /** Deletes the device's person with everything of theirs, as DELETE /me does. */
   forgetDevice(deviceId: string): void;
@@ -143,6 +145,7 @@ export function createFakeServer(): FakeServer {
   const calls: FakeServer['calls'] = [];
   const failures: Failure[] = [];
   const refusals: { type: string; code: RefusalCode }[] = [];
+  let isUnreadable: ((action: unknown) => boolean) | null = null;
   let isOffline = false;
   let delayMs = 0;
   let pageSize = FEED_PAGE_SIZE;
@@ -326,6 +329,7 @@ export function createFakeServer(): FakeServer {
   }
 
   function push({ personId }: Identity, { sentAt, actions }: PushRequest): PushResponse {
+    if (isUnreadable && actions.some(isUnreadable)) throw apiError(400, 'invalid_request');
     const batchNow = serverNow();
     const results = actions.map((action) => {
       const stored = processed.get(action.id);
@@ -386,6 +390,9 @@ export function createFakeServer(): FakeServer {
     },
     refuseNext(type, code) {
       refusals.push({ type, code });
+    },
+    rejectBatchesWith(predicate) {
+      isUnreadable = predicate;
     },
     expireTokens() {
       for (const [accessToken, { deviceId }] of tokens) {
