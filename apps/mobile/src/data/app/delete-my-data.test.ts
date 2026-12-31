@@ -54,9 +54,9 @@ describe('deleteOnServer', () => {
     expect(server.persons.size).toBe(1);
   });
 
-  it('is not deleted when the server knew the device and the token did not come', async () => {
-    server.failNext('token', new ApiUnreachableError('no answer'));
-    expect(await ask()).toBe('not-deleted');
+  it('is unreached when the token does not come', async () => {
+    server.failNext('token', new ApiResponseError(401, 'challenge_failed'));
+    expect(await ask()).toBe('unreached');
     expect(server.persons.size).toBe(1);
   });
 

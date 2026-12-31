@@ -435,23 +435,38 @@ describe('Delete my data', () => {
     await app.close();
     server.offline(true);
 
-    app.open(null);
-    app.open('named');
+    // The fixture is asked for while the device's own database opens: its job is in the queue
+    // before the retry that the opening plans.
+    const again: AppData = createAppData({
+      open: (fixture) => {
+        if (fixture === null) again.open('named');
+        return openAppDatabase(fixture);
+      },
+      createApi: () => server,
+      deviceKeyStore: keyStore,
+    });
+    again.open(null);
     await until(() => {
-      const state = app.state();
+      const state = again.state();
       return state.kind === 'open' && state.fixture === 'named';
     }, 'the fixture is open');
+    expect(mockEvents.filter((event) => event.startsWith('open'))).toEqual(
+      expect.arrayContaining(['open izi.db', 'open fixture-named.db']),
+    );
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(await app.database.get('SELECT name FROM me')).toEqual({ name: 'Ana' });
+    expect(await again.database.get('SELECT name FROM me')).toEqual({ name: 'Ana' });
+    await again.close();
   });
 
   it('a key store that fails after the rows are gone leaves a true state, and the next try works', async () => {
     server.offline(true);
     await opened();
     await setName(app.database, 'Ana');
+    await until(() => openState().syncOff === null, 'the sync runs');
     const clear = jest.spyOn(keyStore, 'clear').mockRejectedValueOnce(new Error('store fault'));
     await expect(app.deleteMyData()).rejects.toThrow('store fault');
-    expect(openState()).toMatchObject({ deletePending: false });
+    // Nothing waits any more and the sync was stopped: the state says so.
+    expect(openState()).toMatchObject({ deletePending: false, runner: null, syncOff: 'quiet' });
     expect(await app.database.all('SELECT * FROM outbox')).toEqual([]);
     clear.mockRestore();
     expect(await app.deleteMyData()).toBe('deleted');

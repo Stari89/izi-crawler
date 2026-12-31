@@ -1,6 +1,6 @@
 import { Link, router, Stack } from 'expo-router';
 import { Clock, Code, Trash2, User } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,8 +22,11 @@ import { colors, fonts } from '@/theme/tokens';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+// A name typed into the field and not saved, and whose it is.
+type UnsavedName = { personId: string; name: string };
+
 // The name, saved when the field is left or submitted. It needs no connection.
-function NameSection({ me }: { me: Me }) {
+function NameSection({ me, unsavedRef }: { me: Me; unsavedRef: RefObject<UnsavedName | null> }) {
   const database = useDatabase();
   // Null while the field shows the stored name.
   const [draft, setDraft] = useState<string | null>(null);
@@ -57,21 +60,14 @@ function NameSection({ me }: { me: Me }) {
     }
   };
 
-  // Leaving the screen with the keyboard still up does not blur the field on the phones: a name
-  // that was typed is saved then too.
-  const latest = useRef({ draft, stored, database });
+  // What the screen saves if it goes while the field still holds an unsavedRef name (below).
   useEffect(() => {
-    latest.current = { draft, stored, database };
+    const changed = draft !== null && draft.trim() !== stored && isValidName(draft);
+    unsavedRef.current =
+      changed && saving.current !== draft.trim()
+        ? { personId: me.personId, name: draft.trim() }
+        : null;
   });
-  useEffect(
-    () => () => {
-      const { draft: left, stored: was, database: db } = latest.current;
-      if (left === null || left.trim() === was || !isValidName(left)) return;
-      if (saving.current === left.trim()) return;
-      void setName(db, left.trim()).catch(() => undefined);
-    },
-    [],
-  );
 
   const discardName = async () => {
     if (me.nameActionId === null) return;
@@ -208,7 +204,27 @@ function DeleteSection({ me }: { me: Me }) {
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const me = useMe();
+  const database = useDatabase();
   const name = me?.name ?? null;
+
+  // Leaving the screen with the keyboard still up does not blur the field on the phones: a name
+  // that was typed is saved then too. Only when the screen itself goes, and only for the person
+  // it was typed for: after "Delete my data", or with another database beneath the screen, the
+  // name belongs to nobody.
+  const unsavedRef = useRef<UnsavedName | null>(null);
+  const personId = useRef<string | null>(null);
+  useEffect(() => {
+    personId.current = me?.personId ?? null;
+  });
+  useEffect(
+    () => () => {
+      const left = unsavedRef.current;
+      if (left === null || left.personId !== personId.current) return;
+      void setName(database, left.name).catch(() => undefined);
+    },
+    [database],
+  );
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
@@ -260,7 +276,7 @@ export default function ProfileScreen() {
         </View>
       </View>
       {/* Keyed by the person: after "Delete my data" the field starts again. */}
-      {me && <NameSection key={`name-${me.personId}`} me={me} />}
+      {me && <NameSection unsavedRef={unsavedRef} key={`name-${me.personId}`} me={me} />}
       <Card>
         <View style={{ gap: 10 }}>
           <Text style={{ fontFamily: fonts.display, fontSize: 16 }}>Keep your crawls</Text>

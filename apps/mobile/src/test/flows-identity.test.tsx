@@ -309,6 +309,38 @@ describe('Delete my data', () => {
   });
 });
 
+describe('a name typed and not saved', () => {
+  it('is not given to the new person when the data is deleted', async () => {
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await typeName('Ana');
+    await waitFor(() => expect(names()).toEqual(['Ana']));
+    await waitFor(() => expect(screen.queryByText('Waiting to send')).toBeNull());
+    // Typed, with the keyboard still up.
+    await fireEvent.changeText(nameField(), 'Ana K');
+    await fireEvent.press(button('Delete my data'));
+    await fireEvent.press(button('Delete'));
+    expect(await screen.findByText('No name yet')).toBeTruthy();
+    // Whatever the screen still had to write has been written by the time these reads answer.
+    await appDatabase().get('SELECT 1');
+    expect(await appDatabase().all('SELECT name FROM me')).toEqual([]);
+    expect(await outbox()).toEqual([]);
+    expect(names()).toEqual([]);
+  });
+
+  it('stays in the field when it was typed while another name was being saved', async () => {
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await fireEvent.changeText(nameField(), 'Ana');
+    await act(async () => {
+      nameField().props.onBlur();
+      nameField().props.onChangeText('Ana K');
+    });
+    await waitFor(() => expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana'));
+    expect(nameField().props.value).toBe('Ana K');
+  });
+});
+
 describe('a device that lost its key', () => {
   it('says so, syncs nothing, and Delete my data starts it afresh on the device only', async () => {
     await renderApp('/profile');
