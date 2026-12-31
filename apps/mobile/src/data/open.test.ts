@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createNodeEngine } from './db/testing/node-engine';
 import { nowIso, resetClock, setClock } from './clock';
+import { migrations } from './db/migrations';
+import { createNodeEngine } from './db/testing/node-engine';
 import { newId, resetIdSource, setIdSource } from './ids';
 import { openAppDatabase, prepareDatabase } from './open';
 import type { Fixture } from './fixtures/types';
@@ -36,7 +37,7 @@ const sample: Fixture = {
 describe('prepareDatabase', () => {
   it('migrates a new database', async () => {
     const db = await prepareDatabase(createNodeEngine(), null);
-    expect(await db.get('PRAGMA user_version')).toEqual({ user_version: 1 });
+    expect(await db.get('PRAGMA user_version')).toEqual({ user_version: migrations.length });
     await db.close();
   });
 
@@ -136,7 +137,7 @@ describe('openAppDatabase, one file at a time', () => {
     mockOpen.mockRejectedValueOnce(new Error('already open in another tab'));
     await expect(openAppDatabase()).rejects.toThrow('already open');
     const { database } = await openAppDatabase();
-    expect(await database.get('PRAGMA user_version')).toEqual({ user_version: 1 });
+    expect(await database.get('PRAGMA user_version')).toEqual({ user_version: migrations.length });
     await database.close();
   });
 
