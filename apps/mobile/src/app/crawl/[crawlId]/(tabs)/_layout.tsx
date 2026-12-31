@@ -75,7 +75,7 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
   // An ended crawl has no tabs. Ended while they were open: they are leaving for Crawls. Opened
   // when it had ended already: its Past crawl.
-  if (endedExit === 'home') return blank;
+  if (endedExit === 'blank') return blank;
   if (endedExit === 'past') return <Redirect href={pastHref} />;
   const name = crawlTitle(data.crawl);
   return (

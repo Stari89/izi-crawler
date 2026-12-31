@@ -1,4 +1,4 @@
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, Stack, useIsFocused } from 'expo-router';
 import { View } from 'react-native';
 
 import { FormScreen } from '@/components/FormScreen';
@@ -16,11 +16,14 @@ import { useCrawlHref } from './use-ended-exit';
 export function RealPastCrawl({ crawlId }: { crawlId: string }) {
   const data = useCrawl(crawlId);
   const mapHref = useCrawlHref(crawlId, 'map');
-  if (data === undefined) return <View style={{ flex: 1, backgroundColor: colors.background }} />;
+  const isFocused = useIsFocused();
+  const blank = <View style={{ flex: 1, backgroundColor: colors.background }} />;
+  if (data === undefined) return blank;
   if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
   const { crawl, members } = data;
-  // A crawl that is still on has no Past crawl: its own screens show it.
-  if (crawl.endedAt === null) return <Redirect href={mapHref} />;
+  // A crawl that is still on has no Past crawl: its own screens show it. Only from the top of
+  // the stack: a redirect from beneath would take the place of the screen on top.
+  if (crawl.endedAt === null) return isFocused ? <Redirect href={mapHref} /> : blank;
   return (
     <FormScreen>
       <Stack.Screen options={{ title: crawlTitle(crawl) }} />

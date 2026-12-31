@@ -1,4 +1,5 @@
 import { act, cleanup, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
 
 import { closeSharedAppData, sharedAppData } from '@/data/app/shared-app-data';
@@ -431,6 +432,31 @@ describe('the fixtures', () => {
     ).toBeTruthy();
     expect(app.getPathname()).toMatch(/\/settings$/);
     expect(server.calls).toEqual([]);
+  });
+
+  // The screens beneath stay mounted while a later address names another fixture, and read the
+  // same crawl ID from it. None of them may redirect: that would replace the screen on top.
+  it('an address that names another fixture opens its screen over the ones beneath', async () => {
+    const past = `/crawl/${FIXTURE_CRAWL_ID}/past?fixture=ended-crawl`;
+    const settings = `/crawl/${FIXTURE_CRAWL_ID}/settings?fixture=in-a-crawl`;
+    const app = await renderApp(past);
+    expect(await screen.findByText('Ended')).toBeTruthy();
+
+    await act(async () => router.push(settings));
+    expect(await screen.findByRole('button', { name: 'End the crawl' })).toBeTruthy();
+    await quietMoment();
+    expect(app.getPathname()).toBe(`/crawl/${FIXTURE_CRAWL_ID}/settings`);
+
+    await act(async () => router.push(past));
+    await waitFor(() => expect(screen.getAllByText('Ended').length).toBeGreaterThan(0));
+    await quietMoment();
+    expect(app.getPathname()).toBe(`/crawl/${FIXTURE_CRAWL_ID}/past`);
+
+    await act(async () => router.push(`/crawl/${FIXTURE_CRAWL_ID}/crew?fixture=in-a-crawl`));
+    await waitFor(() => expect(app.getPathname()).toBe(`/crawl/${FIXTURE_CRAWL_ID}/crew`));
+    await quietMoment();
+    expect(app.getPathname()).toBe(`/crawl/${FIXTURE_CRAWL_ID}/crew`);
+    expect(screen.queryByText('Going out?')).toBeNull();
   });
 
   it('started offline: "Discard", and no "End the crawl"', async () => {

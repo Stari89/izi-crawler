@@ -261,6 +261,51 @@ describe('fixtures', () => {
     expect(opens - closes).toBe(1);
   });
 
+  it('a read made right after another database is asked for is answered by that one', async () => {
+    await opened();
+    await setName(app.database, 'Real');
+    app.open('named');
+    // No turn of the queue has passed: the real database is still the open one.
+    const read = app.database.get<{ name: string }>('SELECT name FROM me');
+    await expect(app.database.run('DELETE FROM me')).rejects.toThrow('not open right now');
+    expect(await read).toEqual({ name: 'Ana' });
+    expect(openState().fixture).toBe('named');
+  });
+
+  it('a change asked for and asked back at once leaves the open database answering', async () => {
+    await opened();
+    await setName(app.database, 'Real');
+    app.open('named');
+    app.open(null);
+    expect(await app.database.get('SELECT name FROM me')).toEqual({ name: 'Real' });
+    expect(openState().fixture).toBeNull();
+    await setName(app.database, 'Still');
+    expect(mockEvents.filter((event) => event.startsWith('open fixture'))).toEqual([]);
+  });
+
+  it('a database that opens after another was asked for answers nobody', async () => {
+    const seen: unknown[] = [];
+    let read: Promise<unknown> | null = null;
+    const other: AppData = createAppData({
+      open: async (fixture) => {
+        const result = await openAppDatabase(fixture);
+        if (fixture === null) {
+          // The fixture is asked for while the app's own database opens, and a screen reads.
+          other.open('named');
+          read = other.database.get('SELECT name FROM me').then((row) => seen.push(row));
+        }
+        return result;
+      },
+      createApi: () => null,
+      deviceKeyStore: keyStore,
+    });
+    other.open(null);
+    await until(() => seen.length === 1, 'the read is answered');
+    expect(seen).toEqual([{ name: 'Ana' }]);
+    await read;
+    await other.close();
+  });
+
   it('asking for the database that is open does nothing', async () => {
     await opened();
     mockEvents.length = 0;

@@ -111,6 +111,8 @@ export function createAppData(deps: AppDataDeps): AppData {
   let hasOpened = false;
   let session: Session | null = null;
   let wanted: string | null = null;
+  // open() detached the screens' database ahead of the change it queued.
+  let isHeldBack = false;
   let queue: Promise<unknown> = Promise.resolve();
   // The system's word on the connection is followed for as long as a database is open, with a
   // sync or without one: the screens show it either way.
@@ -204,12 +206,19 @@ export function createAppData(deps: AppDataDeps): AppData {
   }
 
   async function openWanted(): Promise<void> {
-    if (session && session.fixture === wanted) return;
+    if (session && session.fixture === wanted) {
+      // open() may have held the reads back for a change that was then asked back again.
+      if (isHeldBack) await switching.attach(session.database);
+      isHeldBack = false;
+      return;
+    }
+    isHeldBack = false;
     await closeSession();
     setState({ kind: 'opening', isFirst: !hasOpened });
     let opened: Opened | null = null;
+    const asked = wanted;
     try {
-      opened = await deps.open(wanted);
+      opened = await deps.open(asked);
       stopWatching ??= watchSystemConnection();
       const { database, fixture } = opened;
       // A fixture never gets the device's key store: saving there would replace the real key.
@@ -240,7 +249,10 @@ export function createAppData(deps: AppDataDeps): AppData {
         deletePending: fixture === null && (await isDeleteRequested(database)),
         keyMissing,
       };
-      await switching.attach(database);
+      // Another database was asked for meanwhile: this one answers nobody, and the queue's next
+      // turn replaces it.
+      if (wanted === asked) await switching.attach(database);
+      else isHeldBack = true;
       session = s;
       hasOpened = true;
       await arrangeSync(s);
@@ -378,6 +390,12 @@ export function createAppData(deps: AppDataDeps): AppData {
     },
     open(fixture) {
       wanted = fixture;
+      // At once, not when the queue gets here: a screen that comes with the route that names
+      // another database must not get one answer from the database that is on its way out.
+      if (session && session.fixture !== fixture) {
+        isHeldBack = true;
+        switching.detach();
+      }
       void enqueue(openWanted);
     },
     retry() {

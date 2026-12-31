@@ -196,6 +196,29 @@ test('has no rows for new params until their answer arrives', async () => {
   expect(await screen.findByText('Bock')).toBeTruthy();
 });
 
+test('has no rows for another source until its answer arrives', async () => {
+  const { database, state } = setup();
+  await seed(database);
+  const rows = <Rows sql="SELECT name FROM pub" tables={['pub']} />;
+  const view = await render(
+    <DatabaseProvider database={database} source="one">
+      {rows}
+    </DatabaseProvider>,
+  );
+  await screen.findByText('Ale');
+  const gate = deferred();
+  state.gates.push(gate);
+  await view.rerender(
+    <DatabaseProvider database={database} source="two">
+      {rows}
+    </DatabaseProvider>,
+  );
+  // The same database object and the same query: only the source says the answer is stale.
+  expect(screen.getByText('loading')).toBeTruthy();
+  await act(async () => gate.release());
+  expect(await screen.findByText('Ale')).toBeTruthy();
+});
+
 test('useDatabase throws outside a provider', async () => {
   const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
   function Probe() {

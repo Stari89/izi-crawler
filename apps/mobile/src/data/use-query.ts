@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { useDatabase } from './DatabaseProvider';
+import { useDatabase, useDatabaseSource } from './DatabaseProvider';
 import type { Database, Row, SqlValue } from './db/types';
 
 function keyOf(values: readonly unknown[]): string {
@@ -8,12 +8,15 @@ function keyOf(values: readonly unknown[]): string {
 }
 
 // Runs the query, and again whenever one of `tables` is written. `rows` is undefined until the first answer.
+// When the provider's source changes (another database behind the same object), the answer of
+// the one before is dropped at once and the query runs again: a screen never acts on it.
 export function useQuery<T extends Row = Row>(
   sql: string,
   params: readonly SqlValue[],
   tables: readonly string[],
 ): { rows: T[] | undefined; error: Error | undefined } {
   const database = useDatabase();
+  const source = useDatabaseSource();
   // Compared by value: an inline array does not rerun the query on every render.
   const paramsKey = keyOf(params);
   const tablesKey = keyOf(tables.map((t) => t.toLowerCase()));
@@ -26,6 +29,7 @@ export function useQuery<T extends Row = Row>(
   // The answer is kept with the query it belongs to: a different query has no answer yet.
   const [result, setResult] = useState<{
     database: Database;
+    source: string;
     sql: string;
     paramsKey: string;
     rows: T[] | undefined;
@@ -42,12 +46,13 @@ export function useQuery<T extends Row = Row>(
       database.all<T>(sql, latestParams.current).then(
         (rows) => {
           if (active && mine === latest)
-            setResult({ database, sql, paramsKey, rows, error: undefined });
+            setResult({ database, source, sql, paramsKey, rows, error: undefined });
         },
         (error: unknown) => {
           if (active && mine === latest) {
             setResult({
               database,
+              source,
               sql,
               paramsKey,
               rows: undefined,
@@ -71,11 +76,12 @@ export function useQuery<T extends Row = Row>(
       active = false;
       off();
     };
-  }, [database, sql, paramsKey, tablesKey]);
+  }, [database, source, sql, paramsKey, tablesKey]);
 
   if (
     !result ||
     result.database !== database ||
+    result.source !== source ||
     result.sql !== sql ||
     result.paramsKey !== paramsKey
   ) {

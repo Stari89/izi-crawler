@@ -60,7 +60,7 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
   if (crawl.sendState === 'refused') return <NotFound what="Crawl" />;
   // An ended crawl has no settings. Ended just now, here or elsewhere: the screen is leaving for
   // Crawls. Opened when it had ended already: its Past crawl.
-  if (endedExit === 'home') return blank;
+  if (endedExit === 'blank') return blank;
   if (endedExit === 'past') return <Redirect href={pastHref} />;
 
   const { startActionId } = crawl;
