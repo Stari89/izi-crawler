@@ -75,7 +75,10 @@ test('the page is isolated', async ({ page }) => {
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
 });
 
-test('a second tab cannot open the database and says so, and opens it once the first is closed', async ({ page, context }) => {
+test('a second tab cannot open the database and says so, and opens it once the first is closed', async ({
+  page,
+  context,
+}) => {
   await page.goto('/dev/database');
   await expect(page.getByText(/^Open: /)).toBeVisible();
 

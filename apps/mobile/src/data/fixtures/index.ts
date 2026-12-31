@@ -9,5 +9,7 @@ import type { Fixture } from './types';
 export const fixtureLibrary: {
   readonly marker: string;
   readonly fixtures: Readonly<Record<string, Fixture>>;
-} = { marker: 'izi-fixture-marker', fixtures: { empty, counter, named, 'name-waiting': nameWaiting },
+} = {
+  marker: 'izi-fixture-marker',
+  fixtures: { empty, counter, named, 'name-waiting': nameWaiting },
 };

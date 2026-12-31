@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.6)
+# Izi Crawler: Screens (draft v0.7)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -282,7 +282,8 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ### Profile
 - One screen for everyone. The avatar (the photo, or the initial; tapping it sets or changes the photo) and the name field, with "The name and photo your crew sees." There is no bio or public page. Both can be changed with no connection.
 - **Not signed in:** a card, "Keep your crawls", with "Sign in to keep your crawls and routes if you lose this phone, and to use them on your other devices." and the buttons "Sign in" and "Create an account". This is the only place the app makes that offer.
-- **Not signed in:** also a plain "Delete my data" at the bottom.
+- **Not signed in:** also a plain "Delete my data" at the bottom. It asks first, on the screen: "Delete your data?", with "Delete" and "Cancel". It removes the name and the crawls from the device and from the server, and the app is then as on its first open, with a new identity.
+- "Delete my data" needs a connection once the server knows the device (it has sent a name or a crawl): with none, the row is disabled with "Needs a connection". When the server is not reached, nothing is deleted and the screen says so. When the request left and no answer came, the screen says "Deleting your data did not finish", nothing more is sent from the device, and the deletion is tried again when the app opens and on the next press.
 - **Signed in:** "Sign-in methods" (email, Google, Apple) as rows: "Linked" on a linked method, "Link" on the others. Then an "Account" group with plain "Sign out" and "Delete account". What "Sign out" does to the crawls and routes on the device is **(open)**.
 - A small muted line, "Map and venue data © OpenStreetMap contributors", and a small "Dev" link at the bottom.
 

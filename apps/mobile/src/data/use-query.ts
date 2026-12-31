@@ -41,7 +41,8 @@ export function useQuery<T extends Row = Row>(
       const mine = ++latest;
       database.all<T>(sql, latestParams.current).then(
         (rows) => {
-          if (active && mine === latest) setResult({ database, sql, paramsKey, rows, error: undefined });
+          if (active && mine === latest)
+            setResult({ database, sql, paramsKey, rows, error: undefined });
         },
         (error: unknown) => {
           if (active && mine === latest) {
@@ -72,7 +73,12 @@ export function useQuery<T extends Row = Row>(
     };
   }, [database, sql, paramsKey, tablesKey]);
 
-  if (!result || result.database !== database || result.sql !== sql || result.paramsKey !== paramsKey) {
+  if (
+    !result ||
+    result.database !== database ||
+    result.sql !== sql ||
+    result.paramsKey !== paramsKey
+  ) {
     return { rows: undefined, error: undefined };
   }
   return { rows: result.rows, error: result.error };

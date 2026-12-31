@@ -269,7 +269,9 @@ describe('the database a route names', () => {
     const calls = server.calls.length;
 
     await act(async () => router.push('/profile?fixture=named'));
-    await waitFor(() => expect(screen.getAllByTestId('profile-name').at(-1)).toHaveTextContent('Ana'));
+    await waitFor(() =>
+      expect(screen.getAllByTestId('profile-name').at(-1)).toHaveTextContent('Ana'),
+    );
     expect(screen.queryByTestId('data-cover')).toBeNull();
     expect(app.getPathname()).toBe('/profile');
 

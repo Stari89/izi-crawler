@@ -49,11 +49,7 @@ export default function JoinWhoScreen() {
         <CrawlIntroCard crawl={crawl} />
         {me !== undefined && asksName && (
           <>
-            <NameField
-              value={name}
-              onChangeText={setTyped}
-              onSubmitEditing={() => void onJoin()}
-            />
+            <NameField value={name} onChangeText={setTyped} onSubmitEditing={() => void onJoin()} />
             {name.trim().length > 40 && (
               <Text variant="muted" style={{ fontSize: 12.5 }}>
                 {NAME_RULE}

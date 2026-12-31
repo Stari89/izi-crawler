@@ -27,7 +27,11 @@ jest.mock('../db/expo-engine', () => ({
     if (mockOpenFailure) throw mockOpenFailure;
     mockEvents.push(`open ${name}`);
     let engine = mockFiles.get(name);
-    if (!engine) mockFiles.set(name, (engine = jest.requireActual('../db/testing/node-engine').createNodeEngine() as Engine));
+    if (!engine)
+      mockFiles.set(
+        name,
+        (engine = jest.requireActual('../db/testing/node-engine').createNodeEngine() as Engine),
+      );
     return {
       ...engine,
       close: async () => {
@@ -80,10 +84,13 @@ type Open = Extract<AppDataState, { kind: 'open' }>;
 
 async function opened(fixture: string | null = null): Promise<Open> {
   app.open(fixture);
-  await until(() => {
-    const state = app.state();
-    return state.kind === 'failed' || (state.kind === 'open' && state.fixture === fixture);
-  }, `the database ${fixture ?? 'of the app'} is open`);
+  await until(
+    () => {
+      const state = app.state();
+      return state.kind === 'failed' || (state.kind === 'open' && state.fixture === fixture);
+    },
+    `the database ${fixture ?? 'of the app'} is open`,
+  );
   const state = app.state();
   if (state.kind !== 'open') throw new Error(`not open: ${JSON.stringify(state)}`);
   return state;

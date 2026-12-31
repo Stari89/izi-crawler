@@ -406,11 +406,11 @@ test('Enter follows a focused link', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Create an account', exact: true })).toBeVisible();
 
-  await page.goto('/');
+  await page.goto('/profile');
   await settle(page);
-  await page.getByRole('link', { name: 'Create an account' }).focus();
+  await page.getByRole('link', { name: 'Dev' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/sign-in\?mode=create$/);
+  await expect(page).toHaveURL(/\/dev$/);
 });
 
 // Loaded directly, these screens have nothing beneath; their buttons go where the phone has the

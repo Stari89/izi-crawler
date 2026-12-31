@@ -17,12 +17,7 @@ import { createSwitchingDatabase } from './switching-database';
 // Why no sync runs.
 // 'quiet': the device never registered and has nothing to send, so it has nothing to ask either.
 export type SyncOff =
-  | 'fixture'
-  | 'no-api-url'
-  | 'key-missing'
-  | 'delete-pending'
-  | 'paused'
-  | 'quiet';
+  'fixture' | 'no-api-url' | 'key-missing' | 'delete-pending' | 'paused' | 'quiet';
 
 export type AppDataState =
   // `isFirst`: no database has been open in this run yet, so there is nothing to show.

@@ -82,12 +82,7 @@ function NameSection({ me }: { me: Me }) {
           <Text variant="muted" style={{ flex: 1, minWidth: 0, fontSize: 12.5 }}>
             {`Not sent: ${me.refusalReason ?? 'the server did not take it'}`}
           </Text>
-          <Button
-            variant="outline"
-            size="sm"
-            label="Discard"
-            onPress={() => void discardName()}
-          />
+          <Button variant="outline" size="sm" label="Discard" onPress={() => void discardName()} />
         </View>
       )}
       {error !== null && <Text variant="muted">{error}</Text>}
@@ -214,7 +209,10 @@ export default function ProfileScreen() {
                 <User size={28} color={colors.mutedForeground} />
               </View>
             ) : (
-              <Text testID="profile-avatar-initial" style={{ fontFamily: fonts.display, fontSize: 24 }}>
+              <Text
+                testID="profile-avatar-initial"
+                style={{ fontFamily: fonts.display, fontSize: 24 }}
+              >
                 {name.charAt(0).toUpperCase()}
               </Text>
             )}

@@ -228,9 +228,11 @@ describe('useMe', () => {
   it('throws a query that fails, for the error boundary', async () => {
     await db.run('DROP TABLE me');
     const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    await expect(renderDataHook(db, useMe).then(async (hook) => {
-      await waitFor(() => expect(hook.result.current).toBeDefined());
-    })).rejects.toThrow(/no such table/);
+    await expect(
+      renderDataHook(db, useMe).then(async (hook) => {
+        await waitFor(() => expect(hook.result.current).toBeDefined());
+      }),
+    ).rejects.toThrow(/no such table/);
     errors.mockRestore();
   });
 

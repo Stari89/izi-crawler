@@ -406,9 +406,7 @@ export function createFakeServer(): FakeServer {
   return {
     // No body either way. The script's failure can come after the person is gone: a lost answer.
     deleteMe: (accessToken) =>
-      answer('deleteMe', null, noBody, () =>
-        deletePersonOf(identify(accessToken).deviceId),
-      ),
+      answer('deleteMe', null, noBody, () => deletePersonOf(identify(accessToken).deviceId)),
     registerDevice: (body) =>
       answer('registerDevice', body, registerDeviceResponseSchema, (sent) =>
         register(read(registerDeviceRequestSchema, sent)),

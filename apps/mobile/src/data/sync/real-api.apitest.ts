@@ -1,14 +1,16 @@
 // The device's sync against a running API. Run with `test:api` (jest.api.config.js); the normal
 // suite does not pick this file up.
-import { tokenMessage } from '@izi-crawler/shared';
-
 import { migrate } from '../db/migrate';
 import { migrations } from '../db/migrations';
 import { createTestDatabase } from '../db/testing/test-database';
 import type { Database } from '../db/types';
-import { readIdentity, signText } from '../identity/identity';
+import { type AppData, createAppData } from '../app/app-data';
+import { deleteOnServer } from '../app/delete-my-data';
+import { readIdentity } from '../identity/identity';
 import { createMemoryKeyStore } from '../identity/key-store';
 import { readActionTables } from '../testing/device-database';
+import { setName } from '../me';
+import { openAppDatabase } from '../open';
 import { createHttpApi } from './http-api';
 import { createSession } from './session';
 import { syncOnce } from './sync-once';
@@ -30,18 +32,6 @@ async function isAnswering(): Promise<boolean> {
   }
 }
 
-// The app has no call for this, so the test gets a token and asks itself.
-async function deletePerson(deviceId: string): Promise<void> {
-  const { challengeId, nonce } = await api.challenge({ deviceId });
-  const signature = await signText(keyStore, tokenMessage({ challengeId, nonce }));
-  const { accessToken } = await api.token({ challengeId, signature });
-  const response = await fetch(`${url}/me`, {
-    method: 'DELETE',
-    headers: { authorization: `Bearer ${accessToken}` },
-  });
-  expect(response.status).toBe(204);
-}
-
 beforeAll(async () => {
   database = createTestDatabase();
   await migrate(database, migrations);
@@ -55,7 +45,8 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     const identity = await readIdentity(database);
-    if (identity?.registered) await deletePerson(identity.deviceId);
+    // Leaves nothing behind when a test failed before its own deletion.
+    if (identity?.registered) await deleteOnServer({ api, keyStore, deviceId: identity.deviceId });
   } finally {
     await database.close();
   }
@@ -71,4 +62,76 @@ it('the whole path against the real API', async () => {
   expect({ positions: await positions(), tables: await readActionTables(database) }).toEqual(
     before,
   );
+});
+
+it("deletes the person's data, and the server then knows neither the device nor its token", async () => {
+  const { deviceId } = (await readIdentity(database))!;
+  const accessToken = await createSession({ database, api, keyStore }).withToken(
+    async (token) => token,
+  );
+
+  expect(await deleteOnServer({ api, keyStore, deviceId })).toBe('deleted');
+
+  await expect(api.challenge({ deviceId })).rejects.toMatchObject({
+    status: 404,
+    code: 'device_unknown',
+  });
+  await expect(api.deleteMe(accessToken)).rejects.toMatchObject({ status: 401 });
+  // Asked again, as after a lost answer: the device is unknown, which is deleted.
+  expect(await deleteOnServer({ api, keyStore, deviceId })).toBe('deleted');
+  await database.run('UPDATE identity SET registered_at = NULL');
+});
+
+describe('the app-wide controller against the real API', () => {
+  let app: AppData;
+
+  async function until(condition: () => Promise<boolean>, what: string): Promise<void> {
+    for (let i = 0; i < 400; i++) {
+      if (await condition()) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`Timed out waiting until ${what}`);
+  }
+  const identity = async () => (await readIdentity(app.database))!;
+  const waiting = async () =>
+    (await app.database.get<{ n: number }>(
+      "SELECT count(*) AS n FROM outbox WHERE status = 'waiting'",
+    ))!.n;
+
+  afterEach(async () => {
+    await app.deleteMyData().catch(() => undefined);
+    await app.close();
+  });
+
+  it('is quiet until there is a name, sends it, and Delete my data leaves a new person', async () => {
+    app = createAppData({
+      open: (fixture) => openAppDatabase(fixture),
+      createApi: () => api,
+      deviceKeyStore: createMemoryKeyStore(),
+    });
+    await app.open(null);
+    const first = await identity();
+    expect(first.registered).toBe(false);
+    await expect(api.challenge({ deviceId: first.deviceId })).rejects.toMatchObject({
+      code: 'device_unknown',
+    });
+
+    await setName(app.database, 'Ana');
+    await until(
+      async () => (await identity()).registered && (await waiting()) === 0,
+      'the name is sent',
+    );
+    await expect(api.challenge({ deviceId: first.deviceId })).resolves.toBeTruthy();
+
+    expect(await app.deleteMyData()).toBe('deleted');
+    const second = await identity();
+    expect(second.deviceId).not.toBe(first.deviceId);
+    expect(second.personId).not.toBe(first.personId);
+    expect(second.registered).toBe(false);
+    expect(await app.database.all('SELECT * FROM me')).toEqual([]);
+    expect(await app.database.all('SELECT * FROM outbox')).toEqual([]);
+    await expect(api.challenge({ deviceId: first.deviceId })).rejects.toMatchObject({
+      code: 'device_unknown',
+    });
+  });
 });
