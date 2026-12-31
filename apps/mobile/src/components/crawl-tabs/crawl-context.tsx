@@ -16,3 +16,9 @@ export function useCrawl(): Crawl {
   if (!crawl) throw new Error('useCrawl must be used inside a crawl tabs layout');
   return crawl;
 }
+
+// For the member's tab routes, which draw a sample crawl or one from the device's database:
+// null when the layout above gave no sample crawl.
+export function useSampleCrawl(): Crawl | null {
+  return useContext(CrawlContext);
+}

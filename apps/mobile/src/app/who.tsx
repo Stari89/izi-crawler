@@ -10,7 +10,8 @@ import { isValidName, setName, useMe } from '@/data/me';
 import { openStartedCrawl } from '@/navigation/start-crawl';
 
 // "Who are you?" when starting a crawl: asked once, the first time. There is no crawl to show.
-// The name is saved on the device and sent when there is a connection.
+// The name is saved on the device, the crawl is started there, and both are sent when there is a
+// connection.
 export default function WhoScreen() {
   const database = useDatabase();
   const me = useMe();
@@ -28,8 +29,8 @@ export default function WhoScreen() {
     setError(null);
     try {
       if (name.trim() !== me?.name) await setName(database, name);
-      // In place of this screen: back from what comes next leads to Crawls.
-      openStartedCrawl('replace');
+      // The crawl opens with only Crawls beneath it: this screen is gone.
+      await openStartedCrawl(database);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setIsSaving(false);
@@ -54,7 +55,7 @@ export default function WhoScreen() {
           disabled={!isValid || isSaving}
           onPress={() => void onContinue()}
         />
-        {error !== null && <Text variant="muted">{`Could not save the name: ${error}`}</Text>}
+        {error !== null && <Text variant="muted">{`Could not start the crawl: ${error}`}</Text>}
       </FormScreen>
     </>
   );

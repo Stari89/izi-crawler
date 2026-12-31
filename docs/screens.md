@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.7)
+# Izi Crawler: Screens (draft v0.8)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -43,17 +43,20 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
   - on the day of a planned crawl: that crawl, with "Open", and "Start the crawl" for an admin;
   - otherwise: "Start a crawl", in one tap.
 - The card's text in each state:
-  - active: the label "Live now" with a live dot, the crawl name, the crawl's crew line (for example "Crew is at Lajbah"), and "Back to crawl";
+  - active: the label "Live now" with a live dot, the crawl name, the crawl's crew line (for example "Crew is at Lajbah"), and "Back to crawl". Before the first check-in the line is "No stops yet", and while the crawl's start has not reached the server it is "Waiting to send";
   - waiting: the label "Waiting", the crawl name, "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". A tap opens "Waiting to be let in". Someone who was removed always sees the admin line. When the request was declined while the app was closed, the card says "You were not let in", with "Ask again" and a close button. When the crawl ends first, the card disappears;
   - today: the label "Today · <time>", the crawl name, a line with the stops and the crew, then "Start the crawl" and "Open" for an admin, or "Open" alone for a member;
   - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
 - A crawl whose start the server refused is not a crawl the user is in. It shows as a row above "Planned", with its name, "Not sent: <reason>" and "Discard". It does not block a new start, and the app does not open to it.
+- A past crawl's row has its name and the day it ended ("Ended Sat 12 Dec"), and opens "Past crawl".
+- On the phones, pulling the Crawls tab down asks the server for anything new. The web has no such gesture and needs none: the app asks when the page comes to the front.
 - A group of crawls with no rows loses its heading: "Planned" and "Past" show only when they hold a crawl. With neither, one line says "Planned and past crawls will show up here."
 - **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl". While the user is in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl".
 - **Routes tab:** see Routes.
 - While the user is in an active crawl, the app opens straight to it.
 - A crawl the user was removed from disappears from Home. One plain line says so, once: "You were removed from this crawl". Anything of theirs that was not sent yet goes with it.
 - Starting a crawl for the first time opens "Who are you?" before Location.
+- A crawl that was discarded, or one this device does not hold, shows "Crawl not found". An ended crawl opened by its address opens as "Past crawl".
 
 ## Joining and inviting
 
@@ -133,7 +136,7 @@ A route is a reusable list of stops with a name. It has no date and no members.
 One screen with four tabs and a "Check in" button, in a bottom bar like the one on Home (a round gradient button, labelled "Check in").
 
 ### Shared parts
-- **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab. The name stays on one line. With no connection, a small muted "Offline" pill sits beside the name. An observer sees the name and an "observing" pill, with no back arrow and no SOS.
+- **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab. The name stays on one line. A crawl with no name shows the one made from its start ("Friday night", see the spec), by the clock of the device that shows it. With no connection, a small muted "Offline" pill sits beside the name. An observer sees the name and an "observing" pill, with no back arrow and no SOS.
 - **Bottom bar:** Map, Stops, "Check in", Chat (with the unread count), Crew. The places are on the left, the people on the right, and "Check in" is in the middle, on every tab.
 - **Crew strip** (Map and Chat): where the crew is, for how long, and the next stop with its distance, for example "Crew is at Lajbah, 35 min, next: Kavarna Rog, 400 m". Tapping it opens the Stops tab. With no connection it shows its age in place of the duration: "Crew is at Lajbah, as of 22:40".
 - **SOS banner:** while someone else's SOS is open, a red bar sits under the header on every screen that has one (for members; observers get none), with the sender and the distance. A tap opens the SOS receiver screen. The sender sees no banner, because their only screen is "SOS sent". Dev has a "Sample SOS" switch (Off, Theirs, Mine) to show it.
@@ -219,7 +222,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - A toggle takes effect for observers at once.
 - "End the crawl" asks for confirmation, ends the crawl for everyone and opens the montage.
 - When the last admin leaves and others remain, the member who has been in the crawl longest becomes an admin, with the chat log line "<Name> is now an admin". When the last member leaves, the crawl ends.
-- A crawl started with no connection that has not reached the server yet has "Discard" in place of "End the crawl". It works with no connection and removes the crawl from the device.
+- A crawl started with no connection that has not reached the server yet has "Discard" in place of "End the crawl". It works with no connection and removes the crawl from the device. Once a try to send the crawl has gone out, "Discard" is off, with a line that says so, until the server has answered.
 - With no connection, "Mute notifications" still works. Everything else on the screen is disabled, with the line "Needs a connection".
 
 ## SOS

@@ -42,3 +42,36 @@ test('shows the empty text when both are empty', async () => {
   expect(screen.queryByText('Past')).toBeNull();
   expect(screen.getByText('Planned and past crawls will show up here.')).toBeTruthy();
 });
+
+test('a start that was not sent is a row above the lists, with its reason and Discard', async () => {
+  const onDiscard = jest.fn();
+  await render(
+    <CrawlLists
+      notSent={[{ id: 'r1', name: 'Friday night', reason: 'You are already in a crawl' }]}
+      onDiscard={onDiscard}
+      planned={[]}
+      past={past}
+      onOpenPlanned={() => {}}
+      onOpenPast={() => {}}
+    />,
+  );
+  expect(screen.getByText('Friday night')).toBeTruthy();
+  expect(screen.getByText('Not sent: You are already in a crawl')).toBeTruthy();
+  expect(screen.getByText('Past')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Discard Friday night' }));
+  expect(onDiscard).toHaveBeenCalledWith('r1');
+});
+
+test('with only a start that was not sent, the empty line still shows', async () => {
+  await render(
+    <CrawlLists
+      notSent={[{ id: 'r1', name: 'Friday night', reason: 'the server did not take it' }]}
+      planned={[]}
+      past={[]}
+      onOpenPlanned={() => {}}
+      onOpenPast={() => {}}
+    />,
+  );
+  expect(screen.getByText('Not sent: the server did not take it')).toBeTruthy();
+  expect(screen.getByText('Planned and past crawls will show up here.')).toBeTruthy();
+});

@@ -6,10 +6,13 @@ import { BackButton } from '@/components/BackButton';
 import { SosBanner } from '@/components/SosBanner';
 import { Pill, SosPill } from '@/components/ui/pill';
 import { Text } from '@/components/ui/text';
-import type { Crawl } from '@/sample';
+import { useOffline } from '@/data/online';
 import { colors } from '@/theme/tokens';
 
-type Props = { crawl: Crawl; mode: 'member' | 'observer' };
+type Props =
+  // `onSos` opens the SOS screen. Without it there is no SOS pill and no SOS banner: a crawl from
+  // the database has neither until SOS is built.
+  { name: string; mode: 'member'; onSos?: () => void } | { name: string; mode: 'observer' };
 
 function Name({ children }: { children: string }) {
   return (
@@ -21,8 +24,11 @@ function Name({ children }: { children: string }) {
   );
 }
 
-// Member: back to Crawls, the name and the SOS pill. Observer: the name and "observing".
-export function CrawlTitleRow({ crawl, mode }: Props) {
+// Member: back to Crawls, the name, "Offline" while there is no connection, and the SOS pill.
+// Observer: the name and "observing".
+export function CrawlTitleRow(props: Props) {
+  const offline = useOffline();
+  const onSos = props.mode === 'member' ? props.onSos : undefined;
   return (
     <SafeAreaView edges={['top']} style={{ backgroundColor: colors.background }}>
       <View
@@ -35,26 +41,29 @@ export function CrawlTitleRow({ crawl, mode }: Props) {
           paddingBottom: 12,
         }}
       >
-        {mode === 'member' ? (
+        {props.mode === 'member' ? (
           <>
             <BackButton onPress={() => router.dismissTo('/crawls')} />
-            <Name>{crawl.name}</Name>
-            <View style={{ flexShrink: 0 }}>
-              <SosPill
-                onPress={() =>
-                  router.push({ pathname: '/crawl/[crawlId]/sos', params: { crawlId: crawl.id } })
-                }
-              />
-            </View>
+            <Name>{props.name}</Name>
+            {offline && (
+              <View style={{ flexShrink: 0 }}>
+                <Pill label="Offline" />
+              </View>
+            )}
+            {onSos && (
+              <View style={{ flexShrink: 0 }}>
+                <SosPill onPress={onSos} />
+              </View>
+            )}
           </>
         ) : (
           <>
-            <Name>{crawl.name}</Name>
+            <Name>{props.name}</Name>
             <Pill label="observing" />
           </>
         )}
       </View>
-      {mode === 'member' ? <SosBanner /> : null}
+      {onSos ? <SosBanner /> : null}
     </SafeAreaView>
   );
 }

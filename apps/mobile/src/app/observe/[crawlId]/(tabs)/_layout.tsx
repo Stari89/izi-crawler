@@ -18,7 +18,7 @@ export default function ObserveTabsLayout() {
     <CrawlProvider crawl={crawl}>
       <Tabs
         screenOptions={{
-          header: () => <CrawlTitleRow crawl={crawl} mode="observer" />,
+          header: () => <CrawlTitleRow name={crawl.name} mode="observer" />,
           sceneStyle: { backgroundColor: colors.background },
         }}
         tabBar={(props) => <RouterTabBar {...props} icons={icons} />}

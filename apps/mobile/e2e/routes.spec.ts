@@ -4,6 +4,7 @@ import { resolveApiUrl } from '../src/api/api-url';
 import { hrefPath } from '../src/dev/href-path';
 import { screenList } from '../src/dev/screen-list';
 
+import { fixturesOn } from './fixtures-on';
 import { expect, test } from './problems';
 
 async function settle(page: Page) {
@@ -13,7 +14,12 @@ async function settle(page: Page) {
 
 for (const entry of screenList) {
   const name = entry.variant ? `${entry.title} (${entry.variant})` : entry.title;
-  test(`opens ${name}`, async ({ page }) => {
+  test(`opens ${name}`, async ({ page, browser, baseURL }) => {
+    // A crawl that only a fixture holds is not found in a build without fixtures (the web image).
+    // There the real crawl's screens are opened by a real flow instead: see crawl.spec.ts.
+    if (entry.needsFixture) {
+      test.skip(!(await fixturesOn(browser, baseURL)), 'this build has no fixtures');
+    }
     await page.goto(hrefPath(entry.href));
     await settle(page);
     await expect(page.locator('body')).toHaveText(/\S/);
@@ -202,10 +208,11 @@ test('SOS sent stays on the browser back, reached by the hold from /sos', async 
 });
 
 test('SOS sent stays on the browser back after a deeper history', async ({ page }) => {
+  // Crawls no longer leads to the sample crawl: it is loaded on top of Crawls in the history.
   await page.goto('/crawls');
   await settle(page);
-  await page.getByRole('button', { name: /back to crawl/i }).click();
-  await expect(page).toHaveURL(/\/crawl\/friday-night/);
+  await page.goto('/crawl/friday-night/map');
+  await settle(page);
   await page.getByRole('button', { name: /sos/i }).first().click();
   await expect(page).toHaveURL(/\/sos$/);
   await holdUntilSent(page);
@@ -248,7 +255,7 @@ async function openPlusSheet(page: Page) {
   await settle(page);
   await page.getByRole('button', { name: 'Crawl!' }).click();
   await expect(page).toHaveURL(/\/new$/);
-  await expect(page.getByText('Start a crawl', { exact: true })).toBeVisible();
+  await expect(page.getByText('Plan a crawl', { exact: true })).toBeVisible();
 }
 
 test('the plus sheet opens over Crawls', async ({ page }) => {
@@ -265,7 +272,7 @@ test('the plus sheet opens over Crawls', async ({ page }) => {
   // A click above the sheet closes it.
   await page.mouse.click(viewport.width / 2, 20);
   await expect(page).toHaveURL(/\/crawls$/);
-  await expect(page.getByText('Start a crawl', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Plan a crawl', { exact: true })).toHaveCount(0);
   // Escape closes it too.
   await page.getByRole('button', { name: 'Crawl!' }).click();
   await expect(page).toHaveURL(/\/new$/);
@@ -283,17 +290,17 @@ test("the plus sheet's rows replace it", async ({ page }) => {
   await expect(page).toHaveURL(/\/crawl\/plan$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/crawls$/);
-  await expect(page.getByText('Start a crawl', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Plan a crawl', { exact: true })).toHaveCount(0);
 });
 
 test('a sheet URL opened directly has its parent beneath', async ({ page }) => {
   await page.goto('/new');
   await settle(page);
-  await expect(page.getByText('Start a crawl', { exact: true })).toBeVisible();
+  await expect(page.getByText('Plan a crawl', { exact: true })).toBeVisible();
   await expect(page.getByText('Crawls', { exact: true }).first()).toBeVisible();
   await page.mouse.click((page.viewportSize()?.width ?? 0) / 2, 20);
   await expect(page).toHaveURL(/\/crawls$/);
-  await expect(page.getByText('Start a crawl', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Plan a crawl', { exact: true })).toHaveCount(0);
 
   await page.goto('/crawl/plan/choose-route');
   await settle(page);

@@ -11,7 +11,7 @@ import {
   resetSampleSos,
 } from '@/sample';
 
-import { renderApp } from './render-app';
+import { renderApp, renderAppFromCrawls } from './render-app';
 
 afterEach(resetSampleSos);
 
@@ -207,8 +207,7 @@ test('Invite: back from the Crew tab lands on the Crew tab', async () => {
 });
 
 test('Invite: back from a planned crawl lands on the planned crawl, with Crawls behind it', async () => {
-  const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText(findCrawl(PLANNED_CRAWL_ID)!.name));
+  const app = await renderAppFromCrawls(`/crawl/${PLANNED_CRAWL_ID}/planned`);
   await fireEvent.press(screen.getByText('Invite'));
   expect(app.getPathname()).toBe(`/crawl/${PLANNED_CRAWL_ID}/invite`);
   await testRouter.back();
@@ -218,8 +217,7 @@ test('Invite: back from a planned crawl lands on the planned crawl, with Crawls 
 });
 
 test('Past crawl → montage → Close lands on the Past crawl, and back goes to Crawls', async () => {
-  const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText(findCrawl(PAST_CRAWL_ID)!.name));
+  const app = await renderAppFromCrawls(`/crawl/${PAST_CRAWL_ID}/past`);
   await fireEvent.press(screen.getByText('Watch the montage'));
   expect(app.getPathname()).toBe(`/crawl/${PAST_CRAWL_ID}/montage`);
   await fireEvent.press(button('Close'));
@@ -229,8 +227,7 @@ test('Past crawl → montage → Close lands on the Past crawl, and back goes to
 });
 
 test('End the crawl → montage → Close lands on Past, and back never returns into the crawl', async () => {
-  const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText('Back to crawl'));
+  const app = await renderAppFromCrawls(map);
   await fireEvent.press(tab('Crew'));
   await fireEvent.press(screen.getByRole('button', { name: 'Crawl settings' }));
   await fireEvent.press(screen.getByText('End the crawl'));
@@ -242,8 +239,7 @@ test('End the crawl → montage → Close lands on Past, and back never returns 
 });
 
 test('Leave the crawl goes to Crawls with nothing behind it', async () => {
-  const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByText('Back to crawl'));
+  const app = await renderAppFromCrawls(map);
   await fireEvent.press(tab('Crew'));
   await fireEvent.press(screen.getByRole('button', { name: 'Crawl settings' }));
   await fireEvent.press(screen.getByText('Leave the crawl'));
@@ -319,11 +315,11 @@ test('Crew: the observers line follows the sample permissions', async () => {
 
 // A tab reached through the bar has no crawlId of its own: its content must still show.
 test.each([
-  ['from a direct link', map, null],
-  ['after opening the crawl from Home', '/crawls', 'Back to crawl'],
-])('each bar tab shows its content, %s', async (_name, url, firstPress) => {
-  await renderApp(url);
-  if (firstPress) await fireEvent.press(screen.getByText(firstPress));
+  ['from a direct link', false],
+  ['with Crawls beneath the crawl', true],
+])('each bar tab shows its content, %s', async (_name, isFromCrawls) => {
+  if (isFromCrawls) await renderAppFromCrawls(map);
+  else await renderApp(map);
   await fireEvent.press(tab('Stops'));
   expect(screen.getByText('Add a stop')).toBeTruthy();
   await fireEvent.press(tab('Chat'));

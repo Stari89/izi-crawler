@@ -7,3 +7,4 @@ export * from './records';
 export * from './actions';
 export * from './sync';
 export * from './crawls';
+export * from './crawl-name';

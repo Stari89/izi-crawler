@@ -179,8 +179,8 @@ function tabbar(on, home = 'home') {
 
 const pastList = `
     <div class="lbl">Past</div>
-    <div class="item" data-go="past"><div class="box thumb">pic</div><span class="wide">Last Friday<small>4 Dec &middot; 6 stops</small></span></div>
-    <div class="item" data-go="past"><div class="box thumb">pic</div><span class="wide">Untitled crawl<small>21 Nov &middot; 3 stops</small></span></div>`;
+    <div class="item" data-go="past"><div class="box thumb">pic</div><span class="wide">Last Friday<small>Ended Sat 5 Dec</small></span></div>
+    <div class="item" data-go="past"><div class="box thumb">pic</div><span class="wide">Saturday night<small>Ended Sun 22 Nov</small></span></div>`;
 
 function homeScreen(hero, planned, home) {
   return `
@@ -285,11 +285,15 @@ const screens = {
   'home-active': { name: 'Crawls (in a crawl)', notes: [
     'While you are in an active crawl, the card leads back to it.',
     'The app also opens straight to the crawl, so you see this screen only after going back.',
+    'Before the first check-in the line under the name is "No stops yet". While the start has not reached the server it is "Waiting to send".',
+    'On the phones, pulling the list down asks the server for anything new.',
+    'A crawl with no name shows the one made from its start: the weekday and the part of the day.',
+    'A start the server refused is a row above "Planned": its name, "Not sent: <reason>" and "Discard".',
   ], html: homeScreen(`
     <div class="hero">
-      <span class="hint">NOW</span>
+      <span class="hint">LIVE NOW</span>
       <b>Friday night</b>
-      <span class="hint">Crew is at Lajbah &middot; 5 members</span>
+      <span class="hint">Crew is at Lajbah</span>
       <div class="btn primary" data-go="crawl-map">Back to crawl</div>
     </div>`, true, 'home-active') },
 
@@ -759,6 +763,7 @@ const screens = {
     '"Members" is who is on the crawl, and who is heading home or home safe.',
     '"Write in the chat" is off unless an admin turns it on. Turning it off stops observers writing at once.',
     '"End the crawl" asks for confirmation, ends it for everyone and opens the montage.',
+    'A crawl started with no connection that has not reached the server yet has "Discard" in place of "End the crawl".',
     'The observer permissions are one collapsible row, closed at first, with a summary line. A planned crawl has the same row in its settings.',
     '"Who lets people in" has two values. Someone who was removed can only be let back in by an admin.',
     'A crawl can have several admins, all equal. "Stop being an admin" is disabled for the only admin, with the line "You are the only admin".',

@@ -188,6 +188,28 @@ describe('what arrives', () => {
     ]);
   });
 
+  it('an older member record does not overwrite a waiting name on my member row', async () => {
+    await pushCrawl();
+    await setName(db, 'Anja');
+    await pull();
+    expect(await memberNames()).toEqual(['Anja']);
+    // Once the name is sent, the server's record is the one that shows.
+    await push();
+    await pull();
+    expect(await memberNames()).toEqual(['Anja']);
+    expect(await db.all('SELECT pending_action_id FROM crawl_members')).toEqual([
+      { pending_action_id: null },
+    ]);
+  });
+
+  it("a member record of mine is the server's when no name waits", async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.deliver(crawlId, { ...memberOf(crawlId, me.personId, 'Server'), isAdmin: true });
+    await pull();
+    expect(await memberNames()).toEqual(['Server']);
+  });
+
   it('a late change is written', async () => {
     const crawlId = await pushCrawl();
     await pull();

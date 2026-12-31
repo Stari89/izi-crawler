@@ -10,7 +10,7 @@ import {
 } from '@izi-crawler/shared';
 
 import type { Database, Queries } from '../db/types';
-import { writeServerName } from '../me';
+import { keepWaitingNameOnMyMemberRows, writeServerName } from '../me';
 import { ApiResponseError, type SyncApi } from './api';
 import type { Session } from './session';
 
@@ -161,6 +161,7 @@ async function writeCrawlChange(
     await writeCrawl(tx, change.record);
   } else {
     await writeMember(tx, change.record);
+    await keepWaitingNameOnMyMemberRows(tx);
   }
 }
 

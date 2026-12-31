@@ -12,7 +12,7 @@ const crawl = findCrawl(ACTIVE_CRAWL_ID)!;
 
 // The shared parts the observer screens reuse. The observer flows are in test/flows-observer.
 test('the title row shows the name and "observing", with nothing to press', async () => {
-  await render(<CrawlTitleRow crawl={crawl} mode="observer" />);
+  await render(<CrawlTitleRow name={crawl.name} mode="observer" />);
   expect(screen.getByText('observing')).toBeTruthy();
   expect(screen.getByText(crawl.name)).toBeTruthy();
   expect(screen.queryByText('SOS')).toBeNull();

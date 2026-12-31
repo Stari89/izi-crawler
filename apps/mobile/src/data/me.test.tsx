@@ -61,7 +61,7 @@ describe('setName', () => {
     });
     expect(await readMe()).toEqual({ name: 'Ana', server_name: null, name_action_id: action.id });
     expect(changed).toHaveBeenCalledTimes(1);
-    expect(changed).toHaveBeenCalledWith(new Set(['me', 'outbox']));
+    expect(changed).toHaveBeenCalledWith(new Set(['me', 'crawl_members', 'outbox']));
   });
 
   it('keeps the name from the server when it changes the name', async () => {
@@ -250,5 +250,55 @@ describe('useMe', () => {
     await waitFor(() => expect(result.current).toBeNull());
     await unmount();
     await empty.close();
+  });
+});
+
+describe('my name in my member rows', () => {
+  const memberNames = async () =>
+    (await db.all<{ name: string | null }>('SELECT name FROM crawl_members ORDER BY rowid')).map(
+      (row) => row.name,
+    );
+
+  async function addMember(crawlId: string, personId: string, name: string) {
+    await db.run(
+      `INSERT INTO crawl_members (crawl_id, person_id, name, is_admin, joined_at)
+       VALUES (?, ?, ?, 0, ?)`,
+      [crawlId, personId, name, PINNED_TIME],
+    );
+  }
+
+  it('a new name shows on my rows at once, in every crawl, and on nobody else', async () => {
+    await setServerName('Ana');
+    await addMember('crawl-1', identity.personId, 'Ana');
+    await addMember('crawl-1', 'someone-else', 'Luka');
+    await addMember('crawl-2', identity.personId, 'Ana');
+    const changed = jest.fn();
+    db.onChange(changed);
+
+    await setName(db, 'Bo');
+    expect(await memberNames()).toEqual(['Bo', 'Luka', 'Bo']);
+    expect(changed.mock.calls.flatMap(([tables]) => [...tables])).toContain('crawl_members');
+  });
+
+  it('a discarded name puts the one before it back', async () => {
+    await setServerName('Ana');
+    await addMember('crawl-1', identity.personId, 'Ana');
+    await setName(db, 'Bo');
+    await setName(db, 'Cy');
+    const [older, newest] = await nameActions();
+    await discard(db, newest!.id);
+    expect(await memberNames()).toEqual(['Bo']);
+    await discard(db, older!.id);
+    expect(await memberNames()).toEqual(['Ana']);
+  });
+
+  it('a refused name puts the one before it back', async () => {
+    await setServerName('Ana');
+    await addMember('crawl-1', identity.personId, 'Ana');
+    await setName(db, 'Bo');
+    const [action] = await nameActions();
+    await refuseEntry(db, action!.id, 'name_length', 'A name is 1 to 40 characters');
+    await db.transaction((tx) => ACTION_KINDS['set-name'].refused(tx, action!));
+    expect(await memberNames()).toEqual(['Ana']);
   });
 });
