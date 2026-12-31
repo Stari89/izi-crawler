@@ -6,6 +6,7 @@ import { CrawlProvider } from '@/components/crawl-tabs/crawl-context';
 import { CrawlTitleRow } from '@/components/CrawlTitleRow';
 import { NotFound } from '@/components/NotFound';
 import { RealCrawlProvider } from '@/components/real-crawl/real-crawl-context';
+import { useCrawlHref, useEndedExit } from '@/components/real-crawl/use-ended-exit';
 import { RouterTabBar } from '@/components/RouterTabBar';
 import { crawlTitle, useCrawl } from '@/data/crawls';
 import { type Crawl as SampleCrawl, findCrawl } from '@/sample';
@@ -66,11 +67,16 @@ function SampleCrawlTabs({ crawl }: { crawl: SampleCrawl }) {
 // Only what is true of the crawl: no SOS pill and no "Check in" until those are built.
 function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   const data = useCrawl(crawlId);
-  if (data === undefined) return <View style={{ flex: 1, backgroundColor: colors.background }} />;
+  const endedExit = useEndedExit(data?.crawl);
+  const pastHref = useCrawlHref(crawlId, 'past');
+  const blank = <View style={{ flex: 1, backgroundColor: colors.background }} />;
+  if (data === undefined) return blank;
   // A crawl whose start the server refused is not one the person is in: Home has its row.
   if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
-  // An ended crawl has no tabs. Its own screen comes with slice 6; until then Crawls lists it.
-  if (data.crawl.endedAt !== null) return <Redirect href="/crawls" />;
+  // An ended crawl has no tabs. Ended while they were open: they are leaving for Crawls. Opened
+  // when it had ended already: its Past crawl.
+  if (endedExit === 'home') return blank;
+  if (endedExit === 'past') return <Redirect href={pastHref} />;
   const name = crawlTitle(data.crawl);
   return (
     <RealCrawlProvider value={data}>

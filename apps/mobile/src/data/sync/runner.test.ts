@@ -15,6 +15,7 @@ import { isOffline, onOnlineChange, resetOnline, setSystemOnline } from '../onli
 import { pinClockAndIds } from '../testing/device-database';
 import { ApiResponseError, type SyncApi } from './api';
 import { RETRY_PAUSES_MS, startSync, type SyncRunner, useSyncStatus } from './runner';
+import { createSession } from './session';
 import { createFakeServer, type FakeServer } from './testing/fake-server';
 
 jest.mock('expo-crypto', () => jest.requireActual('../testing/expo-crypto-node'));
@@ -158,6 +159,32 @@ describe('the triggers', () => {
     expect(status()).toEqual({ kind: 'idle' });
     await advance(120_000);
     expect(count('pull')).toBe(3);
+  });
+
+  it('asked with `always` during a cycle, one more runs with nothing waiting', async () => {
+    const { requestSync, status } = await startAndSettle();
+    server.slow(100);
+    requestSync();
+    await advance(50);
+    requestSync({ always: true });
+    requestSync();
+    await advance(120_000);
+    expect(count('pull')).toBe(3);
+    expect(status()).toEqual({ kind: 'idle' });
+
+    // While idle it is one cycle, as without it.
+    requestSync({ always: true });
+    await advance(120_000);
+    expect(count('pull')).toBe(4);
+  });
+
+  it('uses the session it is given', async () => {
+    const session = createSession({ database: db, api: server, keyStore });
+    const withToken = jest.spyOn(session, 'withToken');
+    runner = startSync({ database: db, api: server, keyStore, session });
+    await settle();
+    expect(count('pull')).toBe(1);
+    expect(withToken).toHaveBeenCalled();
   });
 
   it('sending one action is one push and one pull', async () => {

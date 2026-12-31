@@ -225,7 +225,7 @@ describe('what arrives', () => {
   it('an ended crawl gets its end', async () => {
     const crawlId = await pushCrawl();
     await pull();
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     await pull();
     expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: PINNED_TIME }]);
   });
@@ -316,7 +316,7 @@ describe('what goes', () => {
     await addBea(crawlId);
     await pull();
     server.deliverCrawlGone(me.personId, crawlId);
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     await pull();
     expect(await memberNames()).toEqual(['Ana', 'Bea']);
     expect(await positions()).toEqual({ person: 5, [crawlId]: 4 });
@@ -327,7 +327,7 @@ describe('what goes', () => {
     // One change a page. The crawl has three, and is read before the person's feed removes it.
     for (let i = 0; i < 4; i++) server.deliverCrawlGone(me.personId, newId());
     server.deliverCrawlGone(me.personId, crawlId);
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     server.setPageSize(1);
     await pull();
     expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: PINNED_TIME }]);
@@ -339,7 +339,7 @@ describe('what goes', () => {
     const crawlId = await pushCrawl();
     // One change a page. The crawl's last one is its removal, and the person's feed still has its end.
     for (let i = 0; i < 4; i++) server.deliverCrawlGone(me.personId, newId());
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     server.deliverGone(crawlId, 'crawl', crawlId);
     server.setPageSize(1);
     await pull();
@@ -365,7 +365,7 @@ describe('what goes', () => {
     // One change a page. The new name comes with the unavailable answer, and the end after it.
     await setName(db, 'Anja');
     await push();
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     server.dropFromCrawl(me.personId, crawlId);
     server.setPageSize(1);
     await pull();
@@ -537,7 +537,7 @@ describe('an answer that cannot be used', () => {
     const crawlId = await pushCrawl();
     await pull();
     await addBea(crawlId);
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     await setName(db, 'Anja');
     await push();
     const before = await readTables();
@@ -576,7 +576,7 @@ describe('an answer that cannot be used', () => {
     const crawlId = await pushCrawl();
     await pull();
     await addBea(crawlId);
-    server.endCrawl(crawlId);
+    server.crawlEnds(crawlId);
     const before = await readTables();
     server.corruptNextPull((response) => ({
       ...response,

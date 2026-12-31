@@ -7,7 +7,7 @@ import type { KeyStore } from '../identity/key-store';
 import { isSystemOnline, onOnlineChange, setApiReachable, watchSystemConnection } from '../online';
 import { hasWaiting } from '../outbox/outbox';
 import { ApiResponseError, ApiUnreachableError, type SyncApi } from './api';
-import { createSession } from './session';
+import { createSession, type Session } from './session';
 import { syncOnce } from './sync-once';
 
 // The pause after each failed cycle in a row. The last one repeats.
@@ -21,7 +21,9 @@ export type SyncStatus =
 
 export type SyncRunner = {
   // At once. During a cycle: once more after it, if something is waiting to be sent then.
-  requestSync(): void;
+  // With `always`, once more after it whatever is waiting: for a change made on the server
+  // during the cycle, which its pull may have asked for too early to see.
+  requestSync(opts?: { always?: boolean }): void;
   // The same object until it changes.
   status(): SyncStatus;
   onStatus(listener: () => void): () => void;
@@ -47,14 +49,19 @@ export function startSync(deps: {
   database: Database;
   api: SyncApi;
   keyStore: KeyStore;
+  // The session to use, when something else makes calls for the same identity (ending a crawl):
+  // the two then share one registration and one token.
+  session?: Session;
 }): SyncRunner {
   const { database, api } = deps;
-  const session = createSession(deps);
+  const session = deps.session ?? createSession(deps);
   const statusListeners = new Set<() => void>();
   let status = IDLE;
   let isEnded = false;
   let isRunning = false;
   let isOneMoreWanted = false;
+  // One more cycle, also with nothing waiting.
+  let isOneMoreForced = false;
   let failedCycles = 0;
   let nextPause = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -78,11 +85,12 @@ export function startSync(deps: {
     timer = null;
   }
 
-  function trigger(): void {
+  function trigger(always = false): void {
     // Not remembered with no connection: its return is a trigger.
     if (isEnded || !isSystemOnline()) return;
     if (isRunning) {
       isOneMoreWanted = true;
+      if (always) isOneMoreForced = true;
       return;
     }
     cancelTimer();
@@ -107,7 +115,9 @@ export function startSync(deps: {
     // Still running while it looks, so a trigger meanwhile makes it look once more.
     while (isOneMoreWanted) {
       isOneMoreWanted = false;
-      const isWaiting = await isAnyWaiting();
+      const isForced = isOneMoreForced;
+      isOneMoreForced = false;
+      const isWaiting = isForced || (await isAnyWaiting());
       if (isEnded) return;
       if (isWaiting && isSystemOnline()) {
         cycle = runCycle();
@@ -120,7 +130,7 @@ export function startSync(deps: {
 
   function endFailed(error: unknown): void {
     // One more now would hammer an API that fails: the pause decides.
-    isRunning = isOneMoreWanted = false;
+    isRunning = isOneMoreWanted = isOneMoreForced = false;
     failedCycles += 1;
     const pause = RETRY_PAUSES_MS[nextPause];
     nextPause = Math.min(nextPause + 1, RETRY_PAUSES_MS.length - 1);
@@ -128,7 +138,7 @@ export function startSync(deps: {
     if (reason !== null) {
       setStatus({ kind: 'stopped', reason });
     } else if (isSystemOnline()) {
-      timer = setTimeout(trigger, pause);
+      timer = setTimeout(() => trigger(), pause);
       setStatus(WAITING_TO_RETRY);
     } else {
       // The connection coming back runs the next one.
@@ -175,7 +185,7 @@ export function startSync(deps: {
   trigger();
 
   return {
-    requestSync: trigger,
+    requestSync: (opts) => trigger(opts?.always === true),
     status: () => status,
     onStatus(listener) {
       statusListeners.add(listener);

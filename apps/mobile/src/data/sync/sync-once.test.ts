@@ -132,7 +132,7 @@ it('a crawl started after the server forgot the device is read', async () => {
   await setName(db, 'Ana');
   const old = await startCrawl(db);
   await syncOnce(deps());
-  server.endCrawl(old);
+  server.crawlEnds(old);
   await syncOnce(deps());
   const personPosition = () => db.get("SELECT position FROM feed_positions WHERE feed = 'person'");
   expect(await personPosition()).toEqual({ position: 4 });
