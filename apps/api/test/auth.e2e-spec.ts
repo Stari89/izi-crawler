@@ -1,4 +1,5 @@
 import {
+  LIVE_CHALLENGES_MAX,
   challengeResponseSchema,
   pullResponseSchema,
   tokenMessage,
@@ -173,6 +174,57 @@ describe('POST /auth/challenge, POST /auth/token and the guard', () => {
     await challengeFor(device);
     expect(await challengeCount(device.deviceId)).toBe(1);
     expect(await challengeCount(other.deviceId)).toBe(1);
+  });
+
+  it('a device holds five live challenges at most: a new one removes the oldest', async () => {
+    expect(LIVE_CHALLENGES_MAX).toBe(5);
+    const device = await registered();
+    const other = await registered();
+    const kept = await challengeFor(other);
+    const challenges: { challengeId: string; nonce: string }[] = [];
+    for (let i = 0; i < 7; i++) {
+      challenges.push(await challengeFor(device));
+      clock.advance(1);
+    }
+    expect(await challengeCount(device.deviceId)).toBe(5);
+    expect(await challengeCount(other.deviceId)).toBe(1);
+    // The two oldest are gone, the five newest work, and so does the other device's.
+    for (const old of challenges.slice(0, 2)) {
+      expect((await askToken(signed(device, old))).body).toMatchObject({
+        code: 'challenge_failed',
+      });
+    }
+    for (const live of challenges.slice(2)) {
+      expect((await askToken(signed(device, live))).status).toBe(200);
+    }
+    expect((await askToken(signed(other, kept))).status).toBe(200);
+  });
+
+  it('the challenge just given is never the one removed, also when all end at the same time', async () => {
+    const device = await registered();
+    // The clock stands still: every challenge has the same end, so the time cannot tell them apart.
+    for (let i = 0; i < 12; i++) {
+      const challenge = await challengeFor(device);
+      expect(await challengeCount(device.deviceId)).toBe(Math.min(i + 1, 5));
+      const rows: unknown[] = await ds.query('SELECT 1 FROM auth_challenges WHERE id = $1', [
+        challenge.challengeId,
+      ]);
+      expect(rows).toHaveLength(1);
+    }
+    const last = await challengeFor(device);
+    expect((await askToken(signed(device, last))).status).toBe(200);
+  });
+
+  it('many challenges asked for at the same moment leave five at most after the next one', async () => {
+    const device = await registered();
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, () => askChallenge(device.deviceId)),
+    );
+    expect(answers.every((res) => res.status === 200)).toBe(true);
+    clock.advance(1);
+    const last = await challengeFor(device);
+    expect(await challengeCount(device.deviceId)).toBeLessThanOrEqual(5);
+    expect((await askToken(signed(device, last))).status).toBe(200);
   });
 
   it('a closed route with no token is 401 token_missing', async () => {

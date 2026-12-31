@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   CHALLENGE_TTL_SECONDS,
+  LIVE_CHALLENGES_MAX,
   type ChallengeResponse,
   type TokenRequest,
   type TokenResponse,
@@ -65,6 +66,18 @@ export class AuthService {
       if (isForeignKeyViolation(error)) throw deviceUnknown();
       throw error;
     }
+    // A device holds a few live challenges at most: the new one pushes out the oldest. The others
+    // stay, so that whoever knows a device ID cannot end its sign-in with one request of their own.
+    await this.ds.query(
+      `DELETE FROM auth_challenges
+       WHERE device_id = $1 AND id <> $2 AND id NOT IN (
+         SELECT id FROM auth_challenges
+         WHERE device_id = $1 AND id <> $2
+         ORDER BY expires_at DESC, id DESC
+         LIMIT $3
+       )`,
+      [deviceId, challengeId, LIVE_CHALLENGES_MAX - 1],
+    );
     return {
       challengeId,
       nonce: nonce.toString('base64url'),

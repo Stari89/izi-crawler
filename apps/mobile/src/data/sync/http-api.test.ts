@@ -147,6 +147,23 @@ describe('createHttpApi', () => {
   });
 
   it.each([
+    [400, 'malformed_request', 'The request could not be read'],
+    [404, 'not_found', 'Nothing is at this address'],
+    [413, 'body_too_large', 'The request body is too large'],
+    [500, 'internal_error', 'Something went wrong on the server'],
+  ])(
+    "gives the code of the API's own answer to a %d of the framework: %s",
+    async (status, code, message) => {
+      const body = { statusCode: status, code, message };
+      const error = await failureOf(apiWith(stub(status, body)).push('t1', pushBody));
+
+      expect(error).toBeInstanceOf(ApiResponseError);
+      expect(error).toMatchObject({ status, code });
+    },
+  );
+
+  // An older API, or something between the device and the API.
+  it.each([
     ['a 500 with no code', 500, { statusCode: 500, message: 'Internal server error' }],
     ['a 400 that is not JSON', 400, 'Bad Request'],
     ['a 413', 413, { statusCode: 413, message: 'request entity too large' }],

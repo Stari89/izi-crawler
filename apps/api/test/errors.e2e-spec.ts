@@ -1,0 +1,135 @@
+import { apiErrorSchema } from '@izi-crawler/shared';
+import { Controller, Get, type INestApplication, type LoggerService } from '@nestjs/common';
+import request from 'supertest';
+import { Public } from '../src/identity/public.decorator.js';
+import { bootTestApp, restoreDbName } from './support/app.js';
+import { registeredDevice } from './support/device.js';
+
+const HIDDEN = 'the-thing-that-must-not-leave';
+
+@Public()
+@Controller('test-errors')
+class ThrowingController {
+  @Get('error')
+  error(): never {
+    throw new Error(`connect failed: ${HIDDEN}`);
+  }
+
+  @Get('string')
+  string(): never {
+    throw HIDDEN;
+  }
+}
+
+describe('errors the framework raises', () => {
+  let app: INestApplication;
+  const logged: unknown[][] = [];
+  const logger: LoggerService = {
+    log: () => undefined,
+    warn: () => undefined,
+    error: (...args: unknown[]) => void logged.push(args),
+  };
+
+  beforeAll(async () => {
+    ({ app } = await bootTestApp({ controllers: [ThrowingController] }));
+    app.useLogger(logger);
+  });
+  afterAll(async () => {
+    await app.close();
+    restoreDbName();
+  });
+  beforeEach(() => {
+    logged.length = 0;
+  });
+
+  const http = () => request(app.getHttpServer());
+
+  function expectApiError(res: request.Response, statusCode: number, code: string) {
+    expect(res.status).toBe(statusCode);
+    expect(res.headers['content-type']).toMatch(/^application\/json/);
+    expect(apiErrorSchema.parse(res.body)).toMatchObject({ statusCode, code });
+    expect(Object.keys(res.body as object).sort()).toEqual(['code', 'message', 'statusCode']);
+  }
+
+  it('malformed JSON on an open route is 400 malformed_request, not invalid_request', async () => {
+    const res = await http()
+      .post('/auth/challenge')
+      .set('Content-Type', 'application/json')
+      .send('{"deviceId": ');
+    expectApiError(res, 400, 'malformed_request');
+    expect(res.text).not.toContain('JSON');
+    expect(logged).toEqual([]);
+  });
+
+  it('malformed JSON on a push is 400 malformed_request, with or without a token', async () => {
+    const device = await registeredDevice(app);
+    const broken = '{"sentAt": "2026-12-21T10:00:00Z", "actions": [';
+    const withToken = await http()
+      .post('/sync/push')
+      .set('Authorization', `Bearer ${device.token}`)
+      .set('Content-Type', 'application/json')
+      .send(broken);
+    expectApiError(withToken, 400, 'malformed_request');
+    const without = await http()
+      .post('/sync/push')
+      .set('Content-Type', 'application/json')
+      .send(broken);
+    expectApiError(without, 400, 'malformed_request');
+  });
+
+  it('an unknown route is 404 not_found, and says nothing of the address', async () => {
+    for (const res of [
+      await http().get('/no-such-route'),
+      await http().post('/no-such-route').send({ a: 1 }),
+      await http().get('/sync/push'),
+    ]) {
+      expectApiError(res, 404, 'not_found');
+      expect(res.text).not.toContain('Cannot');
+    }
+    expect(logged).toEqual([]);
+  });
+
+  it('a body that is too large is 413 body_too_large', async () => {
+    const res = await http()
+      .post('/auth/challenge')
+      .send({ deviceId: 'x'.repeat(200_000) });
+    expectApiError(res, 413, 'body_too_large');
+    expect(logged).toEqual([]);
+  });
+
+  it('an unexpected error is 500 internal_error, says nothing, and is logged with its stack', async () => {
+    const res = await http().get('/test-errors/error');
+    expectApiError(res, 500, 'internal_error');
+    expect(res.text).not.toContain(HIDDEN);
+    expect(res.text).not.toContain('connect failed');
+    expect(logged).toHaveLength(1);
+    expect(String(logged[0]![0])).toContain(HIDDEN);
+    expect(String(logged[0]![1])).toContain('ThrowingController');
+  });
+
+  it('a thrown value that is not an error is 500 internal_error and is logged', async () => {
+    const res = await http().get('/test-errors/string');
+    expectApiError(res, 500, 'internal_error');
+    expect(res.text).not.toContain(HIDDEN);
+    expect(logged).toHaveLength(1);
+    expect(String(logged[0]![0])).toContain(HIDDEN);
+  });
+
+  it("an error of ours still goes out as it is: the guard's and the body check's", async () => {
+    const closed = await http()
+      .post('/sync/pull')
+      .send({ person: { after: 0 }, crawls: [] });
+    expectApiError(closed, 401, 'token_missing');
+    const unreadable = await http().post('/auth/challenge').send({ deviceId: 'not-an-id' });
+    expectApiError(unreadable, 400, 'invalid_request');
+    expect((unreadable.body as { message: string }).message).toContain('deviceId');
+    expect(logged).toEqual([]);
+  });
+
+  it('GET /health is not changed', async () => {
+    const res = await http().get('/health');
+    expect([200, 503]).toContain(res.status);
+    expect(res.body).toHaveProperty('status');
+    expect(res.body).not.toHaveProperty('code');
+  });
+});

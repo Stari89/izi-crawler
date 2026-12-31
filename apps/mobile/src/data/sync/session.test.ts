@@ -164,6 +164,15 @@ describe('registering and the token', () => {
     ]);
   });
 
+  it('a 404 that is not device_unknown (no such route) does not register again', async () => {
+    await markRegisteredBefore();
+    const noRoute = new ApiResponseError(404, 'not_found');
+    server.failNext('challenge', noRoute);
+
+    await expect(pulled(newSession())).rejects.toBe(noRoute);
+    expect(made()).toEqual(['challenge']);
+  });
+
   it('a second device_unknown rejects', async () => {
     await markRegisteredBefore();
     const second = new ApiResponseError(404, 'device_unknown');

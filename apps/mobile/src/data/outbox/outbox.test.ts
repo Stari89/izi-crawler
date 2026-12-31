@@ -72,6 +72,19 @@ describe('enqueue', () => {
     await expect(add('')).rejects.toMatchObject({ issues: [{ path: ['name'] }] });
     expect(await ids()).toEqual([]);
   });
+
+  it('refuses an action the server would refuse: a key it does not have, too many dependsOn', async () => {
+    const action = { id: newId(), type: 'set-name', happenedAt: nowIso(), name: 'Ana' } as const;
+    const withKey = { ...action, nickname: 'A' } as Action;
+    await expect(db.transaction((tx) => enqueue(tx, withKey))).rejects.toMatchObject({
+      issues: [{ code: 'unrecognized_keys' }],
+    });
+    const eleven = Array.from({ length: 11 }, () => newId());
+    await expect(add('Ana', eleven)).rejects.toMatchObject({ issues: [{ path: ['dependsOn'] }] });
+    expect(await ids()).toEqual([]);
+    await add('Ana', eleven.slice(0, 10));
+    expect(await ids()).toHaveLength(1);
+  });
 });
 
 describe('nextBatch', () => {

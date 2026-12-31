@@ -513,7 +513,7 @@ describe('a batch the server cannot read', () => {
     expect(server.crawls.size).toBe(1);
   });
 
-  it.each([null, 'signature_invalid' as const])(
+  it.each([null, 'signature_invalid' as const, 'malformed_request' as const])(
     'a 400 with code %s leaves everything and rejects',
     async (code) => {
       const ids = [await addName('Ana'), await addStart()];
@@ -574,6 +574,16 @@ describe('an answer that cannot be used', () => {
   it('a 500 leaves everything and rejects', async () => {
     server.failNext('push', new ApiResponseError(500, null));
     await expectNothingApplied(server, { status: 500 });
+    expect(bodies()).toHaveLength(1);
+  });
+
+  it.each([
+    [500, 'internal_error'],
+    [413, 'body_too_large'],
+    [404, 'not_found'],
+  ] as const)('a %d with code %s leaves everything and rejects', async (status, code) => {
+    server.failNext('push', new ApiResponseError(status, code));
+    await expectNothingApplied(server, { status, code });
     expect(bodies()).toHaveLength(1);
   });
 

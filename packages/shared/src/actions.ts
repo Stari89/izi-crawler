@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import { idSchema, timeSchema } from './ids';
 import { nameSchema } from './identity';
-import { ACTION_TYPE_MAX_LENGTH } from './limits';
+import { ACTION_DEPENDS_ON_MAX, ACTION_TYPE_MAX_LENGTH } from './limits';
 import { isStorableText } from './text';
 
+/**
+ * What every action has. It keeps the keys it does not know, because a push is read with it
+ * before the action's type is: the type's own schema then refuses an unknown key.
+ */
 export const actionEnvelopeSchema = z.looseObject({
   id: idSchema,
   type: z
@@ -11,17 +15,19 @@ export const actionEnvelopeSchema = z.looseObject({
     .max(ACTION_TYPE_MAX_LENGTH)
     .refine(isStorableText, 'The type has a character that cannot be stored'),
   happenedAt: timeSchema,
-  dependsOn: z.array(idSchema).optional(),
+  dependsOn: z.array(idSchema).max(ACTION_DEPENDS_ON_MAX).optional(),
 });
 export type ActionEnvelope = z.infer<typeof actionEnvelopeSchema>;
 
-export const setNameActionSchema = actionEnvelopeSchema.extend({
+export const setNameActionSchema = z.strictObject({
+  ...actionEnvelopeSchema.shape,
   type: z.literal('set-name'),
   name: nameSchema,
 });
 export type SetNameAction = z.infer<typeof setNameActionSchema>;
 
-export const startCrawlActionSchema = actionEnvelopeSchema.extend({
+export const startCrawlActionSchema = z.strictObject({
+  ...actionEnvelopeSchema.shape,
   type: z.literal('start-crawl'),
   crawlId: idSchema,
 });
