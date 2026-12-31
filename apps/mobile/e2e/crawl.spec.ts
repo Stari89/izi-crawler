@@ -211,6 +211,8 @@ test('with no connection a crawl starts, waits, and is sent when the connection 
 }) => {
   await page.goto('/crawls');
   await expect(page.getByText('Going out?', { exact: true })).toBeVisible();
+  // The page's first sync has ended: a request cut off by going offline is a console error.
+  await page.waitForLoadState('networkidle');
   await context.setOffline(true);
   await expect(page.getByText('Offline', { exact: true })).toBeVisible();
 
@@ -241,6 +243,8 @@ test('a crawl started with no connection can be discarded, and the server never 
 }) => {
   await page.goto('/crawls');
   await expect(page.getByText('Going out?', { exact: true })).toBeVisible();
+  // The page's first sync has ended: a request cut off by going offline is a console error.
+  await page.waitForLoadState('networkidle');
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Start a crawl' }).click();
   await page.getByLabel('Your name').fill('Cy');

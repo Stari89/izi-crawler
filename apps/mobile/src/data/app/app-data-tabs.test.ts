@@ -9,7 +9,7 @@ import { openAppDatabase } from '../open';
 import { createFakeServer, type FakeServer } from '../sync/testing/fake-server';
 import { type AppData, type AppDataState, createAppData } from './app-data';
 import { DatabaseChangingError } from './switching-database';
-import type { SyncApi } from '../sync/api';
+import { ApiUnreachableError, type SyncApi } from '../sync/api';
 import { createLocksTabHold, FILES_LOCK, type TabHold } from './tab-hold';
 import { createFakeBrowser, type FakeBrowser, type FakeTab } from './testing/fake-locks';
 
@@ -243,21 +243,69 @@ describe('the newest tab wins', () => {
   });
 
   it('the tab that lost ends its calls to the server at once: the newer tab does not wait for an answer', async () => {
-    const close = jest.fn();
-    const a = newTab({ api: () => ({ ...server, close }) }).app;
+    // Each session's own connection to the server, which close() really closes.
+    const made: { isClosed: boolean }[] = [];
+    const closingApi = (): SyncApi => {
+      const mine = { isClosed: false };
+      made.push(mine);
+      let endNow: ((error: Error) => void) | null = null;
+      const guarded =
+        <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+        (...args: A): Promise<R> => {
+          if (mine.isClosed) return Promise.reject(new ApiUnreachableError('closed'));
+          return Promise.race([
+            call(...args),
+            new Promise<never>((_resolve, reject) => (endNow = reject)),
+          ]);
+        };
+      return {
+        registerDevice: guarded(server.registerDevice),
+        challenge: guarded(server.challenge),
+        token: guarded(server.token),
+        push: guarded(server.push),
+        pull: guarded(server.pull),
+        endCrawl: guarded(server.endCrawl),
+        deleteMe: guarded(server.deleteMe),
+        close() {
+          mine.isClosed = true;
+          endNow?.(new ApiUnreachableError('closed'));
+        },
+      };
+    };
+    const a = newTab({ api: closingApi }).app;
     const b = newTab().app;
     await opened(a);
-    expect(close).not.toHaveBeenCalled();
-    b.open(null);
-    await until(() => close.mock.calls.length > 0, "the first tab's calls are ended");
-    await until(() => isOpen(b), 'the second tab has the data');
-    expect(close).toHaveBeenCalledTimes(1);
+    await setName(a.database, 'Ana');
+    await until(() => server.persons.size === 1, 'the first tab registered');
+    const crawlId = await startCrawl(a.database);
+    await until(() => server.crawls.size === 1, 'the crawl arrived');
+    await until(() => {
+      const state = a.state();
+      return state.kind === 'open' && state.runner?.status().kind === 'idle';
+    }, "the first tab's sync is idle");
 
-    // Taking the data back makes a new connection to the server: the closed one is not used.
+    // The first tab is in the middle of a call that the server takes very long to answer.
+    server.slow(1500);
+    const ending = a.endCrawl(crawlId);
+    await pause(5);
+    const started = Date.now();
+    b.open(null);
+    await until(() => kindOf(a) === 'elsewhere', 'the first tab gave the data up');
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(await ending).not.toBe('ended');
+    expect(made).toEqual([{ isClosed: true }]);
+    server.slow(0);
+    await until(() => isOpen(b), 'the second tab has the data');
+
+    // Taking the data back makes a new connection: the closed one would send nothing.
     a.useHere();
     await until(() => isOpen(a), 'the first tab has the data again');
-    await setName(a.database, 'Ana');
-    await until(() => server.persons.size === 1, 'the first tab registered after coming back');
+    expect(made).toEqual([{ isClosed: true }, { isClosed: false }]);
+    await setName(a.database, 'Ana K');
+    await until(
+      () => [...server.persons.values()].some((person) => person.name === 'Ana K'),
+      'the new name arrived through the new connection',
+    );
   });
 
   it('the screens of the tab that lost wait for their reads, and a write is refused', async () => {
@@ -420,10 +468,14 @@ describe('the newest tab wins', () => {
     mockFilesHeldBy = null;
     await pause(10);
     const again = newTab().app;
+    const seen: string[] = [];
+    a.onState(() => seen.push(kindOf(a)));
     await opened(again);
     await pause(120);
     expect(isOpen(again)).toBe(true);
     expect(kindOf(a)).toBe('elsewhere');
+    // Its message never gave way to anything: it looked, and the data was not free.
+    expect(seen).toEqual([]);
     expect(mockEvents).toEqual(['open izi.db']);
 
     // And when that tab is closed for good, the first one still comes back.
@@ -503,6 +555,35 @@ describe('the newest tab wins', () => {
     await pause(120);
     expect(mockEvents).toEqual([]);
     expect(isOpen(a)).toBe(false);
+  });
+
+  it('a tab whose own try to take the data back is refused keeps its message, and "Use it here" still works', async () => {
+    let refuses = false;
+    const first = newTab({
+      hold: (hold) => ({
+        ...hold,
+        take: (opts) =>
+          refuses && opts?.onlyIfFree
+            ? Promise.reject(new Error('The browser said no'))
+            : hold.take(opts),
+      }),
+    });
+    const second = newTab();
+    await opened(first.app);
+    await opened(second.app);
+    await until(() => kindOf(first.app) === 'elsewhere', 'the first tab lost');
+    refuses = true;
+    const seen: string[] = [];
+    first.app.onState(() => seen.push(kindOf(first.app)));
+
+    second.tab.close();
+    mockFilesHeldBy = null;
+    await pause(120);
+    expect(kindOf(first.app)).toBe('elsewhere');
+    expect(seen).toEqual([]);
+
+    first.app.useHere();
+    await until(() => isOpen(first.app), 'the first tab has the data again');
   });
 
   it('a browser that refuses the lock leaves a failed open, and "Try again" asks once more', async () => {

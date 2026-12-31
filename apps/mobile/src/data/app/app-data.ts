@@ -255,10 +255,10 @@ export function createAppData(deps: AppDataDeps): AppData {
   }
 
   // Inside the queue only, with no session open and nothing held.
-  function goElsewhere(): void {
+  function goElsewhere(waits = true): void {
     isElsewhere = true;
-    setState({ kind: 'elsewhere', isFirst: !hasOpened });
-    waitForFree();
+    if (state.kind !== 'elsewhere') setState({ kind: 'elsewhere', isFirst: !hasOpened });
+    if (waits) waitForFree();
   }
 
   // When the tab that has the data is closed, no tab has it: this one takes it back by
@@ -275,9 +275,11 @@ export function createAppData(deps: AppDataDeps): AppData {
           if (isCurrent()) takeBack(true);
         }, deps.takeBackDelayMs ?? 1000);
       },
-      () => {
-        // Not stopped from here: a tab took the data in the moment this one looked.
-        if (isCurrent() && !waiting.signal.aborted) waitForFree();
+      (error: unknown) => {
+        // An abort that was not asked for from here: a tab took the data in the moment this
+        // one looked. Anything else is the browser refusing: asking again would not help.
+        const isAbort = (error as { name?: unknown } | null)?.name === 'AbortError';
+        if (isCurrent() && !waiting.signal.aborted && isAbort) waitForFree();
       },
     );
   }
@@ -286,7 +288,11 @@ export function createAppData(deps: AppDataDeps): AppData {
   // (an opening, "Delete my data", an end of a crawl) has ended by now.
   async function lose(lost: Held): Promise<void> {
     if (held !== lost) return;
+    // Again here: a session that was made after the loss became known has its own calls.
+    session?.api?.close?.();
     await closeSession();
+    // The calls that were ended count as "no answer": that is not known of the server now.
+    setApiReachable(true);
     await freeFiles();
     held = null;
     // Only now, with the database closed and its files free: the newer tab opens them.
@@ -349,7 +355,10 @@ export function createAppData(deps: AppDataDeps): AppData {
     }
     isHeldBack = false;
     await closeSession();
-    setState({ kind: 'opening', isFirst: !hasOpened });
+    // A tab that takes the data back by itself keeps its message until it has the data: the
+    // data may not be free after all.
+    const byItself = isTakingOnlyIfFree;
+    if (!byItself) setState({ kind: 'opening', isFirst: !hasOpened });
     let opened: Opened | null = null;
     try {
       if (!(await takeForThisTab())) {
@@ -357,6 +366,11 @@ export function createAppData(deps: AppDataDeps): AppData {
         return;
       }
     } catch (error) {
+      if (byItself) {
+        // The browser refused: the message stays, and "Use it here" is still there to press.
+        goElsewhere(false);
+        return;
+      }
       setState({ kind: 'failed', isFirst: !hasOpened, message: messageOf(error) });
       return;
     }
