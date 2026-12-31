@@ -9,7 +9,7 @@ import {
 import { nowIso } from '../clock';
 import type { Database, Queries } from '../db/types';
 import { kindOf } from '../outbox/action-kinds';
-import { nextBatch, type OutboxEntry } from '../outbox/outbox';
+import { hasWaiting, nextBatch, type OutboxEntry } from '../outbox/outbox';
 import { ApiResponseError, type SyncApi } from './api';
 import type { Session } from './session';
 
@@ -26,6 +26,9 @@ const refusal = (code: RefusalCode): Refusal => ({ code, reason: REFUSALS[code] 
 export async function pushOutbox(deps: Deps): Promise<number> {
   let answered = 0;
   for (;;) {
+    if (!(await hasWaiting(deps.database))) return answered;
+    // A token before the stamp: without one nothing can leave the device. A held one costs no request.
+    await deps.session.withToken(async () => undefined);
     const batch = await takeBatch(deps.database);
     if (batch.length === 0) return answered;
     const results = await send(deps, batch);

@@ -1,7 +1,9 @@
 import type { Migration } from '../migrate';
 
 // A later migration never drops identity or outbox. me, crawls, crawl_members and
-// feed_positions are the copy of server data and are dropped together.
+// feed_positions are the copy of server data and are dropped together. The waiting rows are then
+// rebuilt from the outbox: a waiting or refused crawl and a waiting name exist only as those rows
+// and their outbox entries.
 export const sync: Migration = {
   version: 2,
   name: 'sync',

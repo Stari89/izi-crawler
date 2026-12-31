@@ -244,6 +244,7 @@ describe('the triggers', () => {
 describe('a failed cycle', () => {
   it('is not run again by a look at the outbox that ends after it', async () => {
     // The cycle's own write starts the look, and the cycle fails before the look has its answer.
+    // The push looks at the outbox first too, so a cycle that sends takes 50 ms to get there.
     const slowDb: Database = {
       ...db,
       async get(sql, params) {
@@ -252,12 +253,17 @@ describe('a failed cycle', () => {
       },
     };
     runner = startSync({ database: slowDb, api: server, keyStore });
-    await settle();
+    await advance(50);
     server.offline(true);
     const made = server.calls.length;
     await setName(db, 'Ana');
+    // The look that starts the cycle, then the push's own.
+    await advance(100);
+    expect(server.calls).toHaveLength(made + 1);
+    // The look started by the cycle's write has its answer.
     await advance(50);
     expect(server.calls).toHaveLength(made + 1);
+    // The rest of the 2 s pause, then the retry's 50 ms.
     await advance(1999);
     expect(server.calls).toHaveLength(made + 1);
     await advance(1);

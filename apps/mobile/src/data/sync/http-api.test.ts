@@ -11,7 +11,7 @@ import { createHttpApi } from './http-api';
 
 const deviceId = newId();
 const personId = newId();
-const challengeId = '00000000-0000-4000-8000-000000000001';
+const challengeId = newId();
 
 const registerBody: RegisterDeviceRequest = {
   deviceId,

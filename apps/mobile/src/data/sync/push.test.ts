@@ -182,16 +182,46 @@ describe('sending', () => {
     expect(sentAt[1]! - sentAt[0]!).toBe(1_000);
   });
 
-  it('no connection leaves the outbox as it was', async () => {
-    await addName('Ana');
-    await addStart();
+  it('with no token to be had, nothing is stamped and the entries can be discarded', async () => {
+    const name = await addName('Ana');
+    const start = await addStart();
     const before = await readActionTables(db);
     server.offline(true);
     await expect(push()).rejects.toThrow(ApiUnreachableError);
-    expect(await readActionTables(db)).toEqual({
-      ...before,
-      outbox: before.outbox.map((row) => ({ ...row, first_sent_at: PINNED_TIME })),
-    });
+    expect(await readActionTables(db)).toEqual(before);
+    expect(await outbox()).toMatchObject([{ first_sent_at: null }, { first_sent_at: null }]);
+
+    await discard(db, start);
+    await discard(db, name);
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('a push request that fails leaves the entries stamped', async () => {
+    const name = await addName('Ana');
+    const start = await addStart();
+    await session.withToken(() => Promise.resolve());
+    server.offline(true);
+    await expect(push()).rejects.toThrow(ApiUnreachableError);
+    expect(await outbox()).toMatchObject([
+      { status: 'waiting', first_sent_at: PINNED_TIME },
+      { status: 'waiting', first_sent_at: PINNED_TIME },
+    ]);
+    await expect(discard(db, name)).rejects.toThrow(CannotDiscardError);
+    await expect(discard(db, start)).rejects.toThrow(CannotDiscardError);
+  });
+
+  it('makes no other request than the token needs', async () => {
+    await addName('Ana');
+    await push();
+    await addName('Bor');
+    await push();
+    expect(server.calls.map(({ call }) => call)).toEqual([
+      'registerDevice',
+      'challenge',
+      'token',
+      'push',
+      'push',
+    ]);
   });
 
   it('a batch sent twice makes nothing twice', async () => {
