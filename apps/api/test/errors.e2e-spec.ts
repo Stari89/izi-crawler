@@ -1,5 +1,5 @@
 import { apiErrorSchema } from '@izi-crawler/shared';
-import { Controller, Get, type INestApplication, type LoggerService } from '@nestjs/common';
+import { Controller, Get, type INestApplication, type LoggerService, Param } from '@nestjs/common';
 import request from 'supertest';
 import { Public } from '../src/identity/public.decorator.js';
 import { bootTestApp, restoreDbName } from './support/app.js';
@@ -13,6 +13,11 @@ class ThrowingController {
   @Get('error')
   error(): never {
     throw new Error(`connect failed: ${HIDDEN}`);
+  }
+
+  @Get('item/:itemId')
+  item(@Param('itemId') itemId: string): never {
+    throw new Error(`no item ${itemId.length}`);
   }
 
   @Get('string')
@@ -95,6 +100,7 @@ describe('errors the framework raises', () => {
       .post('/sync/push')
       .send({ sentAt: 'x'.repeat(200_000), actions: [] });
     expectApiError(res, 413, 'body_too_large');
+    expect(logged).toEqual([]);
   });
 
   it('a body that is too large is 413 body_too_large', async () => {
@@ -119,12 +125,22 @@ describe('errors the framework raises', () => {
     );
   });
 
+  it("the log names the route's pattern, not the address", async () => {
+    const res = await http().get('/test-errors/item/an-id-that-stays-out?and=this');
+    expectApiError(res, 500, 'internal_error');
+    expect(logged).toHaveLength(1);
+    expect(String(logged[0]![0])).toBe('GET /test-errors/item/:itemId: Error: no item 20');
+    expect(logged[0]!.join(' ')).not.toContain('an-id-that-stays-out');
+  });
+
   it('a thrown value that is not an error is 500 internal_error and is logged', async () => {
     const res = await http().get('/test-errors/string');
     expectApiError(res, 500, 'internal_error');
     expect(res.text).not.toContain(HIDDEN);
     expect(logged).toHaveLength(1);
-    expect(String(logged[0]![0])).toContain(HIDDEN);
+    // Not its content: nobody knows what a thrown value holds.
+    expect(logged[0]![0]).toBe('GET /test-errors/string: a thrown string');
+    expect(logged[0]![1]).toBeUndefined();
   });
 
   it("an error of ours still goes out as it is: the guard's and the body check's", async () => {

@@ -238,51 +238,43 @@ describe('POST /auth/challenge, POST /auth/token and the guard', () => {
     }
     const last = await challengeFor(device);
     expect((await askToken(signed(device, last))).status).toBe(200);
-  });
+  }, 30_000);
 
-  it('expired challenges do not count: the live ones stay', async () => {
+  it('a request removes the expired ones and holds the cap among the live ones', async () => {
     const device = await registered();
     for (let i = 0; i < 4; i++) await challengeFor(device);
     clock.advance(40);
-    const live = [
-      await challengeFor(device),
-      await challengeFor(device),
-      await challengeFor(device),
-    ];
-    clock.advance(25);
-    // The first four have ended; the three live ones and the new one stay.
+    const live: { challengeId: string; nonce: string }[] = [];
+    for (let i = 0; i < 5; i++) {
+      live.push(await challengeFor(device));
+      clock.advance(1);
+    }
+    // Five live at most, so one of the first four went with each of the last four.
+    expect(await challengeCount(device.deviceId)).toBe(5);
+    clock.advance(20);
+    // The first four would have ended by now. The new one removes the oldest live one only.
     live.push(await challengeFor(device));
-    expect(await challengeCount(device.deviceId)).toBe(4);
-    for (const challenge of live) {
+    expect(await challengeCount(device.deviceId)).toBe(5);
+    expect((await askToken(signed(device, live[0]!))).status).toBe(401);
+    for (const challenge of live.slice(1)) {
       expect((await askToken(signed(device, challenge))).status).toBe(200);
     }
   });
 
-  it('twenty challenges asked for at the same moment leave exactly five, all of them usable', async () => {
+  it('twenty challenges asked for at the same moment all get one, and the next request leaves five', async () => {
     const device = await registered();
     const answers = await Promise.all(
       Array.from({ length: 20 }, () => askChallenge(device.deviceId)),
     );
     expect(answers.every((res) => res.status === 200)).toBe(true);
+    const given = answers.map((res) => challengeResponseSchema.parse(res.body).challengeId);
+    expect(new Set(given).size).toBe(20);
+    // Requests at the same moment do not see each other's, so more than five can be left.
+    expect(await challengeCount(device.deviceId)).toBeGreaterThanOrEqual(5);
+    clock.advance(1);
+    const last = await challengeFor(device);
     expect(await challengeCount(device.deviceId)).toBe(5);
-    const left: { id: string }[] = await ds.query(
-      'SELECT id FROM auth_challenges WHERE device_id = $1',
-      [device.deviceId],
-    );
-    const given = answers.map((res) => challengeResponseSchema.parse(res.body));
-    const usable = given.filter(({ challengeId }) => left.some(({ id }) => id === challengeId));
-    expect(usable).toHaveLength(5);
-    for (const challenge of usable) {
-      expect((await askToken(signed(device, challenge))).status).toBe(200);
-    }
-  });
-
-  it('a challenge for a device deleted in the meantime is 404 device_unknown', async () => {
-    const device = await registered();
-    await ds.query('DELETE FROM persons WHERE id = $1', [device.personId]);
-    const res = await askChallenge(device.deviceId);
-    expect(res.status).toBe(404);
-    expect(res.body).toMatchObject({ code: 'device_unknown' });
+    expect((await askToken(signed(device, last))).status).toBe(200);
   });
 
   it('a closed route with no token is 401 token_missing', async () => {

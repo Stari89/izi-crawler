@@ -136,37 +136,66 @@ describe('describeError', () => {
     );
   });
 
-  it("gives a failed query's text, constraint and detail, never its parameters", () => {
-    const driverError = Object.assign(new Error('duplicate key'), {
-      code: '23505',
-      detail: 'Key (id)=(1) already exists.',
-      constraint: 'persons_pkey',
-    });
-    const failed = Object.assign(new Error('duplicate key'), {
+  it("gives a failed query's text and where it failed, never its parameters or the row", () => {
+    // As TypeORM makes it: the driver's fields are copied onto the error, which also keeps the
+    // driver's error.
+    const driver = {
+      code: '23514',
+      detail: 'Failing row contains (1, a-name-that-stays-out).',
+      table: 'persons',
+      column: 'name',
+      constraint: 'persons_name_length',
+    };
+    const failed = Object.assign(new Error('violates check constraint'), {
       name: 'QueryFailedError',
       query: 'INSERT INTO persons (id, name) VALUES ($1, $2)',
       parameters: ['1', 'a-name-that-stays-out'],
-      driverError,
+      driverError: Object.assign(new Error('violates check constraint'), driver),
+      ...driver,
     });
-    const text = describeError(failed);
-    expect(text).toContain('QueryFailedError: duplicate key');
-    expect(text).toContain('query: INSERT INTO persons (id, name) VALUES ($1, $2)');
-    expect(text).toContain('code 23505');
-    expect(text).toContain('constraint persons_pkey');
-    expect(text).not.toContain('a-name-that-stays-out');
+    expect(describeError(failed)).toBe(
+      'QueryFailedError: violates check constraint; code 23514; table persons; column name; ' +
+        'constraint persons_name_length; query: INSERT INTO persons (id, name) VALUES ($1, $2)',
+    );
   });
 
-  it('says what a thrown value that is not an error was', () => {
-    expect(describeError('boom')).toBe("a thrown string: 'boom'");
-    expect(describeError({ reason: 'x' })).toBe("a thrown object: { reason: 'x' }");
-    expect(describeError(undefined)).toBe('a thrown undefined: undefined');
+  it('says only what kind of value a thrown non-error was', () => {
+    expect(describeError('a-secret')).toBe('a thrown string');
+    expect(describeError(undefined)).toBe('a thrown undefined');
+    expect(describeError(null)).toBe('a thrown object');
+    expect(describeError({ parameters: ['a-secret'], config: { authorization: 'x' } })).toBe(
+      'a thrown object with the keys parameters, config',
+    );
+    const wide = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`key${i}`, i]));
+    expect(describeError(wide).length).toBeLessThan(200);
   });
 
-  it('stops at errors that hold each other', () => {
+  it('stops at errors that hold each other, at five inside one, and at 2000 characters', () => {
     const a = new Error('a');
     const b = new Error('b', { cause: a });
     a.cause = b;
     expect(describeError(a)).toBe('Error: a; from (Error: b; from (Error: a))');
+    const many = new AggregateError(
+      Array.from({ length: 50 }, (_, i) => new Error(`inner ${i}`)),
+      'many',
+    );
+    expect(describeError(many)).toContain('inner 4');
+    expect(describeError(many)).not.toContain('inner 5');
+    expect(describeError(new Error('x'.repeat(5000)))).toHaveLength(2001);
+  });
+
+  it('never throws', () => {
+    const getter = new Error('x');
+    Object.defineProperty(getter, 'code', {
+      get() {
+        throw new Error('no');
+      },
+    });
+    const symbol = new Error('x');
+    Object.defineProperty(symbol, 'name', { value: Symbol('odd') });
+    for (const odd of [getter, symbol]) {
+      expect(typeof describeError(odd)).toBe('string');
+    }
   });
 });
 
@@ -217,10 +246,7 @@ describe('ApiExceptionFilter', () => {
   it('logs an error with no route, and a thrown value with no stack', () => {
     const { filter, host, error } = setUp({ request: { method: 'GET', url: '/secret?token=1' } });
     filter.catch('boom', host);
-    expect(error).toHaveBeenCalledExactlyOnceWith(
-      "GET (no route): a thrown string: 'boom'",
-      undefined,
-    );
+    expect(error).toHaveBeenCalledExactlyOnceWith('GET (no route): a thrown string', undefined);
   });
 
   it('only ends the answer when its headers have gone out', () => {

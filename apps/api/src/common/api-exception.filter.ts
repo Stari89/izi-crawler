@@ -7,7 +7,6 @@ import {
   Inject,
   Logger,
 } from '@nestjs/common';
-import { inspect } from 'node:util';
 import { HttpAdapterHost } from '@nestjs/core';
 
 /** One fixed message for each code: what the framework or an error said never reaches a client. */
@@ -53,35 +52,55 @@ export function toApiError(exception: unknown): { body: ApiError; unexpected: bo
   return { body: answer(status, 'malformed_request'), unexpected: false };
 }
 
-/**
- * What an operator needs of an error, on one line: its name, message and code, the database's
- * detail and constraint, the SQL text, and the same of the errors inside it. Never a query's
- * parameters: they can hold people's data.
- */
-export function describeError(error: unknown, depth = 0): string {
+const INNER_ERRORS_MAX = 5;
+const LOG_LINE_MAX = 2000;
+
+function describe(error: unknown, depth: number): string {
   if (!(error instanceof Error)) {
-    return `a thrown ${typeof error}: ${inspect(error, { depth: 1, breakLength: Infinity })}`;
+    // Not its content: nobody knows what a thrown value holds.
+    if (typeof error === 'object' && error !== null) {
+      return `a thrown object with the keys ${Object.keys(error).slice(0, 10).join(', ')}`;
+    }
+    return `a thrown ${typeof error}`;
   }
-  const { code, detail, constraint, query, errors, cause, driverError } = error as Error & {
+  const { code, constraint, table, column, query, errors, cause } = error as Error & {
     code?: unknown;
-    detail?: unknown;
     constraint?: unknown;
+    table?: unknown;
+    column?: unknown;
     query?: unknown;
     errors?: unknown;
-    driverError?: unknown;
   };
-  const parts = [error.message ? `${error.name}: ${error.message}` : error.name];
+  const name = String(error.name);
+  const parts = [error.message ? `${name}: ${error.message}` : name];
   if (typeof code === 'string' || typeof code === 'number') parts.push(`code ${code}`);
-  if (typeof detail === 'string') parts.push(`detail: ${detail}`);
+  if (typeof table === 'string') parts.push(`table ${table}`);
+  if (typeof column === 'string') parts.push(`column ${column}`);
   if (typeof constraint === 'string') parts.push(`constraint ${constraint}`);
   if (typeof query === 'string') parts.push(`query: ${query}`);
   if (depth < 2) {
-    const inner = [...(Array.isArray(errors) ? (errors as unknown[]) : []), cause, driverError];
-    for (const one of inner) {
-      if (one instanceof Error) parts.push(`from (${describeError(one, depth + 1)})`);
-    }
+    const inner = [...(Array.isArray(errors) ? (errors as unknown[]) : []), cause]
+      .filter((one) => one instanceof Error)
+      .slice(0, INNER_ERRORS_MAX);
+    for (const one of inner) parts.push(`from (${describe(one, depth + 1)})`);
   }
   return parts.join('; ');
+}
+
+/**
+ * What an operator needs of an error, on one line of a bounded length: its name, message and
+ * code, the database's table, column and constraint, the SQL text, and the same of the errors
+ * inside it. Never a query's parameters or the database's `detail` (it quotes the row), and
+ * never the content of a thrown value that is not an error: they can hold people's data. It
+ * never throws.
+ */
+export function describeError(error: unknown): string {
+  try {
+    const line = describe(error, 0);
+    return line.length > LOG_LINE_MAX ? `${line.slice(0, LOG_LINE_MAX)}…` : line;
+  } catch {
+    return 'an error that could not be described';
+  }
 }
 
 /** The method and the route's pattern, not the address: an address can hold IDs. */
