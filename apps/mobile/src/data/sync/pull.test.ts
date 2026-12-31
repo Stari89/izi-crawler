@@ -4,7 +4,7 @@ import {
   type PullRequest,
   registrationMessage,
 } from '@izi-crawler/shared';
-import { waitFor } from '@testing-library/react-native';
+import { act, waitFor } from '@testing-library/react-native';
 
 import { nowIso, resetClock } from '../clock';
 import { startCrawl, useCrawls } from '../crawls';
@@ -161,7 +161,7 @@ describe('what arrives', () => {
     await waitFor(() =>
       expect(result.current).toMatchObject([{ startedAt: PINNED_TIME, sendState: 'waiting' }]),
     );
-    await pull();
+    await act(() => pull());
     const startedAt = later(MINUTE);
     await waitFor(() =>
       expect(result.current).toMatchObject([{ id: crawlId, startedAt, sendState: 'sent' }]),

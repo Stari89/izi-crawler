@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react-native';
+import { act, waitFor } from '@testing-library/react-native';
 
 import { resetClock } from '../clock';
 import { startCrawl, useCrawls } from '../crawls';
@@ -6,7 +6,7 @@ import { migrate } from '../db/migrate';
 import { migrations } from '../db/migrations';
 import { createTestDatabase } from '../db/testing/test-database';
 import type { Database } from '../db/types';
-import { ensureIdentity } from '../identity/identity';
+import { ensureIdentity, type Identity } from '../identity/identity';
 import { createMemoryKeyStore, type KeyStore } from '../identity/key-store';
 import { resetIdSource } from '../ids';
 import { setName } from '../me';
@@ -22,13 +22,14 @@ jest.mock('expo-crypto', () => jest.requireActual('../testing/expo-crypto-node')
 let db: Database;
 let server: FakeServer;
 let keyStore: KeyStore;
+let me: Identity;
 
 beforeEach(async () => {
   pinClockAndIds();
   db = createTestDatabase();
   await migrate(db, migrations);
   keyStore = createMemoryKeyStore();
-  await ensureIdentity(db, keyStore);
+  me = await ensureIdentity(db, keyStore);
   server = createFakeServer();
 });
 
@@ -110,8 +111,35 @@ it('closed between the accepted push and the pull', async () => {
   });
   await waitFor(() => expect(result.current).toMatchObject([{ sendState: 'waiting' }]));
 
-  await syncOnce(deps());
+  await act(() => syncOnce(deps()));
   await waitFor(() => expect(result.current).toMatchObject([{ sendState: 'sent' }]));
   // Shown throughout: never an empty list in between.
   expect([...seen]).toEqual([`${crawlId} waiting`, `${crawlId} sent`]);
+});
+
+it('a crawl started after the server forgot the device is read', async () => {
+  await setName(db, 'Ana');
+  const old = await startCrawl(db);
+  await syncOnce(deps());
+  server.endCrawl(old);
+  await syncOnce(deps());
+  const personPosition = () => db.get("SELECT position FROM feed_positions WHERE feed = 'person'");
+  expect(await personPosition()).toEqual({ position: 4 });
+
+  server.forgetDevice(me.deviceId);
+  // With the profile and the crawl these make four changes: as long as the old feed was.
+  await setName(db, 'Anja');
+  await setName(db, 'Anka');
+  const crawlId = await startCrawl(db);
+  await syncOnce(deps());
+
+  expect(await personPosition()).toEqual({ position: 4 });
+  expect(await db.all('SELECT id, pending_action_id FROM crawls')).toEqual([
+    { id: crawlId, pending_action_id: null },
+  ]);
+  expect(await db.all("SELECT * FROM feed_positions WHERE feed <> 'person'")).toEqual([
+    { feed: crawlId, position: 2 },
+  ]);
+  const { result } = await renderDataHook(db, useCrawls);
+  await waitFor(() => expect(result.current).toMatchObject([{ id: crawlId, sendState: 'sent' }]));
 });

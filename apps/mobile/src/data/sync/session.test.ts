@@ -151,6 +151,19 @@ describe('registering and the token', () => {
     expect(await isRegistered()).toBe(true);
   });
 
+  it("device_unknown starts the person's feed again and leaves the crawls' positions", async () => {
+    await pulled();
+    await db.run(
+      "INSERT INTO feed_positions (feed, position) VALUES ('person', 4), ('a-crawl', 2)",
+    );
+    server.forgetDevice((await readIdentity(db))!.deviceId);
+
+    await pulled(newSession());
+    expect(await db.all('SELECT * FROM feed_positions')).toEqual([
+      { feed: 'a-crawl', position: 2 },
+    ]);
+  });
+
   it('a second device_unknown rejects', async () => {
     await markRegisteredBefore();
     const second = new ApiResponseError(404, 'device_unknown');

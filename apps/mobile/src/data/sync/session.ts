@@ -5,6 +5,7 @@ import type { Database } from '../db/types';
 import { ensureIdentity, type Identity, markRegistered, signText } from '../identity/identity';
 import type { KeyStore } from '../identity/key-store';
 import { ApiResponseError, type SyncApi } from './api';
+import { restartPersonFeed } from './pull';
 
 export type Session = {
   // Runs call with a valid token. On 401 token_expired or token_invalid: a new token, and the call once more.
@@ -51,7 +52,12 @@ export function createSession(deps: {
     } catch (error) {
       if (!isUnknownDevice(error) || recovery.registeredAgain) throw error;
       recovery.registeredAgain = true;
-      await markRegistered(database, false);
+      // The server no longer knows this person. Their feed starts again from 1, and could grow past
+      // the stored position before the next pull.
+      await database.transaction(async (tx) => {
+        await markRegistered(tx, false);
+        await restartPersonFeed(tx);
+      });
       await register(identity);
       return api.challenge(request);
     }

@@ -165,6 +165,11 @@ async function positionOf(db: Queries, feed: string): Promise<number | null> {
   return row && row.position;
 }
 
+// The next pull reads the person's feed from its first change. The crawls keep their positions.
+export async function restartPersonFeed(tx: Queries): Promise<void> {
+  await tx.run('DELETE FROM feed_positions WHERE feed = ?', [PERSON_FEED]);
+}
+
 // Also when it is lower than the stored one: the server started its feed again.
 async function writePosition(tx: Queries, feed: string, position: number): Promise<void> {
   await tx.run('REPLACE INTO feed_positions (feed, position) VALUES (?, ?)', [feed, position]);
