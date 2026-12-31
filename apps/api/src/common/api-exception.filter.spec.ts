@@ -1,14 +1,16 @@
 import { apiErrorSchema } from '@izi-crawler/shared';
 import {
   BadRequestException,
+  type ArgumentsHost,
   HttpException,
+  Logger,
   NotFoundException,
   PayloadTooLargeException,
   ServiceUnavailableException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { apiError } from './api-error.js';
-import { toApiError } from './api-exception.filter.js';
+import { ApiExceptionFilter, describeError, toApiError } from './api-exception.filter.js';
 
 /** An error as the body parser raises it. */
 function parserError(statusCode: number, message: string, expose = true): Error {
@@ -27,18 +29,20 @@ describe('toApiError', () => {
       body: { statusCode: 404, code: 'not_found', message: 'Nothing is at this address' },
       unexpected: false,
     });
-    expect(toApiError(new PayloadTooLargeException()).body).toMatchObject({
+    expect(toApiError(new PayloadTooLargeException('request entity too large')).body).toEqual({
       statusCode: 413,
       code: 'body_too_large',
+      message: 'The request body is too large',
     });
     expect(toApiError(new BadRequestException('Unexpected token')).body).toEqual({
       statusCode: 400,
       code: 'malformed_request',
       message: 'The request could not be read',
     });
-    expect(toApiError(new UnsupportedMediaTypeException()).body).toMatchObject({
+    expect(toApiError(new UnsupportedMediaTypeException('unsupported charset')).body).toEqual({
       statusCode: 415,
       code: 'malformed_request',
+      message: 'The request could not be read',
     });
   });
 
@@ -48,9 +52,10 @@ describe('toApiError', () => {
       code: 'malformed_request',
       message: 'The request could not be read',
     });
-    expect(toApiError(parserError(413, 'request entity too large')).body).toMatchObject({
+    expect(toApiError(parserError(413, 'request entity too large')).body).toEqual({
       statusCode: 413,
       code: 'body_too_large',
+      message: 'The request body is too large',
     });
   });
 
@@ -89,6 +94,18 @@ describe('toApiError', () => {
     });
   });
 
+  it('has a 5xx of ours logged, and leaves it as it is', () => {
+    // No code of ours is for a 5xx today; the rule holds for the day one is.
+    const ours = new HttpException(
+      { statusCode: 503, code: 'internal_error', message: 'Later' },
+      503,
+    );
+    expect(toApiError(ours)).toEqual({
+      body: { statusCode: 503, code: 'internal_error', message: 'Later' },
+      unexpected: true,
+    });
+  });
+
   it('does not trust a body that only looks like ours', () => {
     // The status in the body is not the status of the answer.
     const lying = new HttpException({ statusCode: 200, code: 'not_admin', message: 'x' }, 500);
@@ -101,5 +118,116 @@ describe('toApiError', () => {
     for (const thrown of [new Error('x'), new NotFoundException(), parserError(413, 'big'), 7]) {
       expect(apiErrorSchema.safeParse(toApiError(thrown).body).success).toBe(true);
     }
+  });
+});
+
+describe('describeError', () => {
+  it('gives the name, the message and the code, and the errors inside', () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), {
+      code: 'ECONNREFUSED',
+    });
+    const many = new AggregateError([refused], '');
+    Object.assign(many, { code: 'ECONNREFUSED' });
+    expect(describeError(many)).toBe(
+      'AggregateError; code ECONNREFUSED; from (Error: connect ECONNREFUSED 10.0.0.1:5432; code ECONNREFUSED)',
+    );
+    expect(describeError(new Error('outer', { cause: new TypeError('inner') }))).toBe(
+      'Error: outer; from (TypeError: inner)',
+    );
+  });
+
+  it("gives a failed query's text, constraint and detail, never its parameters", () => {
+    const driverError = Object.assign(new Error('duplicate key'), {
+      code: '23505',
+      detail: 'Key (id)=(1) already exists.',
+      constraint: 'persons_pkey',
+    });
+    const failed = Object.assign(new Error('duplicate key'), {
+      name: 'QueryFailedError',
+      query: 'INSERT INTO persons (id, name) VALUES ($1, $2)',
+      parameters: ['1', 'a-name-that-stays-out'],
+      driverError,
+    });
+    const text = describeError(failed);
+    expect(text).toContain('QueryFailedError: duplicate key');
+    expect(text).toContain('query: INSERT INTO persons (id, name) VALUES ($1, $2)');
+    expect(text).toContain('code 23505');
+    expect(text).toContain('constraint persons_pkey');
+    expect(text).not.toContain('a-name-that-stays-out');
+  });
+
+  it('says what a thrown value that is not an error was', () => {
+    expect(describeError('boom')).toBe("a thrown string: 'boom'");
+    expect(describeError({ reason: 'x' })).toBe("a thrown object: { reason: 'x' }");
+    expect(describeError(undefined)).toBe('a thrown undefined: undefined');
+  });
+
+  it('stops at errors that hold each other', () => {
+    const a = new Error('a');
+    const b = new Error('b', { cause: a });
+    a.cause = b;
+    expect(describeError(a)).toBe('Error: a; from (Error: b; from (Error: a))');
+  });
+});
+
+describe('ApiExceptionFilter', () => {
+  function setUp(opts: { headersSent?: boolean; request?: unknown } = {}) {
+    const response = { the: 'response' };
+    const httpAdapter = {
+      isHeadersSent: vi.fn(() => opts.headersSent ?? false),
+      reply: vi.fn(),
+      end: vi.fn(),
+    };
+    const host = {
+      switchToHttp: () => ({
+        getResponse: () => response,
+        getRequest: () =>
+          opts.request ?? { method: 'POST', route: { path: '/crawls/:crawlId/end' } },
+      }),
+    } as unknown as ArgumentsHost;
+    const filter = new ApiExceptionFilter({ httpAdapter } as never);
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    return { filter, host, httpAdapter, response, error };
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it('answers with the body and its status, and logs nothing for an expected error', () => {
+    const { filter, host, httpAdapter, response, error } = setUp();
+    filter.catch(new NotFoundException('Cannot GET /x'), host);
+    expect(httpAdapter.reply).toHaveBeenCalledExactlyOnceWith(
+      response,
+      { statusCode: 404, code: 'not_found', message: 'Nothing is at this address' },
+      404,
+    );
+    expect(httpAdapter.end).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('logs an unexpected error once, with the method, the route pattern and the stack', () => {
+    const { filter, host, httpAdapter, error } = setUp();
+    const thrown = new Error('the pool is empty');
+    filter.catch(thrown, host);
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      'POST /crawls/:crawlId/end: Error: the pool is empty',
+      thrown.stack,
+    );
+    expect(httpAdapter.reply.mock.calls[0]![2]).toBe(500);
+  });
+
+  it('logs an error with no route, and a thrown value with no stack', () => {
+    const { filter, host, error } = setUp({ request: { method: 'GET', url: '/secret?token=1' } });
+    filter.catch('boom', host);
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      "GET (no route): a thrown string: 'boom'",
+      undefined,
+    );
+  });
+
+  it('only ends the answer when its headers have gone out', () => {
+    const { filter, host, httpAdapter, response, error } = setUp({ headersSent: true });
+    filter.catch(new Error('late'), host);
+    expect(httpAdapter.reply).not.toHaveBeenCalled();
+    expect(httpAdapter.end).toHaveBeenCalledExactlyOnceWith(response);
+    expect(error).toHaveBeenCalledTimes(1);
   });
 });

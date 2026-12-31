@@ -19,13 +19,6 @@ import { verifySignature } from './signature.js';
 import { TokenService } from './token.service.js';
 
 const NONCE_BYTES = 32;
-const FOREIGN_KEY_VIOLATION = '23503';
-
-function isForeignKeyViolation(error: unknown): boolean {
-  const code = (error as { code?: string; driverError?: { code?: string } } | null) ?? {};
-  return code.code === FOREIGN_KEY_VIOLATION || code.driverError?.code === FOREIGN_KEY_VIOLATION;
-}
-
 const deviceUnknown = () => apiError(404, 'device_unknown', 'No device is registered with this ID');
 
 /** One answer for every failed token request, so a caller cannot tell why it failed. */
@@ -45,44 +38,53 @@ export class AuthService {
     @Inject(TokenService) private readonly tokens: TokenService,
   ) {}
 
-  async challenge(deviceId: string): Promise<ChallengeResponse> {
-    if (!(await this.ds.manager.existsBy(Device, { id: deviceId }))) throw deviceUnknown();
+  /**
+   * One transaction that holds the device's row, so two requests for one device run one after the
+   * other: the cap is exact, and a challenge is removed only when five newer ones were given.
+   *
+   * A device holds a few live challenges at most: a new one pushes out the oldest. The others
+   * stay, so one request of a stranger who knows a device ID does not end its sign-in. Five of
+   * them between the device's challenge and its token request still do: only a rate limit on this
+   * route closes that (#76).
+   */
+  challenge(deviceId: string): Promise<ChallengeResponse> {
     const now = this.clock.now();
-    await this.ds.query('DELETE FROM auth_challenges WHERE device_id = $1 AND expires_at <= $2', [
-      deviceId,
-      now,
-    ]);
-    const challengeId = randomUUID();
-    const nonce = randomBytes(NONCE_BYTES);
-    try {
-      await this.ds.manager.insert(AuthChallenge, {
+    return this.ds.transaction(async (tx) => {
+      // No key of the device changes, so rows that point to it can still be written meanwhile.
+      const locked: unknown[] = await tx.query(
+        'SELECT id FROM devices WHERE id = $1 FOR NO KEY UPDATE',
+        [deviceId],
+      );
+      if (locked.length === 0) throw deviceUnknown();
+      await tx.query('DELETE FROM auth_challenges WHERE device_id = $1 AND expires_at <= $2', [
+        deviceId,
+        now,
+      ]);
+      const challengeId = randomUUID();
+      const nonce = randomBytes(NONCE_BYTES);
+      await tx.insert(AuthChallenge, {
         id: challengeId,
         deviceId,
         nonce,
         expiresAt: new Date(now.getTime() + CHALLENGE_TTL_SECONDS * 1000),
       });
-    } catch (error) {
-      // The device was deleted after the check above.
-      if (isForeignKeyViolation(error)) throw deviceUnknown();
-      throw error;
-    }
-    // A device holds a few live challenges at most: the new one pushes out the oldest. The others
-    // stay, so that whoever knows a device ID cannot end its sign-in with one request of their own.
-    await this.ds.query(
-      `DELETE FROM auth_challenges
-       WHERE device_id = $1 AND id <> $2 AND id NOT IN (
-         SELECT id FROM auth_challenges
-         WHERE device_id = $1 AND id <> $2
-         ORDER BY expires_at DESC, id DESC
-         LIMIT $3
-       )`,
-      [deviceId, challengeId, LIVE_CHALLENGES_MAX - 1],
-    );
-    return {
-      challengeId,
-      nonce: nonce.toString('base64url'),
-      expiresInSeconds: CHALLENGE_TTL_SECONDS,
-    };
+      // The new one is never the one removed, also when others end at the same moment.
+      await tx.query(
+        `DELETE FROM auth_challenges
+         WHERE device_id = $1 AND id <> $2 AND id NOT IN (
+           SELECT id FROM auth_challenges
+           WHERE device_id = $1 AND id <> $2
+           ORDER BY expires_at DESC, id DESC
+           LIMIT $3
+         )`,
+        [deviceId, challengeId, LIVE_CHALLENGES_MAX - 1],
+      );
+      return {
+        challengeId,
+        nonce: nonce.toString('base64url'),
+        expiresInSeconds: CHALLENGE_TTL_SECONDS,
+      };
+    });
   }
 
   async token(request: TokenRequest): Promise<TokenResponse> {

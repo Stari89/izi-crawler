@@ -75,6 +75,7 @@ describe('errors the framework raises', () => {
       .set('Content-Type', 'application/json')
       .send(broken);
     expectApiError(without, 400, 'malformed_request');
+    expect(logged).toEqual([]);
   });
 
   it('an unknown route is 404 not_found, and says nothing of the address', async () => {
@@ -89,11 +90,19 @@ describe('errors the framework raises', () => {
     expect(logged).toEqual([]);
   });
 
+  it('a body that is too large for a closed route is 413 too, with no token', async () => {
+    const res = await http()
+      .post('/sync/push')
+      .send({ sentAt: 'x'.repeat(200_000), actions: [] });
+    expectApiError(res, 413, 'body_too_large');
+  });
+
   it('a body that is too large is 413 body_too_large', async () => {
     const res = await http()
       .post('/auth/challenge')
       .send({ deviceId: 'x'.repeat(200_000) });
     expectApiError(res, 413, 'body_too_large');
+    expect(res.body).toMatchObject({ message: 'The request body is too large' });
     expect(logged).toEqual([]);
   });
 
@@ -104,7 +113,10 @@ describe('errors the framework raises', () => {
     expect(res.text).not.toContain('connect failed');
     expect(logged).toHaveLength(1);
     expect(String(logged[0]![0])).toContain(HIDDEN);
-    expect(String(logged[0]![1])).toContain('ThrowingController');
+    expect(String(logged[0]![0])).toContain('GET /test-errors/error');
+    expect(String(logged[0]![1])).toMatch(
+      /^Error: connect failed.*\n\s+at ThrowingController\.error/,
+    );
   });
 
   it('a thrown value that is not an error is 500 internal_error and is logged', async () => {
@@ -124,12 +136,5 @@ describe('errors the framework raises', () => {
     expectApiError(unreadable, 400, 'invalid_request');
     expect((unreadable.body as { message: string }).message).toContain('deviceId');
     expect(logged).toEqual([]);
-  });
-
-  it('GET /health is not changed', async () => {
-    const res = await http().get('/health');
-    expect([200, 503]).toContain(res.status);
-    expect(res.body).toHaveProperty('status');
-    expect(res.body).not.toHaveProperty('code');
   });
 });

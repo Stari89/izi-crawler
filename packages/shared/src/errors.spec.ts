@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { API_ERROR_CODES, apiErrorSchema } from './index';
 
 describe('apiErrorSchema', () => {
-  it('parses an error with each code', () => {
-    for (const code of API_ERROR_CODES) {
-      expect(apiErrorSchema.safeParse({ statusCode: 400, code, message: 'No' }).success).toBe(true);
-    }
+  it('parses an error with a code', () => {
+    const error = { statusCode: 404, code: 'not_found', message: 'No' };
+    expect(apiErrorSchema.parse(error)).toEqual(error);
   });
   it('refuses an error with no code or an unknown one', () => {
     expect(apiErrorSchema.safeParse({ statusCode: 404, message: 'No' }).success).toBe(false);

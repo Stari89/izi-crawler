@@ -296,6 +296,17 @@ describe('POST /sync/push', () => {
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ statusCode: 400, code: 'invalid_request' });
     expect((await person(device.personId)).name).toBe('Bea');
+    // Among fine actions it is the whole batch that is not read: nothing of it is handled.
+    const fine = setName('Dan');
+    const mixed = await push(device, [fine, eleven]);
+    expect(mixed.status).toBe(400);
+    expect(mixed.body).toMatchObject({ statusCode: 400, code: 'invalid_request' });
+    expect((await person(device.personId)).name).toBe('Bea');
+    // An extra key and a dependsOn together: still refused for the key.
+    const both = setName('Eva', { dependsOn: [first.id], nickname: 'E' });
+    expect((await push(device, [both])).body).toEqual({
+      results: [refused(both, 'invalid_action', 'This could not be read')],
+    });
   });
 
   it('51 actions is 400', async () => {

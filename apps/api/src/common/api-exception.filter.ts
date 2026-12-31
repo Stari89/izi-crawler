@@ -7,6 +7,7 @@ import {
   Inject,
   Logger,
 } from '@nestjs/common';
+import { inspect } from 'node:util';
 import { HttpAdapterHost } from '@nestjs/core';
 
 /** One fixed message for each code: what the framework or an error said never reaches a client. */
@@ -53,10 +54,52 @@ export function toApiError(exception: unknown): { body: ApiError; unexpected: bo
 }
 
 /**
- * Every error leaves the API as `{ statusCode, code, message }` with a code from
+ * What an operator needs of an error, on one line: its name, message and code, the database's
+ * detail and constraint, the SQL text, and the same of the errors inside it. Never a query's
+ * parameters: they can hold people's data.
+ */
+export function describeError(error: unknown, depth = 0): string {
+  if (!(error instanceof Error)) {
+    return `a thrown ${typeof error}: ${inspect(error, { depth: 1, breakLength: Infinity })}`;
+  }
+  const { code, detail, constraint, query, errors, cause, driverError } = error as Error & {
+    code?: unknown;
+    detail?: unknown;
+    constraint?: unknown;
+    query?: unknown;
+    errors?: unknown;
+    driverError?: unknown;
+  };
+  const parts = [error.message ? `${error.name}: ${error.message}` : error.name];
+  if (typeof code === 'string' || typeof code === 'number') parts.push(`code ${code}`);
+  if (typeof detail === 'string') parts.push(`detail: ${detail}`);
+  if (typeof constraint === 'string') parts.push(`constraint ${constraint}`);
+  if (typeof query === 'string') parts.push(`query: ${query}`);
+  if (depth < 2) {
+    const inner = [...(Array.isArray(errors) ? (errors as unknown[]) : []), cause, driverError];
+    for (const one of inner) {
+      if (one instanceof Error) parts.push(`from (${describeError(one, depth + 1)})`);
+    }
+  }
+  return parts.join('; ');
+}
+
+/** The method and the route's pattern, not the address: an address can hold IDs. */
+function describeRequest(request: unknown): string {
+  const { method, route } = (request ?? {}) as { method?: unknown; route?: { path?: unknown } };
+  const path = typeof route?.path === 'string' ? route.path : '(no route)';
+  return `${typeof method === 'string' ? method : '?'} ${path}`;
+}
+
+/**
+ * An error leaves the API as `{ statusCode, code, message }` with a code from
  * `API_ERROR_CODES`: ours unchanged, the framework's (malformed JSON, an unknown route, a body
  * that is too large) with a code for its status, and an unexpected one as a 500 that says nothing
- * of what went wrong. The unexpected ones are logged here, with their stack.
+ * of what went wrong. The unexpected ones are logged here, with the request and their stack.
+ *
+ * Not covered: what Node's HTTP server answers itself before the framework sees the request (a
+ * broken request line, headers that are too large). And it answers HTTP only: the WebSocket
+ * gateway needs its own filter.
  */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
@@ -66,13 +109,15 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const { body, unexpected } = toApiError(exception);
+    const http = host.switchToHttp();
     if (unexpected) {
-      if (exception instanceof Error)
-        this.logger.error(exception.message || exception.name, exception.stack);
-      else this.logger.error(`A non-error was thrown: ${String(exception)}`);
+      this.logger.error(
+        `${describeRequest(http.getRequest())}: ${describeError(exception)}`,
+        exception instanceof Error ? exception.stack : undefined,
+      );
     }
     const { httpAdapter } = this.adapterHost;
-    const response: unknown = host.switchToHttp().getResponse();
+    const response: unknown = http.getResponse();
     if (httpAdapter.isHeadersSent(response)) {
       httpAdapter.end(response);
       return;

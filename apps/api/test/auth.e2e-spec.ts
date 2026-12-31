@@ -200,10 +200,35 @@ describe('POST /auth/challenge, POST /auth/token and the guard', () => {
     expect((await askToken(signed(other, kept))).status).toBe(200);
   });
 
+  it("another device's newer challenges remove none of this device's", async () => {
+    const device = await registered();
+    const other = await registered();
+    const challenges: { challengeId: string; nonce: string }[] = [];
+    for (let i = 0; i < 5; i++) {
+      challenges.push(await challengeFor(device));
+      clock.advance(1);
+    }
+    for (let i = 0; i < 7; i++) {
+      await challengeFor(other);
+      clock.advance(1);
+    }
+    expect(await challengeCount(device.deviceId)).toBe(5);
+    expect(await challengeCount(other.deviceId)).toBe(5);
+    // One more of this device's own removes one of its own, and none of the other's.
+    challenges.push(await challengeFor(device));
+    expect(await challengeCount(device.deviceId)).toBe(5);
+    expect(await challengeCount(other.deviceId)).toBe(5);
+    expect((await askToken(signed(device, challenges[0]!))).status).toBe(401);
+    for (const live of challenges.slice(1)) {
+      expect((await askToken(signed(device, live))).status).toBe(200);
+    }
+  });
+
   it('the challenge just given is never the one removed, also when all end at the same time', async () => {
     const device = await registered();
-    // The clock stands still: every challenge has the same end, so the time cannot tell them apart.
-    for (let i = 0; i < 12; i++) {
+    // The clock stands still: every challenge has the same end, so the time cannot tell them
+    // apart. Many rounds, because which of them goes is then decided by their random IDs.
+    for (let i = 0; i < 60; i++) {
       const challenge = await challengeFor(device);
       expect(await challengeCount(device.deviceId)).toBe(Math.min(i + 1, 5));
       const rows: unknown[] = await ds.query('SELECT 1 FROM auth_challenges WHERE id = $1', [
@@ -215,16 +240,49 @@ describe('POST /auth/challenge, POST /auth/token and the guard', () => {
     expect((await askToken(signed(device, last))).status).toBe(200);
   });
 
-  it('many challenges asked for at the same moment leave five at most after the next one', async () => {
+  it('expired challenges do not count: the live ones stay', async () => {
+    const device = await registered();
+    for (let i = 0; i < 4; i++) await challengeFor(device);
+    clock.advance(40);
+    const live = [
+      await challengeFor(device),
+      await challengeFor(device),
+      await challengeFor(device),
+    ];
+    clock.advance(25);
+    // The first four have ended; the three live ones and the new one stay.
+    live.push(await challengeFor(device));
+    expect(await challengeCount(device.deviceId)).toBe(4);
+    for (const challenge of live) {
+      expect((await askToken(signed(device, challenge))).status).toBe(200);
+    }
+  });
+
+  it('twenty challenges asked for at the same moment leave exactly five, all of them usable', async () => {
     const device = await registered();
     const answers = await Promise.all(
       Array.from({ length: 20 }, () => askChallenge(device.deviceId)),
     );
     expect(answers.every((res) => res.status === 200)).toBe(true);
-    clock.advance(1);
-    const last = await challengeFor(device);
-    expect(await challengeCount(device.deviceId)).toBeLessThanOrEqual(5);
-    expect((await askToken(signed(device, last))).status).toBe(200);
+    expect(await challengeCount(device.deviceId)).toBe(5);
+    const left: { id: string }[] = await ds.query(
+      'SELECT id FROM auth_challenges WHERE device_id = $1',
+      [device.deviceId],
+    );
+    const given = answers.map((res) => challengeResponseSchema.parse(res.body));
+    const usable = given.filter(({ challengeId }) => left.some(({ id }) => id === challengeId));
+    expect(usable).toHaveLength(5);
+    for (const challenge of usable) {
+      expect((await askToken(signed(device, challenge))).status).toBe(200);
+    }
+  });
+
+  it('a challenge for a device deleted in the meantime is 404 device_unknown', async () => {
+    const device = await registered();
+    await ds.query('DELETE FROM persons WHERE id = $1', [device.personId]);
+    const res = await askChallenge(device.deviceId);
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'device_unknown' });
   });
 
   it('a closed route with no token is 401 token_missing', async () => {
