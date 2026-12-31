@@ -2,7 +2,15 @@ import { startCrawlActionSchema } from '@izi-crawler/shared';
 import { act, waitFor } from '@testing-library/react-native';
 
 import { resetClock, setClock } from './clock';
-import { AlreadyInCrawlError, startCrawl, useCrawl, useCrawls } from './crawls';
+import {
+  activeCrawl,
+  AlreadyInCrawlError,
+  type Crawl,
+  crawlTitle,
+  startCrawl,
+  useCrawl,
+  useCrawls,
+} from './crawls';
 import type { Database } from './db/types';
 import type { Identity } from './identity/identity';
 import { newId, resetIdSource } from './ids';
@@ -143,18 +151,35 @@ describe('useCrawls', () => {
       id = await startCrawl(db);
     });
     const crawl = { id, name: null, startedAt: PINNED_TIME, endedAt: null };
+    const [entry] = await nextBatch(db, 1);
+    const startActionId = entry!.id;
     await waitFor(() =>
-      expect(result.current).toEqual([{ ...crawl, sendState: 'waiting', refusalReason: null }]),
+      expect(result.current).toEqual([
+        { ...crawl, sendState: 'waiting', refusalReason: null, startActionId },
+      ]),
     );
 
     await act(refuseTheStart);
     await waitFor(() =>
-      expect(result.current).toEqual([{ ...crawl, sendState: 'refused', refusalReason: REASON }]),
+      expect(result.current).toEqual([
+        { ...crawl, sendState: 'refused', refusalReason: REASON, startActionId },
+      ]),
     );
 
     await act(() => db.run('UPDATE crawls SET pending_action_id = NULL'));
     await waitFor(() =>
-      expect(result.current).toEqual([{ ...crawl, sendState: 'sent', refusalReason: null }]),
+      expect(result.current).toEqual([
+        { ...crawl, sendState: 'sent', refusalReason: null, startActionId: null },
+      ]),
+    );
+  });
+
+  it('has no start to discard once the server took it, before its record is back', async () => {
+    await startCrawl(db);
+    await db.run('DELETE FROM outbox');
+    const { result } = await renderDataHook(db, useCrawls);
+    await waitFor(() =>
+      expect(result.current).toMatchObject([{ sendState: 'waiting', startActionId: null }]),
     );
   });
 
@@ -172,6 +197,7 @@ describe('useCrawl', () => {
   it('gives the crawl with one admin member with my name', async () => {
     await setName(db, 'Ana');
     const id = await startCrawl(db);
+    const startActionId = (await nextBatch(db, 50)).find((e) => e.type === 'start-crawl')!.id;
     const { result } = await renderDataHook(db, () => useCrawl(id));
     await waitFor(() =>
       expect(result.current).toEqual({
@@ -182,6 +208,7 @@ describe('useCrawl', () => {
           endedAt: null,
           sendState: 'waiting',
           refusalReason: null,
+          startActionId,
         },
         members: [
           {
@@ -207,5 +234,41 @@ describe('useCrawl', () => {
     const id = newId();
     const { result } = await renderDataHook(db, () => useCrawl(id));
     await waitFor(() => expect(result.current).toBeNull());
+  });
+});
+
+const crawlAt = (startedAt: string, rest: Partial<Crawl> = {}): Crawl => ({
+  id: newId(),
+  name: null,
+  startedAt,
+  endedAt: null,
+  sendState: 'sent',
+  refusalReason: null,
+  startActionId: null,
+  ...rest,
+});
+
+describe('crawlTitle', () => {
+  it('is the stored name when there is one', () => {
+    expect(crawlTitle({ name: 'Birthday', startedAt: PINNED_TIME })).toBe('Birthday');
+  });
+
+  it("is made from the start, on the device's clock, when there is none", () => {
+    // Noon on the device's own clock, whatever its time zone: a Friday.
+    const noon = new Date(2026, 11, 18, 12, 0).toISOString();
+    expect(crawlTitle({ name: null, startedAt: noon })).toBe('Friday afternoon');
+    const afterMidnight = new Date(2026, 11, 19, 1, 30).toISOString();
+    expect(crawlTitle({ name: null, startedAt: afterMidnight })).toBe('Friday night');
+  });
+});
+
+describe('activeCrawl', () => {
+  it('is the crawl that has not ended and was not refused', () => {
+    const ended = crawlAt('2026-12-31T20:00:00.000Z', { endedAt: '2026-12-31T21:00:00.000Z' });
+    const refused = crawlAt('2026-12-31T19:00:00.000Z', { sendState: 'refused' });
+    const waiting = crawlAt('2026-12-31T18:00:00.000Z', { sendState: 'waiting' });
+    expect(activeCrawl([ended, refused, waiting])).toBe(waiting);
+    expect(activeCrawl([ended, refused])).toBeNull();
+    expect(activeCrawl([])).toBeNull();
   });
 });

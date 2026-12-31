@@ -1,3 +1,4 @@
+import { webAriaState } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 import { withAlpha } from '@/theme/color';
 import type { LucideIcon } from 'lucide-react-native';
@@ -13,6 +14,8 @@ type SheetRowProps = {
   subtitle: string;
   onPress: () => void;
   primary?: boolean;
+  // Dimmed, and a press does nothing. The subtitle is where the caller says why.
+  disabled?: boolean;
   testID?: string;
 };
 
@@ -22,6 +25,7 @@ function SheetRow({
   subtitle,
   onPress,
   primary = false,
+  disabled = false,
   testID,
 }: SheetRowProps) {
   const content = (
@@ -73,8 +77,11 @@ function SheetRow({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityHint={subtitle}
-      onPress={onPress}
-      style={{ borderRadius: 16 }}
+      accessibilityState={{ disabled }}
+      {...webAriaState({ disabled })}
+      disabled={disabled}
+      onPress={disabled ? undefined : onPress}
+      style={{ borderRadius: 16, opacity: disabled ? 0.5 : 1 }}
     >
       {primary ? (
         <Sunset style={{ borderRadius: 16 }}>{content}</Sunset>

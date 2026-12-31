@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CardRows } from '@/components/CardRows';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
+import { fixturesEnabled } from '@/data/fixtures/enabled';
 import { screenList } from '@/dev/screen-list';
 import { Text } from '@/components/ui/text';
 import { ACTIVE_CRAWL_ID, setSampleSos, useSampleSos, type SampleSos } from '@/sample';
@@ -19,7 +20,9 @@ function toState(tab: string | undefined): SampleSos | null {
   return null;
 }
 
-const groups = [...new Set(screenList.map((s) => s.group))];
+// A screen of a crawl that only a fixture holds has nothing to show in a build without fixtures.
+const screens = screenList.filter((s) => fixturesEnabled || !s.needsFixture);
+const groups = [...new Set(screens.map((s) => s.group))];
 
 export default function AllScreensScreen() {
   const sos = useSampleSos();
@@ -51,7 +54,7 @@ export default function AllScreensScreen() {
         <View key={group} style={styles.section}>
           <Text variant="label">{group}</Text>
           <CardRows>
-            {screenList
+            {screens
               .filter((s) => s.group === group)
               .map((s) => (
                 <Link key={`${s.path}#${s.variant ?? ''}`} href={s.href} asChild>

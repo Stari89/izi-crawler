@@ -3,8 +3,8 @@ import { Flag, LogOut, Route } from 'lucide-react-native';
 
 import { CardRows } from '@/components/CardRows';
 import { FormScreen } from '@/components/FormScreen';
-import { NotFound } from '@/components/NotFound';
 import { ObserverPermissions } from '@/components/ObserverPermissions';
+import { RealCrawlSettings } from '@/components/real-crawl/RealCrawlSettings';
 import { ActionRow, ToggleRow } from '@/components/SettingsRows';
 import { GradientIcon } from '@/components/ui/gradient-icon';
 import { Text } from '@/components/ui/text';
@@ -16,7 +16,8 @@ import { colors } from '@/theme/tokens';
 export default function SettingsScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
   const crawl = findCrawl(crawlId);
-  if (!crawl) return <NotFound what="Crawl" />;
+  // Any ID that is not a sample's is a crawl from the device's database (see the tabs layout).
+  if (!crawl) return <RealCrawlSettings crawlId={crawlId} />;
   return (
     <FormScreen>
       <Stack.Screen options={{ title: 'Crawl settings' }} />

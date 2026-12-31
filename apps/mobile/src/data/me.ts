@@ -81,9 +81,27 @@ export async function writeServerName(tx: Queries, name: string | null): Promise
   );
 }
 
+// My member rows carry the name the device shows for me, in every crawl, ended ones too (the
+// server changes the same rows). So Crew and the chat's lines follow a name before it is sent.
+// The server's member record replaces the row when it comes.
+async function showNameOnMyMemberRows(tx: Queries): Promise<void> {
+  await tx.run(
+    `UPDATE crawl_members SET name = (SELECT name FROM me WHERE id = 1)
+     WHERE person_id = (SELECT person_id FROM identity WHERE id = 1)
+       AND EXISTS (SELECT 1 FROM me WHERE id = 1)`,
+  );
+}
+
+// For the pull, after it wrote a member record: the record has the name the server holds, and a
+// name still waiting to be sent stays the one that shows.
+export async function keepWaitingNameOnMyMemberRows(tx: Queries): Promise<void> {
+  if (await isNameWaiting(tx)) await showNameOnMyMemberRows(tx);
+}
+
 async function enqueueName(tx: Queries, name: string): Promise<void> {
   const id = newId();
   await writeMe(tx, { name, name_action_id: id });
+  await showNameOnMyMemberRows(tx);
   await enqueue(tx, { id, type: 'set-name', happenedAt: nowIso(), name });
 }
 
@@ -127,6 +145,7 @@ export const setNameKind: ActionKind = {
       'UPDATE me SET name = COALESCE(?, server_name), name_action_id = ? WHERE name_action_id = ?',
       [older?.name ?? null, older?.id ?? null, action.id],
     );
+    await showNameOnMyMemberRows(tx);
   },
   // The name is the server's from now on, before its record comes back: a later name that is
   // refused or discarded falls back to it.
@@ -142,5 +161,6 @@ export const setNameKind: ActionKind = {
       older?.name ?? null,
       action.id,
     ]);
+    await showNameOnMyMemberRows(tx);
   },
 };

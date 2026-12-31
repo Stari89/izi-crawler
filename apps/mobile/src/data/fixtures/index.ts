@@ -1,4 +1,5 @@
 import { counter } from './counter';
+import { endedCrawl, inACrawl, startedOffline, startRefused } from './crawl-fixtures';
 import { empty } from './empty';
 import { nameRefused } from './name-refused';
 import { nameWaiting } from './name-waiting';
@@ -18,5 +19,9 @@ export const fixtureLibrary: {
     named,
     'name-waiting': nameWaiting,
     'name-refused': nameRefused,
+    'in-a-crawl': inACrawl,
+    'started-offline': startedOffline,
+    'start-refused': startRefused,
+    'ended-crawl': endedCrawl,
   },
 };

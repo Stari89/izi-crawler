@@ -1,3 +1,4 @@
+import { unnamedCrawlName } from '@izi-crawler/shared';
 import { useMemo } from 'react';
 
 import { nowIso } from './clock';
@@ -15,6 +16,9 @@ export type Crawl = {
   endedAt: string | null;
   sendState: SendState;
   refusalReason: string | null;
+  // The outbox entry of the start while it has one, waiting or refused: what `discard` takes.
+  // Null also for a start the server took whose record has not come back yet.
+  startActionId: string | null;
 };
 
 export type CrawlMember = {
@@ -45,7 +49,20 @@ const toCrawl = (row: CrawlRow): Crawl => ({
   endedAt: row.ended_at,
   sendState: sendStateOf(row.pending_action_id, row.status),
   refusalReason: row.refusal_reason,
+  startActionId: row.status === null ? null : row.pending_action_id,
 });
+
+// The name a crawl shows: its own, or one made from when it started, on this device's clock.
+export function crawlTitle(crawl: Pick<Crawl, 'name' | 'startedAt'>): string {
+  if (crawl.name !== null) return crawl.name;
+  return unnamedCrawlName(crawl.startedAt, -new Date(crawl.startedAt).getTimezoneOffset());
+}
+
+// The crawl the person is in, if any: not ended, and its start not refused. A person is in at
+// most one (startCrawl has the same rule in SQL).
+export function activeCrawl(crawls: readonly Crawl[]): Crawl | null {
+  return crawls.find((crawl) => crawl.endedAt === null && crawl.sendState !== 'refused') ?? null;
+}
 
 // Newest start first.
 export function useCrawls(): Crawl[] | undefined {

@@ -8,6 +8,8 @@ import {
   PLANNED_CRAWL_ID,
 } from '@/sample';
 
+import { FIXTURE_CRAWL_ID } from './fixture-ids';
+
 export type ScreenEntry = {
   group: string;
   title: string;
@@ -17,7 +19,24 @@ export type ScreenEntry = {
   path: string;
   // Set on a second entry for the same path.
   variant?: string;
+  // The screen is of a crawl that only a fixture holds. A build without fixtures has nothing to
+  // show there: its dev list leaves the entry out, and the browser test skips it.
+  needsFixture?: true;
 };
+
+const fixtureCrawl = (
+  title: string,
+  screen: 'map' | 'stops' | 'chat' | 'crew' | 'settings',
+  fixture: string,
+  variant: string,
+): ScreenEntry => ({
+  group: 'Crawl',
+  title,
+  href: { pathname: `/crawl/[crawlId]/${screen}`, params: { crawlId: FIXTURE_CRAWL_ID, fixture } },
+  path: `/crawl/[crawlId]/${screen}`,
+  variant,
+  needsFixture: true,
+});
 
 export const screenList: ScreenEntry[] = [
   { group: 'Entry', title: 'Sign in', href: '/sign-in', path: '/sign-in' },
@@ -48,9 +67,44 @@ export const screenList: ScreenEntry[] = [
     href: { pathname: '/crawl/[crawlId]/location', params: { crawlId: ACTIVE_CRAWL_ID } },
     path: '/crawl/[crawlId]/location',
   },
-  { group: 'Home', title: 'Crawls', href: '/crawls', path: '/crawls' },
-  { group: 'Home', title: 'Routes', href: '/routes', path: '/routes' },
-  { group: 'Home', title: 'Plus button', href: '/new', path: '/new' },
+  { group: 'Home', title: 'Crawls', href: '/crawls?fixture=named', path: '/crawls' },
+  {
+    group: 'Home',
+    title: 'Crawls (in a crawl)',
+    href: '/crawls?fixture=in-a-crawl',
+    path: '/crawls',
+    variant: 'in a crawl',
+  },
+  {
+    group: 'Home',
+    title: 'Crawls (crawl waiting to send)',
+    href: '/crawls?fixture=started-offline',
+    path: '/crawls',
+    variant: 'crawl waiting to send',
+  },
+  {
+    group: 'Home',
+    title: 'Crawls (start not sent)',
+    href: '/crawls?fixture=start-refused',
+    path: '/crawls',
+    variant: 'start not sent',
+  },
+  {
+    group: 'Home',
+    title: 'Crawls (a past crawl)',
+    href: '/crawls?fixture=ended-crawl',
+    path: '/crawls',
+    variant: 'a past crawl',
+  },
+  { group: 'Home', title: 'Routes', href: '/routes?fixture=named', path: '/routes' },
+  { group: 'Home', title: 'Plus button', href: '/new?fixture=named', path: '/new' },
+  {
+    group: 'Home',
+    title: 'Plus button (in a crawl)',
+    href: '/new?fixture=in-a-crawl',
+    path: '/new',
+    variant: 'in a crawl',
+  },
   {
     group: 'Routes',
     title: 'Route',
@@ -134,6 +188,17 @@ export const screenList: ScreenEntry[] = [
     href: { pathname: '/crawl/[crawlId]/settings', params: { crawlId: ACTIVE_CRAWL_ID } },
     path: '/crawl/[crawlId]/settings',
   },
+  fixtureCrawl('Map (real crawl)', 'map', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl('Stops (real crawl)', 'stops', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl('Chat (real crawl)', 'chat', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl('Crew (real crawl)', 'crew', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl('Crawl settings (real crawl)', 'settings', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl(
+    'Crawl settings (real crawl, waiting to send)',
+    'settings',
+    'started-offline',
+    'real crawl, waiting to send',
+  ),
   {
     group: 'Crawl',
     title: 'Invite',

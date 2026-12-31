@@ -32,25 +32,6 @@ test('Crawls → Join → Who are you? → Location → Map, with only Home behi
   await waitFor(() => expect(screen.getByLabelText('Profile')).toHaveTextContent('A'));
 });
 
-test('plus sheet → Start a crawl → Who are you? the first time → Location → Map', async () => {
-  const app = await renderApp('/crawls');
-  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
-  await fireEvent.press(screen.getByText('Start a crawl'));
-  expect(app.getPathname()).toBe('/who');
-  await fireEvent.changeText(screen.getByLabelText('Your name'), 'Ana');
-  await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
-  await waitFor(() => expect(app.getPathname()).toBe(`${base}/location`));
-  await fireEvent.press(screen.getByText('Continue'));
-  expect(app.getPathname()).toBe(`${base}/map`);
-  await testRouter.back('/crawls');
-  expect(testRouter.canGoBack()).toBe(false);
-
-  // With a name, "Who are you?" is skipped.
-  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
-  await fireEvent.press(screen.getByText('Start a crawl'));
-  expect(app.getPathname()).toBe(`${base}/location`);
-});
-
 test('plus sheet → Join a crawl → /join', async () => {
   const app = await renderApp('/crawls');
   await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));

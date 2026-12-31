@@ -1,10 +1,13 @@
 import { router } from 'expo-router';
 import { CalendarClock, Play, QrCode } from 'lucide-react-native';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SheetRow } from '@/components/ui/sheet-row';
+import { Text } from '@/components/ui/text';
+import { activeCrawl, useCrawls } from '@/data/crawls';
+import { useDatabase } from '@/data/DatabaseProvider';
 import { useMe } from '@/data/me';
 import { goBack } from '@/navigation/go-back';
 import { startCrawlFlow } from '@/navigation/start-crawl';
@@ -15,7 +18,28 @@ import { colors } from '@/theme/tokens';
 // Each choice replaces the sheet.
 export default function NewScreen() {
   const insets = useSafeAreaInsets();
+  const database = useDatabase();
   const me = useMe();
+  const crawls = useCrawls();
+  // A person is in one crawl at a time: while in one, neither starting nor joining is offered.
+  const isInCrawl = crawls !== undefined && activeCrawl(crawls) !== null;
+  const [isStarting, setIsStarting] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+
+  const onStart = async () => {
+    // Until the name and the crawls are read, nothing says what "Start a crawl" leads to.
+    if (me === undefined || crawls === undefined || isStarting) return;
+    setIsStarting(true);
+    setSaid(null);
+    try {
+      await startCrawlFlow(database, Boolean(me?.name), 'replace');
+    } catch (error) {
+      setIsStarting(false);
+      setSaid(
+        `Could not start the crawl: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
   // iOS's fitToContents sheet already pads for the home indicator.
   const sheet = (
     <View
@@ -42,10 +66,11 @@ export default function NewScreen() {
         primary
         icon={Play}
         title="Start a crawl"
-        subtitle="Right now, one tap"
-        // Until the name is read, nothing says whether "Who are you?" comes first.
-        onPress={() => me !== undefined && startCrawlFlow(Boolean(me?.name), 'replace')}
+        subtitle={isInCrawl ? 'You are in a crawl' : 'Right now, one tap'}
+        disabled={isInCrawl}
+        onPress={() => void onStart()}
       />
+      {said !== null && <Text variant="muted">{said}</Text>}
       <SheetRow
         icon={CalendarClock}
         title="Plan a crawl"
@@ -55,7 +80,8 @@ export default function NewScreen() {
       <SheetRow
         icon={QrCode}
         title="Join a crawl"
-        subtitle="Scan a QR code or type a code"
+        subtitle={isInCrawl ? 'You are in a crawl' : 'Scan a QR code or type a code'}
+        disabled={isInCrawl}
         onPress={() => router.replace('/join')}
       />
     </View>

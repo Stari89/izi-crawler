@@ -1,16 +1,39 @@
 import { router } from 'expo-router';
 
-import { ACTIVE_CRAWL_ID } from '@/sample';
+import { AlreadyInCrawlError, startCrawl } from '@/data/crawls';
+import type { Database } from '@/data/db/types';
 
-// Where "Start a crawl" leads once the person has a name. Until the real start is built
-// (feature 1, slice 5) that is the sample crawl's Location screen.
-export function openStartedCrawl(how: 'push' | 'replace'): void {
-  router[how]({ pathname: '/crawl/[crawlId]/location', params: { crawlId: ACTIVE_CRAWL_ID } });
+import { resetToHome } from './go-home';
+
+// Leaves Crawls with the crawl on top of it and nothing else, whatever came before (the plus
+// sheet, "Who are you?").
+export function openCrawl(crawlId: string): void {
+  resetToHome();
+  router.push({ pathname: '/crawl/[crawlId]/map', params: { crawlId } });
+}
+
+// Starts a crawl on the device and opens it. It needs no connection: the start is sent when
+// there is one. The Location screen comes back with live location (feature 6).
+// A person who is in a crawl already lands on Crawls, whose card leads to that crawl.
+export async function openStartedCrawl(database: Database): Promise<void> {
+  let crawlId: string;
+  try {
+    crawlId = await startCrawl(database);
+  } catch (error) {
+    if (!(error instanceof AlreadyInCrawlError)) throw error;
+    resetToHome();
+    return;
+  }
+  openCrawl(crawlId);
 }
 
 // "Start a crawl", from the Home card (push) or the plus sheet (replace, the sheet goes). The
-// first time, "Who are you?" comes first.
-export function startCrawlFlow(hasName: boolean, how: 'push' | 'replace'): void {
-  if (hasName) openStartedCrawl(how);
+// first time, "Who are you?" comes first, and starts the crawl itself.
+export async function startCrawlFlow(
+  database: Database,
+  hasName: boolean,
+  how: 'push' | 'replace',
+): Promise<void> {
+  if (hasName) await openStartedCrawl(database);
   else router[how]('/who');
 }

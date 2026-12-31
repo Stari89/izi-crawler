@@ -77,7 +77,7 @@ describe('Who are you?, when starting', () => {
     expect(app.getPathname()).toBe('/who');
     await fireEvent.changeText(nameField(), '  Ana ');
     await fireEvent.press(button('Continue'));
-    await waitFor(() => expect(app.getPathname()).toMatch(/\/location$/));
+    await waitFor(() => expect(app.getPathname()).toMatch(/^\/crawl\/[^/]+\/map$/));
     await waitFor(() => expect(names()).toEqual(['Ana']));
     await testRouter.back('/crawls');
     expect(await screen.findByLabelText('Profile')).toHaveTextContent('A');
@@ -88,7 +88,7 @@ describe('Who are you?, when starting', () => {
     await waitFor(() => expect(nameField()).toBeTruthy());
     await fireEvent.changeText(nameField(), 'Ana');
     await fireEvent(nameField(), 'submitEditing');
-    await waitFor(() => expect(app.getPathname()).toMatch(/\/location$/));
+    await waitFor(() => expect(app.getPathname()).toMatch(/^\/crawl\/[^/]+\/map$/));
   });
 
   it('shows the name a person already has', async () => {
