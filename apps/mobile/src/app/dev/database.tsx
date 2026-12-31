@@ -21,6 +21,7 @@ import { useAppDataState } from '@/data/app/AppDataProvider';
 import { useDatabase } from '@/data/DatabaseProvider';
 import { fixturesEnabled } from '@/data/fixtures/enabled';
 import { keepSiteData, siteDataState, type SiteDataState } from '@/data/keep-site-data';
+import { isWeb } from '@/theme/platform';
 import { fonts, colors } from '@/theme/tokens';
 
 type State =
@@ -170,7 +171,7 @@ export default function DatabaseScreen() {
           <Text variant="muted">{`${check.name}: ${check.ok ? 'ok' : 'FAILED'}: ${check.detail}`}</Text>
         </Card>
       ))}
-      <SiteData />
+      {isWeb && <SiteData />}
     </FormScreen>
   );
 }

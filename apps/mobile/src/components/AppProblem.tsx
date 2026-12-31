@@ -1,8 +1,9 @@
 import { CircleAlert, type LucideIcon } from 'lucide-react-native';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
+import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
 type AppProblemProps = {
@@ -71,8 +72,8 @@ export function AppProblem({
         </Text>
       )}
       {onRetry && (
-        // As wide as a phone at most: on a wide window a full-width button reads as a banner.
-        <View style={{ marginTop: 8, width: '100%', maxWidth: 420 }}>
+        // In a browser as wide as a phone at most: across a wide window it reads as a banner.
+        <View style={[{ marginTop: 8, alignSelf: 'stretch' }, isWeb && styles.webButton]}>
           <Button
             variant={isMainAction ? 'primary' : 'outline'}
             label={retryLabel ?? 'Try again'}
@@ -83,3 +84,7 @@ export function AppProblem({
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  webButton: { alignSelf: 'center', width: '100%', maxWidth: 420 },
+});

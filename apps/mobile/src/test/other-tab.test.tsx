@@ -106,3 +106,23 @@ test('a tab that never had the data shows the message alone, and opens on "Use i
   expect(app.getPathname()).toBe('/profile');
   expect(screen.queryByText(MESSAGE)).toBeNull();
 });
+
+test('a page whose first open waits on a busy tab says so, with nothing to press, until it opens', async () => {
+  // An older tab has the data and is busy: it does not let its files go for a while.
+  const older = (await otherTab().take())!;
+  const app = await renderRouter(path.join(__dirname, '..', 'app'), { initialUrl: '/profile' });
+  await older.lost;
+  expect(screen.queryByText('Waiting for another tab')).toBeNull();
+
+  // After three seconds of waiting.
+  expect(
+    await screen.findByRole('header', { name: 'Waiting for another tab' }, { timeout: 5000 }),
+  ).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByText(MESSAGE)).toBeNull();
+
+  await act(async () => older.release());
+  expect(await screen.findByText('No name yet')).toBeTruthy();
+  expect(screen.queryByText('Waiting for another tab')).toBeNull();
+  expect(app.getPathname()).toBe('/profile');
+}, 15000);

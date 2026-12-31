@@ -176,6 +176,34 @@ describe('createHttpApi', () => {
     expect((error as Error).message).not.toContain('t1');
   });
 
+  it('close() ends a call in flight at once, as unreachable, and aborts its request', async () => {
+    let signal: AbortSignal | undefined;
+    const fetchImpl = jest.fn(
+      (_url: string, init: { signal?: AbortSignal }) =>
+        new Promise<never>(() => {
+          signal = init.signal;
+        }),
+    );
+    const api = apiWith(fetchImpl as never);
+    const failure = failureOf(api.push('t1', pushBody));
+    await Promise.resolve();
+
+    api.close!();
+
+    expect(await failure).toBeInstanceOf(ApiUnreachableError);
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('after close() no call is sent: each is unreachable', async () => {
+    const fetchImpl = stub(200, {});
+    const api = apiWith(fetchImpl);
+    api.close!();
+
+    expect(await failureOf(api.pull('t1', pullBody))).toBeInstanceOf(ApiUnreachableError);
+    expect(await failureOf(api.deleteMe('t1'))).toBeInstanceOf(ApiUnreachableError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('takes a body that cannot be read as unreachable', async () => {
     const fetchImpl = jest.fn(async () => ({
       status: 200,

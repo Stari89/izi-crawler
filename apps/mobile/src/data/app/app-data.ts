@@ -97,6 +97,9 @@ export type AppDataDeps = {
   // How long the tab that had the data may take to close its database before the state says
   // that this one waits for it.
   tabWaitMs?: number;
+  // How long a tab that lost waits, once no tab has the data, before it takes the data back
+  // by itself: time for a tab that is being loaded again to take it first.
+  takeBackDelayMs?: number;
 };
 
 type Session = {
@@ -141,6 +144,8 @@ export function createAppData(deps: AppDataDeps): AppData {
   // A newer tab has the data. Nothing opens here until useHere().
   let isElsewhere = false;
   let stopWaitingForFree: AbortController | null = null;
+  // Set for the next taking only: the tab takes the data back by itself.
+  let isTakingOnlyIfFree = false;
 
   function setState(next: AppDataState): void {
     state = next;
@@ -236,8 +241,14 @@ export function createAppData(deps: AppDataDeps): AppData {
   }
 
   function useHere(): void {
+    takeBack(false);
+  }
+
+  // `onlyIfFree`: this tab takes the data back by itself, and so only when no tab has it.
+  function takeBack(onlyIfFree: boolean): void {
     if (!isElsewhere) return;
     isElsewhere = false;
+    isTakingOnlyIfFree = onlyIfFree;
     stopWaitingForFree?.abort();
     stopWaitingForFree = null;
     void enqueue(openWanted);
@@ -247,14 +258,27 @@ export function createAppData(deps: AppDataDeps): AppData {
   function goElsewhere(): void {
     isElsewhere = true;
     setState({ kind: 'elsewhere', isFirst: !hasOpened });
-    // When the tab that has the data is closed, no tab has it: this one takes it back by
-    // itself, so the screen never says "open in another tab" when there is none.
+    waitForFree();
+  }
+
+  // When the tab that has the data is closed, no tab has it: this one takes it back by
+  // itself, so the screen never says "open in another tab" when there is none. A tab that is
+  // loaded again lets go for a moment too, and so does a closed tab with two tabs waiting: so
+  // this one waits a moment, and then takes the data only if it is still free.
+  function waitForFree(): void {
     const waiting = (stopWaitingForFree = new AbortController());
+    const isCurrent = () => stopWaitingForFree === waiting;
     tabHold!.whenFree(waiting.signal).then(
       () => {
-        if (stopWaitingForFree === waiting) useHere();
+        if (!isCurrent()) return;
+        setTimeout(() => {
+          if (isCurrent()) takeBack(true);
+        }, deps.takeBackDelayMs ?? 1000);
       },
-      () => undefined,
+      () => {
+        // Not stopped from here: a tab took the data in the moment this one looked.
+        if (isCurrent() && !waiting.signal.aborted) waitForFree();
+      },
     );
   }
 
@@ -273,7 +297,11 @@ export function createAppData(deps: AppDataDeps): AppData {
   // If the files cannot be freed, the next tab's open fails and says so: it is not left
   // waiting for a tab that has nothing more to give.
   async function freeFiles(): Promise<void> {
-    await deps.releaseFiles?.().catch(() => undefined);
+    try {
+      await deps.releaseFiles?.();
+    } catch {
+      // As when they cannot be freed.
+    }
   }
 
   // Takes the data for this tab and waits for the tab that had it to close its database.
@@ -284,23 +312,39 @@ export function createAppData(deps: AppDataDeps): AppData {
       () => setState({ kind: 'opening', isFirst: !hasOpened, waitsForTab: true }),
       deps.tabWaitMs ?? 3000,
     );
+    const onlyIfFree = isTakingOnlyIfFree;
+    isTakingOnlyIfFree = false;
     let taken: Held | null;
     try {
-      taken = await tabHold.take();
+      taken = await tabHold.take({ onlyIfFree });
     } finally {
       clearTimeout(slow);
     }
     if (!taken) return false;
     held = taken;
-    void taken.lost.then(() => enqueue(() => lose(taken)).catch(() => undefined));
+    void taken.lost.then(() => {
+      // At once, not in the queue: the newer tab waits for this one, and this one must not
+      // keep it waiting for an answer from the server. Whatever is running ends as it does
+      // with no connection.
+      if (held === taken) session?.api?.close?.();
+      return enqueue(() => lose(taken)).catch(() => undefined);
+    });
     return true;
   }
 
   async function openWanted(): Promise<void> {
     if (isElsewhere) return;
     if (session && session.fixture === wanted) {
+      isTakingOnlyIfFree = false;
       // open() may have held the reads back for a change that was then asked back again.
-      if (isHeldBack) await attachIfWanted(session.database, session.fixture);
+      if (isHeldBack) {
+        try {
+          await attachIfWanted(session.database, session.fixture);
+        } catch (error) {
+          await closeSession();
+          setState({ kind: 'failed', isFirst: !hasOpened, message: messageOf(error) });
+        }
+      }
       return;
     }
     isHeldBack = false;
@@ -319,9 +363,9 @@ export function createAppData(deps: AppDataDeps): AppData {
     // After the wait for the other tab: the route may name another database by now.
     const asked = wanted;
     try {
-      if (state.kind !== 'opening' || state.waitsForTab) {
-        setState({ kind: 'opening', isFirst: !hasOpened });
-      }
+      // "Waiting for another tab", once shown, stays until the open ends: the page's first
+      // open has nothing else to show.
+      if (state.kind !== 'opening') setState({ kind: 'opening', isFirst: !hasOpened });
       opened = await deps.open(asked);
       stopWatching ??= watchSystemConnection();
       const { database, fixture } = opened;

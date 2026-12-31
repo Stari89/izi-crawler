@@ -14,6 +14,8 @@
 //
 // Import this file before expo-sqlite, so the watch is there when the worker is made.
 
+import { isWeb } from '@/theme/platform';
+
 type Message = { data?: { type?: unknown } | null };
 type WorkerLike = {
   postMessage(message: unknown): void;
@@ -88,4 +90,5 @@ export async function shutDownSqliteWorkers(
   return (await Promise.all(answers)).every(Boolean);
 }
 
-watchForSqliteWorker();
+// In a browser only. (Asked by platform: something else may give the phones a `Worker` one day.)
+if (isWeb) watchForSqliteWorker();

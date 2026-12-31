@@ -2,20 +2,17 @@
 import { shutDownSqliteWorkers, watchForSqliteWorker } from './sqlite-web-worker';
 import * as SQLite from 'expo-sqlite';
 import { removeBrokenSqlitePool } from './sqlite-web-pool';
+import { isWeb } from '@/theme/platform';
 import type { Engine, Row, SqlValue } from './types';
 
 // Said here too, for a bundler that evaluates an import only when it is first used.
-watchForSqliteWorker();
-
-// Whether this page ever asked SQLite for a file: until then it holds none.
-let hasUsedFiles = false;
+if (isWeb) watchForSqliteWorker();
 
 // Before the page's first use of a file, and only in a browser (see sqlite-web-pool.ts).
 // Every caller waits for the one check.
 let firstUse: Promise<unknown> | null = null;
 function beforeFirstUse(): Promise<unknown> {
-  hasUsedFiles = true;
-  firstUse ??= typeof Worker === 'function' ? removeBrokenSqlitePool() : Promise.resolve();
+  firstUse ??= isWeb ? removeBrokenSqlitePool() : Promise.resolve();
   return firstUse;
 }
 
@@ -68,9 +65,9 @@ export async function deleteExpoDatabase(fileName: string): Promise<void> {
 
 // The web only: lets go of every database file, so that another browser tab can open them.
 // Closing a database does not do that there (see sqlite-web-worker.ts). Every database must be
-// closed first; the next open takes the files again. True when the files are free. On the
+// closed first; the next open takes the files again. True when a worker let them go. On the
 // phones there is nothing to let go of. Never rejects.
 export async function releaseExpoFiles(): Promise<boolean> {
-  if (!hasUsedFiles || typeof Worker !== 'function') return true;
+  if (!isWeb) return true;
   return shutDownSqliteWorkers();
 }

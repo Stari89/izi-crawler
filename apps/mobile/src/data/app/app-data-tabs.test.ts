@@ -9,7 +9,8 @@ import { openAppDatabase } from '../open';
 import { createFakeServer, type FakeServer } from '../sync/testing/fake-server';
 import { type AppData, type AppDataState, createAppData } from './app-data';
 import { DatabaseChangingError } from './switching-database';
-import { createLocksTabHold, FILES_LOCK } from './tab-hold';
+import type { SyncApi } from '../sync/api';
+import { createLocksTabHold, FILES_LOCK, type TabHold } from './tab-hold';
 import { createFakeBrowser, type FakeBrowser, type FakeTab } from './testing/fake-locks';
 
 // Two or three browser tabs of one site: an AppData each, over the same files, the same key
@@ -79,7 +80,17 @@ let tabs: FakeTab[];
 
 // A tab is a page of its own: what open.ts remembers (which files this page has open, the
 // fixture's pin) is the tab's, not the browser's.
-function newTab(options: { tabWaitMs?: number; freesFiles?: boolean } = {}): {
+function newTab(
+  options: {
+    tabWaitMs?: number;
+    takeBackDelayMs?: number;
+    // What letting go of the files does: 'no' is a page with nothing for it, 'fails' is a
+    // worker that does not answer, 'throws' one that breaks.
+    freesFiles?: 'no' | 'fails' | 'throws';
+    hold?: (hold: TabHold) => TabHold;
+    api?: () => SyncApi;
+  } = {},
+): {
   app: AppData;
   tab: FakeTab;
 } {
@@ -91,11 +102,22 @@ function newTab(options: { tabWaitMs?: number; freesFiles?: boolean } = {}): {
   });
   const app = createAppData({
     open: (fixture) => inThisTab.openAppDatabase(fixture),
-    createApi: () => server,
+    createApi: options.api ?? (() => server),
     deviceKeyStore: keyStore,
-    tabHold: createLocksTabHold(tab),
-    releaseFiles: options.freesFiles === false ? undefined : inThisTab.releaseAppFiles,
+    tabHold: (options.hold ?? ((hold) => hold))(createLocksTabHold(tab)),
+    releaseFiles:
+      options.freesFiles === 'no'
+        ? undefined
+        : options.freesFiles === 'fails'
+          ? async () => false
+          : options.freesFiles === 'throws'
+            ? async () => {
+                throw new Error('The worker broke');
+              }
+            : inThisTab.releaseAppFiles,
     tabWaitMs: options.tabWaitMs,
+    // Short, so that a test does not wait a second for a tab to take the data back.
+    takeBackDelayMs: options.takeBackDelayMs ?? 20,
   });
   apps.push(app);
   tabs.push(tab);
@@ -157,19 +179,24 @@ describe('the newest tab wins', () => {
     expect(mockEvents).toEqual(['open izi.db', 'close izi.db', 'files let go', 'open izi.db']);
   });
 
-  it('a tab that cannot free its files leaves the newer tab with a failed open, which works once the old tab is closed', async () => {
-    const first = newTab({ freesFiles: false });
-    const b = newTab().app;
-    await opened(first.app);
-    b.open(null);
-    await until(() => kindOf(b) === 'failed', 'the second tab could not open the files');
-    expect(kindOf(first.app)).toBe('elsewhere');
+  it.each(['no', 'fails', 'throws'] as const)(
+    'a tab that cannot free its files (%s) still gives the data up: the newer tab gets a failed open, which works once the old tab is closed',
+    async (freesFiles) => {
+      const first = newTab({ freesFiles });
+      const b = newTab().app;
+      await opened(first.app);
+      b.open(null);
+      await until(() => kindOf(b) === 'failed', 'the second tab could not open the files');
+      await until(() => kindOf(first.app) === 'elsewhere', 'the first tab gave the data up');
+      expect(browser.holderOf(FILES_LOCK)).not.toBe(first.tab);
 
-    first.tab.close();
-    mockFilesHeldBy = null;
-    b.retry();
-    await until(() => isOpen(b), 'the second tab has the data');
-  });
+      // The person closes the old tab: the browser closes its files.
+      first.tab.close();
+      mockFilesHeldBy = null;
+      b.retry();
+      await until(() => isOpen(b), 'the second tab has the data');
+    },
+  );
 
   it('the second tab has what the first wrote, and sends what the first had not sent', async () => {
     const a = newTab().app;
@@ -198,6 +225,9 @@ describe('the newest tab wins', () => {
     await opened(a);
     await setName(a.database, 'Ana');
     await until(() => server.persons.size === 1, 'the first tab registered');
+    const stateOfA = a.state();
+    const runnerOfA = stateOfA.kind === 'open' ? stateOfA.runner! : null!;
+    expect(runnerOfA).toBeTruthy();
     await opened(b);
     await until(() => kindOf(a) === 'elsewhere', 'the first tab lost');
     await until(() => {
@@ -206,8 +236,28 @@ describe('the newest tab wins', () => {
     }, "the second tab's sync is idle");
     a.requestSync();
     const before = server.calls.length;
+    // Asked directly too: a runner that was left running would answer this.
+    runnerOfA.requestSync({ always: true });
     await pause(60);
     expect(server.calls.length).toBe(before);
+  });
+
+  it('the tab that lost ends its calls to the server at once: the newer tab does not wait for an answer', async () => {
+    const close = jest.fn();
+    const a = newTab({ api: () => ({ ...server, close }) }).app;
+    const b = newTab().app;
+    await opened(a);
+    expect(close).not.toHaveBeenCalled();
+    b.open(null);
+    await until(() => close.mock.calls.length > 0, "the first tab's calls are ended");
+    await until(() => isOpen(b), 'the second tab has the data');
+    expect(close).toHaveBeenCalledTimes(1);
+
+    // Taking the data back makes a new connection to the server: the closed one is not used.
+    a.useHere();
+    await until(() => isOpen(a), 'the first tab has the data again');
+    await setName(a.database, 'Ana');
+    await until(() => server.persons.size === 1, 'the first tab registered after coming back');
   });
 
   it('the screens of the tab that lost wait for their reads, and a write is refused', async () => {
@@ -355,6 +405,186 @@ describe('the newest tab wins', () => {
     expect(await b.database.get('SELECT ended_at IS NOT NULL AS ended FROM crawls')).toEqual({
       ended: 1,
     });
+  });
+
+  it('a tab that is loaded again keeps the data: the tab that lost does not take it in between', async () => {
+    const a = newTab({ takeBackDelayMs: 60 }).app;
+    const second = newTab();
+    await opened(a);
+    await opened(second.app);
+    await until(() => kindOf(a) === 'elsewhere', 'the first tab lost');
+    mockEvents.length = 0;
+
+    // A reload: the page goes, and the same tab's new page takes the data a moment later.
+    second.tab.close();
+    mockFilesHeldBy = null;
+    await pause(10);
+    const again = newTab().app;
+    await opened(again);
+    await pause(120);
+    expect(isOpen(again)).toBe(true);
+    expect(kindOf(a)).toBe('elsewhere');
+    expect(mockEvents).toEqual(['open izi.db']);
+
+    // And when that tab is closed for good, the first one still comes back.
+    tabs[tabs.length - 1]!.close();
+    mockFilesHeldBy = null;
+    await until(() => isOpen(a), 'the first tab has the data again');
+  });
+
+  it('of two tabs that lost, one takes the data back when the newest is closed, and the other does not take it from that one', async () => {
+    const a = newTab().app;
+    const b = newTab().app;
+    const third = newTab();
+    await opened(a);
+    await opened(b);
+    await opened(third.app);
+    await until(
+      () => kindOf(a) === 'elsewhere' && kindOf(b) === 'elsewhere',
+      'the first two tabs lost',
+    );
+    mockEvents.length = 0;
+
+    third.tab.close();
+    mockFilesHeldBy = null;
+    await until(() => isOpen(a) || isOpen(b), 'one of the two has the data');
+    await pause(120);
+    expect([kindOf(a), kindOf(b)].sort()).toEqual(['elsewhere', 'open']);
+    expect(mockEvents).toEqual(['open izi.db']);
+  });
+
+  it('"Use it here" pressed twice opens the database once', async () => {
+    const a = newTab().app;
+    const b = newTab().app;
+    await opened(a);
+    await opened(b);
+    await until(() => kindOf(a) === 'elsewhere', 'the first tab lost');
+    mockEvents.length = 0;
+    a.useHere();
+    a.useHere();
+    await until(() => isOpen(a), 'the first tab has the data again');
+    await until(() => kindOf(b) === 'elsewhere', 'the second tab lost');
+    await pause(60);
+    expect(mockEvents).toEqual(['close izi.db', 'files let go', 'open izi.db']);
+    expect(isOpen(a)).toBe(true);
+  });
+
+  it('a tab that took the data back and lost it again still comes back by itself, once', async () => {
+    const a = newTab().app;
+    const second = newTab();
+    await opened(a);
+    await opened(second.app);
+    await until(() => kindOf(a) === 'elsewhere', 'the first tab lost');
+    a.useHere();
+    await until(() => isOpen(a), 'the first tab has the data again');
+    second.app.useHere();
+    await until(() => isOpen(second.app), 'the second tab took it back');
+    await until(() => kindOf(a) === 'elsewhere', 'the first tab lost again');
+    mockEvents.length = 0;
+
+    second.tab.close();
+    mockFilesHeldBy = null;
+    await until(() => isOpen(a), 'the first tab has the data again');
+    await pause(60);
+    expect(mockEvents).toEqual(['open izi.db']);
+  });
+
+  it('an app that was closed while it said "open in another tab" stays closed when that tab goes', async () => {
+    const a = newTab().app;
+    const second = newTab();
+    await opened(a);
+    await opened(second.app);
+    await until(() => kindOf(a) === 'elsewhere', 'the first tab lost');
+    await a.close();
+    mockEvents.length = 0;
+
+    second.tab.close();
+    mockFilesHeldBy = null;
+    await pause(120);
+    expect(mockEvents).toEqual([]);
+    expect(isOpen(a)).toBe(false);
+  });
+
+  it('a browser that refuses the lock leaves a failed open, and "Try again" asks once more', async () => {
+    let refuses = true;
+    const a = newTab({
+      hold: (hold) => ({
+        ...hold,
+        take: (opts) =>
+          refuses ? Promise.reject(new Error('The browser said no')) : hold.take(opts),
+      }),
+    }).app;
+    a.open(null);
+    await until(() => kindOf(a) === 'failed', 'the open failed');
+    expect(a.state()).toEqual({ kind: 'failed', isFirst: true, message: 'The browser said no' });
+    refuses = false;
+    a.retry();
+    await until(() => isOpen(a), 'the tab has the data');
+  });
+
+  it('a tab that loses the data in the middle of its open finishes, closes and gives it up', async () => {
+    const a = newTab().app;
+    const b = newTab().app;
+    a.open(null);
+    await until(() => mockEvents.includes('open izi.db'), 'the first tab is opening its database');
+    b.open(null);
+    await until(() => isOpen(b), 'the second tab has the data');
+    expect(kindOf(a)).toBe('elsewhere');
+    expect(mockEvents).toEqual(['open izi.db', 'close izi.db', 'files let go', 'open izi.db']);
+  });
+
+  it('a tab that loses the data while it changes to a fixture gives it up, and "Use it here" opens the fixture', async () => {
+    const a = newTab().app;
+    const b = newTab().app;
+    await opened(a);
+    a.open('in-a-crawl');
+    b.open(null);
+    await until(() => isOpen(b), 'the second tab has the data');
+    await until(() => kindOf(a) === 'elsewhere', 'the first tab lost');
+    a.useHere();
+    await until(() => isOpen(a, 'in-a-crawl'), 'the first tab has its fixture');
+  });
+
+  it('"Waiting for another tab" stays until the database is open', async () => {
+    const a = newTab().app;
+    const b = newTab({ tabWaitMs: 20 }).app;
+    await opened(a);
+    await setName(a.database, 'Ana');
+    await until(() => server.persons.size === 1, 'the first tab registered');
+    const crawlId = await startCrawl(a.database);
+    await until(() => server.crawls.size === 1, 'the crawl arrived');
+    server.slow(150);
+    const ending = a.endCrawl(crawlId);
+    await pause(5);
+
+    const seen: string[] = [];
+    b.onState(() => {
+      const state = b.state();
+      seen.push(
+        state.kind === 'opening' ? (state.waitsForTab ? 'waiting' : 'opening') : state.kind,
+      );
+    });
+    b.open(null);
+    await ending;
+    await until(() => isOpen(b), 'the second tab has the data');
+    // Never back to a plain "opening": a page's first open would show nothing then.
+    expect(seen.filter((kind, i) => kind !== seen[i - 1])).toEqual(['opening', 'waiting', 'open']);
+  });
+
+  it('an app that is closed just as it loses the data does not say "open in another tab", and does not come back', async () => {
+    const a = newTab().app;
+    const second = newTab();
+    await opened(a);
+    second.app.open(null);
+    await a.close();
+    await until(() => isOpen(second.app), 'the second tab has the data');
+    await pause(60);
+    expect(kindOf(a)).not.toBe('elsewhere');
+
+    second.tab.close();
+    mockFilesHeldBy = null;
+    await pause(120);
+    expect(isOpen(a)).toBe(false);
   });
 
   it('closing the app in a tab lets the tab that waits have the data', async () => {

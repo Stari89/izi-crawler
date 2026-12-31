@@ -1,14 +1,14 @@
 import type { Locks } from '../tab-hold';
 
-// The browser's Web Locks for tests, as far as tab-hold.ts uses them: exclusive locks, `steal`
-// and `signal`. One FakeBrowser is one site in one browser; each tab() is a browser tab, and
+// The browser's Web Locks for tests, as far as tab-hold.ts uses them: exclusive locks, `steal`,
+// `ifAvailable` and `signal`. One FakeBrowser is one site in one browser; each tab() is a browser tab, and
 // closing it lets its locks go, as the browser does.
 export type FakeTab = Locks & { close(): void };
 export type FakeBrowser = { tab(): FakeTab; holderOf(name: string): FakeTab | null };
 
 type Request = {
   tab: FakeTab;
-  callback: () => Promise<unknown>;
+  callback: (lock: unknown) => Promise<unknown>;
   resolve(value: unknown): void;
   reject(error: unknown): void;
   // Set once the lock is given; cleared when it is let go or taken away.
@@ -36,7 +36,7 @@ export function createFakeBrowser(): FakeBrowser {
     request.isHolder = true;
     // The browser calls back in a task of its own, never inside request().
     void Promise.resolve()
-      .then(() => (request.isHolder ? request.callback() : undefined))
+      .then(() => (request.isHolder ? request.callback({ name }) : undefined))
       .then(
         (value) => {
           if (!request.isHolder) return;
@@ -93,6 +93,12 @@ export function createFakeBrowser(): FakeBrowser {
               queue.splice(at, 1);
               reject(abortError('The request was aborted'));
             });
+            if (options.ifAvailable && holders.has(name)) {
+              void Promise.resolve()
+                .then(() => callback(null))
+                .then(resolve, reject);
+              return;
+            }
             if (holders.has(name)) queueOf(name).push(request);
             else grant(name, request);
           });

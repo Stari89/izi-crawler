@@ -186,6 +186,7 @@ test.describe('with the database', () => {
     await expect(openLine(second)).toBeVisible();
     await expect(elsewhere(page)).toBeVisible();
 
+    await noProblems(second);
     await second.close();
     await expect(elsewhere(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/profile$/);
@@ -352,6 +353,8 @@ test.describe('with the database', () => {
   test('saving a name asks the browser to keep the data, and Dev → Database says whether it does', async ({
     page,
   }) => {
+    // Counts the calls and passes each one on to the browser, whose answer stands: nothing is
+    // replaced. A browser that says no without asking the person shows no other sign of a call.
     await page.addInitScript(() => {
       const asked = { count: 0 };
       (window as unknown as { __asked: typeof asked }).__asked = asked;
@@ -391,7 +394,7 @@ test('without file storage the tabs still take turns', async ({ page, context })
   const problem = (tab: Page) => tab.getByText('could not open its data', { exact: false });
   await expect(problem(page)).toBeVisible();
 
-  const second = await context.newPage();
+  const second = await newTab(context);
   await second.goto('/dev/database');
   await expect(problem(second)).toBeVisible();
   await expect(elsewhere(page)).toBeVisible();
@@ -401,13 +404,14 @@ test('without file storage the tabs still take turns', async ({ page, context })
   await expect(problem(page)).toBeVisible();
   await expect(elsewhere(second)).toBeVisible();
 
-  const third = await context.newPage();
+  const third = await newTab(context);
   await third.goto('/dev/database');
   await expect(problem(third)).toBeVisible();
   await expect(elsewhere(page)).toBeVisible();
   await expect(elsewhere(second)).toBeVisible();
 
   // Closing the newest gives the data to one of the two that wait.
+  await noProblems(third);
   await third.close();
   await expect
     .poll(async () => {
@@ -417,4 +421,5 @@ test('without file storage the tabs still take turns', async ({ page, context })
       return states.sort().join(', ');
     })
     .toBe('has it, waits');
+  await noProblems(second);
 });

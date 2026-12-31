@@ -8,8 +8,7 @@
 // - FILES_LOCK is held for as long as a tab may have a database file open, and asked for in the
 //   ordinary, queued way: the newest tab opens its database only when the one before has closed
 //   its own.
-// A tab that is closed or crashes lets go of both by itself, so nothing is timed and no tab has
-// to say goodbye.
+// A tab that is closed or crashes lets go of both by itself, so no tab has to say goodbye.
 
 import { isWeb } from '@/theme/platform';
 
@@ -20,8 +19,9 @@ export const FILES_LOCK = 'izi-data-files';
 export type Locks = {
   request(
     name: string,
-    options: { steal?: boolean; signal?: AbortSignal },
-    callback: () => Promise<unknown>,
+    options: { steal?: boolean; ifAvailable?: boolean; signal?: AbortSignal },
+    // `lock` is null only for an `ifAvailable` request that found the lock held.
+    callback: (lock: unknown) => Promise<unknown>,
   ): Promise<unknown>;
 };
 
@@ -36,9 +36,12 @@ export type Held = {
 export type TabHold = {
   // Takes the app's data for this tab, from whichever tab has it, and waits until that tab has
   // closed its database. Null when a still newer tab took the data while this one waited.
-  take(): Promise<Held | null>;
-  // Resolves when no tab has the data (the tab that took it was closed). Rejects when `signal`
-  // is aborted first.
+  // With `onlyIfFree` it takes the data only when no tab has it, and is null otherwise: for a
+  // tab that takes the data back by itself, which must never take it from a tab in use.
+  take(opts?: { onlyIfFree?: boolean }): Promise<Held | null>;
+  // Resolves when no tab has the data (the tab that took it was closed, or is being loaded
+  // again). Rejects when `signal` is aborted first, or when a tab took the data in the moment
+  // this one looked.
   whenFree(signal: AbortSignal): Promise<void>;
 };
 
@@ -60,7 +63,7 @@ function isAbort(error: unknown): boolean {
 
 export function createLocksTabHold(locks: Locks): TabHold {
   return {
-    async take() {
+    async take(opts) {
       const lost = deferred<void>();
       const tabGranted = deferred<boolean>();
       const stopWaitingForFiles = new AbortController();
@@ -70,7 +73,11 @@ export function createLocksTabHold(locks: Locks): TabHold {
       let releaseFiles: (() => void) | undefined;
 
       locks
-        .request(TAB_LOCK, { steal: true }, () => {
+        .request(TAB_LOCK, opts?.onlyIfFree ? { ifAvailable: true } : { steal: true }, (lock) => {
+          if (lock === null) {
+            tabGranted.resolve(false);
+            return Promise.resolve();
+          }
           hasTab = true;
           tabGranted.resolve(true);
           return new Promise<void>((resolve) => (releaseTab = resolve));
@@ -78,7 +85,7 @@ export function createLocksTabHold(locks: Locks): TabHold {
         .then(
           () => undefined,
           (error: unknown) => {
-            // An abort is a newer tab's steal: the only way a request that steals is aborted.
+            // An abort is a newer tab's steal: the only way these requests are aborted.
             // It can come before the browser got to call back. Anything else before that is
             // the browser refusing the request itself.
             if (!hasTab && !isAbort(error)) {

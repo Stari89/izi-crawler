@@ -145,3 +145,44 @@ test('a browser that refuses the request makes take reject', async () => {
   });
   await expect(hold.take()).rejects.toThrow('SecurityError');
 });
+
+test('a tab that takes the data only if it is free gets it when no tab has it', async () => {
+  const { browser, tabA, a } = twoTabs();
+  const held = await a.take({ onlyIfFree: true });
+  expect(held).not.toBeNull();
+  expect(browser.holderOf(TAB_LOCK)).toBe(tabA);
+  expect(browser.holderOf(FILES_LOCK)).toBe(tabA);
+});
+
+test('a tab that takes the data only if it is free leaves the tab that has it alone', async () => {
+  const { browser, tabA, a, b } = twoTabs();
+  const heldA = (await a.take())!;
+  expect(await b.take({ onlyIfFree: true })).toBeNull();
+  expect(await settled(heldA.lost)).toBe(false);
+  expect(browser.holderOf(TAB_LOCK)).toBe(tabA);
+  expect(browser.holderOf(FILES_LOCK)).toBe(tabA);
+});
+
+test('data that was taken only because it was free is lost to a newer tab like any other', async () => {
+  const { browser, tabB, a, b } = twoTabs();
+  const heldA = (await a.take({ onlyIfFree: true }))!;
+  const taking = b.take();
+  expect(await settled(heldA.lost)).toBe(true);
+  heldA.release();
+  expect(await taking).not.toBeNull();
+  expect(browser.holderOf(FILES_LOCK)).toBe(tabB);
+});
+
+test('when the files cannot be asked for, the tab does not keep the data', async () => {
+  const browser = createFakeBrowser();
+  const tab = browser.tab();
+  const hold = createLocksTabHold({
+    request: (name, options, callback) =>
+      name === FILES_LOCK
+        ? Promise.reject(new Error('The browser said no'))
+        : tab.request(name, options, callback),
+  });
+  await expect(hold.take()).rejects.toThrow('The browser said no');
+  await tick();
+  expect(browser.holderOf(TAB_LOCK)).toBeNull();
+});
