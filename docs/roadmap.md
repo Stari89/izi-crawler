@@ -14,7 +14,7 @@ Agreed on 21 Dec 2026. Status is one of: Not started, Next, In progress, Done.
 
 | # | Feature | Issue | Status | PRs |
 |---|---|---|---|---|
-| 1 | Identity, profile and starting a crawl | [#38](https://github.com/Stari89/izi-crawler/issues/38) | In progress | slice 1: [#73](https://github.com/Stari89/izi-crawler/pull/73), slice 2: [#75](https://github.com/Stari89/izi-crawler/pull/75) |
+| 1 | Identity, profile and starting a crawl | [#38](https://github.com/Stari89/izi-crawler/issues/38) | In progress | slice 1: [#73](https://github.com/Stari89/izi-crawler/pull/73), slice 2: [#75](https://github.com/Stari89/izi-crawler/pull/75), slice 3: [#84](https://github.com/Stari89/izi-crawler/pull/84) |
 | 2 | Joining, inviting, leaving and ending | [#39](https://github.com/Stari89/izi-crawler/issues/39) | Not started | |
 | 3 | Check-in and stops | [#40](https://github.com/Stari89/izi-crawler/issues/40) | Not started | |
 | 4 | Chat | [#41](https://github.com/Stari89/izi-crawler/issues/41) | Not started | |
