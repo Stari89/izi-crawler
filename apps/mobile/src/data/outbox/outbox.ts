@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 
 import type { Database, Queries } from '../db/types';
 import { useQuery } from '../use-query';
-import { ACTION_KINDS } from './action-kinds';
+import { kindOf } from './action-kinds';
 import type { EntryStatus } from './entries';
 
 export { enqueue } from './entries';
@@ -84,7 +84,7 @@ export function discard(database: Database, actionId: string): Promise<void> {
       throw new CannotDiscardError();
     }
     for (const entry of going.reverse()) {
-      await ACTION_KINDS[entry.action.type].discard(tx, entry.action);
+      await kindOf(entry)?.discard(tx, entry.action);
       await tx.run('DELETE FROM outbox WHERE id = ?', [entry.id]);
     }
   });

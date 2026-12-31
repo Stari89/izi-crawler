@@ -8,17 +8,13 @@ import {
 
 import { nowIso } from '../clock';
 import type { Database, Queries } from '../db/types';
-import { ACTION_KINDS, type ActionKind } from '../outbox/action-kinds';
+import { kindOf } from '../outbox/action-kinds';
 import { nextBatch, type OutboxEntry } from '../outbox/outbox';
 import { ApiResponseError, type SyncApi } from './api';
 import type { Session } from './session';
 
 type Deps = { database: Database; api: SyncApi; session: Session };
 type Refusal = { code: RefusalCode; reason: string };
-
-// Undefined for a type this version of the app does not know: a newer version wrote the entry.
-const kindOf = (entry: OutboxEntry): ActionKind | undefined =>
-  (ACTION_KINDS as Partial<Record<string, ActionKind>>)[entry.type];
 
 const refusal = (code: RefusalCode): Refusal => ({ code, reason: REFUSALS[code] });
 
@@ -55,7 +51,12 @@ function takeBatch(database: Database): Promise<OutboxEntry[]> {
   });
 }
 
-// Null when the server cannot read the batch (400).
+// The API's own answer to a body it cannot read. Any other 400, such as a proxy's, says nothing
+// about the actions.
+const isUnreadable = (error: unknown) =>
+  error instanceof ApiResponseError && error.status === 400 && error.code === 'invalid_request';
+
+// Null when the server cannot read the batch.
 async function send(
   { api, session }: Deps,
   entries: OutboxEntry[],
@@ -65,8 +66,8 @@ async function send(
     try {
       return await api.push(accessToken, { sentAt: nowIso(), actions });
     } catch (error) {
-      // Caught here, so that a 400 to the session's own calls never refuses an action.
-      if (error instanceof ApiResponseError && error.status === 400) return null;
+      // Caught here, so that an error of the session's own calls never refuses an action.
+      if (isUnreadable(error)) return null;
       throw error;
     }
   });

@@ -442,6 +442,37 @@ describe('a batch the server cannot read', () => {
     expect(server.crawls.size).toBe(1);
   });
 
+  it.each([null, 'signature_invalid' as const])(
+    'a 400 with code %s leaves everything and rejects',
+    async (code) => {
+      const ids = [await addName('Ana'), await addStart()];
+      const error = new ApiResponseError(400, code);
+      server.failNext('push', error);
+      await expect(push()).rejects.toBe(error);
+      expect(sentIds()).toEqual([ids]);
+      expect(await outbox()).toMatchObject(ids.map((id) => ({ id, status: 'waiting' })));
+    },
+  );
+
+  it('a 400 with no code to an action sent alone stops the pass', async () => {
+    const bad = await addName('Ana');
+    const failing = await addStart();
+    const last = await addName('Bor');
+    server.rejectBatchesWith(isAction(bad));
+    const error = new ApiResponseError(400, null);
+    const api = withPush((accessToken, body) => {
+      if (body.actions[0]!.id === failing) server.failNext('push', error);
+      return server.push(accessToken, body);
+    });
+    await expect(push(api)).rejects.toBe(error);
+    expect(sentIds()).toEqual([[bad, failing, last], [bad], [failing]]);
+    expect(await outbox()).toEqual([
+      refusedRow(bad, 'invalid_action'),
+      expect.objectContaining({ id: failing, status: 'waiting' }),
+      expect.objectContaining({ id: last, status: 'waiting' }),
+    ]);
+  });
+
   it('a 400 to another call than the push refuses nothing', async () => {
     await addName('Ana');
     server.failNext('challenge', new ApiResponseError(400, 'invalid_request'));

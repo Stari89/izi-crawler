@@ -17,3 +17,7 @@ export const ACTION_KINDS: Readonly<Record<Action['type'], ActionKind>> = {
   'set-name': setNameKind,
   'start-crawl': startCrawlKind,
 };
+
+// Undefined for a type this version of the app does not know: a newer version wrote the entry.
+export const kindOf = (entry: { type: string }): ActionKind | undefined =>
+  (ACTION_KINDS as Partial<Record<string, ActionKind>>)[entry.type];

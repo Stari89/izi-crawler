@@ -158,6 +158,21 @@ describe('discard', () => {
     expect(await readActionTables(db)).toEqual({ me: [], crawls: [], members: [], outbox: [] });
   });
 
+  it('removes a refused entry of a type the app does not know, and nothing else', async () => {
+    await addStart();
+    const before = await readActionTables(db);
+    // As a newer version of the app would have written it.
+    const id = newId();
+    await db.run(
+      `INSERT INTO outbox (id, type, action, depends_on, status, created_at)
+       VALUES (?, 'dance', ?, '[]', 'waiting', ?)`,
+      [id, JSON.stringify({ id, type: 'dance', happenedAt: nowIso() }), nowIso()],
+    );
+    await refuseEntry(db, id, 'invalid_action', 'This could not be read');
+    await discard(db, id);
+    expect(await readActionTables(db)).toEqual(before);
+  });
+
   it('does nothing for an entry that does not exist', async () => {
     await setName(db, 'Ana');
     const before = await readActionTables(db);
