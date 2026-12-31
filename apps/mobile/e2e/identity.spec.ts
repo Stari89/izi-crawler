@@ -54,7 +54,8 @@ test('starting asks for the name once, sends it, keeps it over a reload, and Del
 }) => {
   await page.goto('/crawls');
   await page.getByRole('button', { name: 'Crawl!' }).click();
-  await page.getByText('Start a crawl', { exact: true }).click();
+  // The sheet's row, by its second line: Crawls, beneath the sheet, has a button of the same name.
+  await page.getByText('Right now, one tap', { exact: true }).click();
   await expect(page).toHaveURL(/\/who$/);
   const next = page.getByRole('button', { name: 'Continue' });
   await expect(next).toBeDisabled();
@@ -62,17 +63,14 @@ test('starting asks for the name once, sends it, keeps it over a reload, and Del
   await expect(next).toBeDisabled();
   await nameField(page).fill('Ana');
   await next.click();
-  await expect(page).toHaveURL(/\/location$/);
+  // The crawl itself is crawl.spec.ts's.
+  await expect(page).toHaveURL(/\/crawl\/[^/]+\/map$/);
 
   await nameIsSent(page);
   await expect(page.getByText('Name: Ana (sent)', { exact: true })).toBeVisible();
 
-  // Not asked again: the plus goes straight on.
   await page.goto('/crawls');
   await expect(page.getByRole('button', { name: 'Profile' })).toHaveText('A');
-  await page.getByRole('button', { name: 'Crawl!' }).click();
-  await page.getByText('Start a crawl', { exact: true }).click();
-  await expect(page).toHaveURL(/\/location$/);
 
   await page.goto('/profile');
   await expect(profileName(page)).toHaveText('Ana');

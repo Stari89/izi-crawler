@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.7)
+# Izi Crawler: Screens (draft v0.8)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -43,17 +43,20 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
   - on the day of a planned crawl: that crawl, with "Open", and "Start the crawl" for an admin;
   - otherwise: "Start a crawl", in one tap.
 - The card's text in each state:
-  - active: the label "Live now" with a live dot, the crawl name, the crawl's crew line (for example "Crew is at Lajbah"), and "Back to crawl";
+  - active: the label "Live now" with a live dot, the crawl name, the crawl's crew line (for example "Crew is at Lajbah"), and "Back to crawl". Before the first check-in the line is "No stops yet", and while the crawl's start has not reached the server it is "Waiting to send";
   - waiting: the label "Waiting", the crawl name, "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". A tap opens "Waiting to be let in". Someone who was removed always sees the admin line. When the request was declined while the app was closed, the card says "You were not let in", with "Ask again" and a close button. When the crawl ends first, the card disappears;
   - today: the label "Today · <time>", the crawl name, a line with the stops and the crew, then "Start the crawl" and "Open" for an admin, or "Open" alone for a member;
   - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
 - A crawl whose start the server refused is not a crawl the user is in. It shows as a row above "Planned", with its name, "Not sent: <reason>" and "Discard". It does not block a new start, and the app does not open to it.
+- A past crawl's row has its name and the day it ended ("Ended Sat 12 Dec"), and opens "Past crawl".
+- Pulling the Crawls tab down asks the server for anything new. Nothing else on Home needs it: changes arrive on their own.
 - A group of crawls with no rows loses its heading: "Planned" and "Past" show only when they hold a crawl. With neither, one line says "Planned and past crawls will show up here."
 - **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl". While the user is in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl".
 - **Routes tab:** see Routes.
 - While the user is in an active crawl, the app opens straight to it.
 - A crawl the user was removed from disappears from Home. One plain line says so, once: "You were removed from this crawl". Anything of theirs that was not sent yet goes with it.
 - Starting a crawl for the first time opens "Who are you?" before Location.
+- A crawl that was discarded, or one this device does not hold, shows "Crawl not found". An ended crawl opened by its address opens as "Past crawl".
 
 ## Joining and inviting
 

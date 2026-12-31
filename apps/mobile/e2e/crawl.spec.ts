@@ -1,0 +1,170 @@
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './problems';
+
+// Starting a crawl against the real API: every test is a new browser profile, so a new device.
+// A test that registers a person deletes it again through the app, and its crawl with it. These
+// tests are also how a build without fixtures (the web image) gets the real crawl's screens
+// opened: the dev list's entries for them need a fixture.
+
+const CRAWL_URL = /\/crawl\/([0-9a-f-]{36})\/map$/;
+// The name made for a crawl with none: the weekday and the part of the day.
+const MADE_NAME = /^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day (morning|afternoon|night)$/;
+
+const tab = (page: Page, name: string) => page.getByRole('tab', { name });
+// The title row's back, while one tab has been open: each opened tab keeps its own title row in
+// the page.
+const back = (page: Page) => page.getByRole('button', { name: 'Back', exact: true });
+// The crawl's title row. Crawls, beneath the crawl, has the name on its card too.
+const title = (page: Page) => page.getByText(MADE_NAME).last();
+
+async function startFirstCrawl(page: Page, name: string): Promise<string> {
+  await page.goto('/crawls');
+  await expect(page.getByText('Going out?', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Start a crawl' }).click();
+  await expect(page).toHaveURL(/\/who$/);
+  await page.getByLabel('Your name').fill(name);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(CRAWL_URL);
+  return CRAWL_URL.exec(page.url())![1]!;
+}
+
+async function crawlIsSent(page: Page) {
+  await page.goto('/dev/sync');
+  await expect(page.getByText(/^Identity: [0-9a-f]{8}, registered$/)).toBeVisible();
+  await expect(page.getByText('Nothing waiting', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^\S+ \(sent\)$/)).toHaveCount(1);
+}
+
+async function deleteMyData(page: Page) {
+  await page.goto('/profile');
+  await page.getByRole('button', { name: 'Delete my data' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('No name yet', { exact: true })).toBeVisible();
+}
+
+test('a started crawl opens on its own screens, is sent, and Home leads back to it', async ({
+  page,
+}) => {
+  const crawlId = await startFirstCrawl(page, 'Ana');
+
+  // Only what is true: no SOS, no "Check in", no crew strip.
+  await expect(title(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'SOS' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check in' })).toHaveCount(0);
+  await expect(page.getByText(/Crew is at/)).toHaveCount(0);
+
+  await tab(page, 'Stops').click();
+  await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/stops$`));
+  await expect(page.getByText('No stops yet', { exact: true })).toBeVisible();
+  await tab(page, 'Chat').click();
+  await expect(page.getByText('Ana started the crawl', { exact: true })).toBeVisible();
+  await tab(page, 'Crew').click();
+  await expect(page.getByText('Members · 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Admin', { exact: true })).toBeVisible();
+  await expect(page.getByText('Invite', { exact: true })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Crawl settings' }).click();
+  await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/settings$`));
+  await expect(page.getByLabel('Name')).toHaveValue(MADE_NAME);
+  await expect(page.getByLabel('Name')).not.toBeEditable();
+
+  await crawlIsSent(page);
+
+  // Home: the crawl, live, and the way back into it.
+  await page.goto('/crawls');
+  await expect(page.getByText('Live now', { exact: true })).toBeVisible();
+  await expect(page.getByText('No stops yet', { exact: true })).toBeVisible();
+  await expect(page.getByText('Start a crawl', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to crawl' }).click();
+  await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/map$`));
+  await back(page).click();
+  await expect(page).toHaveURL(/\/crawls$/);
+
+  // One crawl at a time.
+  await page.getByRole('button', { name: 'Crawl!' }).click();
+  await expect(page.getByRole('button', { name: 'Start a crawl' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Join a crawl' })).toBeDisabled();
+  await expect(page.getByText('You are in a crawl', { exact: true })).toHaveCount(2);
+
+  // The site's own address opens straight to the crawl, and a reload keeps it.
+  await page.goto('/');
+  await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/map$`));
+  await page.reload();
+  await expect(title(page)).toBeVisible();
+  await back(page).click();
+  await expect(page).toHaveURL(/\/crawls$/);
+  await expect(page.getByText('Live now', { exact: true })).toBeVisible();
+
+  // Deleting the person removes the crawl here too.
+  await deleteMyData(page);
+  await page.goto('/crawls');
+  await expect(page.getByText('Going out?', { exact: true })).toBeVisible();
+  await page.goto(`/crawl/${crawlId}/map`);
+  await expect(page.getByText('Crawl not found', { exact: true })).toBeVisible();
+});
+
+test('with no connection a crawl starts, waits, and is sent when the connection is back', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/crawls');
+  await expect(page.getByText('Going out?', { exact: true })).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByText('Offline', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Start a crawl' }).click();
+  await page.getByLabel('Your name').fill('Bo');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(CRAWL_URL);
+  const crawlId = CRAWL_URL.exec(page.url())![1]!;
+  // In the crawl's title row (Crawls, beneath, has its own).
+  await expect(page.getByText('Offline', { exact: true }).last()).toBeVisible();
+  await back(page).click();
+  await expect(page.getByText('Live now', { exact: true })).toBeVisible();
+  await expect(page.getByText('Waiting to send', { exact: true })).toBeVisible();
+
+  await context.setOffline(false);
+  await expect(page.getByText('No stops yet', { exact: true })).toBeVisible();
+  await expect(page.getByText('Waiting to send', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Offline', { exact: true })).toHaveCount(0);
+  await crawlIsSent(page);
+  await page.goto(`/crawl/${crawlId}/chat`);
+  await expect(page.getByText('Bo started the crawl', { exact: true })).toBeVisible();
+  await deleteMyData(page);
+});
+
+test('a crawl started with no connection can be discarded, and the server never hears of it', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/crawls');
+  await expect(page.getByText('Going out?', { exact: true })).toBeVisible();
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Start a crawl' }).click();
+  await page.getByLabel('Your name').fill('Cy');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(CRAWL_URL);
+
+  await tab(page, 'Crew').click();
+  await page.getByRole('button', { name: 'Crawl settings' }).click();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(page).toHaveURL(/\/crawls$/);
+  await expect(page.getByText('Going out?', { exact: true })).toBeVisible();
+  await expect(page.getByText('Live now', { exact: true })).toHaveCount(0);
+
+  // The name is still sent; no crawl is.
+  await context.setOffline(false);
+  await page.goto('/dev/sync');
+  await expect(page.getByText(/^Identity: [0-9a-f]{8}, registered$/)).toBeVisible();
+  await expect(page.getByText('Nothing waiting', { exact: true })).toBeVisible();
+  await expect(page.getByText('No crawls', { exact: true })).toBeVisible();
+  await deleteMyData(page);
+});
+
+test('a crawl the device does not have is not found', async ({ page }) => {
+  await page.goto('/crawl/00000000-0000-7000-8000-00000000dead/map');
+  await expect(page.getByText('Crawl not found', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Crawls' }).click();
+  await expect(page).toHaveURL(/\/crawls$/);
+});

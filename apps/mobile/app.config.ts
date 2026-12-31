@@ -56,7 +56,10 @@ const config: ExpoConfig = {
   },
   web: { bundler: 'metro', output: 'single', favicon: './assets/images/favicon.png' },
   plugins: [
-    'expo-router',
+    // One bundle on the web, as on the phones. Expo splits the web's bundle by route unless told
+    // otherwise, and a route's part is fetched when the route is first opened: with no connection
+    // a screen not opened before would not open, and the app has to work there.
+    ['expo-router', { asyncRoutes: { web: false } }],
     [
       'expo-splash-screen',
       { backgroundColor: '#208AEF', image: './assets/images/splash-icon.png', imageWidth: 76 },

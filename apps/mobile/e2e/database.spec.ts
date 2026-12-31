@@ -1,20 +1,7 @@
-import type { Browser, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
+import { fixturesOn } from './fixtures-on';
 import { expect, test } from './problems';
-
-// Whether this build has fixtures, as the page itself says on Dev → Database ("Fixtures: on|off").
-// The environment cannot tell: a dev server has fixtures, the built web image has none.
-async function fixturesOn(browser: Browser, baseURL: string | undefined): Promise<boolean> {
-  const page = await browser.newPage({ baseURL });
-  try {
-    await page.goto('/dev/database');
-    const line = page.getByText(/^Fixtures: (on|off)$/);
-    await expect(line).toBeVisible();
-    return (await line.textContent()) === 'Fixtures: on';
-  } finally {
-    await page.close();
-  }
-}
 
 async function counterOf(page: Page): Promise<number> {
   // Waits for a real number: "Counter: -" shows until the live query answers.

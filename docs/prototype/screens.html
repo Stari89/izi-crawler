@@ -285,6 +285,8 @@ const screens = {
   'home-active': { name: 'Crawls (in a crawl)', notes: [
     'While you are in an active crawl, the card leads back to it.',
     'The app also opens straight to the crawl, so you see this screen only after going back.',
+    'Before the first check-in the line under the name is "No stops yet". While the start has not reached the server it is "Waiting to send".',
+    'Pulling the list down asks the server for anything new.',
   ], html: homeScreen(`
     <div class="hero">
       <span class="hint">NOW</span>
