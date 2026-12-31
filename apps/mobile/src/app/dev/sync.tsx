@@ -61,6 +61,7 @@ function Crawls() {
       {crawls?.map((crawl) => (
         <Card key={crawl.id}>
           <Line>{`${crawl.startedAt} (${stateText(crawl.sendState, crawl.refusalReason)})`}</Line>
+          {crawl.endedAt !== null && <Line>{`Ended ${crawl.endedAt}`}</Line>}
         </Card>
       ))}
     </>

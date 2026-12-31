@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.8)
+# Izi Crawler: Screens (draft v0.9)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -56,7 +56,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - While the user is in an active crawl, the app opens straight to it.
 - A crawl the user was removed from disappears from Home. One plain line says so, once: "You were removed from this crawl". Anything of theirs that was not sent yet goes with it.
 - Starting a crawl for the first time opens "Who are you?" before Location.
-- A crawl that was discarded, or one this device does not hold, shows "Crawl not found". An ended crawl opened by its address opens as "Past crawl".
+- A crawl that was discarded, or one this device does not hold, shows "Crawl not found". An ended crawl opened by its address, whichever of its screens it names, opens as "Past crawl".
 
 ## Joining and inviting
 
@@ -220,7 +220,8 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - Under "Leave the crawl": "You keep this crawl in your past crawls and get the montage when it ends."
 - **Other members:** the same screen read-only, with the "Me" group and "Leave the crawl".
 - A toggle takes effect for observers at once.
-- "End the crawl" asks for confirmation, ends the crawl for everyone and opens the montage.
+- "End the crawl" asks first, on the screen: "End the crawl?", with "End the crawl" and "Cancel". It ends the crawl for everyone and opens the montage. It is for admins and needs a connection: with none the row is disabled with "Needs a connection", and when the server is not reached nothing ends and the screen says so. Until the montage is built (feature 10), ending leads to Home, where the crawl is under "Past".
+- A crawl that ends while one of its screens is open closes there, and the app shows Crawls.
 - When the last admin leaves and others remain, the member who has been in the crawl longest becomes an admin, with the chat log line "<Name> is now an admin". When the last member leaves, the crawl ends.
 - A crawl started with no connection that has not reached the server yet has "Discard" in place of "End the crawl". It works with no connection and removes the crawl from the device. Once a try to send the crawl has gone out, "Discard" is off, with a line that says so, until the server has answered.
 - With no connection, "Mute notifications" still works. Everything else on the screen is disabled, with the line "Needs a connection".
@@ -279,6 +280,8 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - Opened from "Past crawls" on Home. Read-only, with one exception: a stop here still offers "Merge", "No, different place" and "Undo merge", because a check-in made with no connection can arrive after the crawl ended. The montage is recomputed. It opens with no connection, from the copy on the device.
 - A crawl the user left is listed here too. Until that crawl ends it shows what it held when they left, with "You left this crawl" in place of "Watch the montage"; the montage arrives when the crawl ends. A crawl the user was removed from is not listed.
 - An "Ended" card with the summary and "Watch the montage", a map of the stops, and the stops as a numbered timeline (time, duration and photos under each name). A stop opens with its photos.
+- A crawl with no stops has the card only: the day it ended and "1 member · No stops". Until the montage is built (feature 10) the card has no "Watch the montage".
+- The Past crawl of a crawl that is still on opens that crawl.
 
 ## Profile
 

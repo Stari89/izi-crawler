@@ -6,6 +6,7 @@ import { createTestDatabase } from '../db/testing/test-database';
 import type { Database } from '../db/types';
 import { type AppData, createAppData } from '../app/app-data';
 import { deleteOnServer } from '../app/delete-my-data';
+import { startCrawl } from '../crawls';
 import { readIdentity } from '../identity/identity';
 import { createMemoryKeyStore } from '../identity/key-store';
 import { readActionTables } from '../testing/device-database';
@@ -123,6 +124,31 @@ describe('the app-wide controller against the real API', () => {
       'the name is sent',
     );
     await expect(api.challenge({ deviceId: first.deviceId })).resolves.toBeTruthy();
+
+    // A crawl, ended through the API: the device's copy says so, and the server lets the person
+    // start another, which it would refuse while the first was on.
+    const crawlId = await startCrawl(app.database);
+    await until(async () => (await waiting()) === 0, 'the crawl is sent');
+    expect(await app.endCrawl(crawlId)).toBe('ended');
+    const ended = await app.database.get<{ ended_at: string | null }>(
+      'SELECT ended_at FROM crawls WHERE id = ?',
+      [crawlId],
+    );
+    expect(ended?.ended_at).toEqual(expect.any(String));
+    expect(await app.endCrawl(crawlId)).toBe('ended');
+    const next = await startCrawl(app.database);
+    await until(
+      async () =>
+        (await app.database.get('SELECT 1 FROM crawls WHERE id = ? AND pending_action_id IS NULL', [
+          next,
+        ])) !== null,
+      'the server took the next crawl',
+    );
+    expect(await app.database.all("SELECT 1 FROM outbox WHERE status = 'refused'")).toEqual([]);
+    // The pull brought the first crawl's record as the server has it: the same end.
+    expect(await app.database.get('SELECT ended_at FROM crawls WHERE id = ?', [crawlId])).toEqual(
+      ended,
+    );
 
     expect(await app.deleteMyData()).toBe('deleted');
     const second = await identity();
