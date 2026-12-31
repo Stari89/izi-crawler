@@ -1,0 +1,182 @@
+import type { Action } from '@izi-crawler/shared';
+import { act, waitFor } from '@testing-library/react-native';
+
+import { nowIso, resetClock } from '../clock';
+import { startCrawl } from '../crawls';
+import type { Database } from '../db/types';
+import { newId, resetIdSource } from '../ids';
+import { setName } from '../me';
+import {
+  createDeviceDatabase,
+  pinClockAndIds,
+  PINNED_TIME,
+  readActionTables,
+  refuseEntry,
+  renderDataHook,
+} from '../testing/device-database';
+import { CannotDiscardError, discard, enqueue, hasWaiting, nextBatch, useOutbox } from './outbox';
+
+jest.mock('expo-crypto', () => jest.requireActual('../testing/expo-crypto-node'));
+
+let db: Database;
+
+beforeEach(async () => {
+  pinClockAndIds();
+  ({ db } = await createDeviceDatabase());
+});
+
+afterEach(async () => {
+  resetClock();
+  resetIdSource();
+  await db.close();
+});
+
+async function add(name: string, dependsOn?: string[]): Promise<string> {
+  const id = newId();
+  const action: Action = { id, type: 'set-name', happenedAt: nowIso(), name, dependsOn };
+  await db.transaction((tx) => enqueue(tx, action));
+  return id;
+}
+
+const ids = async () => (await nextBatch(db, 50)).map((entry) => entry.id);
+const markSent = (id: string) =>
+  db.run('UPDATE outbox SET first_sent_at = ? WHERE id = ?', [PINNED_TIME, id]);
+
+async function addStart(): Promise<string> {
+  await startCrawl(db);
+  return (await ids()).at(-1)!;
+}
+
+describe('enqueue', () => {
+  it('stores the action as it will be sent, with dependsOn only when there is one', async () => {
+    const first = await add('Ana', []);
+    const second = await add('Bor', [first]);
+    const [a, b] = await nextBatch(db, 50);
+    expect(a).toEqual({
+      seq: 1,
+      id: first,
+      type: 'set-name',
+      action: { id: first, type: 'set-name', happenedAt: PINNED_TIME, name: 'Ana' },
+      dependsOn: [],
+      status: 'waiting',
+      refusalCode: null,
+      refusalReason: null,
+      firstSentAt: null,
+      createdAt: PINNED_TIME,
+    });
+    expect(a!.action).not.toHaveProperty('dependsOn');
+    expect(b).toMatchObject({ id: second, dependsOn: [first], action: { dependsOn: [first] } });
+  });
+
+  it('refuses an action that does not fit its schema', async () => {
+    await expect(add('')).rejects.toMatchObject({ issues: [{ path: ['name'] }] });
+    expect(await ids()).toEqual([]);
+  });
+});
+
+describe('nextBatch', () => {
+  it('gives waiting entries in the order they were made and skips refused ones', async () => {
+    const first = await add('Ana');
+    const second = await add('Bor');
+    const third = await add('Cene');
+    expect(second < first).toBe(true);
+    expect(await ids()).toEqual([first, second, third]);
+    await refuseEntry(db, second, 'name_length', 'A name is 1 to 40 characters');
+    expect(await ids()).toEqual([first, third]);
+  });
+
+  it('holds the limit', async () => {
+    const first = await add('Ana');
+    const second = await add('Bor');
+    await add('Cene');
+    expect((await nextBatch(db, 2)).map((entry) => entry.id)).toEqual([first, second]);
+  });
+});
+
+it('hasWaiting counts waiting entries only', async () => {
+  expect(await hasWaiting(db)).toBe(false);
+  const id = await add('Ana');
+  expect(await hasWaiting(db)).toBe(true);
+  await refuseEntry(db, id, 'name_length', 'A name is 1 to 40 characters');
+  expect(await hasWaiting(db)).toBe(false);
+});
+
+describe('discard', () => {
+  it('removes a waiting crawl and its rows', async () => {
+    await discard(db, await addStart());
+    expect(await readActionTables(db)).toEqual({ me: [], crawls: [], members: [], outbox: [] });
+  });
+
+  it('removes what depends on it first', async () => {
+    const start = await addStart();
+    const dependent = await add('Ana', [start]);
+    const unrelated = await add('Bor');
+    const nested = await add('Cene', [dependent]);
+    const deleted: unknown[] = [];
+    const watched: Database = {
+      ...db,
+      transaction: (work) =>
+        db.transaction((tx) =>
+          work({
+            ...tx,
+            run: (sql, params) => {
+              if (sql.startsWith('DELETE FROM outbox')) deleted.push(params?.[0]);
+              return tx.run(sql, params);
+            },
+          }),
+        ),
+    };
+    await discard(watched, start);
+    expect(deleted).toEqual([nested, dependent, start]);
+    expect(await ids()).toEqual([unrelated]);
+    expect((await readActionTables(db)).crawls).toEqual([]);
+  });
+
+  it('after first_sent_at is set throws CannotDiscardError and changes nothing', async () => {
+    const start = await addStart();
+    await markSent(start);
+    const before = await readActionTables(db);
+    await expect(discard(db, start)).rejects.toThrow(CannotDiscardError);
+    expect(await readActionTables(db)).toEqual(before);
+  });
+
+  it('throws and changes nothing when something that depends on it was sent', async () => {
+    const start = await addStart();
+    const dependent = await add('Ana', [start]);
+    await add('Bor', [dependent]);
+    await markSent(dependent);
+    const before = await readActionTables(db);
+    await expect(discard(db, start)).rejects.toThrow(CannotDiscardError);
+    expect(await readActionTables(db)).toEqual(before);
+  });
+
+  it('removes a refused entry, though it was sent', async () => {
+    const start = await addStart();
+    await markSent(start);
+    await refuseEntry(db, start, 'already_in_crawl', 'You are already in a crawl');
+    await discard(db, start);
+    expect(await readActionTables(db)).toEqual({ me: [], crawls: [], members: [], outbox: [] });
+  });
+
+  it('does nothing for an entry that does not exist', async () => {
+    await setName(db, 'Ana');
+    const before = await readActionTables(db);
+    await discard(db, newId());
+    expect(await readActionTables(db)).toEqual(before);
+  });
+});
+
+it('useOutbox reruns when an entry is added, and gives refused entries too', async () => {
+  const { result } = await renderDataHook(db, useOutbox);
+  await waitFor(() => expect(result.current).toEqual([]));
+  await act(() => setName(db, 'Ana'));
+  await waitFor(() => expect(result.current).toHaveLength(1));
+  await act(() => refuseEntry(db, result.current![0]!.id, 'name_length', 'Too long'));
+  await act(() => setName(db, 'Bor'));
+  await waitFor(() =>
+    expect(result.current).toMatchObject([
+      { status: 'refused', refusalCode: 'name_length', refusalReason: 'Too long' },
+      { status: 'waiting', action: { name: 'Bor' } },
+    ]),
+  );
+});
