@@ -28,20 +28,22 @@ export function distance(a, b) {
   return sum / a.length;
 }
 
-// How far a shot is from the pass's Welcome thumbnail: the distance over the lower half only. Welcome's glow
-// moves in the upper half, and Montage has the same glow, so the whole picture cannot tell them apart.
-// Measured on an emulator: two Welcome shots a minute apart are 1.3 apart there; Welcome and Montage 13.7
-// (tablet, portrait) and 16.9 (landscape); Welcome and any other screen 16 or more.
+// How far a shot is from the pass's thumbnail of the screen the app starts on (/, which opens Crawls; the
+// code still calls it Welcome, the start screen it had first). The whole picture is compared. The lower half
+// alone, which told the old Welcome screen apart, cannot do it for Crawls: measured on the iOS simulators,
+// 7 to 13 of 45 screens were within 6 of Crawls there (Routes 1.2 to 3.3). Each cost two more tries and a
+// restart, the passes ran out of time, and a shot taken right after such a restart was often Crawls itself.
+// Over the whole picture the nearest screen to Crawls is 10.2 or more apart on the simulators and 9.1 or more
+// on the Android phones; on the largest Android tablet it is 4.8 ("Who are you?", joining). Two shots of
+// Crawls itself are 0 to 1.3 apart.
 export function welcomeDistance(a, b) {
-  if (a.length !== b.length || a.length === 0) throw new Error('thumbnails of different sizes');
-  const half = Math.floor(a.length / 2);
-  let sum = 0;
-  for (let i = half; i < a.length; i += 1) sum += Math.abs(a[i] - b[i]);
-  return sum / (a.length - half);
+  return distance(a, b);
 }
 
-// A shot at most this far (welcomeDistance) from the pass's Welcome thumbnail looks like Welcome.
-export const WELCOME_DISTANCE = 6;
+// A shot at most this far (welcomeDistance) from the pass's start-screen thumbnail looks like the start
+// screen. The Crawls screen's own shot (/crawls) does: it costs its pass two more tries and the one restart,
+// and is kept.
+export const WELCOME_DISTANCE = 3;
 
 // A sheet the native client draws over the app (Expo Go's developer menu): white over the bottom of the
 // screen, the app dimmed above it. Measured on an Android emulator, shots scaled to 64 x 64, white meaning R, G
