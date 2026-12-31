@@ -56,7 +56,8 @@ test('a started crawl opens on its own screens, is sent, and Home leads back to 
 
   await tab(page, 'Stops').click();
   await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/stops$`));
-  await expect(page.getByText('No stops yet', { exact: true })).toBeVisible();
+  // The Stops tab's line: the card on Crawls, beneath, has the same words.
+  await expect(page.getByText('No stops yet', { exact: true }).last()).toBeVisible();
   await tab(page, 'Chat').click();
   await expect(page.getByText('Ana started the crawl', { exact: true })).toBeVisible();
   await tab(page, 'Crew').click();
@@ -178,7 +179,7 @@ test('with a name already, the plus sheet starts a crawl in one tap and is gone'
   await expect(page).toHaveURL(CRAWL_URL);
   await expect(title(page)).toBeVisible();
   await expect(page.getByTestId('sheet-handle')).toHaveCount(0);
-  // Only Crawls is beneath the crawl: the sheet is not in the history.
+  // Back leads to Crawls, and the sheet does not come back.
   await back(page).click();
   await expect(page).toHaveURL(/\/crawls$/);
   await expect(page.getByText('Live now', { exact: true })).toBeVisible();

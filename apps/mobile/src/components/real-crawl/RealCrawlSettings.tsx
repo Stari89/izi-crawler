@@ -72,7 +72,7 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
               title="Discard"
               note={
                 crawl.startOnItsWay
-                  ? 'On its way to the server. It can be discarded only if the server does not take it.'
+                  ? 'A try to send it has gone out. It can be discarded only once the server has answered.'
                   : 'Not sent yet. Discarding removes the crawl from this device.'
               }
               icon={<Trash2 size={18} color={colors.mutedForeground} />}

@@ -70,8 +70,8 @@ async function reopenAt(url: string) {
   return renderApp(url);
 }
 
-// Long enough for a sync that should not have started to have made its first call: the database
-// reads before it are promises, with no timer between them.
+// Long enough for a sync that should not have started to have made its first call: nothing on
+// the way to it waits on a timer, and each turn here lets every waiting promise go on.
 async function quietMoment() {
   for (let turn = 0; turn < 200; turn++) {
     await act(async () => {
@@ -359,7 +359,7 @@ describe('with no connection', () => {
     await connectionReturns();
     await screen.findByText('Going out?');
 
-    // The device holds a token, so the push leaves it; no answer comes.
+    // The device holds a token, so a push is tried with the start, and the server is not reached.
     server.offline(true);
     await fireEvent.press(button('Start a crawl'));
     await waitFor(() => expect(app.getPathname()).toMatch(CRAWL_MAP));
@@ -373,7 +373,7 @@ describe('with no connection', () => {
     // The row says why it is off, and a press does nothing.
     expect(
       await screen.findByText(
-        'On its way to the server. It can be discarded only if the server does not take it.',
+        'A try to send it has gone out. It can be discarded only once the server has answered.',
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/Not sent yet/)).toBeNull();
@@ -477,7 +477,7 @@ describe('the fixtures of the dev list', () => {
     expect(screen.queryByText(/not found/i)).toBeNull();
   });
 
-  it.each(['map', 'settings'])('ended crawl: its %s leads to Crawls', async (page) => {
+  it.each(['map', 'settings', 'past'])('ended crawl: its %s leads to Crawls', async (page) => {
     const app = await renderApp(`/crawl/${FIXTURE_CRAWL_ID}/${page}?fixture=ended-crawl`);
     await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
     expect(screen.queryByText(/not found/i)).toBeNull();

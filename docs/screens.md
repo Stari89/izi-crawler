@@ -222,7 +222,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - A toggle takes effect for observers at once.
 - "End the crawl" asks for confirmation, ends the crawl for everyone and opens the montage.
 - When the last admin leaves and others remain, the member who has been in the crawl longest becomes an admin, with the chat log line "<Name> is now an admin". When the last member leaves, the crawl ends.
-- A crawl started with no connection that has not reached the server yet has "Discard" in place of "End the crawl". It works with no connection and removes the crawl from the device.
+- A crawl started with no connection that has not reached the server yet has "Discard" in place of "End the crawl". It works with no connection and removes the crawl from the device. Once a try to send the crawl has gone out, "Discard" is off, with a line that says so, until the server has answered.
 - With no connection, "Mute notifications" still works. Everything else on the screen is disabled, with the line "Needs a connection".
 
 ## SOS
