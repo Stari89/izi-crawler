@@ -1,5 +1,8 @@
 import { deleteExpoDatabase, isDatabaseNotFound } from './expo-engine';
 
+// The real one: the set-up file replaces it for every other test.
+jest.unmock('./expo-engine');
+
 const mockDelete = jest.fn();
 jest.mock('expo-sqlite', () => ({ deleteDatabaseAsync: (...args: unknown[]) => mockDelete(...args) }));
 

@@ -28,6 +28,9 @@
     "testPathIgnorePatterns": [
       "/node_modules/",
       "<rootDir>/e2e/"
+    ],
+    "setupFilesAfterEnv": [
+      "<rootDir>/src/test/setup.ts"
     ]
   },
   "dependencies": {

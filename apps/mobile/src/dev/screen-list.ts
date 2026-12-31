@@ -20,24 +20,27 @@ export type ScreenEntry = {
 };
 
 export const screenList: ScreenEntry[] = [
-  { group: 'Entry', title: 'Welcome', href: '/', path: '/' },
   { group: 'Entry', title: 'Sign in', href: '/sign-in', path: '/sign-in' },
   { group: 'Join and start', title: 'Join a crawl', href: '/join', path: '/join' },
+  { group: 'Join and start', title: 'Who are you?', href: '/who?fixture=empty', path: '/who' },
   {
     group: 'Join and start',
-    title: 'Who are you?',
-    href: { pathname: '/crawl/[crawlId]/who', params: { crawlId: ACTIVE_CRAWL_ID } },
+    title: 'Who are you? (joining)',
+    href: {
+      pathname: '/crawl/[crawlId]/who',
+      params: { crawlId: ACTIVE_CRAWL_ID, fixture: 'empty' },
+    },
     path: '/crawl/[crawlId]/who',
   },
   {
     group: 'Join and start',
-    title: 'Who are you? (signed in)',
+    title: 'Who are you? (joining, has a name)',
     href: {
       pathname: '/crawl/[crawlId]/who',
-      params: { crawlId: ACTIVE_CRAWL_ID, signedIn: '1' },
+      params: { crawlId: ACTIVE_CRAWL_ID, fixture: 'named' },
     },
     path: '/crawl/[crawlId]/who',
-    variant: 'signed in',
+    variant: 'has a name',
   },
   {
     group: 'Join and start',
@@ -200,7 +203,21 @@ export const screenList: ScreenEntry[] = [
     href: { pathname: '/crawl/[crawlId]/past', params: { crawlId: PAST_CRAWL_ID } },
     path: '/crawl/[crawlId]/past',
   },
-  { group: 'Profile', title: 'Profile', href: '/profile', path: '/profile' },
+  { group: 'Profile', title: 'Profile', href: '/profile?fixture=named', path: '/profile' },
+  {
+    group: 'Profile',
+    title: 'Profile (no name yet)',
+    href: '/profile?fixture=empty',
+    path: '/profile',
+    variant: 'no name yet',
+  },
+  {
+    group: 'Profile',
+    title: 'Profile (name waiting to send)',
+    href: '/profile?fixture=name-waiting',
+    path: '/profile',
+    variant: 'name waiting to send',
+  },
   { group: 'Dev', title: 'All screens', href: '/dev', path: '/dev' },
   { group: 'Dev', title: 'Components', href: '/dev/components', path: '/dev/components' },
   { group: 'Dev', title: 'API health', href: '/dev/health', path: '/dev/health' },

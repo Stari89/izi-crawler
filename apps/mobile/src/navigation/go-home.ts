@@ -6,9 +6,3 @@ export function resetToHome() {
   if (router.canDismiss()) router.dismissAll();
   router.replace('/crawls');
 }
-
-// Signing out ends the session: clear the stack, then land on Welcome.
-export function resetToWelcome() {
-  if (router.canDismiss()) router.dismissAll();
-  router.replace('/');
-}

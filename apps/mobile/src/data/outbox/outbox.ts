@@ -2,7 +2,7 @@ import type { Action } from '@izi-crawler/shared';
 import { useMemo } from 'react';
 
 import type { Database, Queries } from '../db/types';
-import { useQuery } from '../use-query';
+import { useRows } from '../use-query';
 import { kindOf } from './action-kinds';
 import type { EntryStatus } from './entries';
 
@@ -91,6 +91,6 @@ export function discard(database: Database, actionId: string): Promise<void> {
 }
 
 export function useOutbox(): OutboxEntry[] | undefined {
-  const { rows } = useQuery<OutboxRow>(ALL_ENTRIES, [], ['outbox']);
+  const rows = useRows<OutboxRow>(ALL_ENTRIES, [], ['outbox']);
   return useMemo(() => rows?.map(toEntry), [rows]);
 }

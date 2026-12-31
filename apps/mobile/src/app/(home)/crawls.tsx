@@ -3,6 +3,8 @@ import { ScrollView } from 'react-native';
 
 import { CrawlLists } from '@/components/CrawlLists';
 import { HomeCard } from '@/components/HomeCard';
+import { useMe } from '@/data/me';
+import { startCrawlFlow } from '@/navigation/start-crawl';
 import { ACTIVE_CRAWL_ID, crawls, findCrawl } from '@/sample';
 
 const active = findCrawl(ACTIVE_CRAWL_ID);
@@ -15,6 +17,7 @@ const planned = crawls.filter((crawl) => crawl.status === 'planned').map(toRow);
 const past = crawls.filter((crawl) => crawl.status === 'ended').map(toRow);
 
 export default function CrawlsScreen() {
+  const me = useMe();
   return (
     <ScrollView contentContainerClassName="gap-5 px-5 pb-6 pt-2">
       {active ? (
@@ -29,12 +32,7 @@ export default function CrawlsScreen() {
       ) : (
         <HomeCard
           state="idle"
-          onStart={() =>
-            router.push({
-              pathname: '/crawl/[crawlId]/location',
-              params: { crawlId: ACTIVE_CRAWL_ID },
-            })
-          }
+          onStart={() => startCrawlFlow(Boolean(me?.name), 'push')}
         />
       )}
       <CrawlLists

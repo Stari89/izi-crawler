@@ -1,0 +1,284 @@
+import { act, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
+
+import { resetOnline, setSystemOnline } from '@/data/online';
+import { ApiUnreachableError } from '@/data/sync/api';
+import { createHttpApi } from '@/data/sync/http-api';
+import { createFakeServer, type FakeServer } from '@/data/sync/testing/fake-server';
+
+import { renderApp } from './render-app';
+
+jest.mock('@/data/sync/http-api', () => ({ createHttpApi: jest.fn() }));
+
+const envUrl = process.env.EXPO_PUBLIC_API_URL;
+let server: FakeServer;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  process.env.EXPO_PUBLIC_API_URL = 'http://sync.test';
+  server = createFakeServer();
+  jest.mocked(createHttpApi).mockReturnValue(server);
+});
+
+afterEach(() => {
+  if (envUrl === undefined) delete process.env.EXPO_PUBLIC_API_URL;
+  else process.env.EXPO_PUBLIC_API_URL = envUrl;
+  resetOnline();
+});
+
+const nameField = () => screen.getByLabelText('Your name');
+const button = (name: string) => screen.getByRole('button', { name });
+const names = () => [...server.persons.values()].map((person) => person.name);
+
+async function typeName(name: string) {
+  await fireEvent.changeText(nameField(), name);
+  await fireEvent(nameField(), 'blur');
+}
+
+describe('first open', () => {
+  it('shows a person icon for the profile, asks nothing and tells the server nothing', async () => {
+    const app = await renderApp('/');
+    expect(app.getPathname()).toBe('/crawls');
+    expect(await screen.findByTestId('profile-icon')).toBeTruthy();
+    expect(server.calls).toEqual([]);
+  });
+});
+
+describe('Who are you?, when starting', () => {
+  it('keeps Continue disabled until the name is 1 to 40 characters', async () => {
+    await renderApp('/who');
+    await waitFor(() => expect(nameField()).toBeTruthy());
+    expect(button('Continue')).toBeDisabled();
+    await fireEvent.changeText(nameField(), '   ');
+    expect(button('Continue')).toBeDisabled();
+    await fireEvent.changeText(nameField(), 'a'.repeat(41));
+    expect(button('Continue')).toBeDisabled();
+    expect(screen.getByText('A name has 1 to 40 characters.')).toBeTruthy();
+    await fireEvent.changeText(nameField(), `  ${'a'.repeat(40)} `);
+    expect(button('Continue')).toBeEnabled();
+    expect(screen.queryByLabelText(/photo/i)).toBeNull();
+    expect(screen.queryByText(/sign in/i)).toBeNull();
+  });
+
+  it('saves the name, sends it, and goes on in place of the screen', async () => {
+    const app = await renderApp('/crawls');
+    await fireEvent.press(button('Crawl!'));
+    await fireEvent.press(screen.getByText('Start a crawl'));
+    expect(app.getPathname()).toBe('/who');
+    await fireEvent.changeText(nameField(), '  Ana ');
+    await fireEvent.press(button('Continue'));
+    await waitFor(() => expect(app.getPathname()).toMatch(/\/location$/));
+    await waitFor(() => expect(names()).toEqual(['Ana']));
+    await testRouter.back('/crawls');
+    expect(await screen.findByLabelText('Profile')).toHaveTextContent('A');
+  });
+
+  it('submitting the field continues too', async () => {
+    const app = await renderApp('/who');
+    await waitFor(() => expect(nameField()).toBeTruthy());
+    await fireEvent.changeText(nameField(), 'Ana');
+    await fireEvent(nameField(), 'submitEditing');
+    await waitFor(() => expect(app.getPathname()).toMatch(/\/location$/));
+  });
+
+  it('shows the name a person already has', async () => {
+    await renderApp('/who?fixture=named');
+    await waitFor(() => expect(nameField().props.value).toBe('Ana'));
+    expect(button('Continue')).toBeEnabled();
+  });
+});
+
+describe('Profile', () => {
+  it('before a name: a person icon, an empty field, the offer to sign in, and no account rows', async () => {
+    await renderApp('/profile');
+    expect(await screen.findByTestId('profile-avatar-icon')).toBeTruthy();
+    expect(screen.getByText('No name yet')).toBeTruthy();
+    expect(nameField().props.value).toBe('');
+    expect(screen.getByText('The name your crew sees.')).toBeTruthy();
+    expect(screen.getByText('Keep your crawls')).toBeTruthy();
+    expect(button('Sign in')).toBeTruthy();
+    expect(button('Create an account')).toBeTruthy();
+    expect(button('Delete my data')).toBeEnabled();
+    expect(screen.getByText('Map and venue data © OpenStreetMap contributors')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Dev' })).toBeTruthy();
+    for (const gone of ['Sign out', 'Delete account', 'Sign-in methods', 'Linked']) {
+      expect(screen.queryByText(gone)).toBeNull();
+    }
+  });
+
+  it('with a name: the initial and the name', async () => {
+    await renderApp('/profile?fixture=named');
+    expect(await screen.findByTestId('profile-avatar-initial')).toHaveTextContent('A');
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+    expect(nameField().props.value).toBe('Ana');
+    expect(screen.queryByText('Waiting to send')).toBeNull();
+  });
+
+  it('a name that waits says so', async () => {
+    await renderApp('/profile?fixture=name-waiting');
+    expect(await screen.findByText('Waiting to send')).toBeTruthy();
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+  });
+
+  it('saves the name when the field is left, and the server gets it', async () => {
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await typeName('Ana');
+    expect(await screen.findByTestId('profile-name')).toHaveTextContent('Ana');
+    await waitFor(() => expect(names()).toEqual(['Ana']));
+    await waitFor(() => expect(screen.queryByText('Waiting to send')).toBeNull());
+
+    await typeName('Ana K');
+    await waitFor(() => expect(names()).toEqual(['Ana K']));
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana K');
+  });
+
+  it('with no connection the name shows at once, waits, and is sent when the connection is back', async () => {
+    server.offline(true);
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await typeName('Bo');
+    expect(await screen.findByTestId('profile-name')).toHaveTextContent('Bo');
+    expect(await screen.findByText('Waiting to send')).toBeTruthy();
+    expect(names()).toEqual([]);
+
+    server.offline(false);
+    // The connection coming back is a trigger; the retry pause is not waited for.
+    await act(async () => setSystemOnline(false));
+    await act(async () => setSystemOnline(true));
+    await waitFor(() => expect(names()).toEqual(['Bo']));
+    await waitFor(() => expect(screen.queryByText('Waiting to send')).toBeNull());
+  });
+
+  it('does not save what cannot be a name, and says the rule', async () => {
+    await renderApp('/profile?fixture=named');
+    await waitFor(() => expect(nameField().props.value).toBe('Ana'));
+    await typeName('   ');
+    expect(screen.getByText('A name has 1 to 40 characters.')).toBeTruthy();
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+    await typeName('a'.repeat(41));
+    expect(screen.getByText('A name has 1 to 40 characters.')).toBeTruthy();
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+    // The same name again, with spaces round it, is no change.
+    await typeName(' Ana ');
+    expect(screen.getByText('The name your crew sees.')).toBeTruthy();
+    expect(screen.queryByText('Waiting to send')).toBeNull();
+  });
+
+  it('a refused name says why and can be discarded', async () => {
+    server.refuseNext('set-name', 'name_length');
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await typeName('Ana');
+    expect(await screen.findByText(/^Not sent: .+/)).toBeTruthy();
+    await fireEvent.press(button('Discard'));
+    await waitFor(() => expect(screen.queryByText(/^Not sent: /)).toBeNull());
+    expect(screen.getByText('No name yet')).toBeTruthy();
+  });
+});
+
+describe('Delete my data', () => {
+  async function namedOnServer() {
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await typeName('Ana');
+    await waitFor(() => expect(names()).toEqual(['Ana']));
+    await waitFor(() => expect(screen.queryByText('Waiting to send')).toBeNull());
+  }
+
+  it('asks first, and Cancel changes nothing', async () => {
+    await namedOnServer();
+    await fireEvent.press(button('Delete my data'));
+    expect(screen.getByText('Delete your data?')).toBeTruthy();
+    expect(screen.getByText(/from this device and from the server/)).toBeTruthy();
+    await fireEvent.press(button('Cancel'));
+    expect(screen.queryByText('Delete your data?')).toBeNull();
+    expect(button('Delete my data')).toBeTruthy();
+    expect(names()).toEqual(['Ana']);
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+  });
+
+  it('deletes on the server and on the device, and the app is as on first open', async () => {
+    await namedOnServer();
+    await fireEvent.press(button('Delete my data'));
+    await fireEvent.press(button('Delete'));
+    expect(await screen.findByText('No name yet')).toBeTruthy();
+    expect(names()).toEqual([]);
+    expect(nameField().props.value).toBe('');
+    expect(screen.queryByText('Delete your data?')).toBeNull();
+    // A new person: the next name registers again.
+    await typeName('Bo');
+    await waitFor(() => expect(names()).toEqual(['Bo']));
+  });
+
+  it('a device that never registered deletes with no connection', async () => {
+    server.offline(true);
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await act(async () => setSystemOnline(false));
+    expect(button('Delete my data')).toBeEnabled();
+    await fireEvent.press(button('Delete my data'));
+    await fireEvent.press(button('Delete'));
+    await waitFor(() => expect(screen.queryByText('Delete your data?')).toBeNull());
+    expect(server.calls).toEqual([]);
+  });
+
+  it('a registered device needs a connection: the row is disabled and says so', async () => {
+    await namedOnServer();
+    await act(async () => setSystemOnline(false));
+    expect(button('Delete my data')).toBeDisabled();
+    expect(screen.getByText('Needs a connection')).toBeTruthy();
+    await fireEvent.press(button('Delete my data'));
+    expect(screen.queryByText('Delete your data?')).toBeNull();
+  });
+
+  it('when the server is not reached it says nothing was deleted, and nothing is', async () => {
+    await namedOnServer();
+    server.offline(true);
+    await fireEvent.press(button('Delete my data'));
+    await fireEvent.press(button('Delete'));
+    expect(
+      await screen.findByText('Could not reach the server. Nothing was deleted.'),
+    ).toBeTruthy();
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+    server.offline(false);
+    expect(names()).toEqual(['Ana']);
+  });
+
+  it('when the answer is lost it says the deletion did not finish, and the next try finishes it', async () => {
+    await namedOnServer();
+    server.failNext('deleteMe', new ApiUnreachableError('lost'), { afterApplying: true });
+    await fireEvent.press(button('Delete my data'));
+    await fireEvent.press(button('Delete'));
+    expect(await screen.findByText(/Deleting your data did not finish/)).toBeTruthy();
+    expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana');
+    await fireEvent.press(button('Delete my data'));
+    await fireEvent.press(button('Delete'));
+    expect(await screen.findByText('No name yet')).toBeTruthy();
+    expect(screen.queryByText(/Deleting your data did not finish/)).toBeNull();
+  });
+});
+
+describe('the database a route names', () => {
+  it('a fixture shows on its route, and the real data is back on the next route', async () => {
+    const app = await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await typeName('Real');
+    await waitFor(() => expect(names()).toEqual(['Real']));
+    const calls = server.calls.length;
+
+    await act(async () => router.push('/profile?fixture=named'));
+    await waitFor(() => expect(screen.getAllByTestId('profile-name').at(-1)).toHaveTextContent('Ana'));
+    expect(screen.queryByTestId('data-cover')).toBeNull();
+    expect(app.getPathname()).toBe('/profile');
+
+    await act(async () => router.back());
+    await waitFor(() => expect(screen.getByTestId('profile-name')).toHaveTextContent('Real'));
+    // Nothing of the fixture reached the server.
+    expect(names()).toEqual(['Real']);
+    expect(server.calls.filter(({ call }) => call === 'push')).toHaveLength(
+      server.calls.slice(0, calls).filter(({ call }) => call === 'push').length,
+    );
+  });
+});

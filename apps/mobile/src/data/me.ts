@@ -7,17 +7,22 @@ import { readIdentity } from './identity/identity';
 import { newId } from './ids';
 import type { ActionKind } from './outbox/action-kinds';
 import { enqueue, type EntryStatus, type SendState, sendStateOf } from './outbox/entries';
-import { useQuery } from './use-query';
+import { useRows } from './use-query';
 
 export type Me = {
   personId: string;
+  // The server knows this device. False until the first sync, and again after "Delete my data".
+  registered: boolean;
   name: string | null;
   sendState: SendState;
   refusalReason: string | null;
+  // The outbox entry of the name while it waits or is refused: what `discard` takes.
+  nameActionId: string | null;
 };
 
 type MeRow = {
   person_id: string;
+  registered_at: string | null;
   name: string | null;
   name_action_id: string | null;
   status: EntryStatus | null;
@@ -26,8 +31,8 @@ type MeRow = {
 
 // Null when the device has no identity yet.
 export function useMe(): Me | null | undefined {
-  const { rows } = useQuery<MeRow>(
-    `SELECT i.person_id, me.name, me.name_action_id, o.status, o.refusal_reason
+  const rows = useRows<MeRow>(
+    `SELECT i.person_id, i.registered_at, me.name, me.name_action_id, o.status, o.refusal_reason
      FROM identity i
      LEFT JOIN me ON me.id = 1
      LEFT JOIN outbox o ON o.id = me.name_action_id`,
@@ -40,9 +45,11 @@ export function useMe(): Me | null | undefined {
     if (!row) return null;
     return {
       personId: row.person_id,
+      registered: row.registered_at !== null,
       name: row.name,
       sendState: sendStateOf(row.name_action_id, row.status),
       refusalReason: row.refusal_reason,
+      nameActionId: row.name_action_id,
     };
   }, [rows]);
 }
@@ -84,6 +91,11 @@ async function enqueueName(tx: Queries, name: string): Promise<void> {
 export async function sendNameAgain(tx: Queries): Promise<void> {
   const me = await tx.get<{ name: string | null }>('SELECT name FROM me WHERE id = 1');
   if (me && me.name !== null && !(await isNameWaiting(tx))) await enqueueName(tx, me.name);
+}
+
+// Whether setName takes it: 1 to 40 characters once the spaces round it are gone.
+export function isValidName(name: string): boolean {
+  return nameSchema.safeParse(name).success;
 }
 
 // Throws nameSchema's ZodError on a bad name.

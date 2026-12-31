@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack } from 'expo-router';
 import { CircleAlert, Plus } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -17,16 +17,15 @@ import {
   type Check,
 } from '@/data/device-check';
 import type { Database } from '@/data/db/types';
-import { DatabaseProvider } from '@/data/DatabaseProvider';
+import { useAppDataState } from '@/data/app/AppDataProvider';
+import { useDatabase } from '@/data/DatabaseProvider';
 import { fixturesEnabled } from '@/data/fixtures/enabled';
-import { openAppDatabase } from '@/data/open';
 import { fonts, colors } from '@/theme/tokens';
 
 type State =
   | { kind: 'opening' }
   | {
       kind: 'open';
-      database: Database;
       fixture: string | null;
       sqliteVersion: string;
       schemaVersion: number;
@@ -59,50 +58,35 @@ function Counter({ database }: { database: Database }) {
   );
 }
 
-// Keyed by the fixture, so another fixture starts again from "Opening".
+// The app's one database, opened by the root: this screen opens none of its own.
 export default function DatabaseScreen() {
-  const { fixture } = useLocalSearchParams<{ fixture?: string }>();
-  const fixtureName = typeof fixture === 'string' ? fixture : null;
-  return <DatabaseView key={fixtureName ?? ''} fixtureName={fixtureName} />;
-}
-
-function DatabaseView({ fixtureName }: { fixtureName: string | null }) {
+  const database = useDatabase();
+  const data = useAppDataState();
+  const fixture = data.kind === 'open' ? data.fixture : undefined;
   const [state, setState] = useState<State>({ kind: 'opening' });
   const [checks, setChecks] = useState<Check[]>([]);
 
+  // Read again when the root changes the database for another (a fixture, or back).
   useEffect(() => {
+    if (fixture === undefined) return;
     let cancelled = false;
-    let opened: Database | null = null;
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const { database, fixture } = await openAppDatabase(fixtureName, {
-          signal: controller.signal,
-        });
-        if (cancelled) {
-          await database.close().catch(() => undefined);
-          return;
-        }
-        opened = database;
-        const info = await describeDatabase(database);
-        if (!cancelled) setState({ kind: 'open', database, fixture, ...info });
-      } catch (error) {
+    describeDatabase(database).then(
+      (info) => {
+        if (!cancelled) setState({ kind: 'open', fixture, ...info });
+      },
+      (error: unknown) => {
         if (!cancelled) {
           setState({
             kind: 'failed',
             message: error instanceof Error ? error.message : String(error),
           });
         }
-      }
-    })();
+      },
+    );
     return () => {
       cancelled = true;
-      // Gives up an opening still in flight, and closes an open database; both inside the data
-      // layer's chain, so the next opening of the file waits for them.
-      controller.abort();
-      void opened?.close().catch(() => undefined);
     };
-  }, [fixtureName]);
+  }, [database, fixture]);
 
   useEffect(() => {
     let cancelled = false;
@@ -141,9 +125,7 @@ function DatabaseView({ fixtureName }: { fixtureName: string | null }) {
           <Text variant="muted">{`Fixture: ${state.fixture ?? 'none'}`}</Text>
           {/* Display only: never a guard for a require or import (see open.ts). */}
           <Text variant="muted">{`Fixtures: ${fixturesEnabled ? 'on' : 'off'}`}</Text>
-          <DatabaseProvider database={state.database}>
-            <Counter database={state.database} />
-          </DatabaseProvider>
+          <Counter database={database} />
         </>
       )}
       <Text variant="label">Device</Text>

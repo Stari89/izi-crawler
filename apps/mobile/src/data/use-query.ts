@@ -77,3 +77,15 @@ export function useQuery<T extends Row = Row>(
   }
   return { rows: result.rows, error: result.error };
 }
+
+// The rows of a live query, for a hook a screen uses. A query that fails is a fault of the app or
+// of the database, and nothing a screen could show instead: it is thrown to the error boundary.
+export function useRows<T extends Row = Row>(
+  sql: string,
+  params: readonly SqlValue[],
+  tables: readonly string[],
+): T[] | undefined {
+  const { rows, error } = useQuery<T>(sql, params, tables);
+  if (error) throw error;
+  return rows;
+}
