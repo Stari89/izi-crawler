@@ -161,33 +161,30 @@ function WantsToJoin({ crawlId }: { crawlId: string }) {
             return (
               <View key={request.id}>
                 {index > 0 && <View style={styles.separator} />}
-                <View style={styles.memberRow}>
-                  <Avatar name={request.name} />
-                  <View style={styles.requestName}>
-                    <Text numberOfLines={1} style={styles.name}>
+                <View style={styles.requestRow}>
+                  <View style={styles.requestTop}>
+                    <Avatar name={request.name} />
+                    <Text numberOfLines={1} style={[styles.name, styles.requestName]}>
                       {request.name}
                     </Text>
-                    {request.removedEarlier && (
-                      <Text numberOfLines={1} style={styles.sub}>
-                        Removed earlier
-                      </Text>
-                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      label="Decline"
+                      accessibilityLabel={`Decline ${request.name}`}
+                      disabled={isOff}
+                      onPress={() => void onAnswer(request, 'decline')}
+                    />
+                    <Button
+                      size="sm"
+                      label="Let in"
+                      accessibilityLabel={`Let ${request.name} in`}
+                      disabled={isOff}
+                      onPress={() => void onAnswer(request, 'let-in')}
+                    />
                   </View>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    label="Decline"
-                    accessibilityLabel={`Decline ${request.name}`}
-                    disabled={isOff}
-                    onPress={() => void onAnswer(request, 'decline')}
-                  />
-                  <Button
-                    size="sm"
-                    label="Let in"
-                    accessibilityLabel={`Let ${request.name} in`}
-                    disabled={isOff}
-                    onPress={() => void onAnswer(request, 'let-in')}
-                  />
+                  {/* Under the row, so a narrow phone does not cut it short. */}
+                  {request.removedEarlier && <Text style={styles.removed}>Removed earlier</Text>}
                 </View>
               </View>
             );
@@ -280,8 +277,17 @@ const styles = StyleSheet.create({
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },
   name: { flexShrink: 1, minWidth: 0, fontFamily: fonts.bodySemibold, fontSize: 14.5 },
   requests: { gap: 10, marginBottom: 6 },
-  requestName: { flex: 1, minWidth: 0 },
-  sub: { fontFamily: fonts.body, fontSize: 12.5, color: colors.mutedForeground, marginTop: 2 },
+  requestRow: { paddingVertical: 9 },
+  requestTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  requestName: { flex: 1 },
+  // Indented to the name: past the avatar and the gap.
+  removed: {
+    fontFamily: fonts.body,
+    fontSize: 12.5,
+    color: colors.mutedForeground,
+    marginLeft: 46,
+    marginTop: 1,
+  },
   note: { fontSize: 12.5 },
   separator: { height: 1, backgroundColor: colors.border, marginHorizontal: -16 },
   bottom: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 6 },
