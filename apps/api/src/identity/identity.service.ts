@@ -9,6 +9,7 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { apiError } from '../common/api-error.js';
 import { Clock } from '../common/clock.js';
 import { PersonEvents } from '../common/person-events.js';
+import { retryTransaction } from '../common/retry-transaction.js';
 import { FeedService } from '../feeds/feed.service.js';
 import { Device } from './device.entity.js';
 import { Person } from './person.entity.js';
@@ -36,21 +37,27 @@ export class IdentityService {
   /**
    * Deletes the person, every device of theirs, their memberships, and the crawls they were the
    * last member of. One transaction, which locks the person before any crawl. A person already
-   * gone (a second delete racing the first) is done.
+   * gone (a second delete racing the first) is done. A delete that lost a deadlock is run again;
+   * when the tries run out the answer is 503, which a device takes as "not reached".
    * A crawl that keeps other members keeps the person's older `member` records (with the name) in
    * its feed and only gains a gone change; what to do with those is an open decision for feature 2.
    */
   deleteMe(identity: Identity): Promise<void> {
     const { personId } = identity;
-    return this.ds.transaction(async (tx) => {
-      const locked: unknown[] = await tx.query('SELECT id FROM persons WHERE id = $1 FOR UPDATE', [
-        personId,
-      ]);
-      if (locked.length === 0) return;
-      await this.events.leaving(tx, personId);
-      // Devices, their challenges, processed actions and the person's feed go with it.
-      await tx.delete(Person, { id: personId });
-    });
+    return retryTransaction(
+      this.ds,
+      async (tx) => {
+        const locked: unknown[] = await tx.query(
+          'SELECT id FROM persons WHERE id = $1 FOR UPDATE',
+          [personId],
+        );
+        if (locked.length === 0) return;
+        await this.events.leaving(tx, personId);
+        // Devices, their challenges, processed actions and the person's feed go with it.
+        await tx.delete(Person, { id: personId });
+      },
+      () => apiError(503, 'try_again', 'The server is busy. Try again'),
+    );
   }
 
   async register(request: RegisterDeviceRequest): Promise<RegisterResult> {

@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.25)
+# Izi Crawler: Product Spec (draft v0.26)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -40,7 +40,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - Every install of the app has its own identity from the first open. The app asks nothing to create it.
 - The identity is made on the device. The server first hears of it when the device has something to send: a name, or a crawl. An install that only looks around is never registered.
 - "Delete my data" on Profile deletes the person's data on the server and on the device, and the device starts again with a new identity. Once the server knows the device, it needs a connection.
-- The app asks for a name and an optional photo, once, when they are first needed: on first starting or joining a crawl, or on first making a route public. The name is required and is 1 to 40 characters; the photo can be skipped.
+- The app asks for a name and an optional photo, once, when they are first needed: on first starting or joining a crawl, or on first making a route public. The name is required and is 1 to 40 characters; the photo can be skipped. A name changed later shows in the crawls the person is in that are still on; an ended crawl keeps the names it ended with.
 - Signing in is optional and adds two things: the same crawls and routes on every device signed in to the account, and a backup. Without an account the device is the only key, and a lost or reset phone (or cleared browser data) loses its crawls and routes for good.
 - Signing in on a device that already has crawls and routes adds them to the account. Nothing is thrown away.
 - The app offers sign-in on the Profile screen only. It is never a step on the way to something else.

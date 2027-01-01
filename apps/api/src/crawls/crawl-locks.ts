@@ -1,0 +1,87 @@
+import { Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
+import { z } from 'zod';
+import { apiError } from '../common/api-error.js';
+import { TryAgain, retryTransaction } from '../common/retry-transaction.js';
+import type { Identity } from '../identity/token.service.js';
+import { Crawl } from './crawl.entity.js';
+
+const uuidSchema = z.uuid();
+
+export const crawlNotFound = () => apiError(404, 'crawl_not_found', 'No such crawl');
+
+/** Reads, with no lock, the persons whose rows a call on a crawl must hold. */
+export type PersonsNeeded = (tx: EntityManager) => Promise<string[]>;
+
+/**
+ * The locks of the `crawls` module. The order is the same everywhere: the persons a transaction
+ * needs, in ascending ID, and then crawls, in ascending ID.
+ */
+@Injectable()
+export class CrawlLocks {
+  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+
+  /**
+   * Runs `work` in a transaction that holds the caller's row, the rows of the other persons the
+   * call needs, and then the crawl's row. Every call on one crawl goes through here, and makes
+   * all its checks inside `work`.
+   *
+   * `personsNeeded` names the persons whose feeds the call may write to; the caller is always
+   * among them. It is read before the locks, with none held, and again once the crawl is locked:
+   * from then on nobody can join or leave, so the second answer is final. When it names someone
+   * the first did not, the transaction is rolled back and run again, at most three times in all;
+   * then the call is answered 409 `try_again`. For a caller who is not a member it must answer
+   * with nobody, so that a stranger who knows a crawl's ID cannot make a call lock its crew.
+   *
+   * A needed person whose row is gone (they deleted their data) is no error. The caller's own
+   * missing row is 401 `token_invalid`, and a crawl with no row 404 `crawl_not_found`.
+   */
+  inCrawl<T>(
+    identity: Identity,
+    crawlId: string,
+    personsNeeded: PersonsNeeded,
+    work: (tx: EntityManager, crawl: Crawl) => Promise<T>,
+  ): Promise<T> {
+    if (!uuidSchema.safeParse(crawlId).success) return Promise.reject(crawlNotFound());
+    const callerId = identity.personId;
+    return retryTransaction(
+      this.ds,
+      async (tx) => {
+        const needed = new Set([callerId, ...(await personsNeeded(tx))]);
+        const locked: { id: string }[] = await tx.query(
+          'SELECT id FROM persons WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE',
+          [[...needed]],
+        );
+        if (!locked.some((person) => person.id === callerId)) {
+          throw apiError(401, 'token_invalid', 'The access token is not valid');
+        }
+        const crawl = await tx.findOne(Crawl, {
+          where: { id: crawlId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!crawl) throw crawlNotFound();
+        const again = await personsNeeded(tx);
+        if (again.some((personId) => !needed.has(personId))) throw new TryAgain();
+        return work(tx, crawl);
+      },
+      () => apiError(409, 'try_again', 'The crawl changed meanwhile. Try again'),
+    );
+  }
+
+  /**
+   * For the push, after it locked the person: locks every crawl the person is a member of and
+   * that is on, in ascending ID, in one statement. While the person's row is held the crawls they
+   * are in do not change, so every crawl a handler then writes to is either locked here or a row
+   * the transaction inserted itself.
+   */
+  async lockCrawlsThatAreOn(tx: EntityManager, personId: string): Promise<void> {
+    await tx.query(
+      `SELECT c.id FROM crawls c
+       WHERE c.ended_at IS NULL
+         AND EXISTS (SELECT 1 FROM crawl_members m WHERE m.crawl_id = c.id AND m.person_id = $1)
+       ORDER BY c.id FOR UPDATE OF c`,
+      [personId],
+    );
+  }
+}

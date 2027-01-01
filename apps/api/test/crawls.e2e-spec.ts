@@ -329,4 +329,24 @@ describe('starting and ending a crawl', () => {
       record: { crawlId, personId: device.personId, name: 'Ana', isAdmin: true, joinedAt },
     });
   });
+
+  it('a new name after the end writes nothing into the ended crawl, only into the one that is on', async () => {
+    const device = await registeredDevice(app);
+    const ended = await started(device);
+    expect((await end(device, ended)).status).toBe(200);
+    const endedFeed = await crawlFeed(ended);
+    clock.advance(60);
+    const on = await started(device);
+    const joinedAt = iso(clock.now());
+    clock.advance(60);
+
+    const action = setName('Ana');
+    expect((await push(device, [action])).body).toEqual({ results: [accepted(action)] });
+    expect(await crawlFeed(ended)).toEqual(endedFeed);
+    expect((await crawlFeed(on)).at(-1)).toEqual({
+      kind: 'member',
+      record_id: device.personId,
+      record: { crawlId: on, personId: device.personId, name: 'Ana', isAdmin: true, joinedAt },
+    });
+  });
 });
