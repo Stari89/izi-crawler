@@ -230,7 +230,11 @@ export class CrawlsService implements OnModuleInit {
       where: { crawlId: crawl.id, how: 'left' },
       order: { personId: 'ASC' },
     });
+    const memberIds = new Set(members.map((member) => member.personId));
     for (const one of left) {
+      // A member comes first: a row of an earlier leaving beside their own (see `leave`) is not
+      // a second record.
+      if (memberIds.has(one.personId)) continue;
       await this.feeds.appendToPerson(tx, one.personId, {
         kind: 'crawl',
         id: crawl.id,
@@ -413,6 +417,9 @@ export class CrawlsService implements OnModuleInit {
       const membership = await tx.findOneBy(CrawlMember, { crawlId, personId });
       if (membership) {
         await tx.delete(CrawlMember, { crawlId, personId });
+        // A row of an earlier leaving beside the member's own (see `leave`) goes with it, or it
+        // would count as a reader below and go later by the cascade.
+        await tx.delete(CrawlPastMember, { crawlId, personId });
         const remain = (await tx.countBy(CrawlMember, { crawlId })) > 0;
         if (!remain && !(await this.hasReaders(tx, crawlId))) {
           await this.requests.endAll(tx, crawl, crawl.inviteCode, false);

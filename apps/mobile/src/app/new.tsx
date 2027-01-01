@@ -45,14 +45,15 @@ export default function NewScreen() {
     isStarting.current = true;
     void (async () => {
       try {
+        // After a start that went well the sheet is on its way out: the press stays taken, so
+        // that one more in that moment starts nothing.
         await startCrawlFlow(database, hasName, 'replace');
       } catch (error) {
+        isStarting.current = false;
+        setIsAsked(false);
         setSaid(
           `Could not start the crawl: ${error instanceof Error ? error.message : String(error)}`,
         );
-      } finally {
-        isStarting.current = false;
-        setIsAsked(false);
       }
     })();
   }, [isAsked, isRead, isOff, database, hasName]);

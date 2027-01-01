@@ -103,14 +103,35 @@ test('a press kept from before the data was read does nothing when the data says
 });
 
 test('with a name, the kept press starts one crawl and opens it, however often it was pressed', async () => {
+  // The real start, held until the test lets it go, so that presses can land while it runs.
+  const real = startCrawlNavigation.startCrawlFlow;
+  let letGo: () => void = () => undefined;
+  const heldBack = new Promise<void>((resolve) => (letGo = resolve));
+  const start = jest
+    .spyOn(startCrawlNavigation, 'startCrawlFlow')
+    .mockImplementation(async (...args) => {
+      await heldBack;
+      return real(...args);
+    });
   const app = await pressedEarlyWithAName();
   await fireEvent.press(screen.getByText('Right now, one tap'));
-  await fireEvent.press(screen.getByText('Right now, one tap'));
-  expect(await appDatabase().all('SELECT id FROM crawls')).toEqual([]);
+  expect(start).not.toHaveBeenCalled();
 
   await act(async () => answerWith(null));
+  expect(start).toHaveBeenCalledTimes(1);
+  // While it starts: more presses, and the data read again (as when the database changes).
+  await fireEvent.press(screen.getByText('Right now, one tap'));
+  await act(async () => answerWith(undefined));
+  await act(async () => answerWith(null));
+  await fireEvent.press(screen.getByText('Right now, one tap'));
+  await act(async () => letGo());
 
   await waitFor(() => expect(app.getPathname()).toMatch(/^\/crawl\/[^/]+\/map$/));
+  await act(async () => {
+    for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+  });
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(app.getPathname()).toMatch(/^\/crawl\/[^/]+\/map$/);
   expect(await appDatabase().all('SELECT id FROM crawls')).toHaveLength(1);
 });
 

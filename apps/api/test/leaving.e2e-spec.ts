@@ -944,6 +944,36 @@ describe('leaving a crawl', () => {
       expect(await past(ana.crawlId)).toHaveLength(1);
     });
 
+    /** What an API of the version before leaves behind when it lets someone back in. */
+    const staleLeaving = (crawlId: string, device: SignedIn) =>
+      ds.query(
+        `INSERT INTO crawl_past_members (crawl_id, person_id, how, at, feed_seq_at)
+         VALUES ($1, $2, 'left', $3, 2)`,
+        [crawlId, device.personId, clock.now()],
+      );
+
+    it('the end tells a member with such a row once, as a member', async () => {
+      const { ana, borut } = await crawlOfThree();
+      await staleLeaving(ana.crawlId, borut);
+      const before = (await j.personFeed(borut)).length;
+
+      expect((await j.end(ana, ana.crawlId)).status).toBe(200);
+
+      const told = (await j.personFeed(borut)).slice(before);
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({ kind: 'crawl', record: { leftAt: null } });
+      expect(told[0]!.record!.endedAt).not.toBeNull();
+    });
+
+    it('the only member with such a row deletes their data: the crawl goes, as with no row', async () => {
+      const ana = await j.adminWithCrawl();
+      await staleLeaving(ana.crawlId, ana);
+
+      expect((await j.deleteMe(ana)).status).toBe(204);
+
+      expect(await exists('crawls', ana.crawlId)).toBe(false);
+    });
+
     it('a stranger’s leave of an ended crawl is 404, as of one that is on', async () => {
       const { ana } = await crawlOfThree();
       const stranger = await j.person('Stranger');
