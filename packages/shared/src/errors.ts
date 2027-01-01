@@ -12,6 +12,11 @@ export const API_ERROR_CODES = [
   'crawl_not_found',
   'device_exists',
   'person_exists',
+  // What the API answers when the framework, not our own code, raised the error.
+  'malformed_request',
+  'not_found',
+  'body_too_large',
+  'internal_error',
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

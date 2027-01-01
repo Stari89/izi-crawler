@@ -258,6 +258,57 @@ describe('POST /sync/push', () => {
     });
   });
 
+  it('an action with a key it does not have is refused with invalid_action, the others are handled', async () => {
+    const device = await registeredDevice(app);
+    const extra = setName('Ana', { nickname: 'A' });
+    const crawlWithName = {
+      id: uuidV7(),
+      type: 'start-crawl',
+      happenedAt: iso(clock.now()),
+      crawlId: uuidV7(),
+      name: 'Friday',
+    };
+    const fine = setName('Bea');
+    const res = await push(device, [extra, crawlWithName, fine]);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      results: [
+        refused(extra, 'invalid_action', 'This could not be read'),
+        refused(crawlWithName, 'invalid_action', 'This could not be read'),
+        accepted(fine),
+      ],
+    });
+    expect((await person(device.personId)).name).toBe('Bea');
+    const crawls: unknown[] = await ds.query('SELECT 1 FROM crawls WHERE id = $1', [
+      crawlWithName.crawlId,
+    ]);
+    expect(crawls).toEqual([]);
+  });
+
+  it('10 dependsOn is read, 11 is 400 invalid_request', async () => {
+    const device = await registeredDevice(app);
+    const first = setName('Ana');
+    expect((await push(device, [first])).body).toEqual({ results: [accepted(first)] });
+    const ten = setName('Bea', { dependsOn: Array.from({ length: 10 }, () => first.id) });
+    expect((await push(device, [ten])).body).toEqual({ results: [accepted(ten)] });
+    const eleven = setName('Cid', { dependsOn: Array.from({ length: 11 }, () => first.id) });
+    const res = await push(device, [eleven]);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ statusCode: 400, code: 'invalid_request' });
+    expect((await person(device.personId)).name).toBe('Bea');
+    // Among fine actions it is the whole batch that is not read: nothing of it is handled.
+    const fine = setName('Dan');
+    const mixed = await push(device, [fine, eleven]);
+    expect(mixed.status).toBe(400);
+    expect(mixed.body).toMatchObject({ statusCode: 400, code: 'invalid_request' });
+    expect((await person(device.personId)).name).toBe('Bea');
+    // An extra key and a dependsOn together: still refused for the key.
+    const both = setName('Eva', { dependsOn: [first.id], nickname: 'E' });
+    expect((await push(device, [both])).body).toEqual({
+      results: [refused(both, 'invalid_action', 'This could not be read')],
+    });
+  });
+
   it('51 actions is 400', async () => {
     const device = await registeredDevice(app);
     const res = await push(
