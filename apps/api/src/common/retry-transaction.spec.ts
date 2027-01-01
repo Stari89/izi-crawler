@@ -16,6 +16,12 @@ const wrappedDeadlock = () =>
 const exhausted = () => new Error('out of tries');
 
 describe('retryTransaction', () => {
+  // Each lost deadlock is logged as a warning: kept out of the test run's output.
+  beforeEach(() => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
   it('answers with the work’s result and runs it once when nothing fails', async () => {
     const { ds, transaction } = fakeDataSource();
     await expect(retryTransaction(ds, async () => 'done', exhausted)).resolves.toBe('done');

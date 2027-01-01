@@ -244,6 +244,40 @@ describe('a crawl with several members: locks', () => {
     expect(deadlocksLogged()).toHaveLength(1);
   });
 
+  it('"Delete my data" of a member of two crawls, one ended: it holds both crawls while it waits, and both are told', async () => {
+    const admin = await registeredDevice(app);
+    const member = await registeredDevice(app);
+    const earlier = await started(admin);
+    await addMember(earlier, member);
+    expect((await end(admin, earlier)).status).toBe(200);
+    const later = await started(admin);
+    await addMember(later, member);
+    const [lower, higher] = [earlier, later].sort();
+
+    const isLocked = async (crawlId: string) =>
+      (await ds.query('SELECT id FROM crawls WHERE id = $1 FOR UPDATE SKIP LOCKED', [crawlId]))
+        .length === 0;
+
+    // The test holds the crawl that comes second; the delete has the first and waits.
+    const crawlRow = await hold();
+    await crawlRow.lockCrawl(higher!);
+    const deleting = sent(deleteMe(member));
+    await waitForWaiting(ds, /crawls/);
+    expect(await isLocked(lower!)).toBe(true);
+    await crawlRow.release();
+
+    expect((await deleting).status).toBe(204);
+    for (const crawlId of [earlier, later]) {
+      expect((await crawlFeed(crawlId)).at(-1)).toMatchObject({
+        kind: 'member',
+        record_id: member.personId,
+        record: null,
+      });
+      expectGapless(await crawlFeed(crawlId));
+    }
+    expect(deadlocksLogged()).toEqual([]);
+  });
+
   it('End, while another member deletes their data: both are answered, and only who is left is told', async () => {
     const admin = await registeredDevice(app);
     const member = await registeredDevice(app);
@@ -281,7 +315,16 @@ describe('a crawl with several members: locks', () => {
     await addMember(crawlId, second);
     await ds.query('UPDATE crawl_members SET is_admin = true WHERE crawl_id = $1', [crawlId]);
 
-    const [a, b] = await Promise.all([sent(end(first, crawlId)), sent(end(second, crawlId))]);
+    // One End holds both admins' rows and waits for the crawl; the other waits for the rows.
+    const crawlRow = await hold();
+    await crawlRow.lockCrawl(crawlId);
+    const endingFirst = sent(end(first, crawlId));
+    await waitForWaiting(ds, /crawls/);
+    const endingSecond = sent(end(second, crawlId));
+    await waitForWaiting(ds, /persons/);
+    await crawlRow.release();
+
+    const [a, b] = await Promise.all([endingFirst, endingSecond]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
     expect(a.body).toEqual(b.body);

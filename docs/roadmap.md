@@ -15,7 +15,7 @@ Agreed on 21 Dec 2026. Status is one of: Not started, Next, In progress, Done.
 | # | Feature | Issue | Status | PRs |
 |---|---|---|---|---|
 | 1 | Identity, profile and starting a crawl | [#38](https://github.com/Stari89/izi-crawler/issues/38) | Done | slice 1: [#73](https://github.com/Stari89/izi-crawler/pull/73), slice 2: [#75](https://github.com/Stari89/izi-crawler/pull/75), slice 3: [#84](https://github.com/Stari89/izi-crawler/pull/84), slice 4: [#90](https://github.com/Stari89/izi-crawler/pull/90), slice 5: [#91](https://github.com/Stari89/izi-crawler/pull/91), slice 6: [#92](https://github.com/Stari89/izi-crawler/pull/92), slice 7: [#93](https://github.com/Stari89/izi-crawler/pull/93) |
-| 2 | Joining, inviting, leaving and ending | [#39](https://github.com/Stari89/izi-crawler/issues/39) | In progress | slice 1: PR_LINK |
+| 2 | Joining, inviting, leaving and ending | [#39](https://github.com/Stari89/izi-crawler/issues/39) | In progress | slice 1: [#96](https://github.com/Stari89/izi-crawler/pull/96) |
 | 3 | Check-in and stops | [#40](https://github.com/Stari89/izi-crawler/issues/40) | Not started | |
 | 4 | Chat | [#41](https://github.com/Stari89/izi-crawler/issues/41) | Not started | |
 | 5 | Heading home | [#42](https://github.com/Stari89/izi-crawler/issues/42) | Not started | |
