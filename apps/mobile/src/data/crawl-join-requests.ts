@@ -29,9 +29,11 @@ type Row = {
 // that the person left (the device keeps the rows it had then), and none for a plain member
 // before the crawl's details have come (only an admin is known to answer then).
 //
-// The device holds every waiting request of the crawl, whoever may answer (the crawl's feed is
-// one for all its members). The rule is applied here, in the query, so that no screen gets a
-// request its person may not answer. The server checks the answer itself.
+// The server sends a request only to whoever may answer it at that moment, and takes it away
+// (a gone in the crawl's feed) when that changes, so the device should hold no other. The rule
+// is applied here all the same, in the query, as a second net: a row the device still has for a
+// moment (the role changed and the feed has not said so yet) reaches no screen. The server
+// checks the answer itself.
 export function useRequestsToAnswer(crawlId: string): CrawlJoinRequest[] | undefined {
   const rows = useRows<Row>(
     `SELECT r.id, r.crawl_id, r.name, r.asked_at, r.removed_earlier

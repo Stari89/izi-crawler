@@ -25,7 +25,7 @@ export function useIdentity(): { deviceId: string; registered: boolean } | null 
 // the requests to join it that the device holds, and each feed's position. The rows as they
 // are: a screen of the app reads the details through `useCrawl`, which shows no code for an
 // ended crawl, and the requests through `useRequestsToAnswer`, which gives only those this
-// person may answer. The device holds them all. And the removal notices as they are, closed
+// person may answer. The server sends the device no other. And the removal notices as they are, closed
 // ones too: what is left of a crawl the person was removed from.
 export function useStoredSyncState():
   | {

@@ -889,8 +889,11 @@ describe('invites and requests to join', () => {
       { seq: 4, kind: 'join-request', record: { answeredBy: 'members', crawlName: 'Stag' } },
     ]);
     await push(bor, [setName('Boris')]);
+    // The change of who lets people in wrote the request again for the members, too. Of the two
+    // records only the newest is sent.
     expect((await crawlFeed(ana, crawlId, 6)).changes).toMatchObject([
-      { seq: 7, kind: 'join-request', id: request.id, record: { name: 'Boris' } },
+      { seq: 7, skipped: true },
+      { seq: 8, kind: 'join-request', id: request.id, record: { name: 'Boris' } },
     ]);
   });
 
@@ -919,14 +922,16 @@ describe('invites and requests to join', () => {
     expect((await crawlFeed(ana, crawlId, 5)).changes).toEqual([
       { seq: 6, kind: 'join-request', id: mine.id, gone: true },
     ]);
-    // Ana was the only member: the crawl goes, and Cita does not wait for ever.
+    // Ana was the only member: the crawl goes, and Cita does not wait for ever. Her last record
+    // repeats the card she holds, never the crawl as it was at its end; only the name of the
+    // starter, who has deleted her data, is not said again.
     await server.deleteMe(ana.token);
     expect(server.requests.size).toBe(0);
     expect(await myChanges(cita, 3)).toMatchObject([
       {
         seq: 4,
         kind: 'join-request',
-        record: { status: 'ended', memberCount: 0, startedByName: null },
+        record: { status: 'ended', memberCount: 1, startedByName: null },
       },
     ]);
   });
@@ -1043,11 +1048,15 @@ describe('invites and requests to join', () => {
     const { requestId, personId } = server.someoneAsks(crawlId, 'Cita');
     expect(server.persons.get(personId)).toEqual({ name: 'Cita' });
     expect(server.requests.get(requestId)).toMatchObject({ crawlId, personId, status: 'waiting' });
-    server.requestCancelled(requestId);
-    expect(server.requests.has(requestId)).toBe(false);
     expect((await crawlFeed(ana, crawlId, before)).changes).toMatchObject([
       { kind: 'join-request', id: requestId, record: { name: 'Cita', removedEarlier: false } },
-      { kind: 'join-request', id: requestId, gone: true },
+    ]);
+    server.requestCancelled(requestId);
+    expect(server.requests.has(requestId)).toBe(false);
+    // The record of a request that no longer waits is nobody's: its number alone is sent.
+    expect((await crawlFeed(ana, crawlId, before)).changes).toEqual([
+      { seq: before + 1, skipped: true },
+      { seq: before + 2, kind: 'join-request', id: requestId, gone: true },
     ]);
     expect(() => server.requestCancelled(requestId)).toThrow(/no request/);
     await server.endCrawl(ana.token, crawlId);
@@ -2194,6 +2203,573 @@ describe('what an admin does to the crew', () => {
       await server.endCrawl(ana.token, crawlId);
       expect(() => server.memberMadeAdmin(crawlId, bor.personId)).toThrow('that is on');
       expect(() => server.memberSteppedDown(crawlId, ana.personId)).toThrow('that is on');
+    });
+  });
+});
+
+describe('who gets a request to join, and what a crawl keeps of a person', () => {
+  const ask = (device: SignedIn, code: string, requestId = newId()) =>
+    server.askToJoin(device.token, { requestId, code });
+  const myChanges = async (device: SignedIn, after: number) =>
+    (await pull(device, after)).person.changes;
+  const since = async (device: SignedIn, crawlId: string, after: number) =>
+    (await crawlFeed(device, crawlId, after)).changes;
+  const end = async (device: SignedIn, crawlId: string) =>
+    (await crawlFeed(device, crawlId)).position;
+  const record = (requestId: string, name: string, removedEarlier = false) => ({
+    kind: 'join-request',
+    id: requestId,
+    record: { name, removedEarlier },
+  });
+  const gone = (requestId: string) => ({ kind: 'join-request', id: requestId, gone: true });
+  // The requests a device holds after it read the crawl's feed from its start, by name.
+  async function requestsRead(device: SignedIn, crawlId: string) {
+    const held = new Map<string, string>();
+    for (const change of await since(device, crawlId, 0)) {
+      if (!('kind' in change) || change.kind !== 'join-request') continue;
+      if ('record' in change) held.set(change.id, change.record.name);
+      else held.delete(change.id);
+    }
+    return [...held.values()];
+  }
+
+  describe('a request is only for whoever may answer it', () => {
+    it('only admins let in: an admin gets the record, a plain member its number alone', async () => {
+      const { ana, bor, crawlId } = await crew();
+      const before = await end(ana, crawlId);
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        { seq: before + 1, ...record(dora.requestId, 'Dora') },
+      ]);
+      expect(await since(bor, crawlId, before)).toEqual([{ seq: before + 1, skipped: true }]);
+      // The numbers have no gap, and the position is the same for both.
+      expect(await end(bor, crawlId)).toBe(before + 1);
+      expect(await requestsRead(bor, crawlId)).toEqual([]);
+    });
+
+    it('a request that no longer waits is in nobody’s answer, and its gone in everyone’s', async () => {
+      const { ana, bor, crawlId } = await crew();
+      const before = await end(ana, crawlId);
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      server.answerRequest(dora.requestId, 'decline');
+      for (const device of [ana, bor]) {
+        expect(await since(device, crawlId, before)).toEqual([
+          { seq: before + 1, skipped: true },
+          { seq: before + 2, ...gone(dora.requestId) },
+        ]);
+      }
+    });
+
+    it('any member lets in: a plain member gets it, but never that of someone removed earlier', async () => {
+      const { ana, bor, crawlId } = await crew();
+      server.settingsChange(crawlId, { letsIn: 'members' });
+      server.someoneAsks(crawlId, 'Dora');
+      server.someoneAsks(crawlId, 'Edo', { removedEarlier: true });
+      expect(await requestsRead(bor, crawlId)).toEqual(['Dora']);
+      expect(await requestsRead(ana, crawlId)).toEqual(['Dora', 'Edo']);
+    });
+
+    it('nobody gets one once the crawl has ended, and someone who left gets none', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      server.settingsChange(crawlId, { letsIn: 'members' });
+      server.someoneAsks(crawlId, 'Dora');
+      await server.leaveCrawl(bor.token, crawlId);
+      expect(await requestsRead(bor, crawlId)).toEqual([]);
+      expect(await requestsRead(cita, crawlId)).toEqual(['Dora']);
+      await server.endCrawl(ana.token, crawlId);
+      for (const device of [ana, bor, cita]) {
+        expect(await requestsRead(device, crawlId)).toEqual([]);
+      }
+    });
+
+    it('made an admin: the waiting requests are written again, in the order they were asked', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      moveClock(MINUTE);
+      const edo = server.someoneAsks(crawlId, 'Edo');
+      const before = await end(ana, crawlId);
+      await server.makeAdmin(ana.token, crawlId, bor.personId);
+      const written = [
+        { kind: 'member', id: bor.personId, record: { isAdmin: true } },
+        record(dora.requestId, 'Dora'),
+        record(edo.requestId, 'Edo'),
+      ];
+      expect(await since(ana, crawlId, before)).toMatchObject(written);
+      // The new admin reads on from where they were, and has them.
+      expect(await since(bor, crawlId, before)).toMatchObject(written);
+      expect(await since(cita, crawlId, before)).toMatchObject([
+        written[0],
+        { skipped: true },
+        { skipped: true },
+      ]);
+    });
+
+    it('stepped down: each is gone and written again, and the one who stepped down loses it', async () => {
+      const { ana, bor, crawlId } = await crew();
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      await server.makeAdmin(ana.token, crawlId, bor.personId);
+      const before = await end(ana, crawlId);
+      await server.stepDown(bor.token, crawlId);
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        { kind: 'member', id: bor.personId, record: { isAdmin: false } },
+        gone(dora.requestId),
+        record(dora.requestId, 'Dora'),
+      ]);
+      expect(await since(bor, crawlId, before)).toMatchObject([
+        { kind: 'member' },
+        gone(dora.requestId),
+        { skipped: true },
+      ]);
+    });
+
+    it('who lets people in changes: the members get the requests, and lose them again', async () => {
+      const { ana, bor, crawlId } = await crew();
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      moveClock(MINUTE);
+      const edo = server.someoneAsks(crawlId, 'Edo', { removedEarlier: true });
+      moveClock(MINUTE);
+      const fani = server.someoneAsks(crawlId, 'Fani');
+      let before = await end(ana, crawlId);
+      await server.changeCrawlSettings(ana.token, crawlId, { letsIn: 'members' });
+      // Not Edo's: an admin answers him before and after.
+      const given = [
+        { kind: 'crawl-details', record: { letsIn: 'members' } },
+        record(dora.requestId, 'Dora'),
+        record(fani.requestId, 'Fani'),
+      ];
+      expect(await since(ana, crawlId, before)).toMatchObject(given);
+      expect(await since(bor, crawlId, before)).toMatchObject(given);
+
+      before = await end(ana, crawlId);
+      await server.changeCrawlSettings(ana.token, crawlId, { letsIn: 'admins' });
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        { kind: 'crawl-details', record: { letsIn: 'admins' } },
+        gone(dora.requestId),
+        record(dora.requestId, 'Dora'),
+        gone(fani.requestId),
+        record(fani.requestId, 'Fani'),
+      ]);
+      expect(await since(bor, crawlId, before)).toMatchObject([
+        { kind: 'crawl-details' },
+        gone(dora.requestId),
+        { skipped: true },
+        gone(fani.requestId),
+        { skipped: true },
+      ]);
+      expect(await requestsRead(bor, crawlId)).toEqual([]);
+      expect((await requestsRead(ana, crawlId)).sort()).toEqual(['Dora', 'Edo', 'Fani']);
+      expect(server.requests.has(edo.requestId)).toBe(true);
+    });
+
+    it('a plain member leaves: what they could answer is gone within what they read', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      server.settingsChange(crawlId, { letsIn: 'members' });
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      server.someoneAsks(crawlId, 'Edo', { removedEarlier: true });
+      const before = await end(ana, crawlId);
+      await server.leaveCrawl(bor.token, crawlId);
+      expect(await since(cita, crawlId, before)).toMatchObject([
+        { kind: 'member', id: bor.personId, gone: true },
+        gone(dora.requestId),
+        record(dora.requestId, 'Dora'),
+      ]);
+      // The leaver reads up to there: the gone, and the number of the record.
+      expect(await since(bor, crawlId, before)).toMatchObject([
+        { kind: 'member', id: bor.personId, gone: true },
+        gone(dora.requestId),
+        { skipped: true },
+      ]);
+      expect(server.pastMembers.get(crawlId)!.get(bor.personId)!.feedSeqAt).toBe(before + 3);
+    });
+
+    it('the last admin leaves: every request is gone, then the role passes on, and the new admin gets them', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      const before = await end(ana, crawlId);
+      await server.leaveCrawl(ana.token, crawlId);
+      const after = [
+        { kind: 'member', id: ana.personId, gone: true },
+        gone(dora.requestId),
+        record(dora.requestId, 'Dora'),
+        { kind: 'member', id: bor.personId, record: { isAdmin: true } },
+        record(dora.requestId, 'Dora'),
+      ];
+      // Of the request's two records the new admin gets the newest.
+      expect(await since(bor, crawlId, before)).toMatchObject([
+        after[0],
+        after[1],
+        { skipped: true },
+        after[3],
+        after[4],
+      ]);
+      expect(await since(cita, crawlId, before)).toMatchObject([
+        after[0],
+        after[1],
+        { skipped: true },
+        after[3],
+        { skipped: true },
+      ]);
+      // The leaver reads all of that, and no record in it.
+      expect(server.pastMembers.get(crawlId)!.get(ana.personId)!.feedSeqAt).toBe(before + 5);
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        after[0],
+        after[1],
+        { skipped: true },
+        after[3],
+        { skipped: true },
+      ]);
+    });
+
+    it('the last admin deletes their data: the new admin gets the requests', async () => {
+      const { ana, bor, crawlId } = await crew();
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      const before = await end(ana, crawlId);
+      await server.deleteMe(ana.token);
+      expect(await since(bor, crawlId, before)).toMatchObject([
+        { kind: 'member', id: ana.personId, gone: true },
+        { kind: 'member', id: bor.personId, record: { isAdmin: true } },
+        record(dora.requestId, 'Dora'),
+        { kind: 'crawl-details', record: { startedByName: null } },
+      ]);
+    });
+
+    it('let in where any member lets in: the other requests are written again for them', async () => {
+      const { ana, bor, crawlId } = await crew();
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      moveClock(MINUTE);
+      const edo = server.someoneAsks(crawlId, 'Edo');
+      let before = await end(ana, crawlId);
+      // Only admins: nothing is written again.
+      server.answerRequest(dora.requestId, 'let-in');
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        { kind: 'member', id: dora.personId },
+        gone(dora.requestId),
+      ]);
+      await server.changeCrawlSettings(ana.token, crawlId, { letsIn: 'members' });
+      moveClock(MINUTE);
+      const fani = server.someoneAsks(crawlId, 'Fani');
+      before = await end(ana, crawlId);
+      await server.answerJoinRequest(bor.token, crawlId, fani.requestId, { answer: 'let-in' });
+      expect(await since(bor, crawlId, before)).toMatchObject([
+        { kind: 'member', id: fani.personId },
+        gone(fani.requestId),
+        record(edo.requestId, 'Edo'),
+      ]);
+    });
+  });
+
+  describe('only the newest record of a request that waits', () => {
+    const asker = async (name: string) => {
+      const device = await signedIn();
+      await push(device, [setName(name)]);
+      moveClock(MINUTE);
+      return device;
+    };
+
+    it('an older name is sent to nobody', async () => {
+      const { ana, crawlId, code } = await crew();
+      const dora = await asker('Dora');
+      await ask(dora, code);
+      await push(dora, [setName('Dorotea')]);
+      expect(await requestsRead(ana, crawlId)).toEqual(['Dorotea']);
+      expect(JSON.stringify(await since(ana, crawlId, 0))).not.toContain('"Dora"');
+    });
+
+    it('asking with the ID of a request that is gone brings nobody its old records', async () => {
+      const { ana, bor, crawlId, code } = await crew();
+      server.settingsChange(crawlId, { letsIn: 'members' });
+      const edo = server.someoneAsks(crawlId, 'Edo', { removedEarlier: true });
+      server.requestCancelled(edo.requestId);
+      const fran = await asker('Fran');
+      await ask(fran, code, edo.requestId);
+      for (const device of [ana, bor]) {
+        expect(await requestsRead(device, crawlId)).toEqual(['Fran']);
+        expect(JSON.stringify(await since(device, crawlId, 0))).not.toContain('"Edo"');
+      }
+    });
+  });
+
+  describe('the look-up of someone who was removed', () => {
+    it('is answered as a wrong code, and counted as one, while asking still finds the crawl', async () => {
+      const { bor, crawlId, code } = await crew();
+      server.memberRemoved(crawlId, bor.personId);
+      for (let i = 0; i < 10; i++) {
+        await expectError(server.lookUpInvite(bor.token, { code }), 404, 'invite_not_found');
+      }
+      // Ten misses: the limit does not tell the removed person from a wrong code either.
+      await expectError(server.lookUpInvite(bor.token, { code }), 429, 'too_many_tries');
+      moveClock(10 * MINUTE);
+      bor.token = await signIn(bor);
+      await expect(ask(bor, code)).resolves.toMatchObject({
+        request: { status: 'waiting', answeredBy: 'admins' },
+      });
+      // Asking is no miss for them.
+      await expectError(server.lookUpInvite(bor.token, { code }), 404, 'invite_not_found');
+    });
+
+    it('someone who left, and someone let back in, see the crawl like anyone', async () => {
+      const { ana, bor, cita, crawlId, code } = await crew();
+      await server.leaveCrawl(cita.token, crawlId);
+      await expect(server.lookUpInvite(cita.token, { code })).resolves.toMatchObject({
+        crawl: { memberCount: 2 },
+      });
+      server.memberRemoved(crawlId, bor.personId);
+      const { request } = await ask(bor, code);
+      await server.answerJoinRequest(ana.token, crawlId, request.id, { answer: 'let-in' });
+      await expect(server.lookUpInvite(bor.token, { code })).resolves.toBeDefined();
+    });
+  });
+
+  describe("a request's last record", () => {
+    // Dan asks, and then the crawl gets a name, a new starter's name and one member fewer.
+    async function asked() {
+      const all = await crew();
+      const dan = await signedIn();
+      await push(dan, [setName('Dan')]);
+      const { request } = await ask(dan, all.code);
+      await push(all.ana, [setName('Anamarija')]);
+      server.settingsChange(all.crawlId, { name: 'Later' });
+      await server.leaveCrawl(all.cita.token, all.crawlId);
+      const told = (await pull(dan)).person.position;
+      return { ...all, dan, request, told };
+    }
+
+    it('declined: repeats the card the person holds, for someone who was never removed too', async () => {
+      const { ana, dan, crawlId, request, told } = await asked();
+      expect(request).toMatchObject({ crawlName: null, startedByName: 'Ana', memberCount: 3 });
+      await server.answerJoinRequest(ana.token, crawlId, request.id, { answer: 'decline' });
+      expect(await myChanges(dan, told)).toEqual([
+        {
+          seq: told + 1,
+          kind: 'join-request',
+          id: request.id,
+          record: { ...request, status: 'declined' },
+        },
+      ]);
+    });
+
+    it('ended: repeats it too, with the code', async () => {
+      const { ana, dan, crawlId, code, request, told } = await asked();
+      await server.endCrawl(ana.token, crawlId);
+      expect(await myChanges(dan, told)).toEqual([
+        {
+          seq: told + 1,
+          kind: 'join-request',
+          id: request.id,
+          record: { ...request, code, status: 'ended' },
+        },
+      ]);
+    });
+
+    it('declined after the starter deleted their data: the card, without the starter’s name', async () => {
+      const { ana, bor, dan, crawlId, request, told } = await asked();
+      await server.makeAdmin(ana.token, crawlId, bor.personId);
+      await server.deleteMe(ana.token);
+      await server.answerJoinRequest(bor.token, crawlId, request.id, { answer: 'decline' });
+      expect(await myChanges(dan, told)).toEqual([
+        {
+          seq: told + 1,
+          kind: 'join-request',
+          id: request.id,
+          record: { ...request, startedByName: null, status: 'declined' },
+        },
+      ]);
+    });
+
+    it('waiting, written again when who lets people in changes, and let in: the crawl as it is', async () => {
+      const { ana, dan, crawlId, request, told } = await asked();
+      await server.changeCrawlSettings(ana.token, crawlId, { letsIn: 'members' });
+      const now = { crawlName: 'Later', startedByName: 'Anamarija', memberCount: 2 };
+      expect(await myChanges(dan, told)).toMatchObject([
+        { record: { ...now, status: 'waiting', answeredBy: 'members' } },
+      ]);
+      await server.answerJoinRequest(ana.token, crawlId, request.id, { answer: 'let-in' });
+      expect((await myChanges(dan, told)).at(-1)).toMatchObject({
+        record: { ...now, memberCount: 3, status: 'let-in' },
+      });
+    });
+  });
+
+  describe("the starter's name a crawl keeps", () => {
+    const nameKept = (crawlId: string) => server.details.get(crawlId)!.startedByName;
+    const lookedUp = async (device: SignedIn, code: string) =>
+      (await server.lookUpInvite(device.token, { code })).crawl.startedByName;
+
+    it('follows the starter while they are in the crawl, with no details written for it', async () => {
+      const { ana, crawlId, code } = await crew();
+      const stranger = await signedIn();
+      expect(nameKept(crawlId)).toBe('Ana');
+      const before = await end(ana, crawlId);
+      await push(ana, [setName('Anamarija')]);
+      expect(nameKept(crawlId)).toBe('Anamarija');
+      expect(await since(ana, crawlId, before)).toMatchObject([{ kind: 'member' }]);
+      expect(await lookedUp(stranger, code)).toBe('Anamarija');
+    });
+
+    it('stays as it was once the starter left, for the look-up, the card and the details', async () => {
+      const { ana, bor, crawlId, code } = await crew();
+      await server.makeAdmin(ana.token, crawlId, bor.personId);
+      await server.leaveCrawl(ana.token, crawlId);
+      await push(ana, [setName('Anamarija')]);
+      expect(nameKept(crawlId)).toBe('Ana');
+      const dan = await signedIn();
+      await push(dan, [setName('Dan')]);
+      expect(await lookedUp(dan, code)).toBe('Ana');
+      expect((await ask(dan, code)).request.startedByName).toBe('Ana');
+      await server.changeCrawlSettings(bor.token, crawlId, { letsIn: 'members' });
+      const details = (await since(bor, crawlId, 0)).filter(
+        (change) => 'kind' in change && change.kind === 'crawl-details',
+      );
+      expect(details.at(-1)).toMatchObject({ record: { letsIn: 'members', startedByName: 'Ana' } });
+    });
+
+    it('stays as it was once the starter was removed, and in a crawl that has ended', async () => {
+      const { ana, bor, crawlId } = await crew();
+      await server.makeAdmin(ana.token, crawlId, bor.personId);
+      await server.stepDown(ana.token, crawlId);
+      await server.removeMember(bor.token, crawlId, ana.personId);
+      await push(ana, [setName('Anamarija')]);
+      expect(nameKept(crawlId)).toBe('Ana');
+
+      const other = await withCrawl('Eva');
+      await server.endCrawl(other.token, other.crawlId);
+      await push(other, [setName('Evelina')]);
+      expect(nameKept(other.crawlId)).toBe('Eva');
+    });
+
+    it('is set again when the starter is let back in, with a details record when it differs', async () => {
+      const { ana, bor, crawlId, code } = await crew();
+      await server.makeAdmin(ana.token, crawlId, bor.personId);
+      await server.leaveCrawl(ana.token, crawlId);
+      // Back with the same name: nothing is written for it.
+      let request = (await ask(ana, code)).request;
+      let before = await end(bor, crawlId);
+      await server.answerJoinRequest(bor.token, crawlId, request.id, { answer: 'let-in' });
+      expect(await since(bor, crawlId, before)).toMatchObject([
+        { kind: 'member', id: ana.personId },
+        gone(request.id),
+      ]);
+      // Back with another name.
+      await server.leaveCrawl(ana.token, crawlId);
+      await push(ana, [setName('Anamarija')]);
+      request = (await ask(ana, code)).request;
+      before = await end(bor, crawlId);
+      await server.answerJoinRequest(bor.token, crawlId, request.id, { answer: 'let-in' });
+      expect(await since(bor, crawlId, before)).toMatchObject([
+        { kind: 'member', id: ana.personId, record: { name: 'Anamarija' } },
+        gone(request.id),
+        { kind: 'crawl-details', record: { startedByName: 'Anamarija' } },
+      ]);
+      expect(nameKept(crawlId)).toBe('Anamarija');
+    });
+  });
+
+  describe("a person's data deleted", () => {
+    const named = (changes: unknown, name: string) => JSON.stringify(changes).includes(`"${name}"`);
+
+    it('their name goes from what the feed of a crawl that is kept already holds', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      // Bor has several member records: let in, a new name, made an admin.
+      await push(bor, [setName('Boris')]);
+      await server.makeAdmin(ana.token, crawlId, bor.personId);
+      const held = await since(cita, crawlId, 0);
+      expect(named(held, 'Bor')).toBe(true);
+      expect(named(held, 'Boris')).toBe(true);
+
+      await server.deleteMe(bor.token);
+      const feed = await since(cita, crawlId, 0);
+      // The same numbers, and one more change: the member is gone.
+      expect(feed.map(({ seq }) => seq)).toEqual([...held.map(({ seq }) => seq), held.length + 1]);
+      expect(feed.at(-1)).toEqual({
+        seq: held.length + 1,
+        kind: 'member',
+        id: bor.personId,
+        gone: true,
+      });
+      expect(named(feed, 'Bor')).toBe(false);
+      expect(named(feed, 'Boris')).toBe(false);
+      const mine = feed.filter(
+        (change) => 'kind' in change && change.kind === 'member' && change.id === bor.personId,
+      );
+      expect(mine).toHaveLength(4);
+      for (const change of mine.slice(0, 3))
+        expect(change).toMatchObject({ record: { name: null } });
+      // Nobody else's record changed.
+      expect(named(feed, 'Ana')).toBe(true);
+      expect(named(feed, 'Cita')).toBe(true);
+      // What was read before is what it was: the feed got other records, the old ones were not changed.
+      expect(named(held, 'Boris')).toBe(true);
+    });
+
+    it('the starter: the older details lose the name, and they are written again', async () => {
+      const { ana, bor, crawlId } = await crew();
+      await server.changeCrawlSettings(ana.token, crawlId, { letsIn: 'members' });
+      const held = await end(bor, crawlId);
+      await server.deleteMe(ana.token);
+      const feed = await since(bor, crawlId, 0);
+      const details = feed.filter((change) => 'kind' in change && change.kind === 'crawl-details');
+      expect(details).toHaveLength(3);
+      for (const change of details)
+        expect(change).toMatchObject({ record: { startedByName: null } });
+      expect(feed.at(-1)).toMatchObject({ seq: held + 3, kind: 'crawl-details' });
+      expect(named(feed, 'Ana')).toBe(false);
+      expect(server.details.get(crawlId)).toMatchObject({ startedBy: null, startedByName: null });
+    });
+
+    it('the starter of an ended crawl: its members are told there too', async () => {
+      const { ana, bor, crawlId } = await crew();
+      await server.endCrawl(ana.token, crawlId);
+      const held = await end(bor, crawlId);
+      await server.deleteMe(ana.token);
+      expect(await since(bor, crawlId, held)).toMatchObject([
+        { kind: 'member', id: ana.personId, gone: true },
+        { kind: 'member', id: bor.personId, record: { isAdmin: true } },
+        { kind: 'crawl-details', record: { inviteCode: null, startedByName: null } },
+      ]);
+      expect(named(await since(bor, crawlId, 0), 'Ana')).toBe(false);
+    });
+
+    it('the starter and last member of an ended crawl that someone left: the leaver is told', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      await server.leaveCrawl(bor.token, crawlId);
+      await server.leaveCrawl(cita.token, crawlId);
+      await server.endCrawl(ana.token, crawlId);
+      const held = await end(bor, crawlId);
+      await server.deleteMe(ana.token);
+      expect(await since(bor, crawlId, held)).toMatchObject([
+        { kind: 'member', id: ana.personId, gone: true },
+        { kind: 'crawl-details', record: { inviteCode: null, startedByName: null } },
+      ]);
+      expect(named(await since(bor, crawlId, 0), 'Ana')).toBe(false);
+    });
+
+    it('a starter who had left: the crawl they are no longer in is told too', async () => {
+      const { ana, bor, crawlId } = await crew();
+      await server.makeAdmin(ana.token, crawlId, bor.personId);
+      await server.leaveCrawl(ana.token, crawlId);
+      const held = await end(bor, crawlId);
+      await server.deleteMe(ana.token);
+      expect(await since(bor, crawlId, held)).toMatchObject([
+        { kind: 'crawl-details', record: { startedByName: null } },
+      ]);
+      expect(named(await since(bor, crawlId, 0), 'Ana')).toBe(false);
+    });
+
+    it('someone who only asked: their waiting request goes from the crawl, and nothing names them', async () => {
+      const { ana, crawlId, code } = await crew();
+      const dan = await signedIn();
+      await push(dan, [setName('Dan')]);
+      // One declined, one that waits: the waiting one is an admin's to have until he goes.
+      const first = (await ask(dan, code)).request;
+      await server.answerJoinRequest(ana.token, crawlId, first.id, { answer: 'decline' });
+      const second = (await ask(dan, code)).request;
+      expect(await requestsRead(ana, crawlId)).toEqual(['Dan']);
+      const held = await end(ana, crawlId);
+      await server.deleteMe(dan.token);
+      expect(await since(ana, crawlId, held)).toEqual([
+        { seq: held + 1, kind: 'join-request', id: second.id, gone: true },
+      ]);
+      expect(await requestsRead(ana, crawlId)).toEqual([]);
     });
   });
 });

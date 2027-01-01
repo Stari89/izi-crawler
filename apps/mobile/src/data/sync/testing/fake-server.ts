@@ -20,6 +20,7 @@ import {
   challengeResponseSchema,
   CLOCK_TOLERANCE_SECONDS,
   type CrawlChange,
+  type CrawlChangeOnWire,
   crawlChangeSchema,
   type CrawlRecord,
   type CrawlSettingsRequest,
@@ -211,7 +212,15 @@ type JoinRequest = {
   removedEarlier?: boolean;
 };
 
-type CrawlDetails = { inviteCode: string | null; letsIn: LetsIn; startedBy: string | null };
+// `startedByName`: the starter's name as the crawl keeps it. It follows the starter's own while
+// they are in the crawl and it is on, stays as it was once they went, and is null once they
+// have deleted their data. Nothing reads a starter's name from `persons`.
+type CrawlDetails = {
+  inviteCode: string | null;
+  letsIn: LetsIn;
+  startedBy: string | null;
+  startedByName: string | null;
+};
 
 type Identity = { personId: string; deviceId: string };
 type Refused = { status: 'refused'; code: string; reason?: string };
@@ -268,7 +277,8 @@ function correctTime(happenedAt: string, sentAt: string, serverNow: number): num
 const toResult = (id: string, outcome: Outcome): ReceivedActionResult => ({ id, ...outcome });
 
 export function createFakeServer(): FakeServer {
-  // The state. Records are replaced and never changed, so a feed keeps what it was given.
+  // The state. Records are replaced and never changed, so a feed keeps what it was given. Only
+  // "Delete my data" puts other records in a feed's older places, with the person's name taken out.
   const persons = new Map<string, { name: string | null }>();
   const nameChangedAt = new Map<string, number>();
   const devices = new Map<string, { personId: string; publicKey: string }>();
@@ -353,10 +363,9 @@ export function createFakeServer(): FakeServer {
     appendToCrawl(crawlId, { kind: 'member', id: personId, record });
   }
 
-  // With the starter's name as it is now, as the real API writes it.
+  // With the starter's name as the crawl keeps it, as the real API writes it.
   function appendDetails(crawlId: string) {
-    const { inviteCode, letsIn, startedBy } = details.get(crawlId)!;
-    const startedByName = (startedBy && persons.get(startedBy)?.name) ?? null;
+    const { inviteCode, letsIn, startedByName } = details.get(crawlId)!;
     const record = { crawlId, inviteCode, letsIn, startedByName };
     appendToCrawl(crawlId, { kind: 'crawl-details', id: crawlId, record });
   }
@@ -392,7 +401,7 @@ export function createFakeServer(): FakeServer {
       code,
       crawlName: crawl?.name ?? null,
       crawlStartedAt: crawl?.startedAt ?? askedAt,
-      startedByName: (had?.startedBy && persons.get(had.startedBy)?.name) ?? null,
+      startedByName: had?.startedByName ?? null,
       memberCount: members.get(crawlId)?.size ?? 0,
       answeredBy: wasRemoved(request) ? 'admins' : (had?.letsIn ?? 'admins'),
       status,
@@ -400,11 +409,16 @@ export function createFakeServer(): FakeServer {
     };
   }
 
-  // Someone who was removed is told how their request ended with the crawl as it was when they
-  // asked: nothing newer of it is theirs to have.
+  // Nobody is told anything newer of the crawl by how their request ended: that record repeats
+  // the card their feed holds already. Only the name of a starter who has deleted their data
+  // since is left out: no new record names them.
   function tellPerson(request: JoinRequest, status: MyJoinRequestRecord['status']) {
-    const asAsked = wasRemoved(request) && (status === 'declined' || status === 'ended');
-    const record = asAsked ? { ...asItStands(request), status } : myRecord(request, status);
+    const asAsked = status === 'declined' || status === 'ended';
+    const held = asAsked ? asItStands(request) : null;
+    const starterGone = details.get(request.crawlId)?.startedBy == null;
+    const record = held
+      ? { ...held, status, startedByName: starterGone ? null : held.startedByName }
+      : myRecord(request, status);
     appendToPerson(request.personId, { kind: 'join-request', id: request.id, record });
     return record;
   }
@@ -415,6 +429,58 @@ export function createFakeServer(): FakeServer {
     const name = persons.get(personId)!.name ?? '';
     const record = { id, crawlId, name, askedAt, removedEarlier: wasRemoved(request) };
     appendToCrawl(crawlId, { kind: 'join-request', id, record });
+  }
+
+  // Whether the person may answer the request now, by the rule the answer call keeps: it waits,
+  // its crawl is on, and the person is an admin of that crawl, or a member of one that lets its
+  // members answer when the requester was not removed earlier. Never someone who left.
+  function mayAnswer(personId: string, crawlId: string, requestId: string): boolean {
+    const request = requests.get(requestId);
+    const member = members.get(crawlId)?.get(personId);
+    if (!member || request?.crawlId !== crawlId || request.status !== 'waiting') return false;
+    if (crawls.get(crawlId)!.endedAt !== null) return false;
+    return member.isAdmin || (details.get(crawlId)!.letsIn === 'members' && !wasRemoved(request));
+  }
+
+  // A crawl's change as this reader gets it. A request's record is only for whoever may answer
+  // it now, decided at every read, and of such a request only its newest record; for anyone else
+  // the change keeps its number and nothing else. A gone is never hidden.
+  function forReader(personId: string, crawlId: string, change: CrawlChange): CrawlChangeOnWire {
+    if (change.kind !== 'join-request' || !('record' in change)) return change;
+    const newest = crawlFeeds
+      .get(crawlId)!
+      .findLast((one) => one.kind === 'join-request' && one.id === change.id && 'record' in one);
+    const theirs = mayAnswer(personId, crawlId, change.id) && newest?.seq === change.seq;
+    return theirs ? change : { seq: change.seq };
+  }
+
+  // Who may answer the crawl's requests changed, so the waiting ones are written to its feed
+  // again, in the order they were asked: for someone who gained the right, who has read past
+  // them; and after a gone (`takeAway`) for someone who lost it. `only-admins` are the requests a
+  // member who is no admin may not answer and `any-member` the others, both as the crawl is now;
+  // `not-removed` are those of people who were not removed earlier, whatever the crawl says (the
+  // ones a change of who lets people in moves).
+  function showAgain(
+    crawlId: string,
+    which: 'all' | 'only-admins' | 'any-member' | 'not-removed',
+    takeAway: boolean,
+  ) {
+    const { letsIn } = details.get(crawlId)!;
+    const waiting = requestsIn(crawlId)
+      .filter(({ status }) => status === 'waiting')
+      .sort((a, b) => a.askedAt.localeCompare(b.askedAt) || a.id.localeCompare(b.id));
+    for (const request of waiting) {
+      const removed = wasRemoved(request);
+      const onlyAdmins = letsIn === 'admins' || removed;
+      const wanted =
+        which === 'all' ||
+        (which === 'not-removed' ? !removed : (which === 'only-admins') === onlyAdmins);
+      if (!wanted) continue;
+      if (takeAway) {
+        appendToCrawl(crawlId, { kind: 'join-request', id: request.id, gone: true });
+      }
+      tellCrawl(request);
+    }
   }
 
   // The request has no row any more. A waiting one was in the crawl's feed, which says so.
@@ -444,8 +510,14 @@ export function createFakeServer(): FakeServer {
   }
 
   // The crawl that is on and has this code, under the limit on wrong codes: the try is counted
-  // first and given back when the code was right, as the real API does.
-  function findByCode(deviceId: string, code: string): string {
+  // first and given back when the code was right, as the real API does. `removed` says what
+  // someone who was removed from the crawl gets: the crawl, for asking again, or the 404 of a
+  // wrong code, counted as one, for the look-up.
+  function findByCode(
+    { deviceId, personId }: Identity,
+    code: string,
+    opts: { removed: 'found' | 'as-wrong-code' },
+  ): string {
     const nowMs = serverNow();
     const had = misses.get(deviceId);
     const window =
@@ -456,22 +528,25 @@ export function createFakeServer(): FakeServer {
     const found = [...details].find(
       ([crawlId, { inviteCode }]) => inviteCode === code && crawls.get(crawlId)!.endedAt === null,
     );
-    if (!found) throw apiError(404, 'invite_not_found');
+    const isRemoved = found !== undefined && pastOf(found[0], personId)?.how === 'removed';
+    if (!found || (isRemoved && opts.removed === 'as-wrong-code')) {
+      throw apiError(404, 'invite_not_found');
+    }
     if (counted.count > 1) misses.set(deviceId, { ...counted, count: counted.count - 1 });
     else misses.delete(deviceId);
     return found[0];
   }
 
   // What POST /invites/lookup does. The crawl's ID is not part of the answer.
-  function lookUp({ deviceId }: Identity, { code }: LookUpInviteRequest): LookUpInviteResponse {
-    const crawlId = findByCode(deviceId, code);
+  // Someone who was removed from the crawl is answered as for a code no crawl has.
+  function lookUp(identity: Identity, { code }: LookUpInviteRequest): LookUpInviteResponse {
+    const crawlId = findByCode(identity, code, { removed: 'as-wrong-code' });
     const { name, startedAt } = crawls.get(crawlId)!;
-    const startedBy = details.get(crawlId)!.startedBy;
     return {
       crawl: {
         name,
         startedAt,
-        startedByName: (startedBy && persons.get(startedBy)?.name) ?? null,
+        startedByName: details.get(crawlId)!.startedByName,
         memberCount: members.get(crawlId)!.size,
       },
     };
@@ -489,11 +564,9 @@ export function createFakeServer(): FakeServer {
   }
 
   // What POST /join-requests does: the checks in the real API's order.
-  function ask(
-    { personId, deviceId }: Identity,
-    { requestId, code }: AskToJoinRequest,
-  ): AskToJoinResponse {
-    const crawlId = findByCode(deviceId, code);
+  function ask(identity: Identity, { requestId, code }: AskToJoinRequest): AskToJoinResponse {
+    const { personId } = identity;
+    const crawlId = findByCode(identity, code, { removed: 'found' });
     const same = requests.get(requestId);
     if (same && same.personId !== personId) throw apiError(400, 'invalid_request');
     if (persons.get(personId)!.name === null) throw apiError(409, 'name_required');
@@ -558,6 +631,16 @@ export function createFakeServer(): FakeServer {
     past.get(crawlId)?.delete(personId);
     appendMember(crawlId, personId);
     appendToCrawl(crawlId, { kind: 'join-request', id: requestId, gone: true });
+    // The starter is back: the crawl shows the name they have now again.
+    const had = details.get(crawlId)!;
+    const { name } = persons.get(personId)!;
+    if (had.startedBy === personId && had.startedByName !== name) {
+      details.set(crawlId, { ...had, startedByName: name });
+      appendDetails(crawlId);
+    }
+    // A member may answer the other requests when the crawl says so, and someone who was in the
+    // crawl before reads its feed on from where they stopped.
+    if (had.letsIn === 'members') showAgain(crawlId, 'any-member', false);
     appendToPerson(personId, {
       kind: 'crawl',
       id: crawlId,
@@ -611,6 +694,8 @@ export function createFakeServer(): FakeServer {
     if (!next) return;
     crew.set(next[0], { ...next[1], isAdmin: true });
     appendMember(crawlId, next[0]);
+    // The requests only an admin may answer are theirs now (an ended crawl has none).
+    showAgain(crawlId, 'only-admins', false);
   }
 
   function removeMember(crawlId: string, personId: string) {
@@ -715,8 +800,13 @@ export function createFakeServer(): FakeServer {
     nameChangedAt.set(personId, happenedAt);
     appendToPerson(personId, { kind: 'profile', id: personId, record: { personId, name } });
     // Only into crawls that are on: an ended crawl keeps the names it ended with.
+    // The name a crawl keeps for its starter follows them there too, and no `crawl-details` is
+    // written for it. A crawl they left or were removed from keeps the name they had.
     for (const crawlId of crawlIdsOf(personId)) {
-      if (crawls.get(crawlId)!.endedAt === null) appendMember(crawlId, personId);
+      if (crawls.get(crawlId)!.endedAt !== null) continue;
+      appendMember(crawlId, personId);
+      const had = details.get(crawlId)!;
+      if (had.startedBy === personId) details.set(crawlId, { ...had, startedByName: name });
     }
     // And onto the request the crawl's members see, while it waits.
     for (const request of requestsOf(personId)) {
@@ -738,7 +828,12 @@ export function createFakeServer(): FakeServer {
     const record: CrawlRecord = { id: crawlId, name: null, startedAt, endedAt: null };
     crawls.set(crawlId, record);
     members.set(crawlId, new Map([[personId, { isAdmin: true, joinedAt: startedAt }]]));
-    details.set(crawlId, { inviteCode: newInviteCode(), letsIn: 'admins', startedBy: personId });
+    details.set(crawlId, {
+      inviteCode: newInviteCode(),
+      letsIn: 'admins',
+      startedBy: personId,
+      startedByName: persons.get(personId)!.name,
+    });
     crawlFeeds.set(crawlId, []);
     appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
     appendMember(crawlId, personId);
@@ -795,9 +890,10 @@ export function createFakeServer(): FakeServer {
       person: readFeed(personFeeds.get(personId)!, request.person.after),
       crawls: request.crawls.map(({ crawlId, after }) => {
         const access = accessOf(personId, crawlId);
-        return access
-          ? { crawlId, status: 'ok', ...readFeed(crawlFeeds.get(crawlId)!, after, access.upTo) }
-          : { crawlId, status: 'unavailable' };
+        if (!access) return { crawlId, status: 'unavailable' };
+        const page = readFeed(crawlFeeds.get(crawlId)!, after, access.upTo);
+        const changes = page.changes.map((change) => forReader(personId, crawlId, change));
+        return { crawlId, status: 'ok', ...page, changes };
       }),
     };
   }
@@ -825,9 +921,10 @@ export function createFakeServer(): FakeServer {
     return record;
   }
 
-  // What leaving does: the member is gone from the crawl's feed, the role passes on when they
-  // were the last admin, and the last member's going ends the crawl. The leaver reads the feed
-  // up to the number it has after all of that.
+  // What leaving does: the member is gone from the crawl's feed, the requests they could answer
+  // are gone and written again for those who still may, the role passes on when they were the
+  // last admin, and the last member's going ends the crawl. The leaver reads the feed up to the
+  // number it has after all of that.
   function leave(crawlId: string, personId: string): MyCrawlRecord {
     const { isAdmin } = members.get(crawlId)!.get(personId)!;
     const at = toIso(serverNow());
@@ -835,6 +932,7 @@ export function createFakeServer(): FakeServer {
     setPast(crawlId, personId, { how: 'left', at, feedSeqAt: 0 });
     const remain = members.get(crawlId)!.size > 0;
     if (remain) {
+      showAgain(crawlId, isAdmin ? 'all' : 'any-member', true);
       if (isAdmin) passAdminOn(crawlId);
     } else {
       // Writes the leaver's own record too: they are among those who left by now.
@@ -903,11 +1001,14 @@ export function createFakeServer(): FakeServer {
     return {};
   }
 
-  // The member's role, and their record in the crawl's feed.
+  // The member's role, and their record in the crawl's feed. The requests only an admin may
+  // answer are written again: for a new admin, who has read past them, and after a gone for one
+  // who stepped down.
   function setRole(crawlId: string, personId: string, isAdmin: boolean): void {
     const crew = members.get(crawlId)!;
     crew.set(personId, { ...crew.get(personId)!, isAdmin });
     appendMember(crawlId, personId);
+    showAgain(crawlId, 'only-admins', !isAdmin);
   }
 
   const adminCount = (crawlId: string) =>
@@ -968,6 +1069,8 @@ export function createFakeServer(): FakeServer {
       for (const request of requestsIn(crawlId)) {
         if (request.status === 'waiting' && !wasRemoved(request)) tellPerson(request, 'waiting');
       }
+      // The members who are no admins get those requests, or lose them.
+      showAgain(crawlId, 'not-removed', letsIn === 'admins');
     }
   }
 
@@ -990,6 +1093,16 @@ export function createFakeServer(): FakeServer {
     const device = devices.get(deviceId);
     if (!device) throw scriptError(`no device ${deviceId}`);
     const { personId } = device;
+    // Read before anything goes: the crawls they started, and every request they ever made.
+    const started = new Set(
+      [...details].filter(([, had]) => had.startedBy === personId).map(([id]) => id),
+    );
+    const asked = new Set(
+      personFeeds
+        .get(personId)!
+        .filter((change) => change.kind === 'join-request')
+        .map((change) => change.id),
+    );
     // Their own requests go, and nobody is left to tell.
     for (const request of requestsOf(personId)) dropRequest(request, { tellPerson: false });
     const deleteCrawl = (crawlId: string) => {
@@ -1008,10 +1121,15 @@ export function createFakeServer(): FakeServer {
       }
       // The starter is gone by the time the crawl's last records are written.
       const had = details.get(crawlId)!;
-      if (had.startedBy === personId) details.set(crawlId, { ...had, startedBy: null });
+      if (had.startedBy === personId) {
+        details.set(crawlId, { ...had, startedBy: null, startedByName: null });
+      }
       if (hasReaders(crawlId)) {
-        // Only those who left are left: the crawl ends, so that they keep it.
+        // Only those who left are left: the crawl ends, so that they keep it. One that had
+        // ended already tells them that its starter is unknown now.
+        const hadEnded = crawls.get(crawlId)!.endedAt !== null;
         endCrawl(crawlId);
+        if (hadEnded && had.startedBy === personId) appendDetails(crawlId);
       } else {
         // Nobody waits for ever for a crawl that is gone.
         endRequests(crawlId);
@@ -1022,11 +1140,32 @@ export function createFakeServer(): FakeServer {
     for (const crawlId of wentFrom) {
       if (crawls.get(crawlId)?.endedAt != null && !hasReaders(crawlId)) deleteCrawl(crawlId);
     }
-    // Who started a crawl is then unknown, and a crawl that is on tells its members so.
+    // Who started a crawl is then unknown, and the crawl tells its members so: an ended one too,
+    // because their devices hold the name until they are told.
     for (const [crawlId, had] of details) {
       if (had.startedBy !== personId) continue;
-      details.set(crawlId, { ...had, startedBy: null });
-      if (crawls.get(crawlId)!.endedAt === null) appendDetails(crawlId);
+      details.set(crawlId, { ...had, startedBy: null, startedByName: null });
+      appendDetails(crawlId);
+    }
+    // The person's name goes from what the feeds of the crawls that are kept already hold, in
+    // place and with the same numbers: from their older member records, from every record of a
+    // request of theirs and, in a crawl they started, from the older details. The devices that
+    // read those records before are put right by what was appended above.
+    for (const [crawlId, feed] of crawlFeeds) {
+      const blanked = feed.map((change): CrawlChange => {
+        if (!('record' in change)) return change;
+        if (change.kind === 'member' && change.id === personId) {
+          return { ...change, record: { ...change.record, name: null } };
+        }
+        if (change.kind === 'join-request' && asked.has(change.id)) {
+          return { ...change, record: { ...change.record, name: '' } };
+        }
+        if (change.kind === 'crawl-details' && started.has(crawlId)) {
+          return { ...change, record: { ...change.record, startedByName: null } };
+        }
+        return change;
+      });
+      crawlFeeds.set(crawlId, blanked);
     }
     for (const [id, { personId: owner }] of devices) if (owner === personId) devices.delete(id);
     for (const [id, { deviceId: owner }] of challenges) {
@@ -1104,8 +1243,11 @@ export function createFakeServer(): FakeServer {
         push(identify(accessToken), read(pushRequestSchema, sent)),
       ),
     async pull(accessToken, body) {
+      // Read as a device reads it: a change that is sent as its number alone is a skipped one.
       const response = await answer('pull', body, receivedPullResponseSchema, (sent) =>
-        pull(identify(accessToken), read(pullRequestSchema, sent)),
+        receivedPullResponseSchema.parse(
+          pull(identify(accessToken), read(pullRequestSchema, sent)),
+        ),
       );
       const corrupt = corruptPull;
       corruptPull = null;

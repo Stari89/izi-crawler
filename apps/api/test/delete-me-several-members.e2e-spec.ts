@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { type FakeClock, bootTestApp, restoreDbName } from './support/app.js';
-import { expectGapless, joining } from './support/joining.js';
+import { expectGapless, joining, withoutNameOf } from './support/joining.js';
 
 describe('DELETE /me, in a crawl with other people', () => {
   let app: INestApplication;
@@ -133,7 +133,7 @@ describe('DELETE /me, in a crawl with other people', () => {
       expect(answered.body).toMatchObject({ code: 'request_gone' });
     });
 
-    it('a declined one goes, and the crawl’s feed is told nothing', async () => {
+    it('a declined one goes, the crawl’s feed is told nothing, and what it held loses the name', async () => {
       const admin = await j.adminWithCrawl();
       const borut = await j.person('Borut');
       const requestId = await j.asked(borut, admin);
@@ -142,7 +142,10 @@ describe('DELETE /me, in a crawl with other people', () => {
 
       expect((await j.deleteMe(borut)).status).toBe(204);
       expect(await j.requestRows(admin.crawlId)).toEqual([]);
-      expect(await j.crawlFeed(admin.crawlId)).toEqual(before);
+      expect(before.some((change) => change.record?.name === 'Borut')).toBe(true);
+      expect(await j.crawlFeed(admin.crawlId)).toEqual(
+        withoutNameOf(before, borut.personId, 'Borut'),
+      );
     });
   });
 
@@ -190,8 +193,9 @@ describe('DELETE /me, in a crawl with other people', () => {
             crawlId: admin.crawlId,
             code: admin.code,
             status: 'ended',
+            // The card they held, without the name of the starter, who is deleted.
             startedByName: null,
-            memberCount: 0,
+            memberCount: 1,
           },
         },
       ]);

@@ -280,6 +280,8 @@ describe('a change the app cannot read', () => {
   it.each<[string, () => object]>([
     ['of an unknown kind', () => ({ kind: 'photo', id: newId(), record: { size: 3 } })],
     ['of a known kind with a broken record', () => ({ kind: 'member', id: newId(), record: {} })],
+    // A request to join that is not this reader's to have.
+    ['that is its number alone', () => ({})],
   ])("%s is skipped in a crawl's feed", async (_name, unreadable) => {
     const crawlId = await pushCrawl();
     server.deliverRaw(crawlId, unreadable());
@@ -1166,6 +1168,24 @@ describe('leaving and being removed', () => {
     return crawl;
   }
 
+  it('a request a plain member may not answer comes as its number: no row, and the feed moves on', async () => {
+    const { crawlId } = await inCitasCrawl();
+    const before = (await positions())[crawlId]!;
+    server.someoneAsks(crawlId, 'Dora');
+    server.settingsChange(crawlId, { name: 'Later' });
+    await pull();
+    expect(await readRequests()).toEqual([]);
+    expect(await readCrawls()).toMatchObject([{ name: 'Later' }]);
+    expect((await positions())[crawlId]).toBe(before + 2);
+    // Any member may answer from now on: the request is written again, and is hers to have.
+    server.settingsChange(crawlId, { letsIn: 'members' });
+    await pull();
+    expect(await readRequests()).toMatchObject([{ name: 'Dora' }]);
+    server.settingsChange(crawlId, { letsIn: 'admins' });
+    await pull();
+    expect(await readRequests()).toEqual([]);
+  });
+
   it('left: the crawl stays, with the time, as it was then; nothing later arrives', async () => {
     const { crawlId } = await inCitasCrawl();
     server.memberLeaves(crawlId, me.personId);
@@ -1254,7 +1274,8 @@ describe('leaving and being removed', () => {
 
   it('removed: nothing of the crawl stays but the notice, and nothing of it is asked for again', async () => {
     const { crawlId } = await inCitasCrawl();
-    server.settingsChange(crawlId, { name: 'Stag night' });
+    // Any member lets people in here, so a plain member's device holds the request.
+    server.settingsChange(crawlId, { name: 'Stag night', letsIn: 'members' });
     server.someoneAsks(crawlId, 'Dora');
     await pull();
     expect(await readRequests()).toHaveLength(1);
@@ -1660,6 +1681,8 @@ describe('leaving and being removed', () => {
 
     it('read again: a request that was answered never shows again', async () => {
       const { crawlId } = await inCitasCrawl();
+      // Any member lets people in here, so a plain member's device holds the request.
+      server.settingsChange(crawlId, { letsIn: 'members' });
       const dora = server.someoneAsks(crawlId, 'Dora');
       await pull();
       expect(await readRequests()).toHaveLength(1);

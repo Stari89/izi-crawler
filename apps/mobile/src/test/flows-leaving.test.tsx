@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 
 import { closeSharedAppData, sharedAppData } from '@/data/app/shared-app-data';
 import { crawlTitle } from '@/data/crawls';
+import { askToJoin } from '@/data/join-requests';
 import { setName } from '@/data/me';
 import { resetOnline, setSystemOnline } from '@/data/online';
 import { ApiResponseError, ApiUnreachableError } from '@/data/sync/api';
@@ -734,18 +735,37 @@ describe('being removed from a crawl', () => {
     await nothingLeft(crawlId);
   });
 
-  it('asks again by the code, and is let back in by an admin: the notice goes', async () => {
+  it('the join link says "not found" to them, as for a code no crawl has', async () => {
     const { app, crawlId, code, me } = await asMember();
     server.memberRemoved(crawlId, me);
     await sync();
     await expectCrawlsAlone(app);
     await screen.findByText(REMOVED);
 
-    const again = await reopenAt(`/join/${code}`);
-    // The server knows this device: the crawl shows at once.
-    await fireEvent.press(await screen.findByRole('button', { name: 'Ask to join' }));
-    await waitFor(() => expect(again.getPathname()).toBe('/join/waiting'));
+    // The server knows this device, so the page looks the code up at once.
+    await reopenAt(`/join/${code}`);
+    expect(await screen.findByText('Crawl not found')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ask to join' })).toBeNull();
+    expect(callsOf('askToJoin')).toBe(1);
+    expect(server.requests.size).toBe(0);
+  });
+
+  // The join page no longer leads a removed person to "Ask to join" (above); the server still
+  // takes their request, so this one asks with the call itself.
+  it('asks again, and is let back in by an admin: the notice goes', async () => {
+    const { app, crawlId, code, me } = await asMember();
+    server.memberRemoved(crawlId, me);
+    await sync();
+    await expectCrawlsAlone(app);
+    await screen.findByText(REMOVED);
+
+    let outcome: string | undefined;
+    await act(async () => {
+      outcome = await askToJoin(appData(), db(), code);
+    });
+    expect(outcome).toBe('asked');
     // Only an admin answers someone who was removed, whatever the crawl's setting.
+    const again = await reopenAt('/join/waiting');
     expect(await screen.findByText('Waiting for an admin to let you in')).toBeTruthy();
     const request = [...server.requests.values()].find(({ status }) => status === 'waiting')!;
     server.answerRequest(request.id, 'let-in');

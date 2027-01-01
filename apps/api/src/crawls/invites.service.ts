@@ -15,7 +15,10 @@ export type InvitedCrawl = {
   id: string;
   name: string | null;
   startedAt: Date;
-  /** The starter's name now; null when they have none or have deleted their data. */
+  /**
+   * The starter's name as the crawl keeps it (the one they had when they went, if they have);
+   * null when they have none or have deleted their data.
+   */
   startedByName: string | null;
   memberCount: number;
 };
@@ -26,6 +29,7 @@ type InvitedCrawlRow = {
   started_at: Date;
   started_by_name: string | null;
   member_count: number;
+  removed: boolean;
 };
 
 export const inviteNotFound = () =>
@@ -47,9 +51,15 @@ export class InvitesService {
     @Inject(Clock) private readonly clock: Clock,
   ) {}
 
-  /** What someone with a code sees of the crawl. Its ID is not part of it. */
+  /**
+   * What someone with a code sees of the crawl. Its ID is not part of it.
+   *
+   * Someone who was removed from the crawl, and has not been let back in, sees nothing: they are
+   * answered exactly as for a code no crawl has, and the try is counted as a wrong one too, so
+   * that the limit does not tell the two apart either. (Someone who left sees it like anyone.)
+   */
   async lookUp(identity: Identity, code: string): Promise<LookUpInviteResponse> {
-    const crawl = await this.findByCode(identity, code);
+    const crawl = await this.findByCode(identity, code, { removed: 'as-wrong-code' });
     return {
       crawl: {
         name: crawl.name,
@@ -73,22 +83,33 @@ export class InvitesService {
    * the same moment some can be answered 429 though their code is right: a device has no reason
    * to send more than one at a time.
    *
+   * `removed` says what someone who was removed from the crawl gets: the crawl, for asking to
+   * join again (their request then says "removed earlier", and an admin answers it), or the 404
+   * of a wrong code, counted as one, for the look-up.
+   *
    * Call it outside any transaction. The try is counted first, in a statement of its own that is
    * committed at once and refuses at the limit, and given back when the code was right. Counting
    * only after a miss would let any number of requests sent at the same moment pass the check
    * before one of them was counted; and a count inside a transaction that then answers 404 would
    * be rolled back with it.
    */
-  async findByCode(identity: Identity, code: string): Promise<InvitedCrawl> {
+  async findByCode(
+    identity: Identity,
+    code: string,
+    opts: { removed: 'found' | 'as-wrong-code' },
+  ): Promise<InvitedCrawl> {
     const windowAt = await this.countTry(identity.deviceId);
     let rows: InvitedCrawlRow[];
     try {
       rows = await this.ds.query(
-        `SELECT c.id, c.name, c.started_at, p.name AS started_by_name,
-                (SELECT count(*)::int FROM crawl_members m WHERE m.crawl_id = c.id) AS member_count
-         FROM crawls c LEFT JOIN persons p ON p.id = c.started_by
+        `SELECT c.id, c.name, c.started_at, c.started_by_name,
+                (SELECT count(*)::int FROM crawl_members m WHERE m.crawl_id = c.id) AS member_count,
+                EXISTS (SELECT 1 FROM crawl_past_members g
+                        WHERE g.crawl_id = c.id AND g.person_id = $2
+                          AND g.how = 'removed') AS removed
+         FROM crawls c
          WHERE c.invite_code = $1 AND c.ended_at IS NULL`,
-        [code],
+        [code, identity.personId],
       );
     } catch (error) {
       // The look itself failed: nobody knows whether the code was wrong, so it is no miss.
@@ -96,7 +117,7 @@ export class InvitesService {
       throw error;
     }
     const row = rows[0];
-    if (!row) {
+    if (!row || (row.removed && opts.removed === 'as-wrong-code')) {
       throw inviteNotFound();
     }
     // A give-back that fails leaves the try counted; the right answer is still given.

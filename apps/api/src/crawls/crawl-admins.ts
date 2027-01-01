@@ -11,6 +11,7 @@ import { CrawlLocks, crawlEnded, crawlNotFound } from './crawl-locks.js';
 import { toMemberRecord } from './crawl-record.js';
 import { CrawlMember } from './crawl-member.entity.js';
 import { CrawlPastMember } from './crawl-past-member.entity.js';
+import { JoinRequests } from './join-requests.js';
 
 const uuidSchema = z.uuid();
 
@@ -35,6 +36,7 @@ export class CrawlAdmins {
     @Inject(CrawlLocks) private readonly locks: CrawlLocks,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(FeedService) private readonly feeds: FeedService,
+    @Inject(JoinRequests) private readonly requests: JoinRequests,
   ) {}
 
   /**
@@ -138,6 +140,9 @@ export class CrawlAdmins {
         }
         if (target.isAdmin) return;
         await this.setRole(tx, target, true);
+        // The requests only an admin may answer are theirs now: they are written again, because
+        // the new admin's device has read past them.
+        await this.requests.showAgain(tx, crawl, 'only-admins', false);
       },
     );
   }
@@ -163,6 +168,9 @@ export class CrawlAdmins {
           throw apiError(409, 'only_admin', 'You are the only admin. Make someone else one first');
         }
         await this.setRole(tx, caller, false);
+        // The requests only an admin may answer are no longer theirs: each is gone, and written
+        // again for the admins.
+        await this.requests.showAgain(tx, crawl, 'only-admins', true);
       },
     );
   }

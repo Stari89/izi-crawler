@@ -10,16 +10,19 @@ import { Clock } from '../common/clock.js';
 import { PersonEvents } from '../common/person-events.js';
 import { FeedService } from '../feeds/feed.service.js';
 import { Person } from '../identity/person.entity.js';
-import { toMemberRecord, toMyCrawlRecord } from './crawl-record.js';
+import { toCrawlDetailsRecord, toMemberRecord, toMyCrawlRecord } from './crawl-record.js';
 import { CrawlMember } from './crawl-member.entity.js';
 import { CrawlPastMember } from './crawl-past-member.entity.js';
-import type { Crawl } from './crawl.entity.js';
+import { Crawl } from './crawl.entity.js';
 import { JoinRequest } from './join-request.entity.js';
 
 const KIND = 'join-request';
 
 /** What a person's own record says of the crawl. It is the same for every request of the crawl. */
 type Card = Omit<MyJoinRequestRecord, 'id' | 'status' | 'askedAt'>;
+
+/** Which of a crawl's waiting requests `showAgain` writes again. */
+export type WhichRequests = 'all' | 'only-admins' | 'any-member' | 'not-removed';
 
 /**
  * What happens to requests to join inside a transaction of the `crawls` module. Every method
@@ -38,10 +41,17 @@ type Card = Omit<MyJoinRequestRecord, 'id' | 'status' | 'askedAt'>;
  * "Who lets people in" says. That row is written and deleted with the crawl's row held, like a
  * waiting request, so what is read of it here is final.
  *
- * And they are told nothing newer of the crawl than what they were told when they asked: every
- * later record of their request (declined, ended) repeats that card (`asAsked`), and a change of
- * "Who lets people in" writes them nothing, because an admin answers them either way. Only the
- * record that lets them in has the crawl as it is: they are a member by then.
+ * Nobody who asked is told anything newer of the crawl by how their request ends: the record
+ * that says it was declined, or that the crawl ended, repeats the card their feed already holds
+ * (`asAsked`), never the crawl's name, its starter's name or its member count of that moment. A
+ * waiting person's card is written again, as the crawl is then, only when "Who lets people in"
+ * changes; and not for someone who was removed earlier, because an admin answers them either
+ * way. Only the record that lets a person in has the crawl as it is: they are a member by then.
+ *
+ * In the crawl's feed a request is for whoever may answer it, and the pull sends its record to
+ * nobody else (`isForReader`). That is decided at each read, so when who may answer changes,
+ * `showAgain` writes the waiting requests again: further on in the feed for someone who gained
+ * the right, and after a gone for someone who lost it.
  */
 @Injectable()
 export class JoinRequests implements OnModuleInit {
@@ -69,6 +79,15 @@ export class JoinRequests implements OnModuleInit {
     return rows.map((row) => row.person_id);
   }
 
+  /** The ID of every request the person ever made, from their own feed. */
+  async everAskedBy(tx: EntityManager, personId: string): Promise<string[]> {
+    const rows: { record_id: string }[] = await tx.query(
+      `SELECT DISTINCT record_id FROM person_changes WHERE person_id = $1 AND kind = $2`,
+      [personId, KIND],
+    );
+    return rows.map((row) => row.record_id);
+  }
+
   /**
    * The record the person's feed holds for the request now, unchanged: what a repeated ask is
    * answered with. A request with a row always has one.
@@ -94,6 +113,7 @@ export class JoinRequests implements OnModuleInit {
     person: { id: string; name: string },
     requestId: string,
   ): Promise<MyJoinRequestRecord> {
+    const removed = await this.wasRemoved(tx, crawl.id, person.id);
     const request = tx.create(JoinRequest, {
       id: requestId,
       crawlId: crawl.id,
@@ -103,7 +123,6 @@ export class JoinRequests implements OnModuleInit {
       answeredAt: null,
     });
     await tx.insert(JoinRequest, request);
-    const removed = await this.wasRemoved(tx, crawl.id, person.id);
     await this.feeds.appendToCrawl(tx, crawl.id, {
       kind: KIND,
       id: request.id,
@@ -201,6 +220,19 @@ export class JoinRequests implements OnModuleInit {
       record: toMemberRecord(member, person),
     });
     await this.feeds.appendToCrawl(tx, crawl.id, { kind: KIND, id: request.id, record: null });
+    // The starter is back: the crawl shows the name they have now again, as for any member.
+    if (crawl.startedBy === personId && crawl.startedByName !== person.name) {
+      crawl.startedByName = person.name;
+      await tx.update(Crawl, { id: crawl.id }, { startedByName: person.name });
+      await this.feeds.appendToCrawl(tx, crawl.id, {
+        kind: 'crawl-details',
+        id: crawl.id,
+        record: toCrawlDetailsRecord(crawl, crawl.startedByName),
+      });
+    }
+    // A member may answer the other requests when the crawl says so. Someone who was in the
+    // crawl before reads its feed on from where they stopped, so the requests are written again.
+    if (crawl.letsIn === 'members') await this.showAgain(tx, crawl, 'any-member', false);
     await this.feeds.appendToPerson(tx, personId, {
       kind: 'crawl',
       id: crawl.id,
@@ -216,8 +248,8 @@ export class JoinRequests implements OnModuleInit {
 
   /**
    * Declines: the row stays, as `'declined'`, until its person asks again or closes it. The
-   * crawl's feed no longer has the request, and from here on its person is told nothing more
-   * about the crawl.
+   * crawl's feed no longer has the request, and its person is told nothing more about the crawl:
+   * the record repeats the card they hold.
    */
   async decline(tx: EntityManager, crawl: Crawl, request: JoinRequest): Promise<void> {
     await tx.update(
@@ -229,9 +261,12 @@ export class JoinRequests implements OnModuleInit {
     await this.feeds.appendToPerson(tx, request.personId, {
       kind: KIND,
       id: request.id,
-      record: (await this.wasRemoved(tx, crawl.id, request.personId))
-        ? toMyRecord(await this.asAsked(tx, request), request, 'declined', true)
-        : toMyRecord(await this.card(tx, crawl), request, 'declined', false),
+      record: toMyRecord(
+        await this.asAsked(tx, crawl, request),
+        request,
+        'declined',
+        await this.wasRemoved(tx, crawl.id, request.personId),
+      ),
     });
   }
 
@@ -258,33 +293,93 @@ export class JoinRequests implements OnModuleInit {
   /**
    * The crawl ends, or is deleted with its last member: no request of it stays. A waiting person
    * gets `'ended'` as the request's last record. A declined one just goes: it was answered, and
-   * its person is not told that the crawl ended. The caller holds the row of everyone with a
-   * request. `code` is the invite code the crawl had: an ended crawl has none.
+   * its person is not told that the crawl ended. The `'ended'` record repeats the card its
+   * person holds: what the crawl was called and how many were in it at its end is not theirs to
+   * have. The caller holds the row of everyone with a request.
    *
    * `tellCrawl` is false for a crawl that is deleted next: nobody is left to read its feed.
    */
-  async endAll(
-    tx: EntityManager,
-    crawl: Crawl,
-    code: string | null,
-    tellCrawl: boolean,
-  ): Promise<void> {
+  async endAll(tx: EntityManager, crawl: Crawl, tellCrawl: boolean): Promise<void> {
     const requests = await this.of(tx, crawl.id, 'all');
     if (requests.length === 0) return;
-    const card = await this.card(tx, crawl, code);
     const removed = await this.removedFrom(tx, crawl.id);
     await tx.delete(JoinRequest, { crawlId: crawl.id });
     for (const request of requests) {
       const waiting = request.status === 'waiting';
-      const wasRemoved = removed.has(request.personId);
-      const told = waiting && wasRemoved ? await this.asAsked(tx, request) : card;
       if (waiting && tellCrawl) {
         await this.feeds.appendToCrawl(tx, crawl.id, { kind: KIND, id: request.id, record: null });
       }
       await this.feeds.appendToPerson(tx, request.personId, {
         kind: KIND,
         id: request.id,
-        record: waiting ? toMyRecord(told, request, 'ended', wasRemoved) : null,
+        record: waiting
+          ? toMyRecord(
+              await this.asAsked(tx, crawl, request),
+              request,
+              'ended',
+              removed.has(request.personId),
+            )
+          : null,
+      });
+    }
+  }
+
+  /**
+   * Who may answer the crawl's requests changed, so the waiting ones are written to the crawl's
+   * feed again. The pull sends a request's record only to someone who may answer it at that
+   * moment, and a device reads a feed onwards:
+   * - someone who gained the right has passed the records, and gets them here;
+   * - someone who lost it must lose the rows they hold (`takeAway`): each request is first gone,
+   *   for every reader, and then written again, for those who may still answer.
+   *
+   * `which` names the requests whose answerers changed: `'only-admins'` are those a member who
+   * is no admin may not answer (all of them when the crawl says admins, else those of people
+   * who were removed earlier) and `'any-member'` are the others, both as the crawl is now;
+   * `'not-removed'` are those of people who were not removed earlier, whatever the crawl says
+   * (the ones a change of "Who lets people in" moves); and an admin who leaves loses `'all'`.
+   * The caller holds the crawl's row; no person's feed is written.
+   */
+  async showAgain(
+    tx: EntityManager,
+    crawl: Crawl,
+    which: WhichRequests,
+    takeAway: boolean,
+  ): Promise<void> {
+    const waiting: {
+      id: string;
+      person_id: string;
+      asked_at: Date;
+      name: string | null;
+      removed: boolean;
+    }[] = await tx.query(
+      `SELECT r.id, r.person_id, r.asked_at, p.name,
+              EXISTS (SELECT 1 FROM crawl_past_members g
+                      WHERE g.crawl_id = r.crawl_id AND g.person_id = r.person_id
+                        AND g.how = 'removed') AS removed
+       FROM join_requests r JOIN persons p ON p.id = r.person_id
+       WHERE r.crawl_id = $1 AND r.status = 'waiting'
+       ORDER BY r.asked_at, r.id`,
+      [crawl.id],
+    );
+    for (const request of waiting) {
+      const onlyAdmins = crawl.letsIn === 'admins' || request.removed;
+      const wanted =
+        which === 'all' ||
+        (which === 'not-removed' ? !request.removed : (which === 'only-admins') === onlyAdmins);
+      if (!wanted) continue;
+      if (takeAway) {
+        await this.feeds.appendToCrawl(tx, crawl.id, { kind: KIND, id: request.id, record: null });
+      }
+      await this.feeds.appendToCrawl(tx, crawl.id, {
+        kind: KIND,
+        id: request.id,
+        record: {
+          id: request.id,
+          crawlId: crawl.id,
+          name: request.name ?? '',
+          askedAt: request.asked_at.toISOString(),
+          removedEarlier: request.removed,
+        } satisfies CrawlJoinRequestRecord,
       });
     }
   }
@@ -316,17 +411,19 @@ export class JoinRequests implements OnModuleInit {
   }
 
   /**
-   * What the person's feed said of the crawl when they asked. Someone who was removed earlier
-   * gets this again in every later record of their request, and never the crawl as it is now.
+   * What the person's feed says of the crawl now: the card they were given when they asked, or
+   * when "Who lets people in" last changed. The record that ends a request repeats it, and never
+   * has the crawl as it is at that moment.
    */
-  private async asAsked(tx: EntityManager, request: JoinRequest): Promise<Card> {
+  private async asAsked(tx: EntityManager, crawl: Crawl, request: JoinRequest): Promise<Card> {
     const told = await this.asItStands(tx, request);
     return {
       crawlId: told.crawlId,
       code: told.code,
       crawlName: told.crawlName,
       crawlStartedAt: told.crawlStartedAt,
-      startedByName: told.startedByName,
+      // Not the name of a starter who has deleted their data since: no new record names them.
+      startedByName: crawl.startedBy === null ? null : told.startedByName,
       memberCount: told.memberCount,
       answeredBy: told.answeredBy,
     };
@@ -349,27 +446,21 @@ export class JoinRequests implements OnModuleInit {
   }
 
   /**
-   * All that a request's person gets of the crawl, as it is now. Who answers is the crawl's
+   * All that a request's person gets of the crawl, as it is now, when they ask, when they are let
+   * in, and when "Who lets people in" changes while they wait. Who answers is the crawl's
    * "Who lets people in" here; `toMyRecord` says an admin for a person who was removed earlier.
    */
-  private async card(
-    tx: EntityManager,
-    crawl: Crawl,
-    code: string | null = crawl.inviteCode,
-  ): Promise<Card> {
-    const rows: { started_by_name: string | null; member_count: number }[] = await tx.query(
-      `SELECT (SELECT name FROM persons WHERE id = $2) AS started_by_name,
-              (SELECT count(*)::int FROM crawl_members WHERE crawl_id = $1) AS member_count`,
-      [crawl.id, crawl.startedBy],
-    );
+  private async card(tx: EntityManager, crawl: Crawl): Promise<Card> {
+    const memberCount = await tx.countBy(CrawlMember, { crawlId: crawl.id });
     return {
       crawlId: crawl.id,
-      // A request is asked for with the code, so a crawl with requests has had one.
-      code: code ?? '',
+      // A request is asked for with the code, and only a crawl that is on has a card made.
+      code: crawl.inviteCode ?? '',
       crawlName: crawl.name,
       crawlStartedAt: crawl.startedAt.toISOString(),
-      startedByName: rows[0]!.started_by_name,
-      memberCount: rows[0]!.member_count,
+      // The name the crawl keeps for its starter: as it was when they went, if they have.
+      startedByName: crawl.startedByName,
+      memberCount,
       answeredBy: crawl.letsIn,
     };
   }

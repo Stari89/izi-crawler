@@ -213,7 +213,8 @@ describe('join requests, at the same moment as something else', () => {
       expect(deleted.status).toBe(204);
       expect(await j.members(admin.crawlId)).toMatchObject([{ person_id: admin.personId }]);
       expect((await j.crawlFeed(admin.crawlId)).slice(before)).toMatchObject([
-        { kind: 'member', record_id: borut.personId, record: { name: 'Borut' } },
+        // The deletion took the name out of the record the let-in wrote.
+        { kind: 'member', record_id: borut.personId, record: { name: null } },
         { kind: 'join-request', record_id: requestId, record: null },
         { kind: 'member', record_id: borut.personId, record: null },
       ]);

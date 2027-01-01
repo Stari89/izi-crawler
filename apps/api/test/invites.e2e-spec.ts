@@ -466,7 +466,7 @@ describe('invites', () => {
       const query = vi
         .spyOn(ds, 'query')
         .mockImplementation((sql: string, ...rest: unknown[]) =>
-          sql.includes('FROM crawls c LEFT JOIN')
+          sql.includes('FROM crawls c')
             ? Promise.reject(new Error('the connection was lost'))
             : (real as (...args: unknown[]) => Promise<unknown>)(sql, ...rest),
         );

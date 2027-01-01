@@ -315,14 +315,27 @@ describe('the app-wide controller against the real API', () => {
       // In a crawl now: asking anywhere is refused.
       expect(await askToJoin(guest, guestDatabase, code)).toBe('in-crawl');
 
-      // Cita asks. Bor, a plain member, holds her request and may not answer it.
+      // Cita asks. Only admins let people in: the admin's device has her request, and Bor's, a
+      // plain member's, has no row of it, though his copy of the crawl's feed is as far along.
       const { device: third, database: thirdDatabase } = await newGuest();
       await setName(thirdDatabase, 'Cita');
       expect(await askToJoin(third, thirdDatabase, code)).toBe('asked');
-      const citaId = (await waitingOn(guest, guestDatabase)).Cita!;
+      const citaId = (await waitingOn(app, app.database)).Cita!;
+      expect(await waitingOn(guest, guestDatabase)).toEqual({});
+      const positionOn = (database: Database) =>
+        database.get('SELECT position FROM feed_positions WHERE feed = ?', [crawlId]);
+      expect(await positionOn(guestDatabase)).toEqual(await positionOn(app.database));
+      // And the server refuses his answer.
       expect(await answerJoinRequest(guest, crawlId, citaId, 'let-in')).toBe('not-allowed');
-      // Until the admin says that any member lets people in.
+      // Until the admin says that any member lets people in: then his device gets the request.
       expect(await saveCrawlSettings(app, crawlId, { letsIn: 'members' })).toBe('saved');
+      expect(await waitingOn(guest, guestDatabase)).toEqual({ Cita: citaId });
+      // Only admins again: his device loses it, and the admin's keeps it.
+      expect(await saveCrawlSettings(app, crawlId, { letsIn: 'admins' })).toBe('saved');
+      expect(await waitingOn(guest, guestDatabase)).toEqual({});
+      expect(await waitingOn(app, app.database)).toEqual({ Cita: citaId });
+      expect(await saveCrawlSettings(app, crawlId, { letsIn: 'members' })).toBe('saved');
+      expect(await waitingOn(guest, guestDatabase)).toEqual({ Cita: citaId });
       expect(await answerJoinRequest(guest, crawlId, citaId, 'let-in')).toBe('done');
       expect(await membersOn(guestDatabase)).toEqual(['Ana', 'Bor', 'Cita']);
       expect(await third.syncNow()).toBe(true);

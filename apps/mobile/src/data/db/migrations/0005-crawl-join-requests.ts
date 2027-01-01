@@ -1,9 +1,9 @@
 import type { Migration } from '../migrate';
 
 // The requests to join a crawl that wait for an answer, as the crawl's feed has them: one row
-// per request, gone when it was answered or cancelled, or when the crawl ended. Every member's
-// device holds them, whoever may answer: what a screen gets is decided where they are read
-// (`useRequestsToAnswer`).
+// per request, gone when it was answered or cancelled, or when the crawl ended. The server
+// sends a request only to a member who may answer it; what a screen gets is decided once more
+// where they are read (`useRequestsToAnswer`).
 //
 // The feeds are read again from their first change, as migrations 3 and 4 did and for the same
 // reason: the crawl feed's `join-request` was passed over until now. While they are read, a

@@ -3,7 +3,7 @@ import { PULL_MAX_CRAWLS, PUSH_MAX_ACTIONS } from './limits';
 import { idSchema, timeSchema } from './ids';
 import { actionEnvelopeSchema, actionResultSchema, receivedActionResultSchema } from './actions';
 import {
-  crawlChangeSchema,
+  crawlChangeOnWireSchema,
   personChangeSchema,
   receivedCrawlChangeSchema,
   receivedPersonChangeSchema,
@@ -49,7 +49,7 @@ function feedPageSchema<C extends z.ZodType>(change: C) {
 }
 
 export const personFeedPageSchema = feedPageSchema(personChangeSchema);
-export const crawlFeedPageSchema = feedPageSchema(crawlChangeSchema);
+export const crawlFeedPageSchema = feedPageSchema(crawlChangeOnWireSchema);
 
 export const crawlFeedResultSchema = z.union([
   crawlFeedPageSchema.extend({

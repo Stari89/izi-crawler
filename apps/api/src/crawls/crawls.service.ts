@@ -82,7 +82,10 @@ export class CrawlsService implements OnModuleInit {
       inviteCode: await this.codes.free(tx),
       letsIn: 'admins',
       startedBy: personId,
+      startedByName: null,
     });
+    const person = await tx.findOneByOrFail(Person, { id: personId });
+    crawl.startedByName = person.name;
     await tx.insert(Crawl, crawl);
     const member = tx.create(CrawlMember, {
       crawlId,
@@ -92,7 +95,6 @@ export class CrawlsService implements OnModuleInit {
     });
     await tx.insert(CrawlMember, member);
 
-    const person = await tx.findOneByOrFail(Person, { id: personId });
     const record = toCrawlRecord(crawl);
     await this.feeds.appendToCrawl(tx, crawlId, { kind: 'crawl', id: crawlId, record });
     await this.feeds.appendToCrawl(tx, crawlId, {
@@ -103,7 +105,7 @@ export class CrawlsService implements OnModuleInit {
     await this.feeds.appendToCrawl(tx, crawlId, {
       kind: 'crawl-details',
       id: crawlId,
-      record: toCrawlDetailsRecord(crawl, person.name),
+      record: toCrawlDetailsRecord(crawl, crawl.startedByName),
     });
     await this.feeds.appendToPerson(tx, personId, {
       kind: 'crawl',
@@ -168,7 +170,10 @@ export class CrawlsService implements OnModuleInit {
         await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
         const remain = (await tx.countBy(CrawlMember, { crawlId })) > 0;
         if (remain) {
-          if (member.isAdmin) await this.passAdminOn(tx, crawlId);
+          // The requests the leaver could answer are no longer theirs: each is gone, within what
+          // they still read, and written again for those who may answer.
+          await this.requests.showAgain(tx, crawl, member.isAdmin ? 'all' : 'any-member', true);
+          if (member.isAdmin) await this.passAdminOn(tx, crawl);
         } else {
           // Writes the leaver's own record too: they are among those who left by now.
           await this.endLocked(tx, crawl);
@@ -202,17 +207,16 @@ export class CrawlsService implements OnModuleInit {
    * who left read the whole feed (`readableCrawls`). Someone who was removed is told nothing.
    */
   async endLocked(tx: EntityManager, crawl: Crawl): Promise<CrawlRecord> {
-    const code = crawl.inviteCode;
     crawl.endedAt = this.clock.now();
     crawl.inviteCode = null;
     await tx.update(Crawl, { id: crawl.id }, { endedAt: crawl.endedAt, inviteCode: null });
-    await this.requests.endAll(tx, crawl, code, true);
+    await this.requests.endAll(tx, crawl, true);
     const record = toCrawlRecord(crawl);
     await this.feeds.appendToCrawl(tx, crawl.id, { kind: 'crawl', id: crawl.id, record });
     await this.feeds.appendToCrawl(tx, crawl.id, {
       kind: 'crawl-details',
       id: crawl.id,
-      record: await this.detailsOf(tx, crawl),
+      record: this.detailsOf(crawl),
     });
     const members = await tx.find(CrawlMember, {
       where: { crawlId: crawl.id },
@@ -292,20 +296,23 @@ export class CrawlsService implements OnModuleInit {
           await this.feeds.appendToCrawl(tx, crawlId, {
             kind: 'crawl-details',
             id: crawlId,
-            record: await this.detailsOf(tx, crawl),
+            record: this.detailsOf(crawl),
           });
           await this.requests.writeWaitingAgain(tx, crawl);
+          // Who may answer the requests of people who were not removed changed: the members who
+          // are no admins get them, or lose them.
+          await this.requests.showAgain(tx, crawl, 'not-removed', crawl.letsIn === 'admins');
         }
       },
     );
   }
 
-  /** The crawl's details record as it is now, with the starter's name as it is now. */
-  private async detailsOf(tx: EntityManager, crawl: Crawl): Promise<CrawlDetailsRecord> {
-    const starter = crawl.startedBy
-      ? await tx.findOne(Person, { where: { id: crawl.startedBy }, select: { name: true } })
-      : null;
-    return toCrawlDetailsRecord(crawl, starter?.name ?? null);
+  /**
+   * The crawl's details record as it is now, with the starter's name the crawl keeps: the one
+   * they have while they are in it, the one they had when they went after that.
+   */
+  private detailsOf(crawl: Crawl): CrawlDetailsRecord {
+    return toCrawlDetailsRecord(crawl, crawl.startedByName);
   }
 
   /**
@@ -383,8 +390,14 @@ export class CrawlsService implements OnModuleInit {
    * cascades into no crawl:
    * - The person's own request goes; the crawl's feed is told of a waiting one.
    * - The person is no longer its starter (the column has no foreign key, see the migration:
-   *   this is what keeps it from naming a person who is gone). A crawl that is on also gets its
-   *   details again, without the starter's name; an ended crawl keeps the names it ended with.
+   *   this is what keeps it from naming a person who is gone), and the crawl keeps no name for
+   *   its starter. Its feed gets its details again, without the name, in an ended crawl too.
+   * - The person's name goes from what the crawl's feed already holds (#78): from every older
+   *   `member` record of theirs, from every record of a request of theirs, and, when they
+   *   started it, from every older `crawl-details` record. A feed keeps its history, and whoever
+   *   may read it reads it again from its start: after this it has nothing that names them. The
+   *   devices that read those records before are put right by what is appended: the member is
+   *   gone, a waiting request is gone, and the details are written again.
    * - The person is taken out of it. Others remain: a member gone change, and when the person
    *   was the last admin the role passes to the member who has been in the crawl longest (on a
    *   tie the lowest ID), in an ended crawl too: a crawl with members has an admin. Nobody
@@ -395,7 +408,8 @@ export class CrawlsService implements OnModuleInit {
    * - The person left it or was removed from it: that row goes. An ended crawl that now has no
    *   member and nobody who left is deleted: nobody could read it again.
    *
-   * The older `member` records keep the person's name in a crawl others are still in (#78).
+   * A crawl the person only ever asked to join (and was declined by, or cancelled) is locked too,
+   * for the name in the records of those requests.
    */
   async personLeaving(
     tx: EntityManager,
@@ -406,13 +420,20 @@ export class CrawlsService implements OnModuleInit {
     const needs = await this.leavingNeeds(tx, personId);
     if (needs.some((id) => !held.has(id))) throw new TryAgain();
 
+    const requestIds = await this.requests.everAskedBy(tx, personId);
     for (const crawlId of crawlIds) {
       const crawl = await tx.findOneByOrFail(Crawl, { id: crawlId });
       await this.requests.dropOf(tx, crawlId, personId);
+      await this.feeds.blankInCrawl(tx, crawlId, 'member', [personId], 'name', null);
+      if (requestIds.length > 0) {
+        await this.feeds.blankInCrawl(tx, crawlId, 'join-request', requestIds, 'name', '');
+      }
       const started = crawl.startedBy === personId;
       if (started) {
         crawl.startedBy = null;
-        await tx.update(Crawl, { id: crawlId }, { startedBy: null });
+        crawl.startedByName = null;
+        await tx.update(Crawl, { id: crawlId }, { startedBy: null, startedByName: null });
+        await this.feeds.blankInCrawl(tx, crawlId, 'crawl-details', null, 'startedByName', null);
       }
       const membership = await tx.findOneBy(CrawlMember, { crawlId, personId });
       if (membership) {
@@ -422,13 +443,13 @@ export class CrawlsService implements OnModuleInit {
         await tx.delete(CrawlPastMember, { crawlId, personId });
         const remain = (await tx.countBy(CrawlMember, { crawlId })) > 0;
         if (!remain && !(await this.hasReaders(tx, crawlId))) {
-          await this.requests.endAll(tx, crawl, crawl.inviteCode, false);
+          await this.requests.endAll(tx, crawl, false);
           await tx.delete(Crawl, { id: crawlId });
           continue;
         }
         await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
         if (remain) {
-          if (membership.isAdmin) await this.passAdminOn(tx, crawlId);
+          if (membership.isAdmin) await this.passAdminOn(tx, crawl);
         } else if (!crawl.endedAt) {
           // Only those who left are left: it ends, with its details written there.
           await this.endLocked(tx, crawl);
@@ -440,11 +461,12 @@ export class CrawlsService implements OnModuleInit {
           continue;
         }
       }
-      if (started && !crawl.endedAt) {
+      // In an ended crawl too: its members' devices hold the name until they are told.
+      if (started) {
         await this.feeds.appendToCrawl(tx, crawlId, {
           kind: 'crawl-details',
           id: crawlId,
-          record: toCrawlDetailsRecord(crawl, null),
+          record: this.detailsOf(crawl),
         });
       }
     }
@@ -476,9 +498,11 @@ export class CrawlsService implements OnModuleInit {
   /**
    * When the crawl has members and no admin, the member who has been in it longest becomes one
    * (on a tie the lowest ID). The caller holds the crawl's row. The role is in the crawl's feed
-   * only, so the new admin's own row is not needed.
+   * only, so the new admin's own row is not needed. The requests only an admin may answer are
+   * written again for them (an ended crawl has none).
    */
-  private async passAdminOn(tx: EntityManager, crawlId: string): Promise<void> {
+  private async passAdminOn(tx: EntityManager, crawl: Crawl): Promise<void> {
+    const crawlId = crawl.id;
     if (await tx.existsBy(CrawlMember, { crawlId, isAdmin: true })) return;
     const next = await tx.findOne(CrawlMember, {
       where: { crawlId },
@@ -496,5 +520,6 @@ export class CrawlsService implements OnModuleInit {
       id: next.personId,
       record: toMemberRecord(next, person),
     });
+    await this.requests.showAgain(tx, crawl, 'only-admins', false);
   }
 }

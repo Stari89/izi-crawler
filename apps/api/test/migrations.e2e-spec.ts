@@ -400,6 +400,240 @@ describe('migrations', () => {
     });
   });
 
+  describe('JoinPrivacy, on a database that has crawls and requests', () => {
+    const at = (minute: number) => new Date(Date.UTC(2027, 0, 1, 20, minute));
+    const index = migrations.findIndex((one) => one.name === 'JoinPrivacy1798772400000');
+    const before = migrations.slice(0, index);
+    const upTo = migrations.slice(0, index + 1);
+
+    async function person(d: DataSource, name: string | null): Promise<string> {
+      const id = uuidV7();
+      await d.query('INSERT INTO persons (id, name, created_at) VALUES ($1, $2, $3)', [
+        id,
+        name,
+        at(0),
+      ]);
+      return id;
+    }
+
+    /** A crawl with its starter as its one member, and a `crawl-details` change in its feed. */
+    async function crawl(
+      d: DataSource,
+      startedBy: string,
+      detailsName: string | null,
+      endedAt: Date | null = null,
+    ): Promise<string> {
+      const id = uuidV7();
+      await d.query(
+        `INSERT INTO crawls (id, started_at, ended_at, feed_seq, created_at, started_by)
+         VALUES ($1, $2, $3, 1, $2, $4)`,
+        [id, at(0), endedAt, startedBy],
+      );
+      await d.query(
+        'INSERT INTO crawl_members (crawl_id, person_id, is_admin, joined_at) VALUES ($1, $2, true, $3)',
+        [id, startedBy, at(0)],
+      );
+      await d.query(
+        `INSERT INTO crawl_changes (crawl_id, seq, kind, record_id, record, created_at)
+         VALUES ($1, 1, 'crawl-details', $1, $2, $3)`,
+        [
+          id,
+          { crawlId: id, inviteCode: null, letsIn: 'admins', startedByName: detailsName },
+          at(0),
+        ],
+      );
+      return id;
+    }
+
+    async function request(
+      d: DataSource,
+      crawlId: string,
+      personId: string,
+      status: 'waiting' | 'declined',
+      minute: number,
+    ): Promise<string> {
+      const id = uuidV7();
+      await d.query(
+        `INSERT INTO join_requests (id, crawl_id, person_id, status, asked_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [id, crawlId, personId, status, at(minute)],
+      );
+      return id;
+    }
+
+    const feed = (
+      d: DataSource,
+      id: string,
+    ): Promise<{ seq: string; kind: string; record_id: string; record: unknown }[]> =>
+      d.query(
+        'SELECT seq, kind, record_id, record FROM crawl_changes WHERE crawl_id = $1 ORDER BY seq',
+        [id],
+      );
+    const keptName = async (d: DataSource, id: string): Promise<string | null> =>
+      (await d.query('SELECT started_by_name FROM crawls WHERE id = $1', [id]))[0].started_by_name;
+
+    it('gives every crawl the name it keeps for its starter, and writes each waiting request again', async () => {
+      await fresh({ ...baseOptions, migrations: before });
+      await ds!.runMigrations();
+      const ana = await person(ds!, 'Ana');
+      const bea = await person(ds!, null);
+      const borut = await person(ds!, 'Borut');
+      const cene = await person(ds!, 'Cene');
+      const dora = await person(ds!, 'Dora');
+      const on = await crawl(ds!, ana, 'An older name');
+      const unnamed = await crawl(ds!, bea, null);
+      // An ended crawl keeps the name it ended with, not the one its starter has now.
+      const ended = await crawl(ds!, ana, 'Ana then', at(30));
+      const noStarter = await crawl(ds!, ana, 'Ana');
+      await ds!.query('UPDATE crawls SET started_by = NULL WHERE id = $1', [noStarter]);
+      // Cene asked before Borut; Dora was removed earlier; a declined request is left alone.
+      const borutId = await request(ds!, on, borut, 'waiting', 5);
+      const ceneId = await request(ds!, on, cene, 'waiting', 4);
+      await request(ds!, unnamed, dora, 'declined', 6);
+      await request(ds!, ended, dora, 'waiting', 7);
+      await ds!.query(
+        `INSERT INTO crawl_past_members (crawl_id, person_id, how, at, feed_seq_at)
+         VALUES ($1, $2, 'removed', $3, 1)`,
+        [on, cene, at(3)],
+      );
+      await ds!.destroy();
+
+      ds = new DataSource({ ...baseOptions, migrations: upTo });
+      await ds.initialize();
+      await ds.runMigrations();
+
+      expect(await keptName(ds, on)).toBe('Ana');
+      expect(await keptName(ds, unnamed)).toBeNull();
+      expect(await keptName(ds, ended)).toBe('Ana then');
+      expect(await keptName(ds, noStarter)).toBeNull();
+
+      const written = (await feed(ds, on)).slice(1);
+      const record = (id: string, name: string, removedEarlier: boolean, minute: number) => ({
+        id,
+        crawlId: on,
+        name,
+        askedAt: at(minute).toISOString(),
+        removedEarlier,
+      });
+      expect(written).toEqual([
+        { seq: '2', kind: 'join-request', record_id: ceneId, record: null },
+        {
+          seq: '3',
+          kind: 'join-request',
+          record_id: ceneId,
+          record: record(ceneId, 'Cene', true, 4),
+        },
+        { seq: '4', kind: 'join-request', record_id: borutId, record: null },
+        {
+          seq: '5',
+          kind: 'join-request',
+          record_id: borutId,
+          record: record(borutId, 'Borut', false, 5),
+        },
+      ]);
+      expect((await ds.query('SELECT feed_seq FROM crawls WHERE id = $1', [on]))[0].feed_seq).toBe(
+        '5',
+      );
+      // What the migration wrote is a change a device can read.
+      for (const change of written) {
+        const onWire = {
+          seq: Number(change.seq),
+          kind: change.kind,
+          id: change.record_id,
+          ...(change.record === null ? { gone: true } : { record: change.record }),
+        };
+        expect(crawlChangeSchema.safeParse(onWire).success, JSON.stringify(onWire)).toBe(true);
+      }
+      // No other feed is written: not for a declined request, and not in an ended crawl.
+      for (const id of [unnamed, ended, noStarter]) expect(await feed(ds, id)).toHaveLength(1);
+    });
+
+    it('takes the newest name of an ended crawl, keeps a returning leaver plain, and numbers each crawl by itself', async () => {
+      await fresh({ ...baseOptions, migrations: before });
+      await ds!.runMigrations();
+      const ana = await person(ds!, 'Ana');
+      const borut = await person(ds!, null);
+      const cene = await person(ds!, 'Cene');
+      // An ended crawl with two details: the later one counts.
+      const ended = await crawl(ds!, ana, 'First', at(30));
+      await ds!.query(
+        `INSERT INTO crawl_changes (crawl_id, seq, kind, record_id, record, created_at)
+         VALUES ($1, 2, 'crawl-details', $1, $2, $3)`,
+        [
+          ended,
+          { crawlId: ended, inviteCode: null, letsIn: 'admins', startedByName: 'Last' },
+          at(1),
+        ],
+      );
+      await ds!.query('UPDATE crawls SET feed_seq = 2 WHERE id = $1', [ended]);
+      // An ended crawl whose starter deleted their data under the API before: the name its
+      // details still hold is not taken back, and goes from the details.
+      const endedNoStarter = await crawl(ds!, ana, 'Deleted', at(30));
+      await ds!.query('UPDATE crawls SET started_by = NULL WHERE id = $1', [endedNoStarter]);
+      // Two crawls with a waiting request each: Borut, who has no name and left the first one
+      // earlier (which is not "removed earlier"), and Cene.
+      const one = await crawl(ds!, ana, 'Ana');
+      const two = await crawl(ds!, ana, 'Ana');
+      const borutId = await request(ds!, one, borut, 'waiting', 5);
+      const ceneId = await request(ds!, two, cene, 'waiting', 6);
+      await ds!.query(
+        `INSERT INTO crawl_past_members (crawl_id, person_id, how, at, feed_seq_at)
+         VALUES ($1, $2, 'left', $3, 1)`,
+        [one, borut, at(3)],
+      );
+      // A member record of someone who has no row any more, beside one of someone who has.
+      const gone = uuidV7();
+      for (const [seq, id, name] of [
+        [2, gone, 'Deleted earlier'],
+        [3, ana, 'Ana'],
+      ] as const) {
+        await ds!.query(
+          `INSERT INTO crawl_changes (crawl_id, seq, kind, record_id, record, created_at)
+           VALUES ($1, $2, 'member', $3, $4, $5)`,
+          [two, seq, id, { crawlId: two, personId: id, name, isAdmin: false }, at(1)],
+        );
+      }
+      await ds!.query('UPDATE crawls SET feed_seq = 3 WHERE id = $1', [two]);
+      await ds!.destroy();
+
+      ds = new DataSource({ ...baseOptions, migrations: upTo });
+      await ds.initialize();
+      await ds.runMigrations();
+
+      expect(await keptName(ds, ended)).toBe('Last');
+      expect(await keptName(ds, endedNoStarter)).toBeNull();
+      expect((await feed(ds, endedNoStarter))[0]!.record).toMatchObject({ startedByName: null });
+      expect((await feed(ds, ended)).map((c) => c.record)).toMatchObject([
+        { startedByName: 'First' },
+        { startedByName: 'Last' },
+      ]);
+      expect((await feed(ds, one)).slice(1)).toMatchObject([
+        { seq: '2', record_id: borutId, record: null },
+        { seq: '3', record_id: borutId, record: { name: '', removedEarlier: false } },
+      ]);
+      expect((await feed(ds, two)).slice(1)).toMatchObject([
+        { seq: '2', record_id: gone, record: { name: null, personId: gone } },
+        { seq: '3', record_id: ana, record: { name: 'Ana' } },
+        { seq: '4', record_id: ceneId, record: null },
+        { seq: '5', record_id: ceneId, record: { name: 'Cene', removedEarlier: false } },
+      ]);
+      expect((await feed(ds, two))[0]!.record).toMatchObject({ startedByName: 'Ana' });
+    });
+
+    it('its down takes the column away and leaves the feeds as they are', async () => {
+      await fresh({ ...baseOptions, migrations: upTo });
+      await ds!.runMigrations();
+      await ds!.undoLastMigration();
+      const columns: unknown[] = await ds!.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'crawls'
+           AND column_name = 'started_by_name'`,
+      );
+      expect(columns).toEqual([]);
+      await ds!.runMigrations();
+    });
+  });
+
   describe('constraints and cascades', () => {
     async function migrated(): Promise<DataSource> {
       await fresh();

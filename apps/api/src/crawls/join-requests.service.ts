@@ -63,7 +63,7 @@ export class JoinRequestsService {
    * while they are in a crawl that is on. A declined request of theirs is replaced by the new one.
    */
   async ask(identity: Identity, body: AskToJoinRequest): Promise<MyJoinRequestRecord> {
-    const found = await this.invites.findByCode(identity, body.code);
+    const found = await this.invites.findByCode(identity, body.code, { removed: 'found' });
     return this.inCrawlWithCode(identity, found.id, body);
   }
 

@@ -43,6 +43,30 @@ export class FeedService {
     return change ? change.record : undefined;
   }
 
+  /**
+   * Sets one value in the records a crawl's feed already holds: of this kind, and of these record
+   * IDs or of all. For "Delete my data" only, which takes the person's name out of what was
+   * written before: a feed keeps its history, and everyone who may read it reads it again from
+   * its start. No number changes and nothing is appended; the devices that have the records are
+   * told by the changes the deletion appends. The caller holds the crawl's row.
+   */
+  async blankInCrawl(
+    tx: EntityManager,
+    crawlId: string,
+    kind: string,
+    recordIds: string[] | null,
+    key: string,
+    value: string | null,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE crawl_changes SET record = jsonb_set(record, ARRAY[$4::text],
+                                           COALESCE(to_jsonb($5::text), 'null'::jsonb))
+       WHERE crawl_id = $1 AND kind = $2 AND record IS NOT NULL
+         AND ($3::uuid[] IS NULL OR record_id = ANY($3::uuid[]))`,
+      [crawlId, kind, recordIds, key, value],
+    );
+  }
+
   async readPerson(
     tx: EntityManager,
     personId: string,

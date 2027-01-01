@@ -35,4 +35,12 @@ export class Crawl {
   /** The person who started it; null once they have deleted their data. */
   @Column({ name: 'started_by', type: 'uuid', nullable: true })
   startedBy!: string | null;
+
+  /**
+   * The starter's name as the crawl shows it: the name they have while they are in the crawl, and
+   * the one they had when they went once they have left or were removed. Null when they have
+   * deleted their data. Nothing reads the starter's name from their own row.
+   */
+  @Column({ name: 'started_by_name', type: 'text', nullable: true })
+  startedByName!: string | null;
 }

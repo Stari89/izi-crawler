@@ -527,13 +527,27 @@ describe('removing a member', () => {
         expect((await j.personFeed(borut)).slice(since)).toMatchObject([
           { kind: 'join-request', record: { status: 'waiting', answeredBy: 'admins' } },
         ]);
-        // What a member's device is sent, through the wire's schema.
-        const pulled = (await j.pull(cene, ana.crawlId, crawlBefore)).crawl;
-        expect(pulled).toMatchObject({
+        // What an admin's device is sent, through the wire's schema.
+        expect((await j.pull(ana, ana.crawlId, crawlBefore)).crawl).toMatchObject({
           status: 'ok',
           changes: [
             { kind: 'join-request', record: { name: 'Borut', removedEarlier: true } },
             { kind: 'join-request', record: { name: 'Dora', removedEarlier: false } },
+          ],
+        });
+        // A member who is no admin is sent only what they may answer: never the request of
+        // someone who was removed earlier, and the other one only where any member answers.
+        const pulled = (await j.pull(cene, ana.crawlId, crawlBefore)).crawl;
+        expect(pulled).toEqual({
+          crawlId: ana.crawlId,
+          status: 'ok',
+          position: crawlBefore + 2,
+          more: false,
+          changes: [
+            { seq: crawlBefore + 1 },
+            letsIn === 'admins'
+              ? { seq: crawlBefore + 2 }
+              : expect.objectContaining({ kind: 'join-request', seq: crawlBefore + 2 }),
           ],
         });
         // A repeat is answered as it stands.
@@ -760,7 +774,9 @@ describe('removing a member', () => {
           seq: String(since + 2),
           kind: 'join-request',
           record_id: requestId,
-          record: { ...asked, status: 'ended' },
+          // The card they were given, but for the starter's name: she deleted her data, and no
+          // record written after that names her.
+          record: { ...asked, status: 'ended', startedByName: null },
         },
       ]);
       await expectNothingMore(borut, ana.crawlId, since, [
@@ -824,21 +840,16 @@ describe('removing a member', () => {
       await expectNothingMore(borut, ana.crawlId, since);
     });
 
-    it('the code shows them what it shows anyone, and no more', async () => {
-      const { ana, borut } = await withBorutRemoved();
+    it('the code shows them nothing: the look-up answers as for a code no crawl has', async () => {
+      const { ana, borut, since } = await withBorutRemoved();
+      const lookUp = (code: string) =>
+        as(borut, request(app.getHttpServer()).post('/invites/lookup')).send({ code });
 
-      const res = await as(borut, request(app.getHttpServer()).post('/invites/lookup')).send({
-        code: ana.code,
-      });
+      const res = await lookUp(ana.code);
 
-      expect(res.status).toBe(200);
-      expect(Object.keys(res.body)).toEqual(['crawl']);
-      expect(Object.keys(res.body.crawl).sort()).toEqual([
-        'memberCount',
-        'name',
-        'startedAt',
-        'startedByName',
-      ]);
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual((await lookUp('ZZZZZZ')).body);
+      await expectNothingMore(borut, ana.crawlId, since);
     });
 
     it('someone removed from one crawl is not "removed earlier" in another', async () => {
