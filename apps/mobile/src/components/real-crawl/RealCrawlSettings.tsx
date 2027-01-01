@@ -42,7 +42,7 @@ const NOT_ENDED: Record<Exclude<EndCrawlOutcome, 'ended'>, string> = {
 const NOT_SAVED: Record<Exclude<SaveCrawlSettingsOutcome, 'saved'>, string> = {
   'saved-unseen': 'Saved. It shows here after the next sync.',
   unreached: 'Could not reach the server. Try again when you are back online.',
-  'bad-name': 'A crawl name has up to 40 characters.',
+  'bad-name': 'That name cannot be used. A crawl name has up to 40 characters.',
   'not-admin': 'Only an admin can change these.',
   'not-found': 'The server no longer has this crawl.',
   ended: 'The crawl has ended.',
@@ -83,20 +83,33 @@ function SharedSettings({
   const letsIn = choosing ?? details?.letsIn ?? 'admins';
   const isChanged = draft !== null && draft.trim() !== (crawl.name ?? '');
 
+  // The name the server was last asked to take: on its way, or tried and not taken. It is not
+  // asked again by itself: Done also blurs the field, leaving the screen follows a blur, and a
+  // name the server did not take must not be sent later, over a newer one, with nobody asking.
+  const asked = useRef<string | null>(null);
+  const isSaving = useRef(false);
+
   const saveName = async (typed: string) => {
+    asked.current = typed;
+    isSaving.current = true;
     onSaid(null);
     try {
       const outcome = await saveCrawlSettings(appData, crawl.id, { name: typed });
-      // Saved and here: the field shows the crawl's name again. Otherwise what was typed stays.
-      if (outcome === 'saved') setDraft((now) => (now === typed ? null : now));
-      else onSaid(NOT_SAVED[outcome]);
+      // The server has it: the field shows the crawl's name again, which the sync brings.
+      // Otherwise what was typed stays, to be tried again by leaving the field once more.
+      if (outcome === 'saved' || outcome === 'saved-unseen') {
+        setDraft((now) => (now === typed ? null : now));
+      }
+      if (outcome !== 'saved') onSaid(NOT_SAVED[outcome]);
     } catch (error) {
       onSaid(`Could not save the name: ${messageOf(error)}`);
     }
+    isSaving.current = false;
   };
 
   const onLeaveName = () => {
     if (draft === null) return;
+    if (isSaving.current && asked.current === draft) return;
     if (isChanged && !isLocked) void saveName(draft);
     else setDraft(null);
   };
@@ -110,7 +123,7 @@ function SharedSettings({
   useEffect(
     () => () => {
       const left = unsaved.current;
-      if (left === null) return;
+      if (left === null || left === asked.current) return;
       void saveCrawlSettings(appData, crawl.id, { name: left }).catch(() => undefined);
     },
     [appData, crawl.id],
@@ -178,6 +191,11 @@ function SharedSettings({
       {locked === 'needs-connection' && (
         <Text testID="settings-need-connection" variant="muted" style={{ fontSize: 12.5 }}>
           The name and who lets people in need a connection.
+        </Text>
+      )}
+      {locked === 'no-details' && (
+        <Text variant="muted" style={{ fontSize: 12.5 }}>
+          Getting what is set...
         </Text>
       )}
       {locked === 'not-admin' && (

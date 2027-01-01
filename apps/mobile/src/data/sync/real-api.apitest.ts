@@ -158,12 +158,6 @@ describe('the app-wide controller against the real API', () => {
     expect(
       await saveCrawlSettings(app, '00000000-0000-7000-8000-00000000dead', { name: 'x' }),
     ).toBe('not-found');
-    // A poll is a cycle like any other to the server.
-    app.poll();
-    await until(
-      async () => app.state().kind === 'open' && (await waiting()) === 0,
-      'the poll is over',
-    );
 
     expect(await app.endCrawl(crawlId)).toBe('ended');
     // The end takes the code away, and the settings of an ended crawl cannot change.

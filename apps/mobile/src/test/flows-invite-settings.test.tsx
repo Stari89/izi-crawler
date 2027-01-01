@@ -434,7 +434,54 @@ describe('Crawl settings, for an admin', () => {
     await typeName('Stag night');
     expect(await screen.findByText('Saved. It shows here after the next sync.')).toBeTruthy();
     expect(server.crawls.get(crawlId)!.name).toBe('Stag night');
-    expect(nameField().props.value).toBe('Stag night');
+    // The server has the name: the field is the crawl's own again, and not a draft that a later
+    // leave would send once more, over whatever the name is by then.
+    expect(nameField().props.value).toBe('');
+    await fireEvent(nameField(), 'blur');
+    await fireEvent.press(button('Back'));
+    await quietMoment();
+    expect(callsOf('changeCrawlSettings')).toBe(1);
+  });
+
+  it('Done, the blur that follows it and leaving the screen ask once', async () => {
+    const { crawlId } = await inSettings();
+    await fireEvent.changeText(nameField(), 'Stag night');
+    // No wait in between: the first save is still on its way.
+    await act(async () => {
+      fireEvent(nameField(), 'submitEditing');
+      fireEvent(nameField(), 'blur');
+      fireEvent.press(button('Back'));
+    });
+    await quietMoment();
+    expect(callsOf('changeCrawlSettings')).toBe(1);
+    expect(server.crawls.get(crawlId)!.name).toBe('Stag night');
+  });
+
+  it('a name the server did not take is not sent again by leaving the screen', async () => {
+    const { crawlId } = await inSettings();
+    server.failNext('changeCrawlSettings', new ApiResponseError(409, 'try_again'));
+    await typeName('Stag night');
+    expect(
+      await screen.findByText('The crawl changed at the same moment. Try again.'),
+    ).toBeTruthy();
+    await fireEvent.press(button('Back'));
+    await quietMoment();
+    expect(callsOf('changeCrawlSettings')).toBe(1);
+    expect(server.crawls.get(crawlId)!.name).toBeNull();
+  });
+
+  it('an admin whose crawl has no details here yet is told they are coming', async () => {
+    server.failNext('pull', new ApiResponseError(500, null));
+    await started();
+    await waitFor(() => expect(server.crawls.size).toBe(1));
+    await fireEvent.press(tab('Crew'));
+    await fireEvent.press(button('Crawl settings'));
+    expect(await screen.findByText('Getting what is set...')).toBeTruthy();
+    expect(nameField().props.editable).toBe(false);
+    expect(isOff('Any member')).toBe(true);
+    await act(async () => appData().requestSync());
+    await waitFor(() => expect(nameField().props.editable).not.toBe(false));
+    expect(screen.queryByText('Getting what is set...')).toBeNull();
   });
 
   it('a name that is too long cannot be typed', async () => {

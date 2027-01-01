@@ -852,7 +852,7 @@ describe('poll', () => {
     ).toEqual([ended, on].sort());
   });
 
-  it('sends what waits, as every cycle does', async () => {
+  it('does nothing while a retry waits: the retry sends what waits', async () => {
     const { poll } = await startAndSettle();
     server.offline(true);
     await setName(db, 'Ana');

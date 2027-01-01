@@ -191,6 +191,7 @@ export const startCrawlKind: ActionKind = {
   async discard(tx, action) {
     if (action.type !== 'start-crawl') return;
     await tx.run('DELETE FROM crawl_members WHERE crawl_id = ?', [action.crawlId]);
+    await tx.run('DELETE FROM crawl_details WHERE crawl_id = ?', [action.crawlId]);
     await tx.run('DELETE FROM crawls WHERE id = ?', [action.crawlId]);
   },
   // The feed brings the accepted crawl's rows. A refused crawl stays, for the screen to show it.

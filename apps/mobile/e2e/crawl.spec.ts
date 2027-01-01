@@ -96,7 +96,12 @@ test('a started crawl opens on its own screens, is sent, and Home leads back to 
   await expect(page.getByRole('radio', { name: 'Any member' })).toBeChecked();
   await expect(page.getByRole('radio', { name: 'Any member' })).toBeEnabled();
   await name.fill(CRAWL_NAME);
+  // The save is no outbox entry: without this wait the next page load could cut it off.
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().endsWith('/settings'),
+  );
   await name.blur();
+  expect((await saved).ok()).toBe(true);
 
   await crawlIsSent(page);
 

@@ -553,6 +553,21 @@ describe("a poll's smaller pull", () => {
     expect(requests().at(-1)).toEqual({ person: { after: 6 }, crawls: [] });
   });
 
+  it('reads a crawl that ends on the way to its end, over more than one page', async () => {
+    const { on } = await endedAndOn();
+    server.crawlEnds(on);
+    // One record a page: the end comes first, and the details with no code in a later answer.
+    server.setPageSize(1);
+    await live();
+    expect(await db.get('SELECT ended_at FROM crawls WHERE id = ?', [on])).toEqual({
+      ended_at: PINNED_TIME,
+    });
+    expect(await db.get('SELECT invite_code FROM crawl_details WHERE crawl_id = ?', [on])).toEqual({
+      invite_code: null,
+    });
+    expect((await positions())[on]).toBe(5);
+  });
+
   it('reads a crawl the person is newly in, named by their own feed', async () => {
     await live();
     expect(requests()).toEqual([{ person: { after: 0 }, crawls: [] }]);

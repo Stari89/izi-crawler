@@ -33,8 +33,12 @@ const MAX_REQUESTS = 1000;
 export async function pullFeeds({ database, api, session, scope = 'all' }: Deps): Promise<void> {
   // The crawls read to their end in this pull.
   const done = new Set<string>();
+  // The crawls this pull has asked for. A 'live' pull reads each of them to its end, also one
+  // that ended on the way: what is left of its feed would otherwise wait for a full cycle.
+  const begun = new Set<string>();
   for (let count = 0; count < MAX_REQUESTS; count++) {
-    const request = await nextRequest(database, done, scope);
+    const request = await nextRequest(database, done, begun, scope);
+    for (const { crawlId } of request.crawls) begun.add(crawlId);
     const response = await session.withToken((accessToken) => api.pull(accessToken, request));
     checkAnswer(request, response);
     const { read, removed } = await database.transaction((tx) =>
@@ -43,7 +47,8 @@ export async function pullFeeds({ database, api, session, scope = 'all' }: Deps)
     // First the removed ones: a crawl that was removed and named again has to be read again.
     for (const crawlId of removed) done.delete(crawlId);
     for (const crawlId of read) done.add(crawlId);
-    if (!response.person.more && (await crawlsToAsk(database, done, scope)).length === 0) return;
+    if (!response.person.more && (await crawlsToAsk(database, done, begun, scope)).length === 0)
+      return;
   }
   throw new Error(`The feeds did not end after ${MAX_REQUESTS} requests`);
 }
@@ -51,17 +56,17 @@ export async function pullFeeds({ database, api, session, scope = 'all' }: Deps)
 async function crawlsToAsk(
   db: Queries,
   done: ReadonlySet<string>,
+  begun: ReadonlySet<string>,
   scope: PullScope,
 ): Promise<PullRequest['crawls']> {
-  // A crawl that ends during a 'live' pull is still read to the end of the answer that said so:
-  // the server built that answer's crawl page with the end in it.
-  const onlyLive =
-    scope === 'live' ? 'AND feed IN (SELECT id FROM crawls WHERE ended_at IS NULL)' : '';
-  const rows = await db.all<{ feed: string; position: number }>(
-    `SELECT feed, position FROM feed_positions WHERE feed <> ? ${onlyLive} ORDER BY feed`,
+  const rows = await db.all<{ feed: string; position: number; is_on: number }>(
+    `SELECT feed, position,
+            feed IN (SELECT id FROM crawls WHERE ended_at IS NULL) AS is_on
+     FROM feed_positions WHERE feed <> ? ORDER BY feed`,
     [PERSON_FEED],
   );
   return rows
+    .filter(({ feed, is_on }) => scope === 'all' || is_on === 1 || begun.has(feed))
     .filter(({ feed }) => !done.has(feed))
     .map(({ feed, position }) => ({ crawlId: feed, after: position }));
 }
@@ -69,10 +74,11 @@ async function crawlsToAsk(
 async function nextRequest(
   db: Queries,
   done: ReadonlySet<string>,
+  begun: ReadonlySet<string>,
   scope: PullScope,
 ): Promise<PullRequest> {
   const after = (await positionOf(db, PERSON_FEED)) ?? 0;
-  const crawls = await crawlsToAsk(db, done, scope);
+  const crawls = await crawlsToAsk(db, done, begun, scope);
   return { person: { after }, crawls: crawls.slice(0, PULL_MAX_CRAWLS) };
 }
 

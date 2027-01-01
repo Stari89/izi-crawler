@@ -914,7 +914,7 @@ describe('a call that needs a connection', () => {
     ).rejects.toThrow('a bug');
   });
 
-  it('a delete asked for during the call waits for its answer, not for its sync', async () => {
+  it('a delete asked for during the call runs after it, and both end well', async () => {
     const crawlId = await inACrawl();
     server.slow(30);
     const calling = rename(crawlId, 'Stag night');
