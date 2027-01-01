@@ -87,11 +87,12 @@ function SharedSettings({
   // asked again by itself: Done also blurs the field, leaving the screen follows a blur, and a
   // name the server did not take must not be sent later, over a newer one, with nobody asking.
   const asked = useRef<string | null>(null);
-  const isSaving = useRef(false);
+  // How many saves are on their way: a second one can start before the first has ended.
+  const saving = useRef(0);
 
   const saveName = async (typed: string) => {
-    asked.current = typed;
-    isSaving.current = true;
+    asked.current = typed.trim();
+    saving.current += 1;
     onSaid(null);
     try {
       const outcome = await saveCrawlSettings(appData, crawl.id, { name: typed });
@@ -99,17 +100,19 @@ function SharedSettings({
       // Otherwise what was typed stays, to be tried again by leaving the field once more.
       if (outcome === 'saved' || outcome === 'saved-unseen') {
         setDraft((now) => (now === typed ? null : now));
+        // Taken: typing the same name again later, over a newer one, is a new change.
+        if (asked.current === typed.trim()) asked.current = null;
       }
       if (outcome !== 'saved') onSaid(NOT_SAVED[outcome]);
     } catch (error) {
       onSaid(`Could not save the name: ${messageOf(error)}`);
     }
-    isSaving.current = false;
+    saving.current -= 1;
   };
 
   const onLeaveName = () => {
     if (draft === null) return;
-    if (isSaving.current && asked.current === draft) return;
+    if (saving.current > 0 && asked.current === draft.trim()) return;
     if (isChanged && !isLocked) void saveName(draft);
     else setDraft(null);
   };
@@ -123,7 +126,7 @@ function SharedSettings({
   useEffect(
     () => () => {
       const left = unsaved.current;
-      if (left === null || left === asked.current) return;
+      if (left === null || left.trim() === asked.current) return;
       void saveCrawlSettings(appData, crawl.id, { name: left }).catch(() => undefined);
     },
     [appData, crawl.id],

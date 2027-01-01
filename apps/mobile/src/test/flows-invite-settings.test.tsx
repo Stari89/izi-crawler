@@ -470,6 +470,28 @@ describe('Crawl settings, for an admin', () => {
     expect(server.crawls.get(crawlId)!.name).toBeNull();
   });
 
+  it('a name the server did not take is tried again when the field is left again', async () => {
+    const { crawlId } = await inSettings();
+    server.failNext('changeCrawlSettings', new ApiResponseError(409, 'try_again'));
+    await typeName('Stag night');
+    await screen.findByText('The crawl changed at the same moment. Try again.');
+    await fireEvent(nameField(), 'blur');
+    await waitFor(() => expect(server.crawls.get(crawlId)!.name).toBe('Stag night'));
+    expect(callsOf('changeCrawlSettings')).toBe(2);
+  });
+
+  it('a name that was saved, and typed again over a newer one, is saved when the screen goes', async () => {
+    const { crawlId } = await inSettings();
+    await typeName('Stag night');
+    await waitFor(() => expect(nameField().props.value).toBe('Stag night'));
+    server.settingsChange(crawlId, { name: 'Hen night' });
+    await act(async () => appData().requestSync());
+    await waitFor(() => expect(nameField().props.value).toBe('Hen night'));
+    await fireEvent.changeText(nameField(), 'Stag night');
+    await fireEvent.press(button('Back'));
+    await waitFor(() => expect(server.crawls.get(crawlId)!.name).toBe('Stag night'));
+  });
+
   it('an admin whose crawl has no details here yet is told they are coming', async () => {
     server.failNext('pull', new ApiResponseError(500, null));
     await started();
