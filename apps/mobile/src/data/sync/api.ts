@@ -1,4 +1,6 @@
 import type {
+  AnswerJoinRequest,
+  AnswerJoinResponse,
   ApiErrorCode,
   AskToJoinRequest,
   AskToJoinResponse,
@@ -55,6 +57,18 @@ export interface SyncApi {
    * there is done. Not part of a sync cycle; the person's feed says that it is gone.
    */
   cancelJoinRequest(accessToken: string, requestId: string): Promise<void>;
+  /**
+   * Lets the person who asked into the crawl, or declines. For an admin, and for any member when
+   * the crawl says so. The first answer counts: a request that no longer waits is 409
+   * `request_gone`. Not part of a sync cycle; the crawl's feed brings the new member and takes
+   * the request away.
+   */
+  answerJoinRequest(
+    accessToken: string,
+    crawlId: string,
+    requestId: string,
+    body: AnswerJoinRequest,
+  ): Promise<AnswerJoinResponse>;
   /** Deletes the caller's person, their devices and what hangs off them. Not part of a sync cycle. */
   deleteMe(accessToken: string): Promise<void>;
   /**

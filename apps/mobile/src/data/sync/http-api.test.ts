@@ -448,6 +448,37 @@ describe('createHttpApi', () => {
     expect(fetchImpl.mock.calls[1]![0]).toBe('http://api.test/join-requests/..%2Fme%3Fx%3D1');
   });
 
+  it('answers a request to join with a POST under the crawl, and gives the refusal', async () => {
+    const fetchImpl = stub(200, {});
+    const api = apiWith(fetchImpl, 'http://api.test');
+    const [crawlId, requestId] = [newId(), newId()];
+    await expect(
+      api.answerJoinRequest('t1', crawlId, requestId, { answer: 'let-in' }),
+    ).resolves.toEqual({});
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`http://api.test/crawls/${crawlId}/join-requests/${requestId}/answer`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ answer: 'let-in' });
+    expect(init.headers).toMatchObject({ authorization: 'Bearer t1' });
+
+    await api.answerJoinRequest('t1', 'a/b', '../me?x=1', { answer: 'decline' });
+    expect(fetchImpl.mock.calls[1]![0]).toBe(
+      'http://api.test/crawls/a%2Fb/join-requests/..%2Fme%3Fx%3D1/answer',
+    );
+
+    for (const [status, code] of [
+      [409, 'request_gone'],
+      [409, 'crawl_ended'],
+      [403, 'not_admin'],
+      [404, 'crawl_not_found'],
+    ] as const) {
+      const refused = apiWith(stub(status, { statusCode: status, code, message: 'no' }));
+      await expect(
+        refused.answerJoinRequest('t1', crawlId, requestId, { answer: 'decline' }),
+      ).rejects.toMatchObject({ name: 'ApiResponseError', status, code });
+    }
+  });
+
   it.each([
     [404, 'invite_not_found'],
     [429, 'too_many_tries'],

@@ -1,4 +1,5 @@
 import {
+  answerJoinResponseSchema,
   apiErrorSchema,
   askToJoinResponseSchema,
   challengeResponseSchema,
@@ -131,6 +132,13 @@ export function createHttpApi(
         `/join-requests/${encodeURIComponent(requestId)}`,
         undefined,
         null,
+        accessToken,
+      ),
+    answerJoinRequest: (accessToken, crawlId, requestId, body) =>
+      post(
+        `/crawls/${encodeURIComponent(crawlId)}/join-requests/${encodeURIComponent(requestId)}/answer`,
+        body,
+        answerJoinResponseSchema,
         accessToken,
       ),
     registerDevice: (body) => post('/devices', body, registerDeviceResponseSchema),

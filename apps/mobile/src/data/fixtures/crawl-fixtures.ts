@@ -60,6 +60,22 @@ async function insertMember(
 const BOR_ID = '00000000-0000-7000-8000-0000000b0002';
 const CITA_ID = '00000000-0000-7000-8000-0000000b0003';
 
+// Two people wait to be let into the crawl: Dora, and Edo, who was removed from it earlier and
+// whom only an admin may let back in. Every member's device holds both.
+async function insertRequests(db: Queries): Promise<void> {
+  const requests = [
+    ['00000000-0000-7000-8000-0000000e0011', 'Dora', '2026-12-18T21:36:00.000Z', 0],
+    ['00000000-0000-7000-8000-0000000e0012', 'Edo', '2026-12-18T21:38:00.000Z', 1],
+  ] as const;
+  for (const [id, name, askedAt, removedEarlier] of requests) {
+    await db.run(
+      `INSERT INTO crawl_join_requests (id, crawl_id, name, asked_at, removed_earlier)
+       VALUES (?, ?, ?, ?, ?)`,
+      [id, FIXTURE_CRAWL_ID, name, askedAt, removedEarlier],
+    );
+  }
+}
+
 const enqueueStart = (db: Queries) =>
   enqueue(db, {
     id: START_ACTION_ID,
@@ -83,7 +99,7 @@ export const inACrawl: Fixture = {
 };
 
 // Ana's crawl with a name and two more members; she is its only admin, and only admins let
-// people in.
+// people in. Two people wait to be let in, and she may answer both.
 export const crewAdmin: Fixture = {
   name: 'crew-admin',
   clock: CLOCK,
@@ -105,12 +121,14 @@ export const crewAdmin: Fixture = {
       joinedAt: '2026-12-18T19:40:00.000Z',
     });
     await insertDetails(db, { inviteCode: INVITE_CODE });
+    await insertRequests(db);
     await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 3)");
-    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 6)', [FIXTURE_CRAWL_ID]);
+    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 8)', [FIXTURE_CRAWL_ID]);
   },
 };
 
-// Ana is a plain member of a crawl Bor started, where any member lets people in.
+// Ana is a plain member of a crawl Bor started, where any member lets people in. The same two
+// people wait: she may answer Dora, and Edo's request is Bor's to answer.
 export const crewMember: Fixture = {
   name: 'crew-member',
   clock: CLOCK,
@@ -129,8 +147,9 @@ export const crewMember: Fixture = {
       joinedAt: '2026-12-18T19:25:00.000Z',
     });
     await insertDetails(db, { inviteCode: INVITE_CODE, letsIn: 'members', startedByName: 'Bor' });
+    await insertRequests(db);
     await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 3)");
-    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 4)', [FIXTURE_CRAWL_ID]);
+    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 6)', [FIXTURE_CRAWL_ID]);
   },
 };
 

@@ -11,6 +11,7 @@ import { ApiResponseError, type SyncApi } from '../sync/api';
 export const DEVICE_TABLES = [
   'outbox',
   'my_join_request',
+  'crawl_join_requests',
   'crawl_details',
   'crawl_members',
   'crawls',

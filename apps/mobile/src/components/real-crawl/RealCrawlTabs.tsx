@@ -1,7 +1,9 @@
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { Settings } from 'lucide-react-native';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { NEEDS_CONNECTION, NO_SERVER, UNREACHED } from '@/components/join-lines';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -9,6 +11,14 @@ import { Card } from '@/components/ui/card';
 import { GradientText } from '@/components/ui/gradient-text';
 import { Pill } from '@/components/ui/pill';
 import { Text } from '@/components/ui/text';
+import { useAppData } from '@/data/app/AppDataProvider';
+import {
+  answerJoinRequest,
+  type AnswerJoinRequestOutcome,
+  type CrawlJoinRequest,
+  useRequestsToAnswer,
+} from '@/data/crawl-join-requests';
+import { useOffline } from '@/data/online';
 import { webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -60,12 +70,158 @@ export function RealChatTab() {
   );
 }
 
+type Answer = 'let-in' | 'decline';
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+// What the tab says after "Let in" or "Decline". Null when there is nothing to say: the row
+// goes, and whoever was let in is among the members.
+function answerLine(
+  outcome: AnswerJoinRequestOutcome,
+  answer: Answer,
+  name: string,
+): string | null {
+  switch (outcome) {
+    case 'done':
+      return null;
+    case 'done-unseen':
+      return answer === 'let-in'
+        ? `${name} is in. It shows here after the next sync.`
+        : 'Declined. It shows here after the next sync.';
+    case 'gone':
+      // The server does not say which of the two it was.
+      return `${name} is no longer waiting: someone else answered, or they cancelled.`;
+    case 'ended':
+      return 'The crawl has ended.';
+    case 'not-allowed':
+      return 'Only an admin can answer in this crawl.';
+    case 'not-found':
+      return 'The server no longer has this crawl.';
+    case 'try-again':
+      return 'The crawl changed at the same moment. Try again.';
+    case 'off':
+      return NO_SERVER;
+    case 'unreached':
+      return UNREACHED;
+    case 'failed':
+      return answer === 'let-in' ? 'Could not let them in. Try again.' : 'Could not decline.';
+  }
+}
+
+// What was said last. `until` names the request a line about the next sync is about: the line
+// is over once that request has left the device.
+type Said = { line: string; until?: string };
+
+// "Wants to join": the requests this person may answer, each with "Let in" and "Decline". Both
+// need a connection, and the device writes nothing itself: the server is asked, and the sync
+// that follows takes the row away and brings the new member. Shown only while there is a
+// request, or something to say about the last answer.
+function WantsToJoin({ crawlId, requests }: { crawlId: string; requests: CrawlJoinRequest[] }) {
+  const appData = useAppData();
+  const offline = useOffline();
+  const isFocused = useIsFocused();
+  // The requests an answer is on its way for.
+  const [busy, setBusy] = useState<readonly string[]>([]);
+  // Answered from here, or the server said they no longer wait: off the list at once, also
+  // when the sync that takes the row away has not run. A second press would only be refused.
+  const [answered, setAnswered] = useState<readonly string[]>([]);
+  const [said, setSaid] = useState<Said | null>(null);
+  // A line is about what was just done: it does not wait for the person on another tab.
+  if (!isFocused && said !== null) setSaid(null);
+
+  const shown = requests.filter((request) => !answered.includes(request.id));
+  const line =
+    said === null || (said.until !== undefined && !requests.some(({ id }) => id === said.until))
+      ? null
+      : said.line;
+  if (shown.length === 0 && line === null) return null;
+
+  const onAnswer = async (request: CrawlJoinRequest, answer: Answer) => {
+    if (busy.includes(request.id)) return;
+    setBusy((now) => [...now, request.id]);
+    setSaid(null);
+    try {
+      const outcome = await answerJoinRequest(appData, crawlId, request.id, answer);
+      if (outcome === 'done' || outcome === 'done-unseen' || outcome === 'gone') {
+        setAnswered((now) => [...now, request.id]);
+      }
+      const text = answerLine(outcome, answer, request.name);
+      if (text !== null) {
+        setSaid({ line: text, until: outcome === 'done-unseen' ? request.id : undefined });
+      }
+    } catch (error) {
+      setSaid({ line: `Could not answer: ${messageOf(error)}` });
+    }
+    setBusy((now) => now.filter((id) => id !== request.id));
+  };
+
+  return (
+    <View testID="wants-to-join" style={styles.requests}>
+      <Text variant="label">
+        {shown.length > 0 ? `Wants to join · ${shown.length}` : 'Wants to join'}
+      </Text>
+      {shown.length > 0 && (
+        <Card className="py-1">
+          {shown.map((request, index) => {
+            const isOff = offline || busy.includes(request.id);
+            return (
+              <View key={request.id}>
+                {index > 0 && <View style={styles.separator} />}
+                <View style={styles.memberRow}>
+                  <Avatar name={request.name} />
+                  <View style={styles.requestName}>
+                    <Text numberOfLines={1} style={styles.name}>
+                      {request.name}
+                    </Text>
+                    {request.removedEarlier && (
+                      <Text numberOfLines={1} style={styles.sub}>
+                        Removed earlier
+                      </Text>
+                    )}
+                  </View>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    label="Decline"
+                    accessibilityLabel={`Decline ${request.name}`}
+                    disabled={isOff}
+                    onPress={() => void onAnswer(request, 'decline')}
+                  />
+                  <Button
+                    size="sm"
+                    label="Let in"
+                    accessibilityLabel={`Let ${request.name} in`}
+                    disabled={isOff}
+                    onPress={() => void onAnswer(request, 'let-in')}
+                  />
+                </View>
+              </View>
+            );
+          })}
+        </Card>
+      )}
+      {offline && shown.length > 0 && (
+        <Text testID="requests-need-connection" variant="muted" style={styles.note}>
+          {NEEDS_CONNECTION}
+        </Text>
+      )}
+      {line !== null && (
+        <Text testID="requests-said" variant="muted" style={styles.note}>
+          {line}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 export function RealCrewTab() {
   const { crawl, members } = useRealCrawl();
+  const requests = useRequestsToAnswer(crawl.id);
   const invite = () =>
     router.push({ pathname: '/crawl/[crawlId]/invite', params: { crawlId: crawl.id } });
   return (
     <ScrollView contentContainerStyle={styles.crew}>
+      {requests !== undefined && <WantsToJoin crawlId={crawl.id} requests={requests} />}
       <View style={styles.membersHeader}>
         <Text variant="label" style={styles.fill}>{`Members · ${members.length}`}</Text>
         <Pressable
@@ -130,6 +286,10 @@ const styles = StyleSheet.create({
   link: { fontFamily: fonts.bodySemibold, fontSize: 14 },
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },
   name: { flexShrink: 1, minWidth: 0, fontFamily: fonts.bodySemibold, fontSize: 14.5 },
+  requests: { gap: 10, marginBottom: 6 },
+  requestName: { flex: 1, minWidth: 0 },
+  sub: { fontFamily: fonts.body, fontSize: 12.5, color: colors.mutedForeground, marginTop: 2 },
+  note: { fontSize: 12.5 },
   separator: { height: 1, backgroundColor: colors.border, marginHorizontal: -16 },
   bottom: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 6 },
 });

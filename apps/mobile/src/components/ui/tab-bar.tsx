@@ -6,7 +6,14 @@ import { Pressable, Text, View } from 'react-native';
 import { GradientIcon } from './gradient-icon';
 import { Sunset } from './sunset';
 
-type TabItem = { key: string; label: string; icon: LucideIcon; badge?: number };
+// `badgeWord` says what the badge counts, for a screen reader: "3 unread" unless it is given.
+type TabItem = {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  badge?: number;
+  badgeWord?: string;
+};
 
 type TabBarCenter = { label: string; icon: LucideIcon; onPress: () => void };
 
@@ -69,7 +76,9 @@ function TabButton({
       accessibilityState={{ selected: active }}
       {...webAriaState({ selected: active })}
       {...webKeyActivation('tab', onPress)}
-      accessibilityValue={tab.badge ? { text: `${tab.badge} unread` } : undefined}
+      accessibilityValue={
+        tab.badge ? { text: `${tab.badge} ${tab.badgeWord ?? 'unread'}` } : undefined
+      }
       onPress={onPress}
       style={{ flex: 1, alignItems: 'center', gap: 4 }}
     >
