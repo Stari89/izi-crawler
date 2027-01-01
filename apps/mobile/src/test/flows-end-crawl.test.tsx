@@ -281,8 +281,8 @@ describe('ending with no connection', () => {
   it('the row is off, with "Needs a connection"', async () => {
     const { app } = await inSettings();
     await act(async () => setSystemOnline(false));
-    // Both rows of "The crawl" say why they are off.
-    expect(await screen.findAllByText('Needs a connection')).toHaveLength(2);
+    // All three rows of "The crawl" say why they are off.
+    expect(await screen.findAllByText('Needs a connection')).toHaveLength(3);
     expect(button('End the crawl').props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.press(button('End the crawl'));
     expect(screen.queryByText('End the crawl?')).toBeNull();
@@ -316,7 +316,7 @@ describe('ending with no connection', () => {
     expect(server.crawls.get(crawlId)!.endedAt).toBeNull();
     expect((await deviceCrawl(crawlId))!.ended_at).toBeNull();
     // The sync found out too: the rows are off until the server answers again.
-    expect(await screen.findAllByText('Needs a connection')).toHaveLength(2);
+    expect(await screen.findAllByText('Needs a connection')).toHaveLength(3);
 
     server.offline(false);
     await connectionReturns();

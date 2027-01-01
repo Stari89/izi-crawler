@@ -27,7 +27,7 @@ import { colors, fonts } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-// The plus sheet. On the phone the system draws it.
+// The plus sheet and a member's sheet. On the phone the system draws them.
 const sheetOptions = {
   presentation: 'formSheet',
   sheetAllowedDetents: 'fitToContents',
@@ -38,7 +38,7 @@ const sheetOptions = {
 } as const;
 
 // The browser has no sheet: the screen beneath stays visible under a transparent modal, and
-// new.tsx draws the backdrop and the sheet itself.
+// the route draws the backdrop and the sheet itself (components/Sheet.tsx).
 const webSheetOptions = {
   presentation: 'transparentModal',
   contentStyle: { backgroundColor: 'transparent' },
@@ -176,11 +176,18 @@ function App({ fontsDone }: { fontsDone: boolean }) {
         name="new"
         options={isWeb ? webSheetOptions : sheetOptions}
         // unstable_requiredScreensBelow is an unstable Expo Router setting. If a release renames
-        // or drops it, a directly loaded /new or /crawl/plan/choose-route on the web has nothing
+        // or drops it, a directly loaded /new, member's sheet or /crawl/plan/choose-route on the web has nothing
         // beneath again: no Crawls behind the sheet, and closing either does nothing.
         unstable_requiredScreensBelow={
           isWeb ? [{ name: '(home)', params: { screen: 'crawls' } }] : undefined
         }
+      />
+      <Stack.Screen
+        name="crawl/[crawlId]/member/[personId]"
+        options={isWeb ? webSheetOptions : sheetOptions}
+        // Loaded directly in the browser, the sheet gets its crawl's tabs beneath (the crawl's ID
+        // is taken from the sheet's own address). See the note on the plus sheet above.
+        unstable_requiredScreensBelow={isWeb ? ['crawl/[crawlId]/(tabs)'] : undefined}
       />
       <Stack.Screen
         name="crawl/plan/choose-route"

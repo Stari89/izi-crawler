@@ -14,6 +14,8 @@ type SheetRowProps = {
   subtitle: string;
   onPress: () => void;
   primary?: boolean;
+  // A muted icon in place of the gradient one: for a destructive action, which has no colour.
+  plain?: boolean;
   // Dimmed, and a press does nothing. The subtitle is where the caller says why.
   disabled?: boolean;
   testID?: string;
@@ -25,6 +27,7 @@ function SheetRow({
   subtitle,
   onPress,
   primary = false,
+  plain = false,
   disabled = false,
   testID,
 }: SheetRowProps) {
@@ -44,7 +47,13 @@ function SheetRow({
           ...(primary ? { backgroundColor: withAlpha(colors.white, 0.18) } : null),
         }}
       >
-        {primary ? <Icon size={18} color={colors.white} /> : <GradientIcon icon={Icon} size={18} />}
+        {primary ? (
+          <Icon size={18} color={colors.white} />
+        ) : plain ? (
+          <Icon size={18} color={colors.mutedForeground} />
+        ) : (
+          <GradientIcon icon={Icon} size={18} />
+        )}
       </View>
       <View className="flex-1">
         <Text

@@ -39,3 +39,13 @@ test('primary rows sit on the Sunset gradient, others do not', async () => {
   await render(row());
   expect(screen.queryByTestId('sunset')).toBeNull();
 });
+
+test('a plain row has a muted icon, and no gradient', async () => {
+  const plain = await render(
+    <SheetRow plain icon={CalendarClock} title="Remove" subtitle="No colour" onPress={() => {}} />,
+  );
+  expect(JSON.stringify(plain.toJSON())).not.toMatch(/url\(#/);
+  await screen.unmount();
+  const usual = await render(row());
+  expect(JSON.stringify(usual.toJSON())).toMatch(/url\(#/);
+});
