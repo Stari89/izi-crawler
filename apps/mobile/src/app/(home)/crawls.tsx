@@ -4,12 +4,17 @@ import { RefreshControl, ScrollView } from 'react-native';
 
 import { CrawlLists } from '@/components/CrawlLists';
 import { HomeCard } from '@/components/HomeCard';
+import { inviteCardLine } from '@/components/InviteCard';
+import { askLine, cancelLine, NEEDS_CONNECTION, waitingLine } from '@/components/join-lines';
 import { Text } from '@/components/ui/text';
 import { useAppData } from '@/data/app/AppDataProvider';
 import { activeCrawl, crawlTitle, useCrawls } from '@/data/crawls';
 import { useDatabase } from '@/data/DatabaseProvider';
+import { askToJoin, cancelJoinRequest, useMyJoinRequest } from '@/data/join-requests';
 import { useMe } from '@/data/me';
+import { useOffline } from '@/data/online';
 import { discard } from '@/data/outbox/outbox';
+import { useLivePull } from '@/data/sync/use-live-pull';
 import { formatDay } from '@/lib/dates';
 import { startCrawlFlow } from '@/navigation/start-crawl';
 import { colors } from '@/theme/tokens';
@@ -28,6 +33,11 @@ export default function CrawlsScreen() {
   const appData = useAppData();
   const me = useMe();
   const crawls = useCrawls();
+  const request = useMyJoinRequest();
+  const offline = useOffline();
+  // While a request waits, the answer is asked for every few seconds.
+  useLivePull(request?.status === 'waiting');
+  const [isAnswering, setIsAnswering] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -69,7 +79,36 @@ export default function CrawlsScreen() {
     });
   };
 
+  // "Cancel", "Ask again" and the close button: each needs a connection, and the feed brings
+  // what it did.
+  const onRequest = async (work: () => Promise<string | null>, fault: string) => {
+    if (isAnswering) return;
+    setIsAnswering(true);
+    setSaid(null);
+    try {
+      setSaid(await work());
+    } catch (error) {
+      setSaid(`${fault}: ${message(error)}`);
+    } finally {
+      setIsAnswering(false);
+    }
+  };
+
   const active = crawls ? activeCrawl(crawls) : null;
+  // A request that was let in or whose crawl ended shows no card.
+  const asked =
+    request && (request.status === 'waiting' || request.status === 'declined') ? request : null;
+  const askedCard = asked && {
+    name: crawlTitle({ name: asked.crawlName, startedAt: asked.crawlStartedAt }),
+    crawlLine: inviteCardLine({
+      name: asked.crawlName,
+      startedAt: asked.crawlStartedAt,
+      startedByName: asked.startedByName,
+      memberCount: asked.memberCount,
+    }),
+    note: offline ? NEEDS_CONNECTION : null,
+    disabled: offline || isAnswering,
+  };
   const notSent = (crawls ?? [])
     .filter((crawl) => crawl.endedAt === null && crawl.sendState === 'refused')
     .map((crawl) => ({
@@ -98,7 +137,7 @@ export default function CrawlsScreen() {
       }
     >
       {/* Nothing is drawn until the crawls are read: the idle card must not flash by. */}
-      {crawls !== undefined && (
+      {crawls !== undefined && request !== undefined && (
         <>
           {active ? (
             <HomeCard
@@ -108,6 +147,36 @@ export default function CrawlsScreen() {
               line={active.startActionId !== null ? 'Waiting to send' : 'No stops yet'}
               onBack={() =>
                 router.push({ pathname: '/crawl/[crawlId]/map', params: { crawlId: active.id } })
+              }
+            />
+          ) : asked && askedCard && asked.status === 'waiting' ? (
+            <HomeCard
+              state="waiting"
+              {...askedCard}
+              line={waitingLine(asked)}
+              onOpen={() => router.push('/join/waiting')}
+              onCancel={() =>
+                void onRequest(
+                  async () => cancelLine(await cancelJoinRequest(appData, asked.id), 'cancel'),
+                  'Could not cancel the request',
+                )
+              }
+            />
+          ) : asked && askedCard ? (
+            <HomeCard
+              state="declined"
+              {...askedCard}
+              onAskAgain={() =>
+                void onRequest(
+                  async () => askLine(await askToJoin(appData, database, asked.code)),
+                  'Could not ask to join',
+                )
+              }
+              onClose={() =>
+                void onRequest(
+                  async () => cancelLine(await cancelJoinRequest(appData, asked.id), 'close'),
+                  'Could not close it',
+                )
               }
             />
           ) : (

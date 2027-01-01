@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { CalendarClock, Play, QrCode } from 'lucide-react-native';
+import { CalendarClock, KeyRound, Play } from 'lucide-react-native';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { SheetRow } from '@/components/ui/sheet-row';
 import { Text } from '@/components/ui/text';
 import { activeCrawl, useCrawls } from '@/data/crawls';
 import { useDatabase } from '@/data/DatabaseProvider';
+import { useMyJoinRequest } from '@/data/join-requests';
 import { useMe } from '@/data/me';
 import { goBack } from '@/navigation/go-back';
 import { startCrawlFlow } from '@/navigation/start-crawl';
@@ -23,12 +24,17 @@ export default function NewScreen() {
   const crawls = useCrawls();
   // A person is in one crawl at a time: while in one, neither starting nor joining is offered.
   const isInCrawl = crawls !== undefined && activeCrawl(crawls) !== null;
+  // One request at a time too: while one waits, the person cancels it first (on Crawls).
+  const request = useMyJoinRequest();
+  const isWaiting = !isInCrawl && request?.status === 'waiting';
+  const isOff = isInCrawl || isWaiting;
+  const why = isInCrawl ? 'You are in a crawl' : isWaiting ? 'You asked to join a crawl' : null;
   const [isStarting, setIsStarting] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
 
   const onStart = async () => {
     // Until the name and the crawls are read, nothing says what "Start a crawl" leads to.
-    if (me === undefined || crawls === undefined || isStarting) return;
+    if (me === undefined || crawls === undefined || request === undefined || isStarting) return;
     setIsStarting(true);
     setSaid(null);
     try {
@@ -66,8 +72,8 @@ export default function NewScreen() {
         primary
         icon={Play}
         title="Start a crawl"
-        subtitle={isInCrawl ? 'You are in a crawl' : 'Right now, one tap'}
-        disabled={isInCrawl}
+        subtitle={why ?? 'Right now, one tap'}
+        disabled={isOff}
         onPress={() => void onStart()}
       />
       {said !== null && <Text variant="muted">{said}</Text>}
@@ -78,10 +84,10 @@ export default function NewScreen() {
         onPress={() => router.replace('/crawl/plan')}
       />
       <SheetRow
-        icon={QrCode}
+        icon={KeyRound}
         title="Join a crawl"
-        subtitle={isInCrawl ? 'You are in a crawl' : 'Scan a QR code or type a code'}
-        disabled={isInCrawl}
+        subtitle={why ?? 'Type the code from an invite'}
+        disabled={isOff}
         onPress={() => router.replace('/join')}
       />
     </View>

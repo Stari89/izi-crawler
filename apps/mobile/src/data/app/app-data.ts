@@ -96,8 +96,17 @@ export type AppData = {
   // a token of the sync's own session, and is run in the app's queue, so the database cannot
   // close or be cleared under it. A device that never registered registers first. Nothing is
   // written from the answer: after it, one sync runs and is waited for, outside the queue, and
-  // the feeds bring what changed. Rejects only for a fault of the app itself.
-  call<T>(make: (api: SyncApi, accessToken: string) => Promise<T>): Promise<CallOutcome<T>>;
+  // the feeds bring what changed. With `thenSync: false` no sync follows an answer, and
+  // `synced` is false: for a call that changes nothing on the server (looking an invite up).
+  // Rejects only for a fault of the app itself.
+  call<T>(
+    make: (api: SyncApi, accessToken: string) => Promise<T>,
+    opts?: { thenSync?: boolean },
+  ): Promise<CallOutcome<T>>;
+  // One sync cycle now, and whether it ended well (the runner's `syncNow`): for what must be on
+  // the server before a call is made, such as a name that still waits. A device that never
+  // registered registers first. False where no sync runs.
+  syncNow(): Promise<boolean>;
   // Dev → Sync. Starting also ends the quiet state: the device registers.
   pauseSync(): Promise<void>;
   startSyncNow(): Promise<void>;
@@ -592,15 +601,32 @@ export function createAppData(deps: AppDataDeps): AppData {
 
   async function call<T>(
     make: (api: SyncApi, accessToken: string) => Promise<T>,
+    opts: { thenSync?: boolean } = {},
   ): Promise<CallOutcome<T>> {
     const asked = await enqueue(() => askServer(make));
     if (asked.kind !== 'answered') return asked;
+    if (opts.thenSync === false) return { kind: 'ok', value: asked.value, synced: false };
     // Outside the queue: a sync can take long, and an open, a close or "Delete my data" must
     // not wait for it. A runner that was stopped meanwhile answers false.
     const { s, value } = asked;
     const runner = session === s ? s.runner : null;
     const synced = runner ? await runner.syncNow() : false;
     return { kind: 'ok', value, synced };
+  }
+
+  async function syncNow(): Promise<boolean> {
+    const s = await enqueue(async () => {
+      const open = session;
+      if (open?.syncOff === 'quiet') {
+        open.isForced = true;
+        await arrangeSync(open);
+        publish();
+      }
+      return open;
+    });
+    // Outside the queue, as in `call`.
+    const runner = s && session === s ? s.runner : null;
+    return runner ? runner.syncNow() : false;
   }
 
   async function setSync(change: (s: Session) => void): Promise<void> {
@@ -639,6 +665,7 @@ export function createAppData(deps: AppDataDeps): AppData {
     deleteMyData: () => enqueue(deleteNow),
     endCrawl: (crawlId) => enqueue(() => endCrawlNow(crawlId)),
     call,
+    syncNow,
     pauseSync: () =>
       setSync((s) => {
         s.isPaused = true;

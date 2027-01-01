@@ -1,19 +1,25 @@
 import { Redirect, Stack } from 'expo-router';
+import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { appWebUrl } from '@/api/app-api-url';
+import { webInviteLink } from '@/api/invite-link';
 import { NotFound } from '@/components/NotFound';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
 import { useCrawl } from '@/data/crawls';
 import { useOffline } from '@/data/online';
 import { useLivePull } from '@/data/sync/use-live-pull';
+import { shareLink } from '@/lib/share-link';
 import { colors, fonts } from '@/theme/tokens';
 
 import { useCrawlHref, useEndedExit } from './use-ended-exit';
 
-// Invite of a crawl from the device's database: the code whoever wants to join types. The link
-// to share and the QR come with their slices. A crawl that has ended has no invite.
+// Invite of a crawl from the device's database: the code whoever wants to join types, and the
+// join link to share (the web's, which also works for someone without the app). The QR comes
+// with its slice. A crawl that has ended has no invite.
 export function RealInvite({ crawlId }: { crawlId: string }) {
   const insets = useSafeAreaInsets();
   const data = useCrawl(crawlId);
@@ -22,6 +28,9 @@ export function RealInvite({ crawlId }: { crawlId: string }) {
   const pastHref = useCrawlHref(crawlId, 'past');
   const isLive = data != null && data.crawl.endedAt === null && data.crawl.sendState !== 'refused';
   useLivePull(isLive);
+  const [said, setSaid] = useState<string | null>(null);
+  // Where the web app is. A build that cannot tell has no link to share, only the code.
+  const webUrl = appWebUrl();
 
   const blank = <View style={{ flex: 1, backgroundColor: colors.background }} />;
   if (data === undefined) return blank;
@@ -72,6 +81,23 @@ export function RealInvite({ crawlId }: { crawlId: string }) {
             >
               {code}
             </Text>
+            {webUrl !== undefined && (
+              <Button
+                label="Share join link"
+                onPress={() => {
+                  setSaid(null);
+                  void shareLink(webInviteLink(webUrl, code)).then((outcome) => {
+                    if (outcome === 'copied') setSaid('Link copied');
+                    else if (outcome === 'failed') setSaid('Could not share the link.');
+                  });
+                }}
+              />
+            )}
+            {said !== null && (
+              <Text variant="muted" style={{ textAlign: 'center', marginTop: 10 }}>
+                {said}
+              </Text>
+            )}
           </Card>
           <Text variant="muted" style={{ fontSize: 12.5 }}>
             {details?.letsIn === 'members'

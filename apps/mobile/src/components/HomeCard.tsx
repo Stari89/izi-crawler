@@ -1,5 +1,7 @@
+import { X } from 'lucide-react-native';
 import { View } from 'react-native';
 
+import { IconButton } from '@/components/IconButton';
 import { Button } from '@/components/ui/button';
 import { GradientCard } from '@/components/ui/card';
 import { LiveDot } from '@/components/ui/pill';
@@ -15,6 +17,27 @@ export type HomeCardProps =
       isAdmin: boolean;
       onStart: () => void;
       onOpen: () => void;
+    }
+  // The person asked to join a crawl and nobody has answered. `line` says who they wait for.
+  // `note` is why nothing can be done now, or what the last try came to.
+  | {
+      state: 'waiting';
+      name: string;
+      crawlLine: string | null;
+      line: string;
+      note?: string | null;
+      disabled?: boolean;
+      onOpen: () => void;
+      onCancel: () => void;
+    }
+  | {
+      state: 'declined';
+      name: string;
+      crawlLine: string | null;
+      note?: string | null;
+      disabled?: boolean;
+      onAskAgain: () => void;
+      onClose: () => void;
     }
   | { state: 'idle'; onStart: () => void };
 
@@ -56,6 +79,44 @@ export function HomeCard(props: HomeCardProps) {
         ) : (
           <Button label="Open" onPress={props.onOpen} />
         )}
+      </GradientCard>
+    );
+  }
+  if (props.state === 'waiting') {
+    return (
+      <GradientCard className="gap-3">
+        <Label>You asked to join</Label>
+        <Text variant="display" style={{ fontSize: 20 }} numberOfLines={2}>
+          {props.name}
+        </Text>
+        {props.crawlLine !== null && <Text variant="muted">{props.crawlLine}</Text>}
+        <Text>{props.line}</Text>
+        <View className="gap-2">
+          <Button label="Open" onPress={props.onOpen} />
+          <Button
+            label="Cancel"
+            variant="outline"
+            disabled={props.disabled}
+            onPress={props.onCancel}
+          />
+        </View>
+        {props.note != null && <Text variant="muted">{props.note}</Text>}
+      </GradientCard>
+    );
+  }
+  if (props.state === 'declined') {
+    return (
+      <GradientCard className="gap-3">
+        <View className="flex-row items-center justify-between gap-3">
+          <Label>You were not let in</Label>
+          <IconButton icon={X} label="Close" disabled={props.disabled} onPress={props.onClose} />
+        </View>
+        <Text variant="display" style={{ fontSize: 20 }} numberOfLines={2}>
+          {props.name}
+        </Text>
+        {props.crawlLine !== null && <Text variant="muted">{props.crawlLine}</Text>}
+        <Button label="Ask again" disabled={props.disabled} onPress={props.onAskAgain} />
+        {props.note != null && <Text variant="muted">{props.note}</Text>}
       </GradientCard>
     );
   }

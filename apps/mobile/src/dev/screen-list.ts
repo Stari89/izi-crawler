@@ -8,7 +8,7 @@ import {
   PLANNED_CRAWL_ID,
 } from '@/sample';
 
-import { FIXTURE_CRAWL_ID } from './fixture-ids';
+import { FIXTURE_CRAWL_ID, FIXTURE_INVITE_CODE } from './fixture-ids';
 
 export type ScreenEntry = {
   group: string;
@@ -38,28 +38,40 @@ const fixtureCrawl = (
   needsFixture: true,
 });
 
+// The join page needs a connection to show a crawl, and a fixture has no server: these are the
+// states it has without one. A build without fixtures would ask the real server, so they all
+// need the fixture.
+const joinPage = (title: string, fixture: string, variant?: string): ScreenEntry => ({
+  group: 'Join and start',
+  title,
+  href: { pathname: '/join/[code]', params: { code: FIXTURE_INVITE_CODE, fixture } },
+  path: '/join/[code]',
+  ...(variant ? { variant } : {}),
+  needsFixture: true,
+});
+
 export const screenList: ScreenEntry[] = [
   { group: 'Entry', title: 'Sign in', href: '/sign-in', path: '/sign-in' },
   { group: 'Join and start', title: 'Join a crawl', href: '/join', path: '/join' },
   { group: 'Join and start', title: 'Who are you?', href: '/who?fixture=empty', path: '/who' },
+  joinPage('Join page (a new install)', 'empty'),
+  joinPage('Join page (no server to ask)', 'named', 'no server to ask'),
+  joinPage('Join page (asked already)', 'waiting-to-join', 'asked already'),
+  joinPage('Join page (in a crawl)', 'in-a-crawl', 'in a crawl'),
   {
     group: 'Join and start',
-    title: 'Who are you? (joining)',
-    href: {
-      pathname: '/crawl/[crawlId]/who',
-      params: { crawlId: ACTIVE_CRAWL_ID, fixture: 'empty' },
-    },
-    path: '/crawl/[crawlId]/who',
+    title: 'Waiting to be let in',
+    href: '/join/waiting?fixture=waiting-to-join',
+    path: '/join/waiting',
+    needsFixture: true,
   },
   {
     group: 'Join and start',
-    title: 'Who are you? (joining, has a name)',
-    href: {
-      pathname: '/crawl/[crawlId]/who',
-      params: { crawlId: ACTIVE_CRAWL_ID, fixture: 'named' },
-    },
-    path: '/crawl/[crawlId]/who',
-    variant: 'has a name',
+    title: 'Waiting to be let in (not let in)',
+    href: '/join/waiting?fixture=join-declined',
+    path: '/join/waiting',
+    variant: 'not let in',
+    needsFixture: true,
   },
   {
     group: 'Join and start',
@@ -100,6 +112,22 @@ export const screenList: ScreenEntry[] = [
     variant: 'a past crawl',
     needsFixture: true,
   },
+  {
+    group: 'Home',
+    title: 'Crawls (asked to join)',
+    href: '/crawls?fixture=waiting-to-join',
+    path: '/crawls',
+    variant: 'asked to join',
+    needsFixture: true,
+  },
+  {
+    group: 'Home',
+    title: 'Crawls (not let in)',
+    href: '/crawls?fixture=join-declined',
+    path: '/crawls',
+    variant: 'not let in',
+    needsFixture: true,
+  },
   { group: 'Home', title: 'Routes', href: '/routes?fixture=named', path: '/routes' },
   { group: 'Home', title: 'Plus button', href: '/new?fixture=named', path: '/new' },
   {
@@ -108,6 +136,14 @@ export const screenList: ScreenEntry[] = [
     href: '/new?fixture=in-a-crawl',
     path: '/new',
     variant: 'in a crawl',
+    needsFixture: true,
+  },
+  {
+    group: 'Home',
+    title: 'Plus button (asked to join)',
+    href: '/new?fixture=waiting-to-join',
+    path: '/new',
+    variant: 'asked to join',
     needsFixture: true,
   },
   {

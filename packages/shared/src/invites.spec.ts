@@ -7,8 +7,10 @@ import {
   inviteCodeSchema,
   lookUpInviteRequestSchema,
   lookUpInviteResponseSchema,
+  parseInviteCode,
   personChangeSchema,
   receivedCrawlChangeSchema,
+  tidyInviteCode,
 } from './index';
 
 const id = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b';
@@ -99,5 +101,48 @@ describe('the crawl-details change', () => {
     const newer = { ...change, record: { ...record, letsIn: 'observers' } };
     expect(receivedCrawlChangeSchema.parse(newer)).toEqual({ seq: 3, skipped: true });
     expect(receivedCrawlChangeSchema.parse(change)).toEqual(change);
+  });
+});
+
+describe('parseInviteCode', () => {
+  it('reads a bare code however it was typed', () => {
+    for (const typed of ['K7P2QX', 'k7p2qx', ' k7p-2qx ', 'K7P 2QX', 'k7p2qx\n']) {
+      expect(parseInviteCode(typed), typed).toBe('K7P2QX');
+    }
+  });
+  it('reads the web link and the app link', () => {
+    for (const link of [
+      'https://staging.example.org/join/K7P2QX',
+      'http://192.168.1.5:8081/join/k7p2qx',
+      'https://example.org/join/K7P2QX/',
+      'https://example.org/join/K7P2QX?fixture=named#top',
+      'izicrawler://join/K7P2QX',
+      'exp://192.168.1.5:8081/--/join/K7P2QX',
+      '  https://example.org/join/K7P2QX  ',
+    ]) {
+      expect(parseInviteCode(link), link).toBe('K7P2QX');
+    }
+  });
+  it('is null for anything else', () => {
+    for (const bad of [
+      '',
+      'K7P2Q',
+      'K7P2QXZ',
+      'K7P2Q0',
+      'https://example.org/join/',
+      'https://example.org/join/K7P2Q0',
+      'https://example.org/notjoin/K7P2QX',
+      'https://example.org/join/K7P2QX/more',
+      'https://example.org/K7P2QX',
+      'https://join/',
+    ]) {
+      expect(parseInviteCode(bad), bad).toBeNull();
+    }
+  });
+});
+
+describe('tidyInviteCode', () => {
+  it('upper-cases and drops spaces and dashes, and nothing else', () => {
+    expect(tidyInviteCode(' k7p-2q x0!')).toBe('K7P2QX0!');
   });
 });

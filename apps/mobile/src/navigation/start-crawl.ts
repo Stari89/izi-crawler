@@ -12,6 +12,13 @@ export function openCrawl(crawlId: string): void {
   router.push({ pathname: '/crawl/[crawlId]/map', params: { crawlId } });
 }
 
+// Leaves Crawls with "Waiting to be let in" on top of it and nothing else: the screens the
+// person asked from are gone.
+export function openWaiting(): void {
+  resetToHome();
+  router.push('/join/waiting');
+}
+
 // Starts a crawl on the device and opens it. It needs no connection: the start is sent when
 // there is one. The Location screen comes back with live location (feature 6).
 // A person who is in a crawl already lands on Crawls, whose card leads to that crawl.

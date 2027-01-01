@@ -383,6 +383,89 @@ describe('createHttpApi', () => {
     });
   });
 
+  it('looks an invite up with a POST that has the token and the code', async () => {
+    const crawl = {
+      name: null,
+      startedAt: '2026-12-31T18:00:00.000Z',
+      startedByName: 'Ana',
+      memberCount: 2,
+    };
+    const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(
+      async () => new Response(JSON.stringify({ crawl }), { status: 200 }),
+    );
+    const api = apiWith(fetchImpl, 'http://api.test');
+    await expect(api.lookUpInvite('t1', { code: 'K7P2QX' })).resolves.toEqual({ crawl });
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe('http://api.test/invites/lookup');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ code: 'K7P2QX' });
+    expect(init.headers).toEqual({
+      'content-type': 'application/json',
+      authorization: 'Bearer t1',
+    });
+  });
+
+  it('asks to join with a POST that has the token, the request ID and the code', async () => {
+    const requestId = newId();
+    const request = {
+      id: requestId,
+      crawlId: newId(),
+      code: 'K7P2QX',
+      crawlName: 'Stag',
+      crawlStartedAt: '2026-12-31T18:00:00.000Z',
+      startedByName: null,
+      memberCount: 1,
+      answeredBy: 'admins',
+      status: 'waiting',
+      askedAt: '2026-12-31T19:00:00.000Z',
+    };
+    const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(
+      async () => new Response(JSON.stringify({ request }), { status: 200 }),
+    );
+    const api = apiWith(fetchImpl, 'http://api.test');
+    await expect(api.askToJoin('t1', { requestId, code: 'K7P2QX' })).resolves.toEqual({ request });
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe('http://api.test/join-requests');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ requestId, code: 'K7P2QX' });
+    expect((init.headers as Record<string, string>).authorization).toBe('Bearer t1');
+  });
+
+  it('cancels a request with a DELETE to its address that has the token and no body', async () => {
+    const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(
+      async () => new Response(null, { status: 204 }),
+    );
+    const api = apiWith(fetchImpl, 'http://api.test');
+    const requestId = newId();
+    await expect(api.cancelJoinRequest('t1', requestId)).resolves.toBeUndefined();
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`http://api.test/join-requests/${requestId}`);
+    expect(init.method).toBe('DELETE');
+    expect(init.body).toBeUndefined();
+    expect(init.headers).toEqual({ authorization: 'Bearer t1' });
+
+    await api.cancelJoinRequest('t1', '../me?x=1');
+    expect(fetchImpl.mock.calls[1]![0]).toBe('http://api.test/join-requests/..%2Fme%3Fx%3D1');
+  });
+
+  it.each([
+    [404, 'invite_not_found'],
+    [429, 'too_many_tries'],
+    [409, 'name_required'],
+    [409, 'already_in_crawl'],
+    [409, 'request_open'],
+    [409, 'requests_full'],
+    [409, 'try_again'],
+  ])("gives the API's refusal of a look-up and of asking: %i %s", async (status, code) => {
+    const refused = apiWith(stub(status, { statusCode: status, code, message: 'no' }));
+    const expected = { name: 'ApiResponseError', status, code };
+    await expect(refused.lookUpInvite('t1', { code: 'K7P2QX' })).rejects.toMatchObject(expected);
+    await expect(
+      refused.askToJoin('t1', { requestId: newId(), code: 'K7P2QX' }),
+    ).rejects.toMatchObject(expected);
+    await expect(refused.cancelJoinRequest('t1', newId())).rejects.toMatchObject(expected);
+  });
+
   it("gives the code of the API's refusal to delete, and unreachable for a gateway", async () => {
     const refused = apiWith(stub(401, { statusCode: 401, code: 'token_invalid', message: 'no' }));
     await expect(refused.deleteMe('t1')).rejects.toMatchObject({

@@ -2,5 +2,6 @@ import type { Migration } from '../migrate';
 import { meta } from './0001-meta';
 import { sync } from './0002-sync';
 import { crawlDetails } from './0003-crawl-details';
+import { myJoinRequest } from './0004-my-join-request';
 
-export const migrations: readonly Migration[] = [meta, sync, crawlDetails];
+export const migrations: readonly Migration[] = [meta, sync, crawlDetails, myJoinRequest];

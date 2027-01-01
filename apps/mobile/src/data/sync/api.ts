@@ -1,10 +1,14 @@
 import type {
   ApiErrorCode,
+  AskToJoinRequest,
+  AskToJoinResponse,
   ChallengeRequest,
   ChallengeResponse,
   CrawlSettingsRequest,
   CrawlSettingsResponse,
   EndCrawlResponse,
+  LookUpInviteRequest,
+  LookUpInviteResponse,
   PullRequest,
   PushRequest,
   ReceivedPullResponse,
@@ -36,6 +40,21 @@ export interface SyncApi {
     crawlId: string,
     body: CrawlSettingsRequest,
   ): Promise<CrawlSettingsResponse>;
+  /**
+   * What someone with an invite code may see of its crawl. A wrong code is 404 `invite_not_found`
+   * and counts against the device; after too many, 429 `too_many_tries`. It changes nothing.
+   */
+  lookUpInvite(accessToken: string, body: LookUpInviteRequest): Promise<LookUpInviteResponse>;
+  /**
+   * Asks to join the crawl that has this code. Safe to send twice. Not part of a sync cycle; the
+   * person's feed brings the request.
+   */
+  askToJoin(accessToken: string, body: AskToJoinRequest): Promise<AskToJoinResponse>;
+  /**
+   * Cancels the caller's waiting request, or closes their declined one. A request that is not
+   * there is done. Not part of a sync cycle; the person's feed says that it is gone.
+   */
+  cancelJoinRequest(accessToken: string, requestId: string): Promise<void>;
   /** Deletes the caller's person, their devices and what hangs off them. Not part of a sync cycle. */
   deleteMe(accessToken: string): Promise<void>;
   /**

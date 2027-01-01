@@ -9,6 +9,7 @@ import { deleteOnServer } from '../app/delete-my-data';
 import { saveCrawlSettings } from '../crawl-settings';
 import { startCrawl } from '../crawls';
 import { readIdentity } from '../identity/identity';
+import { askToJoin, cancelJoinRequest, lookUpInvite } from '../join-requests';
 import { createMemoryKeyStore } from '../identity/key-store';
 import { readActionTables } from '../testing/device-database';
 import { setName } from '../me';
@@ -193,5 +194,110 @@ describe('the app-wide controller against the real API', () => {
     await expect(api.challenge({ deviceId: first.deviceId })).rejects.toMatchObject({
       code: 'device_unknown',
     });
+  });
+
+  // Two devices: Ana starts a crawl, Bor asks to join it with its code. Ana's answers are sent
+  // as plain requests with her token: her screen for them comes with the Crew tab.
+  it('asks to join by code, cancels, is declined, asks again and is let in', async () => {
+    const hostKeys = createMemoryKeyStore();
+    app = createAppData({
+      open: (fixture) => openAppDatabase(fixture),
+      createApi: () => api,
+      deviceKeyStore: hostKeys,
+    });
+    app.open(null);
+    await until(async () => app.state().kind === 'open', 'the database is open');
+    await setName(app.database, 'Ana');
+    const crawlId = await startCrawl(app.database);
+    const codeOf = async () =>
+      (
+        await app.database.get<{ invite_code: string | null }>(
+          'SELECT invite_code FROM crawl_details WHERE crawl_id = ?',
+          [crawlId],
+        )
+      )?.invite_code ?? null;
+    await until(async () => (await codeOf()) !== null, 'the code came');
+    const code = (await codeOf())!;
+    const hostToken = await createSession({
+      database: app.database,
+      api,
+      keyStore: hostKeys,
+    }).withToken(async (token) => token);
+    const answer = async (requestId: string, what: 'let-in' | 'decline') =>
+      (
+        await fetch(`${url}/crawls/${crawlId}/join-requests/${requestId}/answer`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${hostToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ answer: what }),
+        })
+      ).status;
+
+    const guestDatabase = createTestDatabase();
+    await migrate(guestDatabase, migrations);
+    const guest = createAppData({
+      open: async () => ({ database: guestDatabase, fixture: null }),
+      createApi: () => api,
+      deviceKeyStore: createMemoryKeyStore(),
+    });
+    try {
+      guest.open(null);
+      await until(async () => guest.state().kind === 'open', "the guest's database is open");
+      const mine = () =>
+        guestDatabase.get<{ id: string; status: string; crawl_id: string; code: string }>(
+          'SELECT id, status, crawl_id, code FROM my_join_request',
+        );
+      const guestIdentity = async () => (await readIdentity(guestDatabase))!;
+
+      // Looking registers the device, and only that.
+      expect((await guestIdentity()).registered).toBe(false);
+      expect(await lookUpInvite(guest, code)).toMatchObject({
+        kind: 'found',
+        crawl: { name: null, startedByName: 'Ana', memberCount: 1 },
+      });
+      expect((await guestIdentity()).registered).toBe(true);
+      expect(await lookUpInvite(guest, code === '222222' ? '222223' : '222222')).toEqual({
+        kind: 'not-found',
+      });
+
+      // The name is still in the outbox when the person asks: it goes first.
+      await guest.pauseSync();
+      await setName(guestDatabase, 'Bor');
+      await guest.startSyncNow();
+      expect(await askToJoin(guest, guestDatabase, code)).toBe('asked');
+      expect(await mine()).toMatchObject({ status: 'waiting', crawl_id: crawlId, code });
+      // Nothing of the crawl itself is on the device.
+      expect(await guestDatabase.all('SELECT 1 FROM crawls')).toEqual([]);
+
+      expect(await cancelJoinRequest(guest, (await mine())!.id)).toBe('gone');
+      expect(await mine()).toBeNull();
+
+      expect(await askToJoin(guest, guestDatabase, code)).toBe('asked');
+      expect(await answer((await mine())!.id, 'decline')).toBe(200);
+      expect(await guest.syncNow()).toBe(true);
+      expect(await mine()).toMatchObject({ status: 'declined' });
+
+      // "Ask again": a new request in place of the declined one.
+      const declinedId = (await mine())!.id;
+      expect(await askToJoin(guest, guestDatabase, code)).toBe('asked');
+      expect(await mine()).toMatchObject({ status: 'waiting' });
+      expect((await mine())!.id).not.toBe(declinedId);
+
+      expect(await answer((await mine())!.id, 'let-in')).toBe(200);
+      expect(await guest.syncNow()).toBe(true);
+      expect(await mine()).toMatchObject({ status: 'let-in' });
+      expect(await guestDatabase.all('SELECT id, ended_at FROM crawls')).toEqual([
+        { id: crawlId, ended_at: null },
+      ]);
+      expect(
+        await guestDatabase.all('SELECT name FROM crawl_members WHERE crawl_id = ? ORDER BY name', [
+          crawlId,
+        ]),
+      ).toEqual([{ name: 'Ana' }, { name: 'Bor' }]);
+      // In a crawl now: asking anywhere is refused.
+      expect(await askToJoin(guest, guestDatabase, code)).toBe('in-crawl');
+    } finally {
+      await guest.deleteMyData().catch(() => undefined);
+      await guest.close();
+    }
   });
 });

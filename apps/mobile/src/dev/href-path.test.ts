@@ -5,10 +5,10 @@ describe('hrefPath', () => {
   it('puts params that fill a segment into the path and the rest into the query', () => {
     expect(
       hrefPath({
-        pathname: '/crawl/[crawlId]/who',
+        pathname: '/crawl/[crawlId]/invite',
         params: { crawlId: 'friday-night', signedIn: '1' },
       }),
-    ).toBe('/crawl/friday-night/who?signedIn=1');
+    ).toBe('/crawl/friday-night/invite?signedIn=1');
   });
 
   it('passes a string through', () => {
@@ -28,12 +28,12 @@ describe('hrefPath', () => {
     expect(() =>
       hrefPath({ pathname: '/crawl/[crawlId]/stop/[stopId]', params: { crawlId: 'a' } } as never),
     ).toThrow(/\[stopId\]/);
-    expect(() => hrefPath({ pathname: '/crawl/[crawlId]/who' } as never)).toThrow(/\[crawlId\]/);
+    expect(() => hrefPath({ pathname: '/crawl/[crawlId]/invite' } as never)).toThrow(/\[crawlId\]/);
   });
 
   it('throws when a [segment] param is null', () => {
     expect(() =>
-      hrefPath({ pathname: '/crawl/[crawlId]/who', params: { crawlId: null } } as never),
+      hrefPath({ pathname: '/crawl/[crawlId]/invite', params: { crawlId: null } } as never),
     ).toThrow(/\[crawlId\]/);
   });
 
