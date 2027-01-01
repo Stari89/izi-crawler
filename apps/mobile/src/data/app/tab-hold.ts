@@ -39,7 +39,9 @@ export type TabHold = {
   // With `onlyIfFree` it takes the data only when no tab has it, and is null otherwise: for a
   // tab that takes the data back by itself, which must never take it from a tab in use.
   // Aborting `signal` while this waits gives the taking up: what it got so far is let go at
-  // once and the answer is null. It does nothing once the answer is there.
+  // once and the answer is null. It does nothing once the answer is there. A taking that was
+  // no `onlyIfFree` has told the tab that had the data by then: that tab closes its database,
+  // and takes the data back by itself when it finds it free.
   take(opts?: { onlyIfFree?: boolean; signal?: AbortSignal }): Promise<Held | null>;
   // Resolves when no tab has the data (the tab that took it was closed, or is being loaded
   // again). Rejects when `signal` is aborted first, or when a tab took the data in the moment

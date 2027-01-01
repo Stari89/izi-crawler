@@ -206,6 +206,11 @@ export function createAppData(deps: AppDataDeps): AppData {
   let stopTaking: AbortController | null = null;
   // A taking that is no steal is in progress, under the message "open in another tab".
   let isTakingByItself = false;
+  // "Use it here" was pressed: the next taking takes from whichever tab has the data, whatever
+  // else asked for a taking meanwhile. Forgotten when the page is hidden.
+  let wantsSteal = false;
+  // Whether the session that was closed last had a deletion the server did not answer.
+  let wasDeletePending = false;
 
   function setState(next: AppDataState): void {
     state = next;
@@ -289,6 +294,7 @@ export function createAppData(deps: AppDataDeps): AppData {
     const s = session;
     if (!s) return;
     session = null;
+    wasDeletePending = s.deletePending;
     await stopSync(s);
     switching.detach();
     await s.database.close().catch(() => undefined);
@@ -301,16 +307,20 @@ export function createAppData(deps: AppDataDeps): AppData {
   }
 
   function useHere(): void {
+    if (isAway) return;
     if (isElsewhere) {
+      // Remembered apart from `takeMode`, which a try of the tab's own that is already in the
+      // queue would set again.
+      wantsSteal = true;
       takeBack(false);
       return;
     }
     // The tab is trying to take the data by itself right now (it was shown again, or the data
     // came free), with the message still up: the press ends that try, and takes.
-    if (isTakingByItself && !isAway) {
+    if (isTakingByItself) {
       isTakingByItself = false;
+      wantsSteal = true;
       stopTaking?.abort();
-      takeMode = 'steal';
       void enqueue(openWanted);
     }
   }
@@ -338,6 +348,7 @@ export function createAppData(deps: AppDataDeps): AppData {
   function goAway(): void {
     if (isAway) return;
     isAway = true;
+    wantsSteal = false;
     stopWaitingForFree?.abort();
     stopWaitingForFree = null;
     // A taking that waits for another tab would keep the queue, and the letting go behind it.
@@ -365,8 +376,6 @@ export function createAppData(deps: AppDataDeps): AppData {
       held?.release();
       held = null;
     }
-    // Again: something that ran before this in the queue may have said `open` since.
-    if (state.kind === 'open') setState({ kind: 'opening', isFirst: !hasOpened });
   }
 
   // Touch devices: the page is shown again. It takes the data only if no tab has it, and never
@@ -490,6 +499,7 @@ export function createAppData(deps: AppDataDeps): AppData {
     if (isElsewhere || isAway) return;
     if (session && session.fixture === wanted) {
       takeMode = 'steal';
+      wantsSteal = false;
       // open() may have held the reads back for a change that was then asked back again.
       if (isHeldBack) {
         try {
@@ -502,6 +512,10 @@ export function createAppData(deps: AppDataDeps): AppData {
       return;
     }
     isHeldBack = false;
+    if (wantsSteal) {
+      wantsSteal = false;
+      takeMode = 'steal';
+    }
     await closeSession();
     // A tab that takes the data back by itself keeps its message until it has the data: the
     // data may not be free after all.
@@ -567,7 +581,8 @@ export function createAppData(deps: AppDataDeps): AppData {
         database,
         fixture,
         keyStore,
-        api: fixture === null ? deps.createApi() : null,
+        // Made below, once it is sure that this session will be.
+        api: null,
         apiSession: null,
         runner: null,
         syncOff: null,
@@ -587,6 +602,7 @@ export function createAppData(deps: AppDataDeps): AppData {
         await letGo();
         return;
       }
+      s.api = fixture === null ? deps.createApi() : null;
       session = s;
       hasOpened = true;
       await arrangeSync(s);
@@ -606,7 +622,8 @@ export function createAppData(deps: AppDataDeps): AppData {
 
   async function deleteNow(): Promise<DeleteOutcome> {
     const s = session;
-    if (!s && hasLetGo()) return 'not-deleted';
+    // Nothing is asked now. A deletion the server did not answer earlier is still that.
+    if (!s && hasLetGo()) return wasDeletePending ? 'pending' : 'not-deleted';
     if (!s) throw new Error('No database is open');
     // First the sync stops, and its cycle in flight ends: a first cycle may be registering the
     // device right now, and what it did decides whether the server has anything to delete.
@@ -663,7 +680,9 @@ export function createAppData(deps: AppDataDeps): AppData {
   // tab has it, or it is on its way back). What is asked of the server then gets no answer;
   // it is no fault of the app.
   const hasLetGo = () =>
-    tabHold !== null && (isAway || isElsewhere || (hasOpened && state.kind !== 'failed'));
+    tabHold !== null &&
+    isStarted &&
+    (isAway || isElsewhere || (hasOpened && state.kind !== 'failed'));
 
   async function endCrawlNow(crawlId: string): Promise<EndCrawlOutcome> {
     const s = session;

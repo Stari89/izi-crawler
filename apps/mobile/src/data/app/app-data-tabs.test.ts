@@ -1116,6 +1116,64 @@ describe('on a touch device a hidden tab lets go of the data', () => {
     expect(mockEvents.filter((event) => event.startsWith('open'))).toHaveLength(3);
   });
 
+  it('"Use it here" pressed just as the page was hidden and shown again is not lost to the tab\'s own try', async () => {
+    const a = touchTab({ shownWaitMs: 1500 });
+    const b = touchTab();
+    await opened(a.app);
+    await opened(b.app);
+    await until(() => kindOf(a.app) === 'elsewhere', 'the first tab lost');
+    a.page.hide();
+    a.page.show();
+    await pause(40);
+    // A try of its own is in progress; the page blinks, and the press comes with it.
+    a.page.hide();
+    a.page.show();
+    const started = Date.now();
+    a.app.useHere();
+    await until(() => isOpen(a.app), 'the first tab has the data');
+    expect(Date.now() - started).toBeLessThan(1000);
+    await until(() => kindOf(b.app) === 'elsewhere', 'the second tab lost');
+  });
+
+  it('a tab that is hidden in the moment it gets the data opens nothing and gives it back', async () => {
+    const page = fakePage();
+    let hidesOnTake = false;
+    const a = newTab({
+      page,
+      hold: (hold) => ({
+        ...hold,
+        async take(opts) {
+          const held = await hold.take(opts);
+          if (hidesOnTake) page.hide();
+          return held;
+        },
+      }),
+    });
+    hidesOnTake = true;
+    a.app.open(null);
+    await until(() => page.visibility.isHidden(), 'the page was hidden');
+    hidesOnTake = false;
+    await until(() => holdsNothing(a.tab), 'the tab let go');
+    await pause(60);
+    expect(mockEvents).toEqual([]);
+    expect(a.app.state()).toEqual({ kind: 'opening', isFirst: true });
+
+    page.show();
+    await until(() => isOpen(a.app), 'the tab has the data');
+  });
+
+  it('a desktop tab that lost also answers "no answer" to what is asked of the server, and a closed app still faults', async () => {
+    const a = newTab().app;
+    const b = newTab().app;
+    await opened(a);
+    await opened(b);
+    await until(() => kindOf(a) === 'elsewhere', 'the first tab lost');
+    expect(await a.call(async () => 'asked')).toEqual({ kind: 'unreached' });
+    expect(await a.deleteMyData()).toBe('not-deleted');
+    await a.close();
+    await expect(a.call(async () => 'asked')).rejects.toThrow('No database is open');
+  });
+
   it('a hidden tab stops waiting for the data to be free, at once', async () => {
     const waits: AbortSignal[] = [];
     const a = touchTab({
