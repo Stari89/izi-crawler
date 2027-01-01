@@ -21,6 +21,9 @@ const KIND = 'join-request';
 /** What a person's own record says of the crawl. It is the same for every request of the crawl. */
 type Card = Omit<MyJoinRequestRecord, 'id' | 'status' | 'askedAt'>;
 
+/** Which of a crawl's waiting requests `showAgain` writes again. */
+export type WhichRequests = 'all' | 'only-admins' | 'any-member' | 'not-removed';
+
 /**
  * What happens to requests to join inside a transaction of the `crawls` module. Every method
  * takes the transaction and relies on its caller's locks; none takes a lock of its own.
@@ -50,7 +53,6 @@ type Card = Omit<MyJoinRequestRecord, 'id' | 'status' | 'askedAt'>;
  * `showAgain` writes the waiting requests again: further on in the feed for someone who gained
  * the right, and after a gone for someone who lost it.
  */
-export type WhichRequests = 'all' | 'only-admins' | 'any-member' | 'not-removed';
 @Injectable()
 export class JoinRequests implements OnModuleInit {
   constructor(

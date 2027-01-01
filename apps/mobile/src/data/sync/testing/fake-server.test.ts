@@ -889,9 +889,10 @@ describe('invites and requests to join', () => {
       { seq: 4, kind: 'join-request', record: { answeredBy: 'members', crawlName: 'Stag' } },
     ]);
     await push(bor, [setName('Boris')]);
-    // The change of who lets people in wrote the request again for the members, too.
+    // The change of who lets people in wrote the request again for the members, too. Of the two
+    // records only the newest is sent.
     expect((await crawlFeed(ana, crawlId, 6)).changes).toMatchObject([
-      { seq: 7, kind: 'join-request', id: request.id, record: { name: 'Bor' } },
+      { seq: 7, skipped: true },
       { seq: 8, kind: 'join-request', id: request.id, record: { name: 'Boris' } },
     ]);
   });
@@ -2393,7 +2394,14 @@ describe('who gets a request to join, and what a crawl keeps of a person', () =>
         { kind: 'member', id: bor.personId, record: { isAdmin: true } },
         record(dora.requestId, 'Dora'),
       ];
-      expect(await since(bor, crawlId, before)).toMatchObject(after);
+      // Of the request's two records the new admin gets the newest.
+      expect(await since(bor, crawlId, before)).toMatchObject([
+        after[0],
+        after[1],
+        { skipped: true },
+        after[3],
+        after[4],
+      ]);
       expect(await since(cita, crawlId, before)).toMatchObject([
         after[0],
         after[1],
@@ -2447,6 +2455,37 @@ describe('who gets a request to join, and what a crawl keeps of a person', () =>
         gone(fani.requestId),
         record(edo.requestId, 'Edo'),
       ]);
+    });
+  });
+
+  describe('only the newest record of a request that waits', () => {
+    const asker = async (name: string) => {
+      const device = await signedIn();
+      await push(device, [setName(name)]);
+      moveClock(MINUTE);
+      return device;
+    };
+
+    it('an older name is sent to nobody', async () => {
+      const { ana, crawlId, code } = await crew();
+      const dora = await asker('Dora');
+      await ask(dora, code);
+      await push(dora, [setName('Dorotea')]);
+      expect(await requestsRead(ana, crawlId)).toEqual(['Dorotea']);
+      expect(JSON.stringify(await since(ana, crawlId, 0))).not.toContain('"Dora"');
+    });
+
+    it('asking with the ID of a request that is gone brings nobody its old records', async () => {
+      const { ana, bor, crawlId, code } = await crew();
+      server.settingsChange(crawlId, { letsIn: 'members' });
+      const edo = server.someoneAsks(crawlId, 'Edo', { removedEarlier: true });
+      server.requestCancelled(edo.requestId);
+      const fran = await asker('Fran');
+      await ask(fran, code, edo.requestId);
+      for (const device of [ana, bor]) {
+        expect(await requestsRead(device, crawlId)).toEqual(['Fran']);
+        expect(JSON.stringify(await since(device, crawlId, 0))).not.toContain('"Edo"');
+      }
     });
   });
 
@@ -2685,6 +2724,20 @@ describe('who gets a request to join, and what a crawl keeps of a person', () =>
       expect(await since(bor, crawlId, held)).toMatchObject([
         { kind: 'member', id: ana.personId, gone: true },
         { kind: 'member', id: bor.personId, record: { isAdmin: true } },
+        { kind: 'crawl-details', record: { inviteCode: null, startedByName: null } },
+      ]);
+      expect(named(await since(bor, crawlId, 0), 'Ana')).toBe(false);
+    });
+
+    it('the starter and last member of an ended crawl that someone left: the leaver is told', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      await server.leaveCrawl(bor.token, crawlId);
+      await server.leaveCrawl(cita.token, crawlId);
+      await server.endCrawl(ana.token, crawlId);
+      const held = await end(bor, crawlId);
+      await server.deleteMe(ana.token);
+      expect(await since(bor, crawlId, held)).toMatchObject([
+        { kind: 'member', id: ana.personId, gone: true },
         { kind: 'crawl-details', record: { inviteCode: null, startedByName: null } },
       ]);
       expect(named(await since(bor, crawlId, 0), 'Ana')).toBe(false);

@@ -443,11 +443,15 @@ export function createFakeServer(): FakeServer {
   }
 
   // A crawl's change as this reader gets it. A request's record is only for whoever may answer
-  // it now, decided at every read; for anyone else the change keeps its number and nothing else.
-  // A gone is never hidden.
+  // it now, decided at every read, and of such a request only its newest record; for anyone else
+  // the change keeps its number and nothing else. A gone is never hidden.
   function forReader(personId: string, crawlId: string, change: CrawlChange): CrawlChangeOnWire {
     if (change.kind !== 'join-request' || !('record' in change)) return change;
-    return mayAnswer(personId, crawlId, change.id) ? change : { seq: change.seq };
+    const newest = crawlFeeds
+      .get(crawlId)!
+      .findLast((one) => one.kind === 'join-request' && one.id === change.id && 'record' in one);
+    const theirs = mayAnswer(personId, crawlId, change.id) && newest?.seq === change.seq;
+    return theirs ? change : { seq: change.seq };
   }
 
   // Who may answer the crawl's requests changed, so the waiting ones are written to its feed
@@ -1121,8 +1125,11 @@ export function createFakeServer(): FakeServer {
         details.set(crawlId, { ...had, startedBy: null, startedByName: null });
       }
       if (hasReaders(crawlId)) {
-        // Only those who left are left: the crawl ends, so that they keep it.
+        // Only those who left are left: the crawl ends, so that they keep it. One that had
+        // ended already tells them that its starter is unknown now.
+        const hadEnded = crawls.get(crawlId)!.endedAt !== null;
         endCrawl(crawlId);
+        if (hadEnded && had.startedBy === personId) appendDetails(crawlId);
       } else {
         // Nobody waits for ever for a crawl that is gone.
         endRequests(crawlId);

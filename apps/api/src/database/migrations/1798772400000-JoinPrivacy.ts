@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Two things that joining keeps from people who are not meant to have them.
+ * Three things that joining keeps from people who are not meant to have them.
  *
  * **The starter's name a crawl keeps** (`crawls.started_by_name`). Until now the name was read
  * from the starter's own row whenever it was shown, so a starter who had left or was removed and
@@ -17,6 +17,13 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * written to its crawl's feed again here: first gone, which every member's device reads, then
  * its record, which only those who may answer get. Like `InvitesAndSettings`, this writes feed
  * changes without `FeedService` and takes a time without `Clock`: a migration has neither.
+ *
+ * **The names of people who deleted their data.** "Delete my data" now takes the person's name
+ * out of what the feeds of crawls already hold. For those who deleted their data before, it is
+ * done here as far as the rows still say whose a record was: a `member` record of a person who
+ * has no row any more loses its name, and so do the `crawl-details` records of a crawl whose
+ * starter is gone. (Their requests' records name nobody who can be found; the pull sends an old
+ * request's record to no one.)
  *
  * The API of the version before still runs for a moment after this migration. A crawl it starts
  * in that moment keeps no name for its starter, and a name a starter sets then does not reach
@@ -38,6 +45,15 @@ export class JoinPrivacy1798772400000 implements MigrationInterface {
         ORDER BY d.seq DESC LIMIT 1
       )
       WHERE c.ended_at IS NOT NULL AND c.started_by IS NOT NULL`);
+
+    await queryRunner.query(`
+      UPDATE crawl_changes ch SET record = jsonb_set(ch.record, '{name}', 'null'::jsonb)
+      WHERE ch.kind = 'member' AND ch.record IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM persons p WHERE p.id = ch.record_id)`);
+    await queryRunner.query(`
+      UPDATE crawl_changes ch SET record = jsonb_set(ch.record, '{startedByName}', 'null'::jsonb)
+      WHERE ch.kind = 'crawl-details' AND ch.record IS NOT NULL
+        AND EXISTS (SELECT 1 FROM crawls c WHERE c.id = ch.crawl_id AND c.started_by IS NULL)`);
 
     const now = new Date();
     const waiting: {

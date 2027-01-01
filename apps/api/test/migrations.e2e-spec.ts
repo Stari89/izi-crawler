@@ -548,6 +548,78 @@ describe('migrations', () => {
       for (const id of [unnamed, ended, noStarter]) expect(await feed(ds, id)).toHaveLength(1);
     });
 
+    it('takes the newest name of an ended crawl, keeps a returning leaver plain, and numbers each crawl by itself', async () => {
+      await fresh({ ...baseOptions, migrations: before });
+      await ds!.runMigrations();
+      const ana = await person(ds!, 'Ana');
+      const borut = await person(ds!, null);
+      const cene = await person(ds!, 'Cene');
+      // An ended crawl with two details: the later one counts.
+      const ended = await crawl(ds!, ana, 'First', at(30));
+      await ds!.query(
+        `INSERT INTO crawl_changes (crawl_id, seq, kind, record_id, record, created_at)
+         VALUES ($1, 2, 'crawl-details', $1, $2, $3)`,
+        [
+          ended,
+          { crawlId: ended, inviteCode: null, letsIn: 'admins', startedByName: 'Last' },
+          at(1),
+        ],
+      );
+      await ds!.query('UPDATE crawls SET feed_seq = 2 WHERE id = $1', [ended]);
+      // An ended crawl whose starter deleted their data under the API before: the name its
+      // details still hold is not taken back, and goes from the details.
+      const endedNoStarter = await crawl(ds!, ana, 'Deleted', at(30));
+      await ds!.query('UPDATE crawls SET started_by = NULL WHERE id = $1', [endedNoStarter]);
+      // Two crawls with a waiting request each: Borut, who has no name and left the first one
+      // earlier (which is not "removed earlier"), and Cene.
+      const one = await crawl(ds!, ana, 'Ana');
+      const two = await crawl(ds!, ana, 'Ana');
+      const borutId = await request(ds!, one, borut, 'waiting', 5);
+      const ceneId = await request(ds!, two, cene, 'waiting', 6);
+      await ds!.query(
+        `INSERT INTO crawl_past_members (crawl_id, person_id, how, at, feed_seq_at)
+         VALUES ($1, $2, 'left', $3, 1)`,
+        [one, borut, at(3)],
+      );
+      // A member record of someone who has no row any more, beside one of someone who has.
+      const gone = uuidV7();
+      for (const [seq, id, name] of [
+        [2, gone, 'Deleted earlier'],
+        [3, ana, 'Ana'],
+      ] as const) {
+        await ds!.query(
+          `INSERT INTO crawl_changes (crawl_id, seq, kind, record_id, record, created_at)
+           VALUES ($1, $2, 'member', $3, $4, $5)`,
+          [two, seq, id, { crawlId: two, personId: id, name, isAdmin: false }, at(1)],
+        );
+      }
+      await ds!.query('UPDATE crawls SET feed_seq = 3 WHERE id = $1', [two]);
+      await ds!.destroy();
+
+      ds = new DataSource({ ...baseOptions, migrations: upTo });
+      await ds.initialize();
+      await ds.runMigrations();
+
+      expect(await keptName(ds, ended)).toBe('Last');
+      expect(await keptName(ds, endedNoStarter)).toBeNull();
+      expect((await feed(ds, endedNoStarter))[0]!.record).toMatchObject({ startedByName: null });
+      expect((await feed(ds, ended)).map((c) => c.record)).toMatchObject([
+        { startedByName: 'First' },
+        { startedByName: 'Last' },
+      ]);
+      expect((await feed(ds, one)).slice(1)).toMatchObject([
+        { seq: '2', record_id: borutId, record: null },
+        { seq: '3', record_id: borutId, record: { name: '', removedEarlier: false } },
+      ]);
+      expect((await feed(ds, two)).slice(1)).toMatchObject([
+        { seq: '2', record_id: gone, record: { name: null, personId: gone } },
+        { seq: '3', record_id: ana, record: { name: 'Ana' } },
+        { seq: '4', record_id: ceneId, record: null },
+        { seq: '5', record_id: ceneId, record: { name: 'Cene', removedEarlier: false } },
+      ]);
+      expect((await feed(ds, two))[0]!.record).toMatchObject({ startedByName: 'Ana' });
+    });
+
     it('its down takes the column away and leaves the feeds as they are', async () => {
       await fresh({ ...baseOptions, migrations: upTo });
       await ds!.runMigrations();

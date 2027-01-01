@@ -2,9 +2,10 @@ import type { EntityManager } from 'typeorm';
 
 /**
  * How far a person may read a crawl's feed: all of it, or up to a number. And which of its
- * requests to join are theirs to have: the ones that wait now and that they may answer now.
+ * requests to join are theirs to have: the ones that wait now and that they may answer now, each
+ * with the number of its newest record in the feed.
  */
-export type FeedAccess = { upTo?: number; mayAnswer: ReadonlySet<string> };
+export type FeedAccess = { upTo?: number; mayAnswer: ReadonlyMap<string, number> };
 
 /** A stored change of a crawl's feed. */
 type StoredChange = { seq: number; kind: string; recordId: string; record: unknown };
@@ -17,6 +18,11 @@ type StoredChange = { seq: number; kind: string; recordId: string; record: unkno
  * when the change was written: so a request that was answered, cancelled or ended is in nobody's
  * answer any more, from any position, and neither is one the reader may no longer answer.
  *
+ * Of a request that is theirs, only the newest record is: an older one has an older name, and
+ * the ID alone does not say whose request a record was (the ID is made by the device that asks,
+ * so someone could ask with the ID of a request that is gone to have its old records sent).
+ * A device that reads on misses nothing by it: the newest record is further on than any other.
+ *
  * A hidden change keeps its number (the caller sends that alone), so a reader's numbers have no
  * gap. The gone of a request is never hidden: it holds an ID and no more, and a device that has
  * the request needs it. So whoever gains the right to answer must be given the waiting requests
@@ -24,7 +30,7 @@ type StoredChange = { seq: number; kind: string; recordId: string; record: unkno
  */
 export function isForReader(change: StoredChange, access: FeedAccess): boolean {
   if (change.kind !== 'join-request' || change.record === null) return true;
-  return access.mayAnswer.has(change.recordId);
+  return access.mayAnswer.get(change.recordId) === change.seq;
 }
 
 /**
@@ -60,8 +66,11 @@ export async function readableCrawls(
      WHERE p.person_id = $1 AND p.crawl_id = ANY($2::uuid[]) AND p.how = 'left'`,
     [personId, crawlIds],
   );
-  const requests: { crawl_id: string; id: string }[] = await tx.query(
-    `SELECT r.crawl_id, r.id
+  const requests: { crawl_id: string; id: string; last_seq: string | null }[] = await tx.query(
+    `SELECT r.crawl_id, r.id,
+            (SELECT max(ch.seq) FROM crawl_changes ch
+             WHERE ch.crawl_id = r.crawl_id AND ch.kind = 'join-request'
+               AND ch.record_id = r.id AND ch.record IS NOT NULL) AS last_seq
      FROM join_requests r
        JOIN crawls c ON c.id = r.crawl_id
        JOIN crawl_members m ON m.crawl_id = r.crawl_id AND m.person_id = $1
@@ -73,12 +82,13 @@ export async function readableCrawls(
                                   AND p.how = 'removed')))`,
     [personId, crawlIds],
   );
-  const mayAnswer = new Map<string, Set<string>>();
-  for (const { crawl_id, id } of requests) {
-    if (!mayAnswer.has(crawl_id)) mayAnswer.set(crawl_id, new Set());
-    mayAnswer.get(crawl_id)!.add(id);
+  const mayAnswer = new Map<string, Map<string, number>>();
+  for (const { crawl_id, id, last_seq } of requests) {
+    if (last_seq === null) continue;
+    if (!mayAnswer.has(crawl_id)) mayAnswer.set(crawl_id, new Map());
+    mayAnswer.get(crawl_id)!.set(id, Number(last_seq));
   }
-  const none: ReadonlySet<string> = new Set();
+  const none: ReadonlyMap<string, number> = new Map();
   for (const row of rows) {
     // A member's row wins: should a row of an earlier leaving ever stand beside it (an older API
     // that let them back in without removing it), a member still reads everything.
