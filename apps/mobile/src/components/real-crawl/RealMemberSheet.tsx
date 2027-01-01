@@ -179,16 +179,12 @@ export function RealMemberSheet({ crawlId, personId }: { crawlId: string; person
         what === 'remove'
           ? removeLine(await removeMember(appData, crawlId, personId), name)
           : makeAdminLine(await makeAdmin(appData, crawlId, personId), name);
-      if (!isOpen.current) {
-        sending.current = false;
-        return;
-      }
-      if (line === null) {
+      if (line !== null) {
+        setSaid(line);
+      } else if (isOpen.current) {
         // Done, and the Crew tab beneath shows it.
         setIsClosing(true);
         close();
-      } else {
-        setSaid(line);
       }
     } catch (error) {
       setSaid(

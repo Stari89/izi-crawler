@@ -1,6 +1,7 @@
 import type { Browser, Page } from '@playwright/test';
 
 import { FIXTURE_CRAWL_ID, FIXTURE_MEMBER_ID } from '../src/dev/fixture-ids';
+import { fixturesOn } from './fixtures-on';
 import { expect, test, watchProblems } from './problems';
 
 // What an admin does to the crew, against the real API, with three browser profiles: Ana starts a
@@ -89,7 +90,12 @@ test('the plus sheet is a dialog: the focus goes in, stays in, and comes back', 
   await expect(plus).toBeFocused();
 });
 
-test("a member's sheet loaded by its address closes to the Crew tab", async ({ page }) => {
+test("a member's sheet loaded by its address closes to the Crew tab", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.skip(!(await fixturesOn(browser, baseURL)), 'this build has no fixtures');
   // The crawl's first tab is beneath a sheet that was loaded directly, and Crew is where it
   // belongs. The fixture is still named in the address it closes to.
   await page.goto(`/crawl/${FIXTURE_CRAWL_ID}/member/${FIXTURE_MEMBER_ID}?fixture=crew-admin`);
