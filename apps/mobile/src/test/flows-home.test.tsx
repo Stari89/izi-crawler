@@ -1,3 +1,5 @@
+import { act } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
 
 import { ACTIVE_CRAWL_ID, PLANNED_CRAWL_ID } from '@/sample';
@@ -84,4 +86,20 @@ test('the Profile screen links to the dev list', async () => {
 test('the dev list links are found by role and name', async () => {
   await renderApp('/dev');
   expect(screen.getByRole('link', { name: 'Who are you?' })).toBeTruthy();
+});
+
+// Only a link can do this: the sheet's own rows replace it.
+test('a screen opened over the plus sheet takes the sheet out of the stack', async () => {
+  const app = await renderApp('/crawls');
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
+  expect(app.getPathname()).toBe('/new');
+  await act(async () => {
+    router.push('/join');
+  });
+  expect(app.getPathname()).toBe('/join');
+  expect(screen.queryByTestId('sheet-handle')).toBeNull();
+  await act(async () => {
+    router.back();
+  });
+  expect(app.getPathname()).toBe('/crawls');
 });

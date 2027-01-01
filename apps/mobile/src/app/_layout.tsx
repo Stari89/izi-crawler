@@ -21,6 +21,7 @@ import { SosLock } from '@/components/SosLock';
 import { headerRightNode } from '@/components/header-right';
 import type { AppDataState } from '@/data/app/app-data';
 import { AppDataProvider, useAppData, useAppDataState } from '@/data/app/AppDataProvider';
+import { withoutCoveredSheets } from '@/navigation/covered-sheets';
 import { goBack } from '@/navigation/go-back';
 import { isWeb } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
@@ -28,6 +29,7 @@ import { colors, fonts } from '@/theme/tokens';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // The plus sheet and a member's sheet. On the phone the system draws them.
+// A route that uses these is also listed in SHEET_ROUTES (navigation/covered-sheets.ts).
 const sheetOptions = {
   presentation: 'formSheet',
   sheetAllowedDetents: 'fitToContents',
@@ -168,6 +170,18 @@ function App({ fontsDone }: { fontsDone: boolean }) {
         ),
         contentStyle: { backgroundColor: colors.background },
       }}
+      // The phones only: a sheet that got a screen on top of it (a link opened while it was
+      // open) leaves the stack. In the browser a sheet is a page of its own in the history.
+      screenListeners={
+        isWeb
+          ? undefined
+          : ({ navigation }) => ({
+              state: ({ data }) => {
+                const next = withoutCoveredSheets(data.state);
+                if (next !== null) navigation.dispatch({ type: 'RESET', payload: next });
+              },
+            })
+      }
     >
       <Stack.Screen name="(home)" options={{ headerShown: false }} />
       <Stack.Screen name="crawl/[crawlId]/(tabs)" options={{ headerShown: false }} />
