@@ -33,6 +33,14 @@ A pub crawl app. This is a fresh rewrite in the existing repo, github.com/Stari8
 - **Mini PC:** Ubuntu Server off-site (host details in the git-ignored `CLAUDE.local.md`), reached from the development PC over VPN and SSH. Runs staging and beta (see the infrastructure design). Production hosting gets chosen later, so nothing may depend on the mini PC.
 - **Shared hosting at hitrost.net (dko.si):** not used for this project. It can't run Docker or PostgreSQL.
 
+## The repository is public
+
+- Everything on GitHub can be read by anyone: the code and its whole history, issues, pull requests, comments, the logs of workflow runs and their artifacts. Nothing private goes into any of them: no address, host name or port (those are in `CLAUDE.local.md`), no secret, no personal detail of anyone.
+- No licence is granted (all rights reserved). Adding one is Damjan's decision.
+- **Pull requests from forks.** A fork's pull request can change a workflow to run on the mini PC or the Mac. GitHub is set to ask for approval before any workflow runs for an outside contributor, and that approval is Damjan's alone: never approve such a run, and never suggest approving one for a pull request that changes anything under `.github/`. `deploy/README.md` ("The runners and the public repository") has the setting and the rule.
+- A workflow with a self-hosted job starts only by `workflow_dispatch`, `schedule` or `workflow_call`, and no workflow uses `pull_request_target`; `scripts/test/workflows.test.mjs` fails otherwise. A job that a pull request starts gets no secret and no write token.
+- The keys in the history of the legacy `.env` files (2024) are revoked; the history was left as it is.
+
 ## Tracking
 
 - **`docs/roadmap.md`** has the order of the features and their status. Update it in the same PR as the work.
