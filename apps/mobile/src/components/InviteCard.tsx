@@ -24,7 +24,8 @@ export function inviteCardLine({ startedByName, memberCount }: InviteCardCrawl):
 }
 
 // All that someone who is not in a crawl sees of it: its name, who started it and how many are
-// in it. The same card on the join page and while waiting to be let in. `label` is "Live now"
+// in it (someone who was removed from it and asks again gets the name only: see
+// `inviteCardLine`). The same card on the join page and while waiting to be let in. `label` is "Live now"
 // with its dot unless the caller knows less, or more.
 export function InviteCard({
   crawl,

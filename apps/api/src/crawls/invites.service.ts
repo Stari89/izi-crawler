@@ -21,11 +21,6 @@ export type InvitedCrawl = {
    */
   startedByName: string | null;
   memberCount: number;
-  /**
-   * Set for someone who was removed from the crawl and has not been let back in: the try that was
-   * counted for this look is still counted, and `giveBackTry` takes it off.
-   */
-  removedTry: Date | null;
 };
 
 type InvitedCrawlRow = {
@@ -90,9 +85,10 @@ export class InvitesService {
    *
    * `removed` says what someone who was removed from the crawl gets: the crawl, for asking to
    * join again (their request then says "removed earlier", and an admin answers it), or the 404
-   * of a wrong code, counted as one, for the look-up. When they get the crawl, their try stays
-   * counted (`removedTry`): the caller gives it back only once a request of theirs waits, so that
-   * an ask that leaves no request is a wrong code to them in the count as well.
+   * of a wrong code, counted as one, for the look-up. Either way their try stays counted, whatever
+   * the caller then does with the crawl: every try with that code costs them one, as a wrong code
+   * does. So the count never tells the two apart, and asking and cancelling over and over (to
+   * learn whether the crawl is still on) stops at the limit.
    *
    * Call it outside any transaction. The try is counted first, in a statement of its own that is
    * committed at once and refuses at the limit, and given back when the code was right. Counting
@@ -135,14 +131,7 @@ export class InvitesService {
       startedAt: row.started_at,
       startedByName: row.started_by_name,
       memberCount: row.member_count,
-      removedTry: row.removed ? windowAt : null,
     };
-  }
-
-  /** Takes the try off that `findByCode` left counted for someone who was removed. */
-  async giveBackTry(identity: Identity, crawl: InvitedCrawl): Promise<void> {
-    if (crawl.removedTry === null) return;
-    await this.giveBack(identity.deviceId, crawl.removedTry).catch(() => undefined);
   }
 
   /**

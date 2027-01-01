@@ -197,7 +197,7 @@ export default function JoinCodeScreen() {
     // The look-up answers someone who was removed from the crawl as it answers a wrong code, and
     // they may still ask to join again. The page cannot tell the two apart, so it offers the ask
     // for every code that was not found; for a wrong code the server's answer is "not found"
-    // again, and counts as one more wrong try.
+    // again, which counts as one more wrong try and takes the offer away.
     const onAskAnyway = async () => {
       if (isAsking || offline) return;
       setIsAsking(true);
@@ -219,7 +219,7 @@ export default function JoinCodeScreen() {
       <NotFound what="Crawl">
         <View style={{ alignSelf: 'stretch', gap: 12, marginTop: 8 }}>
           <Text variant="muted" style={{ textAlign: 'center' }}>
-            Were you removed from this crawl? You can still ask to join again. An admin answers.
+            If you were removed from this crawl, you can still ask to join again. An admin answers.
           </Text>
           <Button
             variant="outline"

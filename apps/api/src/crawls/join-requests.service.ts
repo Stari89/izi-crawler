@@ -16,6 +16,7 @@ import { CrawlLocks, crawlEnded, crawlNotFound } from './crawl-locks.js';
 import { CrawlMember } from './crawl-member.entity.js';
 import { inviteNotFound, InvitesService } from './invites.service.js';
 import { JoinRequest } from './join-request.entity.js';
+import type { Crawl } from './crawl.entity.js';
 import { JoinRequests } from './join-requests.js';
 
 const uuidSchema = z.uuid();
@@ -63,26 +64,18 @@ export class JoinRequestsService {
    * while they are in a crawl that is on. A declined request of theirs is replaced by the new one.
    *
    * Someone who was removed from the crawl may ask again, and the look-up shows them nothing of
-   * it. So this call must not be a second look-up for them: it either leaves (or finds) a request
-   * of theirs that waits in this crawl, in front of the admins, with a card that says no more
-   * than their removal did (`JoinRequests.open`); or it answers exactly as for a code no crawl
-   * has, counted as a wrong code, whatever the refusal would have been for anyone else (in
-   * another crawl, waiting elsewhere, too many waiting, the request ID taken, try again).
+   * it. So this call must not be a second look-up for them. It leaves, or finds, a request of
+   * theirs that waits in this crawl, in front of the admins, with a card that says no more than
+   * their removal did (`JoinRequests.open`); or it answers exactly as for a code no crawl has,
+   * whatever the refusal would have been for anyone else (in another crawl, waiting elsewhere,
+   * too many waiting, the request ID taken), and whatever request of their own the ID names
+   * (`asRemoved`). Every try of theirs stays counted, as a wrong code is (`findByCode`). Only
+   * 409 `try_again` reaches them as it is: it comes from a crew that changed under the call three
+   * times over, which they cannot bring about, and asking once more is what helps.
    */
   async ask(identity: Identity, body: AskToJoinRequest): Promise<MyJoinRequestRecord> {
     const found = await this.invites.findByCode(identity, body.code, { removed: 'found' });
-    let record: MyJoinRequestRecord;
-    try {
-      record = await this.inCrawlWithCode(identity, found.id, body);
-    } catch (error) {
-      if (found.removedTry === null) throw error;
-      if (isRefusal(error)) throw inviteNotFound();
-      // Not a refusal: nobody knows what the ask would have come to, so it is no miss.
-      await this.invites.giveBackTry(identity, found);
-      throw error;
-    }
-    await this.invites.giveBackTry(identity, found);
-    return record;
+    return this.inCrawlWithCode(identity, found.id, body);
   }
 
   private async inCrawlWithCode(
@@ -114,43 +107,78 @@ export class JoinRequestsService {
       () => Promise.resolve([]),
       async (tx, crawl) => {
         if (crawl.endedAt || crawl.inviteCode !== body.code) throw inviteNotFound();
-        const same = await tx.findOneBy(JoinRequest, { id: body.requestId });
-        if (same && same.personId !== personId) {
-          throw requestIdTaken();
+        // Read under the crawl's lock, so it is final: a removal and a let-in hold it too.
+        if (await this.requests.wasRemoved(tx, crawl.id, personId)) {
+          return this.asRemoved(() => this.askChecked(tx, crawl, body, personId), crawl.id);
         }
-        const person = await tx.findOneOrFail(Person, {
-          where: { id: personId },
-          select: { id: true, name: true },
-        });
-        if (person.name === null) {
-          throw apiError(409, 'name_required', 'Give your name before you ask to join');
-        }
-        const member: unknown[] = await tx.query(
-          `SELECT 1 FROM crawl_members m JOIN crawls c ON c.id = m.crawl_id
-           WHERE m.person_id = $1 AND c.ended_at IS NULL LIMIT 1`,
-          [personId],
-        );
-        if (member.length > 0) {
-          throw apiError(409, 'already_in_crawl', 'You are already in a crawl');
-        }
-        if (same) return this.requests.asItStands(tx, same);
-
-        const mine = await tx.find(JoinRequest, { where: { personId } });
-        const waiting = mine.find((request) => request.status === 'waiting');
-        if (waiting) {
-          if (waiting.crawlId === crawl.id) return this.requests.asItStands(tx, waiting);
-          throw apiError(409, 'request_open', 'You asked to join another crawl. Cancel that first');
-        }
-        const inCrawl = await tx.countBy(JoinRequest, { crawlId: crawl.id, status: 'waiting' });
-        if (inCrawl >= JOIN_REQUESTS_WAITING_MAX) {
-          throw apiError(409, 'requests_full', 'Too many people are waiting to join this crawl');
-        }
-        // Asking again: a declined request, in this crawl or another, goes. It is in no crawl's
-        // feed, so the person's lock is all it needs.
-        for (const declined of mine) await this.requests.drop(tx, declined);
-        return this.requests.open(tx, crawl, { id: person.id, name: person.name }, body.requestId);
+        return this.askChecked(tx, crawl, body, personId);
       },
     );
+  }
+
+  /**
+   * The ask of someone who was removed from this crawl: a request of theirs that waits here, or
+   * the answer a code no crawl has gets. A refusal would say that the crawl is on without a
+   * request in front of its admins; so would an answer with a request of theirs that does not
+   * wait here (one of another crawl, or a declined one, named by its ID).
+   */
+  private async asRemoved(
+    ask: () => Promise<MyJoinRequestRecord>,
+    crawlId: string,
+  ): Promise<MyJoinRequestRecord> {
+    let record: MyJoinRequestRecord;
+    try {
+      record = await ask();
+    } catch (error) {
+      if (isRefusal(error) || isRequestIdTaken(error)) throw inviteNotFound();
+      throw error;
+    }
+    if (record.crawlId !== crawlId || record.status !== 'waiting') throw inviteNotFound();
+    return record;
+  }
+
+  /** The checks of an ask and the new request. The caller holds the person and the crawl. */
+  private async askChecked(
+    tx: EntityManager,
+    crawl: Crawl,
+    body: AskToJoinRequest,
+    personId: string,
+  ): Promise<MyJoinRequestRecord> {
+    const same = await tx.findOneBy(JoinRequest, { id: body.requestId });
+    if (same && same.personId !== personId) {
+      throw requestIdTaken();
+    }
+    const person = await tx.findOneOrFail(Person, {
+      where: { id: personId },
+      select: { id: true, name: true },
+    });
+    if (person.name === null) {
+      throw apiError(409, 'name_required', 'Give your name before you ask to join');
+    }
+    const member: unknown[] = await tx.query(
+      `SELECT 1 FROM crawl_members m JOIN crawls c ON c.id = m.crawl_id
+       WHERE m.person_id = $1 AND c.ended_at IS NULL LIMIT 1`,
+      [personId],
+    );
+    if (member.length > 0) {
+      throw apiError(409, 'already_in_crawl', 'You are already in a crawl');
+    }
+    if (same) return this.requests.asItStands(tx, same);
+
+    const mine = await tx.find(JoinRequest, { where: { personId } });
+    const waiting = mine.find((request) => request.status === 'waiting');
+    if (waiting) {
+      if (waiting.crawlId === crawl.id) return this.requests.asItStands(tx, waiting);
+      throw apiError(409, 'request_open', 'You asked to join another crawl. Cancel that first');
+    }
+    const inCrawl = await tx.countBy(JoinRequest, { crawlId: crawl.id, status: 'waiting' });
+    if (inCrawl >= JOIN_REQUESTS_WAITING_MAX) {
+      throw apiError(409, 'requests_full', 'Too many people are waiting to join this crawl');
+    }
+    // Asking again: a declined request, in this crawl or another, goes. It is in no crawl's
+    // feed, so the person's lock is all it needs.
+    for (const declined of mine) await this.requests.drop(tx, declined);
+    return this.requests.open(tx, crawl, { id: person.id, name: person.name }, body.requestId);
   }
 
   /**
@@ -270,10 +298,7 @@ export class JoinRequestsService {
   }
 }
 
-/**
- * An answer that says the ask was understood and not done: every 4xx but the one that is about
- * the caller's token alone.
- */
+/** An answer that says the ask was understood and not done: every 4xx but the token's 401. */
 function isRefusal(error: unknown): boolean {
   if (!(error instanceof HttpException)) return false;
   const status = error.getStatus();

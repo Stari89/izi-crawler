@@ -515,7 +515,27 @@ describe('the app-wide controller against the real API', () => {
         { crawl_name: 'Later' },
       ]);
 
-      // He may ask again, marked as removed earlier, and an admin lets him back in.
+      // The code shows him nothing, as a code no crawl has. He may ask all the same, and what he
+      // holds while he waits is what his removal said: not the crawl's name now, who started it
+      // or how many are in it.
+      expect(await lookUpInvite(bor.device, code)).toEqual({ kind: 'not-found' });
+      expect(await askToJoin(bor.device, bor.database, code)).toBe('asked');
+      expect(
+        await bor.database.all(
+          `SELECT crawl_name, started_by_name, member_count, answered_by, status
+           FROM my_join_request`,
+        ),
+      ).toEqual([
+        {
+          crawl_name: 'Later',
+          started_by_name: null,
+          member_count: 0,
+          answered_by: 'admins',
+          status: 'waiting',
+        },
+      ]);
+
+      // The request is marked as removed earlier, and an admin lets him back in.
       await letIn(bor.device, bor.database, true);
       expect(await crawlOn(bor.database)).toEqual({ name: 'Later still', ended: 0, left: 0 });
       expect(await leaveCrawl(bor.device, crawlId)).toBe('left');

@@ -397,19 +397,16 @@ export function createFakeServer(): FakeServer {
     const had = details.get(crawlId);
     // Someone who was removed and asks again is told what their removal said and no more: the
     // look-up hides the crawl from them, and asking must not show it.
-    const removal =
-      status === 'waiting' && pastOf(crawlId, request.personId)?.how === 'removed'
-        ? personFeeds
-            .get(request.personId)
-            ?.findLast((change) => change.kind === 'removal' && change.id === crawlId)
-        : undefined;
-    if (removal?.kind === 'removal') {
+    if (status === 'waiting' && pastOf(crawlId, request.personId)?.how === 'removed') {
+      const removal = personFeeds
+        .get(request.personId)
+        ?.findLast((change) => change.kind === 'removal' && change.id === crawlId);
       return {
         id,
         crawlId,
         code,
-        crawlName: removal.record.crawlName,
-        crawlStartedAt: removal.record.crawlStartedAt,
+        crawlName: removal?.kind === 'removal' ? removal.record.crawlName : null,
+        crawlStartedAt: crawl?.startedAt ?? askedAt,
         startedByName: null,
         memberCount: 0,
         answeredBy: 'admins',
@@ -534,13 +531,13 @@ export function createFakeServer(): FakeServer {
   // The crawl that is on and has this code, under the limit on wrong codes: the try is counted
   // first and given back when the code was right, as the real API does. `removed` says what
   // someone who was removed from the crawl gets: the crawl, for asking again, or the 404 of a
-  // wrong code, counted as one, for the look-up. When they get the crawl their try stays counted,
-  // and `giveBack` is what takes it off: an ask of theirs that leaves no request is a wrong code.
+  // wrong code, counted as one, for the look-up. Either way their try stays counted: every try
+  // with that code costs them one, as a wrong code does.
   function findByCode(
     { deviceId, personId }: Identity,
     code: string,
     opts: { removed: 'found' | 'as-wrong-code' },
-  ): { crawlId: string; giveBack: (() => void) | null } {
+  ): string {
     const nowMs = serverNow();
     const had = misses.get(deviceId);
     const window =
@@ -555,21 +552,16 @@ export function createFakeServer(): FakeServer {
     if (!found || (isRemoved && opts.removed === 'as-wrong-code')) {
       throw apiError(404, 'invite_not_found');
     }
-    const giveBack = () => {
-      const now = misses.get(deviceId);
-      if (!now || now.windowAt !== counted.windowAt) return;
-      if (now.count > 1) misses.set(deviceId, { ...now, count: now.count - 1 });
-      else misses.delete(deviceId);
-    };
-    if (isRemoved) return { crawlId: found[0], giveBack };
-    giveBack();
-    return { crawlId: found[0], giveBack: null };
+    if (isRemoved) return found[0];
+    if (counted.count > 1) misses.set(deviceId, { ...counted, count: counted.count - 1 });
+    else misses.delete(deviceId);
+    return found[0];
   }
 
   // What POST /invites/lookup does. The crawl's ID is not part of the answer.
   // Someone who was removed from the crawl is answered as for a code no crawl has.
   function lookUp(identity: Identity, { code }: LookUpInviteRequest): LookUpInviteResponse {
-    const { crawlId } = findByCode(identity, code, { removed: 'as-wrong-code' });
+    const crawlId = findByCode(identity, code, { removed: 'as-wrong-code' });
     const { name, startedAt } = crawls.get(crawlId)!;
     return {
       crawl: {
@@ -594,18 +586,26 @@ export function createFakeServer(): FakeServer {
 
   // What POST /join-requests does. For someone who was removed from the crawl it is no second
   // look-up: it leaves (or finds) a request of theirs that waits there, or it answers as for a
-  // code no crawl has, counted as a wrong code, whatever the refusal would have been.
+  // code no crawl has, whatever the refusal would have been, and whatever request of their own
+  // the ID names.
   function ask(identity: Identity, body: AskToJoinRequest): AskToJoinResponse {
-    const { crawlId, giveBack } = findByCode(identity, body.code, { removed: 'found' });
-    if (giveBack === null) return askIn(identity, crawlId, body);
+    const crawlId = findByCode(identity, body.code, { removed: 'found' });
+    if (pastOf(crawlId, identity.personId)?.how !== 'removed') {
+      return askIn(identity, crawlId, body);
+    }
     let answered: AskToJoinResponse;
     try {
       answered = askIn(identity, crawlId, body);
     } catch (error) {
-      if (error instanceof ApiResponseError) throw apiError(404, 'invite_not_found');
+      if (error instanceof ApiResponseError && error.status !== 401) {
+        throw apiError(404, 'invite_not_found');
+      }
       throw error;
     }
-    giveBack();
+    const { request } = answered;
+    if (request.crawlId !== crawlId || request.status !== 'waiting') {
+      throw apiError(404, 'invite_not_found');
+    }
     return answered;
   }
 

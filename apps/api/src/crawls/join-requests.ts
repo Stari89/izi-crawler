@@ -34,7 +34,8 @@ export type WhichRequests = 'all' | 'only-admins' | 'any-member' | 'not-removed'
  * the crawl's feed, so its person's row is enough.
  *
  * What a person who is not a member gets of the crawl is only what `card` puts into the record of
- * their own feed: the name, the start, the starter's name, the member count and who answers.
+ * their own feed: the name, the start, the starter's name, the member count and who answers; or,
+ * for someone who was removed from it, the less that `removedCard` puts there.
  *
  * Someone who was removed from the crawl may ask again. The server remembers the removal
  * (`crawl_past_members`), and until an admin lets them back in every request of theirs says so:
@@ -473,8 +474,9 @@ export class JoinRequests implements OnModuleInit {
   }
 
   /**
-   * All that a request's person gets of the crawl, as it is now, when they ask, when they are let
-   * in, and when "Who lets people in" changes while they wait. Who answers is the crawl's
+   * All that a request's person gets of the crawl, as it is now, when they ask (unless they were
+   * removed from it: `removedCard`), when they are let in, and when "Who lets people in" changes
+   * while they wait. Who answers is the crawl's
    * "Who lets people in" here; `toMyRecord` says an admin for a person who was removed earlier.
    */
   private async card(tx: EntityManager, crawl: Crawl): Promise<Card> {

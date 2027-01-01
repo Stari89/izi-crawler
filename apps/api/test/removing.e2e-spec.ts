@@ -1,4 +1,8 @@
-import { apiErrorSchema, JOIN_REQUESTS_WAITING_MAX } from '@izi-crawler/shared';
+import {
+  apiErrorSchema,
+  INVITE_MISS_WINDOW_SECONDS,
+  JOIN_REQUESTS_WAITING_MAX,
+} from '@izi-crawler/shared';
 import type { INestApplication } from '@nestjs/common';
 import request, { type Response } from 'supertest';
 import type { DataSource } from 'typeorm';
@@ -910,29 +914,91 @@ describe('removing a member', () => {
       });
     });
 
-    it('an ask that leaves a request is no wrong code, however often', async () => {
+    it('every try of theirs is counted, one that leaves or finds a request too', async () => {
       const { ana, borut } = await withBorutRemoved();
-      for (let i = 0; i < 12; i++) {
+      expect((await j.ask(borut, 'ZZZZZZ')).status).toBe(404);
+      for (const tries of [3, 5, 7]) {
         const requestId = await j.asked(borut, ana);
-        // A repeat finds the request that waits.
+        // A repeat finds the request that waits, and is a try as well.
         expect((await j.ask(borut, ana.code)).body.request.id).toBe(requestId);
-        expect(await misses(borut)).toBe(0);
+        expect(await misses(borut)).toBe(tries);
         expect((await j.cancel(borut, requestId)).status).toBe(204);
       }
+    });
+
+    it('asking and cancelling stops at the limit, as wrong codes do, and the next window lets them ask', async () => {
+      const { ana, borut } = await withBorutRemoved();
+      for (let i = 0; i < 10; i++) {
+        expect((await j.cancel(borut, await j.asked(borut, ana))).status).toBe(204);
+      }
+      expect(await misses(borut)).toBe(10);
+
+      expect(code(await j.ask(borut, ana.code))).toEqual([429, 'too_many_tries']);
+      expect(await j.requestRows(ana.crawlId)).toEqual([]);
+
+      await ds.query(
+        `UPDATE devices SET invite_miss_window_at = invite_miss_window_at - make_interval(secs => $2)
+         WHERE id = $1`,
+        [borut.deviceId, INVITE_MISS_WINDOW_SECONDS + 1],
+      );
+      expect((await j.ask(borut, ana.code)).status).toBe(200);
+      expect(await misses(borut)).toBe(1);
+      // Someone who was not removed asks and cancels for nothing.
+      const dora = await j.person('Dora');
+      expect((await j.cancel(dora, await j.asked(dora, ana))).status).toBe(204);
+      expect(await misses(dora)).toBe(0);
+    });
+
+    it('removed a second time: the card says what the newest removal said', async () => {
+      const { ana, borut } = await crawlOfThree();
+      ok(await j.settings(ana, ana.crawlId, { name: 'First' }));
+      await j.removed(ana, ana.crawlId, borut);
+      await j.letIn(ana, borut);
+      ok(await j.settings(ana, ana.crawlId, { name: 'Second' }));
+      await j.removed(ana, ana.crawlId, borut);
+      const since = (await j.personFeed(borut)).length;
+      ok(await j.settings(ana, ana.crawlId, { name: 'Third' }));
+
+      const res = await j.ask(borut, ana.code);
+
+      expect(res.body.request).toMatchObject({ crawlName: 'Second', memberCount: 0 });
+      await expectNothingMore(borut, ana.crawlId, since, [{ device: uuidOnly(), name: 'Third' }]);
+    });
+
+    it('a removal the feed has no record of: the card names nothing', async () => {
+      const { ana, borut } = await withBorutRemoved();
+      ok(await j.settings(ana, ana.crawlId, { name: 'Named since' }));
+      await ds.query(`DELETE FROM person_changes WHERE person_id = $1 AND kind = 'removal'`, [
+        borut.personId,
+      ]);
+
+      const res = await j.ask(borut, ana.code);
+
+      expect(res.body.request).toMatchObject({
+        crawlName: null,
+        startedByName: null,
+        memberCount: 0,
+        answeredBy: 'admins',
+      });
     });
 
     describe('an ask that leaves no request is a wrong code to them', () => {
       /** Asks with the crawl's code and with a code no crawl has: the two answers must be one. */
       async function expectAsWrongCode(borut: SignedIn, ana: Admin, requestId = uuidV7()) {
         const before = await misses(borut);
-        const crawl = await everything(ana.crawlId, ana);
+        const allRequests = () =>
+          ds.query('SELECT id, crawl_id, person_id, status FROM join_requests ORDER BY id');
+        const crawl = await everything(ana.crawlId, ana, borut);
+        const requests = await allRequests();
         const res = await j.ask(borut, ana.code, requestId);
         const wrong = await j.ask(borut, 'ZZZZZZ', requestId);
         expect(res.status).toBe(404);
         expect(res.body).toEqual(wrong.body);
         expect(res.body.code).toBe('invite_not_found');
         expect(await misses(borut)).toBe(before + 2);
-        expect(await everything(ana.crawlId, ana)).toEqual(crawl);
+        // Nothing was written: not to the crawl, not to their own feed, not to any request.
+        expect(await everything(ana.crawlId, ana, borut)).toEqual(crawl);
+        expect(await allRequests()).toEqual(requests);
       }
 
       it('in another crawl by now', async () => {
@@ -968,6 +1034,50 @@ describe('removing a member', () => {
         await expectAsWrongCode(borut, ana);
       });
 
+      it('with the ID of their own request that waits in another crawl', async () => {
+        const { ana, borut } = await withBorutRemoved();
+        const eva = await j.adminWithCrawl('Eva');
+        const elsewhere = await j.asked(borut, eva);
+
+        await expectAsWrongCode(borut, ana, elsewhere);
+
+        // Someone who was not removed gets that request as it stands.
+        const dora = await j.person('Dora');
+        const doraElsewhere = await j.asked(dora, eva);
+        expect((await j.ask(dora, ana.code, doraElsewhere)).status).toBe(200);
+      });
+
+      it('with the ID of their own request that was declined, here or in another crawl', async () => {
+        const { ana, borut } = await withBorutRemoved();
+        const declined = await j.asked(borut, ana);
+        ok(await j.answer(ana, ana.crawlId, declined, 'decline'));
+
+        await expectAsWrongCode(borut, ana, declined);
+
+        // With an ID of its own the ask is taken, and cancelled again.
+        expect((await j.cancel(borut, await j.asked(borut, ana))).status).toBe(204);
+        const eva = await j.adminWithCrawl('Eva');
+        const there = await j.asked(borut, eva);
+        ok(await j.answer(eva, eva.crawlId, there, 'decline'));
+        await expectAsWrongCode(borut, ana, there);
+      });
+
+      it('declined, and too many people wait by now: the declined request stays', async () => {
+        const { ana, borut } = await withBorutRemoved();
+        const declined = await j.asked(borut, ana);
+        ok(await j.answer(ana, ana.crawlId, declined, 'decline'));
+        for (let i = 0; i < JOIN_REQUESTS_WAITING_MAX; i++) {
+          await j.asked(await j.person(`Waiting ${i}`), ana);
+        }
+
+        await expectAsWrongCode(borut, ana);
+
+        expect(await j.requestRows(ana.crawlId)).toContainEqual({
+          id: declined,
+          status: 'declined',
+        });
+      });
+
       it('with the ID of another person’s request', async () => {
         const { ana, borut } = await withBorutRemoved();
         const doraRequest = await j.asked(await j.person('Dora'), ana);
@@ -981,6 +1091,7 @@ describe('removing a member', () => {
         for (let i = 0; i < 10; i++) expect((await j.ask(borut, ana.code)).status).toBe(404);
 
         expect(code(await j.ask(borut, ana.code))).toEqual([429, 'too_many_tries']);
+        expect(code(await j.ask(borut, 'ZZZZZZ'))).toEqual([429, 'too_many_tries']);
       });
     });
 
