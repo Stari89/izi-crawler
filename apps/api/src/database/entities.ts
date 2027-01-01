@@ -1,5 +1,6 @@
 import { Crawl } from '../crawls/crawl.entity.js';
 import { CrawlMember } from '../crawls/crawl-member.entity.js';
+import { JoinRequest } from '../crawls/join-request.entity.js';
 import { CrawlChange } from '../feeds/crawl-change.entity.js';
 import { PersonChange } from '../feeds/person-change.entity.js';
 import { AuthChallenge } from '../identity/auth-challenge.entity.js';
@@ -15,6 +16,7 @@ export const entities: (new (...args: never[]) => object)[] = [
   AuthChallenge,
   Crawl,
   CrawlMember,
+  JoinRequest,
   PersonChange,
   CrawlChange,
   ProcessedAction,

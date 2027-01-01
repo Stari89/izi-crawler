@@ -1,0 +1,329 @@
+import type {
+  CrawlJoinRequestRecord,
+  JoinRequestStatus,
+  MyJoinRequestRecord,
+} from '@izi-crawler/shared';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
+import { Clock } from '../common/clock.js';
+import { PersonEvents } from '../common/person-events.js';
+import { FeedService } from '../feeds/feed.service.js';
+import { Person } from '../identity/person.entity.js';
+import { toCrawlRecord, toMemberRecord } from './crawl-record.js';
+import { CrawlMember } from './crawl-member.entity.js';
+import type { Crawl } from './crawl.entity.js';
+import { JoinRequest } from './join-request.entity.js';
+
+const KIND = 'join-request';
+
+/** What a person's own record says of the crawl. It is the same for every request of the crawl. */
+type Card = Omit<MyJoinRequestRecord, 'id' | 'status' | 'askedAt'>;
+
+/**
+ * What happens to requests to join inside a transaction of the `crawls` module. Every method
+ * takes the transaction and relies on its caller's locks; none takes a lock of its own.
+ *
+ * The rule the locks keep: a waiting request is written and deleted with its crawl's row and its
+ * person's row held, because it is a record in both feeds. A declined request has no record in
+ * the crawl's feed, so its person's row is enough.
+ *
+ * What a person who is not a member gets of the crawl is only what `card` puts into the record of
+ * their own feed: the name, the start, the starter's name, the member count and who answers.
+ */
+@Injectable()
+export class JoinRequests implements OnModuleInit {
+  constructor(
+    @Inject(Clock) private readonly clock: Clock,
+    @Inject(FeedService) private readonly feeds: FeedService,
+    @Inject(PersonEvents) private readonly events: PersonEvents,
+  ) {}
+
+  onModuleInit(): void {
+    this.events.onNameChanged((tx, personId, name) => this.nameChanged(tx, personId, name));
+  }
+
+  /** The persons with a request in the crawl: the waiting ones, or the declined ones too. */
+  async requesters(
+    tx: EntityManager,
+    crawlId: string,
+    which: 'waiting' | 'all',
+  ): Promise<string[]> {
+    const rows: { person_id: string }[] = await tx.query(
+      `SELECT person_id FROM join_requests
+       WHERE crawl_id = $1 AND (status = 'waiting' OR $2::boolean)`,
+      [crawlId, which === 'all'],
+    );
+    return rows.map((row) => row.person_id);
+  }
+
+  /**
+   * The record the person's feed holds for the request now, unchanged: what a repeated ask is
+   * answered with. A request with a row always has one.
+   */
+  async asItStands(tx: EntityManager, request: JoinRequest): Promise<MyJoinRequestRecord> {
+    const rows: { record: MyJoinRequestRecord | null }[] = await tx.query(
+      `SELECT record FROM person_changes
+       WHERE person_id = $1 AND kind = $2 AND record_id = $3 ORDER BY seq DESC LIMIT 1`,
+      [request.personId, KIND, request.id],
+    );
+    const record = rows[0]?.record;
+    if (!record) throw new Error(`The request ${request.id} has a row and no record in its feed`);
+    return record;
+  }
+
+  /**
+   * A new waiting request: its row, its record in the crawl's feed and in the person's. The
+   * caller holds the person's row and the crawl's, and has checked that the person may ask.
+   */
+  async open(
+    tx: EntityManager,
+    crawl: Crawl,
+    person: { id: string; name: string },
+    requestId: string,
+  ): Promise<MyJoinRequestRecord> {
+    const request = tx.create(JoinRequest, {
+      id: requestId,
+      crawlId: crawl.id,
+      personId: person.id,
+      status: 'waiting',
+      askedAt: this.clock.now(),
+      answeredAt: null,
+    });
+    await tx.insert(JoinRequest, request);
+    await this.feeds.appendToCrawl(tx, crawl.id, {
+      kind: KIND,
+      id: request.id,
+      record: toCrawlJoinRequestRecord(request, person.name),
+    });
+    const record = toMyRecord(await this.card(tx, crawl), request, 'waiting');
+    await this.feeds.appendToPerson(tx, person.id, { kind: KIND, id: request.id, record });
+    return record;
+  }
+
+  /** Deletes the person's own request, waiting or declined, with its gone changes. */
+  async drop(tx: EntityManager, request: JoinRequest): Promise<void> {
+    await tx.delete(JoinRequest, { id: request.id });
+    if (request.status === 'waiting') {
+      await this.feeds.appendToCrawl(tx, request.crawlId, {
+        kind: KIND,
+        id: request.id,
+        record: null,
+      });
+    }
+    await this.feeds.appendToPerson(tx, request.personId, {
+      kind: KIND,
+      id: request.id,
+      record: null,
+    });
+  }
+
+  /**
+   * For a start, in the push: the person's waiting request goes, with gone in both feeds. Losing
+   * a request costs one tap; a refused start would cost a crawl. The push holds the lock of the
+   * crawl the request waits in (`CrawlLocks.lockCrawlsThatAreOn`).
+   */
+  async dropWaitingOf(tx: EntityManager, personId: string): Promise<void> {
+    const request = await tx.findOneBy(JoinRequest, { personId, status: 'waiting' });
+    if (request) await this.drop(tx, request);
+  }
+
+  /**
+   * For "Delete my data": the person's own request in this crawl goes. The crawl's feed is told
+   * of a waiting one; the person's own feed is not written, it goes with the person.
+   */
+  async dropOf(tx: EntityManager, crawlId: string, personId: string): Promise<void> {
+    const request = await tx.findOneBy(JoinRequest, { crawlId, personId });
+    if (!request) return;
+    await tx.delete(JoinRequest, { id: request.id });
+    if (request.status === 'waiting') {
+      await this.feeds.appendToCrawl(tx, crawlId, { kind: KIND, id: request.id, record: null });
+    }
+  }
+
+  /**
+   * Lets the requester in: a plain member from now. Their feed gets the crawl's record first and
+   * then the request's last record, so a device that reads `'let-in'` already has the crawl.
+   *
+   * When the requester is in another crawl that is on by now, nobody is let in: the request goes,
+   * with gone in both feeds, and the answer is `'gone'`.
+   *
+   * The caller holds the requester's row: the new `crawl_members` row has a foreign key to it,
+   * which the database reads with a lock of its own, and that must not be the first lock on a
+   * person taken after a crawl's.
+   */
+  async letIn(tx: EntityManager, crawl: Crawl, request: JoinRequest): Promise<'done' | 'gone'> {
+    const { personId } = request;
+    const elsewhere: unknown[] = await tx.query(
+      `SELECT 1 FROM crawl_members m JOIN crawls c ON c.id = m.crawl_id
+       WHERE m.person_id = $1 AND c.ended_at IS NULL LIMIT 1`,
+      [personId],
+    );
+    if (elsewhere.length > 0) {
+      await this.drop(tx, request);
+      return 'gone';
+    }
+    await tx.delete(JoinRequest, { id: request.id });
+    const member = tx.create(CrawlMember, {
+      crawlId: crawl.id,
+      personId,
+      isAdmin: false,
+      joinedAt: this.clock.now(),
+    });
+    await tx.insert(CrawlMember, member);
+    const person = await tx.findOneOrFail(Person, {
+      where: { id: personId },
+      select: { name: true },
+    });
+    await this.feeds.appendToCrawl(tx, crawl.id, {
+      kind: 'member',
+      id: personId,
+      record: toMemberRecord(member, person),
+    });
+    await this.feeds.appendToCrawl(tx, crawl.id, { kind: KIND, id: request.id, record: null });
+    await this.feeds.appendToPerson(tx, personId, {
+      kind: 'crawl',
+      id: crawl.id,
+      record: toCrawlRecord(crawl),
+    });
+    await this.feeds.appendToPerson(tx, personId, {
+      kind: KIND,
+      id: request.id,
+      record: toMyRecord(await this.card(tx, crawl), request, 'let-in'),
+    });
+    return 'done';
+  }
+
+  /**
+   * Declines: the row stays, as `'declined'`, until its person asks again or closes it. The
+   * crawl's feed no longer has the request, and from here on its person is told nothing more
+   * about the crawl.
+   */
+  async decline(tx: EntityManager, crawl: Crawl, request: JoinRequest): Promise<void> {
+    await tx.update(
+      JoinRequest,
+      { id: request.id },
+      { status: 'declined', answeredAt: this.clock.now() },
+    );
+    await this.feeds.appendToCrawl(tx, crawl.id, { kind: KIND, id: request.id, record: null });
+    await this.feeds.appendToPerson(tx, request.personId, {
+      kind: KIND,
+      id: request.id,
+      record: toMyRecord(await this.card(tx, crawl), request, 'declined'),
+    });
+  }
+
+  /**
+   * "Who lets people in" changed: every waiting person's record is written again, with who
+   * answers now. The caller holds every waiting requester's row.
+   */
+  async writeWaitingAgain(tx: EntityManager, crawl: Crawl): Promise<void> {
+    const waiting = await this.of(tx, crawl.id, 'waiting');
+    if (waiting.length === 0) return;
+    const card = await this.card(tx, crawl);
+    for (const request of waiting) {
+      await this.feeds.appendToPerson(tx, request.personId, {
+        kind: KIND,
+        id: request.id,
+        record: toMyRecord(card, request, 'waiting'),
+      });
+    }
+  }
+
+  /**
+   * The crawl ends, or is deleted with its last member: no request of it stays. A waiting person
+   * gets `'ended'` as the request's last record. A declined one just goes: it was answered, and
+   * its person is not told that the crawl ended. The caller holds the row of everyone with a
+   * request. `code` is the invite code the crawl had: an ended crawl has none.
+   *
+   * `tellCrawl` is false for a crawl that is deleted next: nobody is left to read its feed.
+   */
+  async endAll(
+    tx: EntityManager,
+    crawl: Crawl,
+    code: string | null,
+    tellCrawl: boolean,
+  ): Promise<void> {
+    const requests = await this.of(tx, crawl.id, 'all');
+    if (requests.length === 0) return;
+    const card = await this.card(tx, crawl, code);
+    await tx.delete(JoinRequest, { crawlId: crawl.id });
+    for (const request of requests) {
+      const waiting = request.status === 'waiting';
+      if (waiting && tellCrawl) {
+        await this.feeds.appendToCrawl(tx, crawl.id, { kind: KIND, id: request.id, record: null });
+      }
+      await this.feeds.appendToPerson(tx, request.personId, {
+        kind: KIND,
+        id: request.id,
+        record: waiting ? toMyRecord(card, request, 'ended') : null,
+      });
+    }
+  }
+
+  /**
+   * The person's new name on their waiting request, in the crawl's feed. The push holds that
+   * crawl's lock. The person's own record does not carry their name.
+   */
+  private async nameChanged(tx: EntityManager, personId: string, name: string): Promise<void> {
+    const request = await tx.findOneBy(JoinRequest, { personId, status: 'waiting' });
+    if (!request) return;
+    await this.feeds.appendToCrawl(tx, request.crawlId, {
+      kind: KIND,
+      id: request.id,
+      record: toCrawlJoinRequestRecord(request, name),
+    });
+  }
+
+  private of(tx: EntityManager, crawlId: string, which: 'waiting' | 'all'): Promise<JoinRequest[]> {
+    return tx.find(JoinRequest, {
+      where: which === 'all' ? { crawlId } : { crawlId, status: 'waiting' },
+      order: { askedAt: 'ASC', id: 'ASC' },
+    });
+  }
+
+  /**
+   * All that a request's person gets of the crawl, as it is now. Who answers is the crawl's
+   * "Who lets people in"; a person who was removed earlier is always answered by an admin, which
+   * comes with removing.
+   */
+  private async card(
+    tx: EntityManager,
+    crawl: Crawl,
+    code: string | null = crawl.inviteCode,
+  ): Promise<Card> {
+    const rows: { started_by_name: string | null; member_count: number }[] = await tx.query(
+      `SELECT (SELECT name FROM persons WHERE id = $2) AS started_by_name,
+              (SELECT count(*)::int FROM crawl_members WHERE crawl_id = $1) AS member_count`,
+      [crawl.id, crawl.startedBy],
+    );
+    return {
+      crawlId: crawl.id,
+      // A request is asked for with the code, so a crawl with requests has had one.
+      code: code ?? '',
+      crawlName: crawl.name,
+      crawlStartedAt: crawl.startedAt.toISOString(),
+      startedByName: rows[0]!.started_by_name,
+      memberCount: rows[0]!.member_count,
+      answeredBy: crawl.letsIn,
+    };
+  }
+}
+
+function toMyRecord(
+  card: Card,
+  request: JoinRequest,
+  status: JoinRequestStatus,
+): MyJoinRequestRecord {
+  return { id: request.id, ...card, status, askedAt: request.askedAt.toISOString() };
+}
+
+/** `removedEarlier` is always false until a member can be removed. */
+function toCrawlJoinRequestRecord(request: JoinRequest, name: string): CrawlJoinRequestRecord {
+  return {
+    id: request.id,
+    crawlId: request.crawlId,
+    name,
+    askedAt: request.askedAt.toISOString(),
+    removedEarlier: false,
+  };
+}

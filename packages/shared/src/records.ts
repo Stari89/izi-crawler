@@ -39,6 +39,43 @@ export const crawlDetailsRecordSchema = z.object({
 });
 export type CrawlDetailsRecord = z.infer<typeof crawlDetailsRecordSchema>;
 
+/**
+ * A request to join as the crawl's members get it, in the crawl's feed. It has no person ID:
+ * nothing on a device needs it. `removedEarlier` says the person was removed from this crawl
+ * before, so only an admin may answer.
+ */
+export const crawlJoinRequestRecordSchema = z.object({
+  id: idSchema,
+  crawlId: idSchema,
+  name: z.string(),
+  askedAt: timeSchema,
+  removedEarlier: z.boolean(),
+});
+export type CrawlJoinRequestRecord = z.infer<typeof crawlJoinRequestRecordSchema>;
+
+/** `'let-in'` and `'ended'` are a request's last record: the server has no row for it by then. */
+export const joinRequestStatusSchema = z.enum(['waiting', 'declined', 'let-in', 'ended']);
+export type JoinRequestStatus = z.infer<typeof joinRequestStatusSchema>;
+
+/**
+ * A person's own request to join, in their own feed. It is all that someone who is not a member
+ * gets of the crawl: its name (and the start an unnamed crawl's name is made from), who started
+ * it, how many are in it, who answers, and the code they typed. Nothing of the crawl's feed.
+ */
+export const myJoinRequestRecordSchema = z.object({
+  id: idSchema,
+  crawlId: idSchema,
+  code: z.string(),
+  crawlName: z.string().nullable(),
+  crawlStartedAt: timeSchema,
+  startedByName: z.string().nullable(),
+  memberCount: z.number().int().nonnegative(),
+  answeredBy: letsInSchema,
+  status: joinRequestStatusSchema,
+  askedAt: timeSchema,
+});
+export type MyJoinRequestRecord = z.infer<typeof myJoinRequestRecordSchema>;
+
 const seqSchema = z.number().int().nonnegative();
 
 export const personChangeSchema = z.union([
@@ -56,7 +93,13 @@ export const personChangeSchema = z.union([
   }),
   z.object({
     seq: seqSchema,
-    kind: z.enum(['profile', 'crawl']),
+    kind: z.literal('join-request'),
+    id: idSchema,
+    record: myJoinRequestRecordSchema,
+  }),
+  z.object({
+    seq: seqSchema,
+    kind: z.enum(['profile', 'crawl', 'join-request']),
     id: idSchema,
     gone: z.literal(true),
   }),
@@ -82,10 +125,16 @@ export const crawlChangeSchema = z.union([
     id: idSchema,
     record: crawlDetailsRecordSchema,
   }),
+  z.object({
+    seq: seqSchema,
+    kind: z.literal('join-request'),
+    id: idSchema,
+    record: crawlJoinRequestRecordSchema,
+  }),
   // A `crawl-details` record is never gone: ending writes it again with no code.
   z.object({
     seq: seqSchema,
-    kind: z.enum(['crawl', 'member']),
+    kind: z.enum(['crawl', 'member', 'join-request']),
     id: idSchema,
     gone: z.literal(true),
   }),

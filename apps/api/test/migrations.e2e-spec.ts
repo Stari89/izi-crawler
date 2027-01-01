@@ -17,6 +17,7 @@ const TABLES = [
   'person_changes',
   'crawl_changes',
   'processed_actions',
+  'join_requests',
 ];
 
 async function existingTables(ds: DataSource): Promise<string[]> {
@@ -314,7 +315,8 @@ describe('migrations', () => {
       );
       expect(columns).toEqual([]);
       await ds!.runMigrations();
-      expect(await existingTables(ds!)).toEqual(TABLES);
+      // Only up to this migration: the tables of the later ones are not there.
+      expect(await existingTables(ds!)).toEqual(TABLES.filter((t) => t !== 'join_requests'));
       // The second run gives the crawl a code again, in the feed's next number.
       expect((await row(ds, on)).feed_seq).toBe('4');
       expect((await feed(ds, on)).map((c) => c.seq)).toEqual(['1', '2', '3', '4']);

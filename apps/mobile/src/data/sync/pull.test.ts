@@ -309,6 +309,51 @@ describe('a change the app cannot read', () => {
     expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 5 }] });
   });
 
+  // The server sends this kind since feature 2's slice 3; the app stores it from slices 5 and 6.
+  it('requests to join are passed over in both feeds: the numbers count and nothing is written', async () => {
+    const crawlId = await pushCrawl();
+    const bea = await addBea(crawlId);
+    await pull();
+    const before = { crawls: await readCrawls(), members: await readMembers(), me: await readMe() };
+    const at = '2027-01-01T20:00:00.000Z';
+    const requestId = newId();
+    const otherCrawl = newId();
+    // The person's own request, for another crawl: it must not become a crawl on the device.
+    server.deliverRaw(me.personId, {
+      kind: 'join-request',
+      id: requestId,
+      record: {
+        id: requestId,
+        crawlId: otherCrawl,
+        code: 'K7P2QX',
+        crawlName: 'Stag night',
+        crawlStartedAt: at,
+        startedByName: 'Cene',
+        memberCount: 3,
+        answeredBy: 'admins',
+        status: 'waiting',
+        askedAt: at,
+      },
+    });
+    server.deliverRaw(me.personId, { kind: 'join-request', id: requestId, gone: true });
+    // Someone asks to join this crawl. A gone request is not a gone member, whatever its ID.
+    server.deliverRaw(crawlId, {
+      kind: 'join-request',
+      id: bea,
+      record: { id: bea, crawlId, name: 'Dora', askedAt: at, removedEarlier: false },
+    });
+    server.deliverRaw(crawlId, { kind: 'join-request', id: bea, gone: true });
+
+    await pull();
+    expect(await readCrawls()).toEqual(before.crawls);
+    expect(await readMembers()).toEqual(before.members);
+    expect(await readMe()).toEqual(before.me);
+    expect(await positions()).toEqual({ person: 5, [crawlId]: 5 });
+
+    await pull();
+    expect(requests().at(-1)).toEqual({ person: { after: 5 }, crawls: [{ crawlId, after: 5 }] });
+  });
+
   it('is skipped when it is all a page has', async () => {
     await pushCrawl();
     server.deliverRaw(me.personId, { kind: 'photo', id: newId(), gone: true });
