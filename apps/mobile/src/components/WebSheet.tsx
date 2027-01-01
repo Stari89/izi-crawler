@@ -1,11 +1,15 @@
 import { type ComponentRef, type ReactNode, useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { withAlpha } from '@/theme/color';
 import { colors } from '@/theme/tokens';
 
 // What the Tab key stops at. A pressable that is off has no tab stop in the browser.
 const TAB_STOPS = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+// No ring round the whole sheet when the focus moves onto it: its rows show their own. The
+// browser's value for it is not among the phone's outline styles.
+const NO_RING = { outlineStyle: 'none' } as unknown as ViewStyle;
 
 const tabStopsIn = (panel: HTMLElement) =>
   [...panel.querySelectorAll<HTMLElement>(TAB_STOPS)].filter(
@@ -82,7 +86,7 @@ export function WebSheet({
         // As dark as Android's dim over the screen beneath (measured on the emulator).
         style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.background, 0.3) }]}
       />
-      <View ref={panel} tabIndex={-1} style={styles.panel}>
+      <View ref={panel} tabIndex={-1} style={[styles.panel, NO_RING]}>
         {children}
       </View>
     </View>

@@ -630,6 +630,9 @@ describe('the fixtures', () => {
     expect(await screen.findByRole('button', { name: 'Bor' })).toBeTruthy();
     expect(button('Cita')).toBeTruthy();
     expect(noButton('Ana')).toBe(true);
+    // The sheet it opens is the fixture's too.
+    await fireEvent.press(button('Bor'));
+    expect(await screen.findByRole('button', { name: 'Make admin' })).toBeTruthy();
   });
 
   it("the Crew tab of a plain member has none, and Crawl settings no admin's rows", async () => {

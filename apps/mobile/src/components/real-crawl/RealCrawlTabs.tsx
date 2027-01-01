@@ -1,4 +1,4 @@
-import { router, useIsFocused } from 'expo-router';
+import { router, useGlobalSearchParams, useIsFocused } from 'expo-router';
 import { ChevronRight, Settings } from 'lucide-react-native';
 import { useState, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -220,10 +220,17 @@ export function RealCrewTab() {
   const iAmAdmin = members.some((member) => member.personId === me?.personId && member.isAdmin);
   const invite = () =>
     router.push({ pathname: '/crawl/[crawlId]/invite', params: { crawlId: crawl.id } });
+  // A fixture is chosen by the address alone: the sheet's address has to name it again, or the
+  // sheet and the tabs beneath it would read the device's own database.
+  const { fixture } = useGlobalSearchParams<{ fixture?: string }>();
   const openMember = (personId: string) =>
     router.push({
       pathname: '/crawl/[crawlId]/member/[personId]',
-      params: { crawlId: crawl.id, personId },
+      params: {
+        crawlId: crawl.id,
+        personId,
+        ...(typeof fixture === 'string' ? { fixture } : {}),
+      },
     });
   return (
     <ScrollView contentContainerStyle={styles.crew}>
