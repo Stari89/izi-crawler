@@ -37,25 +37,53 @@ describe('fetchHealth', () => {
     expect(result).toEqual({ kind: 'unreachable', error: 'network down' });
   });
 
-  it('returns unreachable when fetch never resolves, within the timeout', async () => {
-    const fetchImpl = jest.fn(
-      (_url: unknown, init?: RequestInit) =>
-        new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
-        }),
-    ) as unknown as typeof fetch;
-    const started = Date.now();
-    const result = await fetchHealth('http://api', { fetchImpl, timeoutMs: 50 });
-    expect(result.kind).toBe('unreachable');
-    expect(Date.now() - started).toBeLessThan(500);
-  });
+  // The two below run on Jest's clock, so they say exactly when the call settles and do not
+  // depend on how fast the machine is.
+  describe('with a fetch that does not answer', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
 
-  it('returns unreachable when fetch ignores the abort signal', async () => {
-    const fetchImpl = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
-    const started = Date.now();
-    const result = await fetchHealth('http://api', { fetchImpl, timeoutMs: 50 });
-    expect(result.kind).toBe('unreachable');
-    expect(Date.now() - started).toBeLessThan(500);
+    // Not settled one millisecond before the timeout, and settled at it.
+    async function settlesAtTheTimeout(fetchImpl: typeof fetch) {
+      let result: Awaited<ReturnType<typeof fetchHealth>> | undefined;
+      const call = fetchHealth('http://api', { fetchImpl, timeoutMs: 50 }).then((one) => {
+        result = one;
+      });
+      await jest.advanceTimersByTimeAsync(49);
+      expect(result).toBeUndefined();
+      await jest.advanceTimersByTimeAsync(1);
+      await call;
+      expect(jest.getTimerCount()).toBe(0);
+      return result!;
+    }
+
+    it('returns unreachable at the timeout when fetch never resolves, and aborts the request', async () => {
+      let signal: AbortSignal | null | undefined;
+      const fetchImpl = jest.fn(
+        (_url: unknown, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            signal = init?.signal;
+            signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      ) as unknown as typeof fetch;
+
+      const result = await settlesAtTheTimeout(fetchImpl);
+
+      expect(result.kind).toBe('unreachable');
+      expect(signal?.aborted).toBe(true);
+    });
+
+    it('returns unreachable at the timeout when fetch ignores the abort signal', async () => {
+      const fetchImpl = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+
+      const result = await settlesAtTheTimeout(fetchImpl);
+
+      expect(result).toEqual({ kind: 'unreachable', error: 'Timed out after 50 ms' });
+    });
   });
 
   it('calls ${baseUrl}/health without a double slash', async () => {
