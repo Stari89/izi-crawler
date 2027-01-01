@@ -111,7 +111,7 @@ npm run typecheck -w @izi-crawler/mobile
 The minutes on GitHub's runners are paid for, so CI (`.github/workflows/ci.yml`) runs only what a change needs:
 
 - **A pull request** runs the jobs its changed paths call for; `scripts/ci-changes.sh` decides, and its test lists the cases. Docs alone (`docs/**`, any `*.md`) run nothing. Anything else runs `check` and both image jobs. `deploy-scripts` (the rehearsals) runs when `deploy/**`, `scripts/**`, a Dockerfile, the lockfile, or the API's start, settings, health or migrations changed. The slow tests of the screenshot shooters run when `deploy/screenshots/**` changed.
-- **A push to `main` or a version tag** only builds, smoke-tests and pushes the two images. The pull request ran the rest. A pull request merged on an old base is not checked again, so update a branch that is far behind `main` before merging it.
+- **A push to `main` or a version tag** only builds, smoke-tests and pushes the two images. The pull request ran the rest, on top of the `main` it merged into: GitHub's ruleset on `main` lets a pull request merge only when it is up to date with `main` and its jobs passed (a job that the changed paths did not call for counts as passed).
 
 When a new part of the repo comes to matter to the rehearsals or the shooters, add its path to `scripts/ci-changes.sh`.
 

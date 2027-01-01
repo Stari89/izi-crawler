@@ -111,6 +111,8 @@ The repository is public, and three self-hosted runners serve it: one on the min
 2. **The rule for that button.** Read the whole diff first. Never approve a run for a pull request from a fork that changes anything under `.github/`: take the change over into a branch of the repository instead. Every new push to such a pull request needs its own approval and its own reading.
 3. **The triggers.** A workflow with a self-hosted job starts only by hand, on a schedule or from another workflow (`workflow_dispatch`, `schedule`, `workflow_call`), and no workflow uses `pull_request_target`. `scripts/test/workflows.test.mjs` fails otherwise (`npm run test:scripts`).
 
+The ruleset `main` (Settings, Rules) is the other half: nothing reaches `main` without a pull request that is up to date with it and whose CI jobs passed, so the workflows that run on the hosts, which always come from `main`, are only ever what went through a pull request.
+
 What a run shows is public too:
 
 - **Logs.** A run on a host prints the machine's name and paths in the runner user's home. That is accepted. Never print an address, a secret or the content of an `.env` in a step.
