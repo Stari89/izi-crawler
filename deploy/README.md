@@ -103,6 +103,20 @@ The three rehearsals (`rehearse-stack.sh`, `rehearse-deploy.sh`, `rehearse-beta.
 
 CI (`.github/workflows/ci.yml`): the `web-image` job runs after `check`, builds the image with `APP_VERSION` set to the same version and tags the API image gets (`scripts/image-meta.sh` computes both, so the two jobs share one set of rules: `sha-<7 hex>` and `main` on `main`, `vX.Y.Z` for a release tag, `pr-<n>` on a pull request), starts a local API, runs `scripts/web-image-smoke.sh` against the built image and only then pushes it. Pull requests build and test it but never push. `ghcr-cleanup.yml` prunes `izi-crawler-web` like `izi-crawler-api` (a missing package is not an error).
 
+## The runners and the public repository
+
+The repository is public, and three self-hosted runners serve it: one on the mini PC, two on the Mac. A runner takes any job whose `runs-on` names its label, and a pull request from a fork brings its own workflow files. So a fork could change `ci.yml` to run on the mini PC, as the runner's user and outside the screenshots' fence. A personal account cannot tie a runner to certain workflows. Three things stand in the way, and all three must stay:
+
+1. **The setting.** Settings, Actions, General, "Approval for running fork pull request workflows from contributors" is "Require approval for all external contributors". Nothing from a fork runs until the maintainer presses "Approve and run". Check it with `gh api repos/{owner}/{repo}/actions/permissions/fork-pr-contributor-approval`; the answer must say `all_external_contributors`.
+2. **The rule for that button.** Read the whole diff first. Never approve a run for a pull request from a fork that changes anything under `.github/`: take the change over into a branch of the repository instead. Every new push to such a pull request needs its own approval and its own reading.
+3. **The triggers.** A workflow with a self-hosted job starts only by hand, on a schedule or from another workflow (`workflow_dispatch`, `schedule`, `workflow_call`), and no workflow uses `pull_request_target`. `scripts/test/workflows.test.mjs` fails otherwise (`npm run test:scripts`).
+
+What a run shows is public too:
+
+- **Logs.** A run on a host prints the machine's name and paths in the runner user's home. That is accepted. Never print an address, a secret or the content of an `.env` in a step.
+- **Artifacts.** Anyone signed in to GitHub can download them until they expire: screenshots, simulator builds, test results.
+- **Secrets** (`DISCORD_WEBHOOK_URL`, `EXPO_TOKEN`) are not given to a pull request from a fork. Keep them out of any job that a pull request starts.
+
 ## Deploy to staging and beta (GitHub Actions)
 
 `.github/workflows/deploy-staging.yml` ("Deploy to staging") and `.github/workflows/deploy-beta.yml` ("Deploy to beta") only call the reusable `.github/workflows/deploy-env.yml`, which runs `deploy.sh <environment> <tag>` on the self-hosted runner on the mini PC. The shared job holds everything below.

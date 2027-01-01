@@ -9,6 +9,8 @@ A pub crawl app. This repo is a monorepo:
 
 The product and technology decisions are in `docs/spec.md`.
 
+The code is public to read. No licence is granted: all rights reserved. To report a security problem, see `SECURITY.md`.
+
 ## Prerequisites
 
 - Node 26 and npm
