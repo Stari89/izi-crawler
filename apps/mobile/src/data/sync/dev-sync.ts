@@ -22,10 +22,13 @@ export function useIdentity(): { deviceId: string; registered: boolean } | null 
 }
 
 // A crawl's details as the device stores them, one line per crawl that has any, by crawl ID,
-// and each feed's position. The rows as they are: a screen of the app reads the details
-// through `useCrawl`, which shows no code for an ended crawl.
+// the requests to join it that the device holds, and each feed's position. The rows as they
+// are: a screen of the app reads the details through `useCrawl`, which shows no code for an
+// ended crawl, and the requests through `useRequestsToAnswer`, which gives only those this
+// person may answer. The device holds them all.
 export function useStoredSyncState():
-  { details: Map<string, string>; positions: Map<string, number> } | undefined {
+  | { details: Map<string, string>; requests: Map<string, string>; positions: Map<string, number> }
+  | undefined {
   const details = useRows<{
     crawl_id: string;
     invite_code: string | null;
@@ -36,14 +39,34 @@ export function useStoredSyncState():
     [],
     ['crawl_details'],
   );
+  const requests = useRows<{ crawl_id: string; removed_earlier: number }>(
+    'SELECT crawl_id, removed_earlier FROM crawl_join_requests',
+    [],
+    ['crawl_join_requests'],
+  );
   const positions = useRows<{ feed: string; position: number }>(
     'SELECT feed, position FROM feed_positions',
     [],
     ['feed_positions'],
   );
   return useMemo(() => {
-    if (!details || !positions) return undefined;
+    if (!details || !requests || !positions) return undefined;
+    // How many, not who: this screen is in every build, and a plain member is not shown the
+    // names of those only an admin may answer.
+    const held = new Map<string, { all: number; removed: number }>();
+    for (const row of requests) {
+      const count = held.get(row.crawl_id) ?? { all: 0, removed: 0 };
+      count.all += 1;
+      if (row.removed_earlier === 1) count.removed += 1;
+      held.set(row.crawl_id, count);
+    }
     return {
+      requests: new Map(
+        [...held].map(([crawlId, { all, removed }]) => [
+          crawlId,
+          removed > 0 ? `${all} (${removed} removed earlier)` : String(all),
+        ]),
+      ),
       details: new Map(
         details.map((row) => [
           row.crawl_id,
@@ -52,7 +75,7 @@ export function useStoredSyncState():
       ),
       positions: new Map(positions.map((row) => [row.feed, row.position])),
     };
-  }, [details, positions]);
+  }, [details, requests, positions]);
 }
 
 // The identity exists from the first open: the app's root makes it.

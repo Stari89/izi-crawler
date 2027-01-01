@@ -241,10 +241,16 @@ export const screenList: ScreenEntry[] = [
     'real crawl, waiting to send',
   ),
   fixtureCrawl(
-    'Crew (real crawl, three members)',
+    'Crew (real crawl, an admin, two want to join)',
     'crew',
     'crew-admin',
-    'real crawl, three members',
+    'real crawl, an admin, two want to join',
+  ),
+  fixtureCrawl(
+    'Crew (real crawl, a member, any member lets in)',
+    'crew',
+    'crew-member',
+    'real crawl, a member, any member lets in',
   ),
   fixtureCrawl('Chat (real crawl, a member)', 'chat', 'crew-member', 'real crawl, a member'),
   fixtureCrawl(

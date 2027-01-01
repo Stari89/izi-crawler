@@ -929,6 +929,129 @@ describe('invites and requests to join', () => {
     ]);
   });
 
+  describe('answering', () => {
+    // Ana's crawl with Bor in it as a plain member, and Cita, who has no device, waiting.
+    async function crew() {
+      const { ana, bor, crawlId } = await anaAndBor();
+      server.deliver(crawlId, memberOf(crawlId, bor.personId, 'Bor'));
+      const cita = server.someoneAsks(crawlId, 'Cita');
+      return { ana, bor, crawlId, cita };
+    }
+    const answer = (
+      device: SignedIn,
+      crawlId: string,
+      requestId: string,
+      what: 'let-in' | 'decline',
+    ) => server.answerJoinRequest(device.token, crawlId, requestId, { answer: what });
+
+    it('an admin lets someone in: a member in the feed, the request gone, and a second answer refused', async () => {
+      const { ana, crawlId, cita } = await crew();
+      const before = (await crawlFeed(ana, crawlId)).position;
+      await expect(answer(ana, crawlId, cita.requestId, 'let-in')).resolves.toEqual({});
+      expect((await crawlFeed(ana, crawlId, before)).changes).toMatchObject([
+        { kind: 'member', id: cita.personId, record: { name: 'Cita', isAdmin: false } },
+        { kind: 'join-request', id: cita.requestId, gone: true },
+      ]);
+      expect(server.requests.has(cita.requestId)).toBe(false);
+      await expectError(answer(ana, crawlId, cita.requestId, 'let-in'), 409, 'request_gone');
+      await expectError(answer(ana, crawlId, cita.requestId, 'decline'), 409, 'request_gone');
+    });
+
+    it('a decline keeps the request as declined, gone from the crawl', async () => {
+      const { ana, crawlId, cita } = await crew();
+      const before = (await crawlFeed(ana, crawlId)).position;
+      await answer(ana, crawlId, cita.requestId, 'decline');
+      expect((await crawlFeed(ana, crawlId, before)).changes).toEqual([
+        { seq: before + 1, kind: 'join-request', id: cita.requestId, gone: true },
+      ]);
+      expect(server.requests.get(cita.requestId)).toMatchObject({ status: 'declined' });
+      await expectError(answer(ana, crawlId, cita.requestId, 'let-in'), 409, 'request_gone');
+    });
+
+    it('a plain member answers only when the crawl lets its members, and never someone removed earlier', async () => {
+      const { ana, bor, crawlId, cita } = await crew();
+      await expectError(answer(bor, crawlId, cita.requestId, 'let-in'), 403, 'not_admin');
+      expect(server.requests.get(cita.requestId)).toMatchObject({ status: 'waiting' });
+      await server.changeCrawlSettings(ana.token, crawlId, { letsIn: 'members' });
+      const dora = server.someoneAsks(crawlId, 'Dora', { removedEarlier: true });
+      await expectError(answer(bor, crawlId, dora.requestId, 'let-in'), 403, 'not_admin');
+      await expect(answer(bor, crawlId, cita.requestId, 'let-in')).resolves.toEqual({});
+      await expect(answer(ana, crawlId, dora.requestId, 'let-in')).resolves.toEqual({});
+    });
+
+    it("the checks come in the real API's order: member, on, the request waits, may answer", async () => {
+      const { ana, bor, crawlId, cita } = await crew();
+      const stranger = await signedIn();
+      const elsewhere = server.crawlOf('Edo');
+      const other = server.someoneAsks(elsewhere.crawlId, 'Fani');
+      // Not a member: 404, whatever else is wrong.
+      await expectError(
+        answer(stranger, crawlId, cita.requestId, 'let-in'),
+        404,
+        'crawl_not_found',
+      );
+      await expectError(
+        answer(stranger, newId(), cita.requestId, 'let-in'),
+        404,
+        'crawl_not_found',
+      );
+      // A request of another crawl, and one that is not there, for a member who may not answer.
+      await expectError(answer(bor, crawlId, other.requestId, 'let-in'), 409, 'request_gone');
+      await expectError(answer(bor, crawlId, 'nope', 'decline'), 409, 'request_gone');
+      await expectError(answer(bor, crawlId, cita.requestId, 'decline'), 403, 'not_admin');
+      await expectError(
+        server.answerJoinRequest(ana.token, crawlId, cita.requestId, { answer: 'yes' } as never),
+        400,
+        'invalid_request',
+      );
+      await expectError(
+        answer({ ...ana, token: 'nope' }, crawlId, cita.requestId, 'decline'),
+        401,
+        'token_invalid',
+      );
+      // Ended: before the request is looked at.
+      await server.endCrawl(ana.token, crawlId);
+      await expectError(answer(bor, crawlId, cita.requestId, 'let-in'), 409, 'crawl_ended');
+      await expectError(answer(ana, crawlId, 'nope', 'let-in'), 409, 'crawl_ended');
+    });
+
+    it('letting in someone who is in another crawl by now drops the request and is refused', async () => {
+      const { ana, crawlId, cita } = await crew();
+      const elsewhere = server.crawlOf('Edo');
+      server.deliver(elsewhere.crawlId, memberOf(elsewhere.crawlId, cita.personId, 'Cita'));
+      await expectError(answer(ana, crawlId, cita.requestId, 'let-in'), 409, 'request_gone');
+      expect(server.requests.has(cita.requestId)).toBe(false);
+    });
+
+    it('an answer that is applied and then lost is one answer', async () => {
+      const { ana, crawlId, cita } = await crew();
+      server.failNext('answerJoinRequest', new ApiUnreachableError('lost'), {
+        afterApplying: true,
+      });
+      await expect(answer(ana, crawlId, cita.requestId, 'let-in')).rejects.toBeInstanceOf(
+        ApiUnreachableError,
+      );
+      await expectError(answer(ana, crawlId, cita.requestId, 'let-in'), 409, 'request_gone');
+    });
+  });
+
+  it('someoneAsks makes a waiting request of someone with no device, and requestCancelled takes it away', async () => {
+    const { ana, crawlId } = await anaAndBor();
+    const before = (await crawlFeed(ana, crawlId)).position;
+    const { requestId, personId } = server.someoneAsks(crawlId, 'Cita');
+    expect(server.persons.get(personId)).toEqual({ name: 'Cita' });
+    expect(server.requests.get(requestId)).toMatchObject({ crawlId, personId, status: 'waiting' });
+    server.requestCancelled(requestId);
+    expect(server.requests.has(requestId)).toBe(false);
+    expect((await crawlFeed(ana, crawlId, before)).changes).toMatchObject([
+      { kind: 'join-request', id: requestId, record: { name: 'Cita', removedEarlier: false } },
+      { kind: 'join-request', id: requestId, gone: true },
+    ]);
+    expect(() => server.requestCancelled(requestId)).toThrow(/no request/);
+    await server.endCrawl(ana.token, crawlId);
+    expect(() => server.someoneAsks(crawlId, 'Dora')).toThrow(/no crawl/);
+  });
+
   it('crawlOf makes a crawl of someone with no device', async () => {
     const { crawlId, personId, code } = server.crawlOf('Cita');
     expect(server.persons.get(personId)).toEqual({ name: 'Cita' });
@@ -1122,14 +1245,52 @@ describe('the script', () => {
     const { inviteCode } = server.details.get(crawlId)!;
     server.forgetDevice(ana.deviceId);
     // Who started it is then unknown, and the members are told.
+    const { joinedAt } = memberOf(crawlId, bea.personId, 'Bea');
     expect((await crawlFeed(bea, crawlId, 4)).changes).toEqual([
       { seq: 5, kind: 'member', id: ana.personId, gone: true },
+      // The last admin went: the member who has been there longest is one now.
       {
         seq: 6,
+        kind: 'member',
+        id: bea.personId,
+        record: { crawlId, personId: bea.personId, name: null, isAdmin: true, joinedAt },
+      },
+      {
+        seq: 7,
         kind: 'crawl-details',
         id: crawlId,
         record: { crawlId, inviteCode, letsIn: 'admins', startedByName: null },
       },
+    ]);
+  });
+
+  it('forgetDevice passes the admin role to whoever has been there longest, on a tie the lowest ID', async () => {
+    const ana = await withCrawl();
+    const { crawlId } = ana;
+    const [bea, cene, dora] = [await signedIn(), await signedIn(), await signedIn()];
+    // Cene and Dora joined at the same moment, before Bea.
+    const early = at(-HOUR);
+    for (const device of [cene, dora]) {
+      server.deliver(crawlId, { ...memberOf(crawlId, device.personId, 'X'), joinedAt: early });
+    }
+    server.deliver(crawlId, {
+      ...memberOf(crawlId, bea.personId, 'Bea'),
+      joinedAt: at(-2 * MINUTE),
+    });
+    // They all joined before Ana started, as far as the rows say: Ana is still the only admin.
+    const first = [cene.personId, dora.personId].sort()[0]!;
+    const before = (await crawlFeed(bea, crawlId)).position;
+    server.forgetDevice(ana.deviceId);
+    expect((await crawlFeed(bea, crawlId, before)).changes).toMatchObject([
+      { kind: 'member', id: ana.personId, gone: true },
+      { kind: 'member', id: first, record: { isAdmin: true, joinedAt: early } },
+      { kind: 'crawl-details' },
+    ]);
+    // With an admin left, nothing passes on.
+    const again = (await crawlFeed(bea, crawlId)).position;
+    server.forgetDevice(bea.deviceId);
+    expect((await crawlFeed(cene, crawlId, again)).changes).toEqual([
+      { seq: again + 1, kind: 'member', id: bea.personId, gone: true },
     ]);
   });
 

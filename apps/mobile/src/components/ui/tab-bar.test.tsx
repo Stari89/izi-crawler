@@ -55,6 +55,7 @@ test('badge 0 shows nothing, badge 3 shows 3', async () => {
       tabs={[
         { ...tabs[0], badge: 0 },
         { ...tabs[2], badge: 3 },
+        { ...tabs[3], badge: 2, badgeWord: 'waiting to join' },
       ]}
       activeKey="map"
       onTabPress={jest.fn()}
@@ -64,6 +65,10 @@ test('badge 0 shows nothing, badge 3 shows 3', async () => {
   expect(screen.getByText('3')).toBeTruthy();
   expect(screen.getByRole('tab', { name: 'Chat' }).props.accessibilityValue).toEqual({
     text: '3 unread',
+  });
+  // A badge that counts something else says what.
+  expect(screen.getByRole('tab', { name: 'Crew' }).props.accessibilityValue).toEqual({
+    text: '2 waiting to join',
   });
   expect(screen.getByRole('tab', { name: 'Map' }).props.accessibilityValue?.text).toBeUndefined();
 });
@@ -111,7 +116,10 @@ test('the badge sits on the icon and does not share the label row', async () => 
   const withBadge = tabs.map((t) => (t.key === 'chat' ? { ...t, badge: 3 } : t));
   await render(<TabBar tabs={withBadge} activeKey="map" onTabPress={jest.fn()} />);
   const chat = screen.getByRole('tab', { name: 'Chat' });
-  const [iconBox, labelRow] = chat.children as unknown as { props: { style: unknown }; children: unknown[] }[];
+  const [iconBox, labelRow] = chat.children as unknown as {
+    props: { style: unknown };
+    children: unknown[];
+  }[];
   expect(JSON.stringify(labelRow.children)).not.toContain('"3"');
   expect(JSON.stringify(iconBox.children)).toContain('"3"');
 });

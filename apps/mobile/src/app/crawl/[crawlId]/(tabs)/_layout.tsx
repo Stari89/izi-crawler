@@ -6,7 +6,10 @@ import { StyleSheet, View } from 'react-native';
 import { CrawlProvider } from '@/components/crawl-tabs/crawl-context';
 import { CrawlTitleRow } from '@/components/CrawlTitleRow';
 import { NotFound } from '@/components/NotFound';
-import { RealCrawlProvider } from '@/components/real-crawl/real-crawl-context';
+import {
+  RealCrawlProvider,
+  RequestsToAnswerProvider,
+} from '@/components/real-crawl/real-crawl-context';
 import { useCrawlHref, useEndedExit } from '@/components/real-crawl/use-ended-exit';
 import { RouterTabBar } from '@/components/RouterTabBar';
 import { crawlTitle, useCrawl } from '@/data/crawls';
@@ -102,15 +105,28 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   return (
     <View style={{ flex: 1 }}>
       <RealCrawlProvider value={shown}>
-        <Tabs
-          screenOptions={{
-            header: () => <CrawlTitleRow name={name} mode="member" />,
-            sceneStyle: { backgroundColor: colors.background },
-          }}
-          tabBar={(props) => <RouterTabBar {...props} icons={icons} />}
-        >
-          {tabScreens}
-        </Tabs>
+        <RequestsToAnswerProvider crawlId={crawlId}>
+          {(requests) => (
+            <Tabs
+              screenOptions={{
+                header: () => <CrawlTitleRow name={name} mode="member" />,
+                sceneStyle: { backgroundColor: colors.background },
+              }}
+              tabBar={(props) => (
+                <RouterTabBar
+                  {...props}
+                  icons={icons}
+                  // How many wait for this person's answer: nothing else tells someone on
+                  // another tab that a request came.
+                  badges={{ crew: requests.waiting.length }}
+                  badgeWords={{ crew: 'waiting to join' }}
+                />
+              )}
+            >
+              {tabScreens}
+            </Tabs>
+          )}
+        </RequestsToAnswerProvider>
       </RealCrawlProvider>
       {data === undefined && (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />

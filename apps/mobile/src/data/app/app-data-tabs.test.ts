@@ -269,6 +269,7 @@ describe('the newest tab wins', () => {
         lookUpInvite: guarded(server.lookUpInvite),
         askToJoin: guarded(server.askToJoin),
         cancelJoinRequest: guarded(server.cancelJoinRequest),
+        answerJoinRequest: guarded(server.answerJoinRequest),
         deleteMe: guarded(server.deleteMe),
         close() {
           mine.isClosed = true;

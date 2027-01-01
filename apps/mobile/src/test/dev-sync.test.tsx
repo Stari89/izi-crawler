@@ -162,11 +162,21 @@ test("a crawl shows its details and its feed's position as the device stores the
     await screen.findByText(`Details: code ${code}, admins let in, started by Tester`),
   ).toBeTruthy();
   expect(screen.getByText('Feed position: 3')).toBeTruthy();
+  expect(screen.getByText('Requests to join held: none')).toBeTruthy();
+
+  // The requests as the device holds them: all of them, whoever may answer.
+  server.someoneAsks(crawlId!, 'Dora');
+  server.someoneAsks(crawlId!, 'Edo', { removedEarlier: true });
+  await press('Sync now');
+  expect(
+    await screen.findByText('Requests to join held: 2 (1 removed earlier)'),
+  ).toBeTruthy();
 
   server.crawlEnds(crawlId!);
   await press('Sync now');
   expect(
     await screen.findByText('Details: code none, admins let in, started by Tester'),
   ).toBeTruthy();
-  expect(screen.getByText('Feed position: 5')).toBeTruthy();
+  expect(screen.getByText('Requests to join held: none')).toBeTruthy();
+  expect(screen.getByText('Feed position: 9')).toBeTruthy();
 });

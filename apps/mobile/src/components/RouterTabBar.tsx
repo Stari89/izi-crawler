@@ -10,6 +10,8 @@ export type BottomTabBarProps = Parameters<TabBarCallback>[0];
 type RouterTabBarProps = BottomTabBarProps & {
   icons: Record<string, LucideIcon>;
   badges?: Record<string, number>;
+  // What a tab's badge counts, where it is not unread messages.
+  badgeWords?: Record<string, string>;
   center?: { label: string; icon: LucideIcon; onPress: () => void };
 };
 
@@ -22,6 +24,7 @@ export function RouterTabBar({
   navigateToTab,
   icons,
   badges,
+  badgeWords,
   center,
 }: RouterTabBarProps) {
   const tabs: TabItem[] = state.routes.map((route) => ({
@@ -29,6 +32,7 @@ export function RouterTabBar({
     label: descriptors[route.key]?.options.title ?? route.name,
     icon: icons[route.name]!,
     badge: badges?.[route.name] || undefined,
+    badgeWord: badgeWords?.[route.name],
   }));
   const onTabPress = (name: string) => {
     const route = state.routes.find((r) => r.name === name);

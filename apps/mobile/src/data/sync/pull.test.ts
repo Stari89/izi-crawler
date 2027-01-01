@@ -70,6 +70,7 @@ const readCrawls = () => db.all('SELECT * FROM crawls');
 const readMembers = () => db.all('SELECT * FROM crawl_members ORDER BY rowid');
 const readDetails = () => db.all('SELECT * FROM crawl_details ORDER BY crawl_id');
 const readMyRequest = () => db.all('SELECT * FROM my_join_request');
+const readRequests = () => db.all('SELECT * FROM crawl_join_requests ORDER BY asked_at, rowid');
 const memberNames = async () => (await readMembers()).map(({ name }) => name);
 
 async function positions(): Promise<Record<string, number>> {
@@ -289,24 +290,73 @@ describe('a change the app cannot read', () => {
     expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 5 }] });
   });
 
-  // The server sends this kind since feature 2's slice 3; the app stores it from slice 6.
-  it("requests to join the crawl are passed over in its feed: the numbers count and nothing is written", async () => {
+  it("a request to join the crawl is stored while it waits, with the person's name as it is now", async () => {
     const crawlId = await pushCrawl();
-    const bea = await addBea(crawlId);
     await pull();
-    const before = await readTables();
-    const at = '2027-01-01T20:00:00.000Z';
-    // Someone asks to join this crawl. A gone request is not a gone member, whatever its ID.
+    const { requestId, personId } = server.someoneAsks(crawlId, 'Dora');
+    await pull();
+    const row = { id: requestId, crawl_id: crawlId, name: 'Dora', removed_earlier: 0 };
+    expect(await readRequests()).toMatchObject([row]);
+
+    // A new name is the same request, written again.
     server.deliverRaw(crawlId, {
       kind: 'join-request',
-      id: bea,
-      record: { id: bea, crawlId, name: 'Dora', askedAt: at, removedEarlier: false },
+      id: requestId,
+      record: { id: requestId, crawlId, name: 'Dorotea', askedAt: later(0), removedEarlier: true },
     });
-    server.deliverRaw(crawlId, { kind: 'join-request', id: bea, gone: true });
-
     await pull();
-    expect(await readTables()).toEqual({ ...before, positions: { person: 3, [crawlId]: 6 } });
-    expect(await readMyRequest()).toEqual([]);
+    expect(await readRequests()).toEqual([
+      { ...row, name: 'Dorotea', asked_at: later(0), removed_earlier: 1 },
+    ]);
+    // The person who asked is nobody's member.
+    expect(await memberNames()).toEqual(['Ana']);
+    expect(server.persons.has(personId)).toBe(true);
+  });
+
+  it.each(['let-in', 'decline'] as const)(
+    'an answered request is gone (%s), and a gone request is not a gone member',
+    async (answer) => {
+      const crawlId = await pushCrawl();
+      const { requestId } = server.someoneAsks(crawlId, 'Dora');
+      const other = server.someoneAsks(crawlId, 'Edo');
+      await pull();
+      expect(await readRequests()).toHaveLength(2);
+      server.answerRequest(requestId, answer);
+      // Whatever its ID: a gone request of the member's own ID takes no member away.
+      server.deliverRaw(crawlId, { kind: 'join-request', id: me.personId, gone: true });
+      await pull();
+      expect(await readRequests()).toMatchObject([{ id: other.requestId, name: 'Edo' }]);
+      expect(await memberNames()).toEqual(answer === 'let-in' ? ['Ana', 'Dora'] : ['Ana']);
+    },
+  );
+
+  it('a cancelled request is gone, and so is every request when the crawl ends', async () => {
+    const crawlId = await pushCrawl();
+    const dora = server.someoneAsks(crawlId, 'Dora');
+    server.someoneAsks(crawlId, 'Edo');
+    await pull();
+    server.requestCancelled(dora.requestId);
+    await pull();
+    expect(await readRequests()).toMatchObject([{ name: 'Edo' }]);
+    server.crawlEnds(crawlId);
+    await pull();
+    expect(await readRequests()).toEqual([]);
+    expect(await readCrawls()).toMatchObject([{ id: crawlId }]);
+  });
+
+  it("a crawl that goes takes its requests with it, and leaves another crawl's alone", async () => {
+    const crawlId = await pushCrawl();
+    server.someoneAsks(crawlId, 'Dora');
+    await pull();
+    const other = newId();
+    await db.run(
+      `INSERT INTO crawl_join_requests (id, crawl_id, name, asked_at, removed_earlier)
+       VALUES ('other', ?, 'Fani', ?, 0)`,
+      [other, later(0)],
+    );
+    server.deliverCrawlGone(me.personId, crawlId);
+    await pull();
+    expect(await readRequests()).toMatchObject([{ id: 'other', crawl_id: other }]);
   });
 
   it('is skipped when it is all a page has', async () => {
@@ -515,6 +565,24 @@ describe('my own request to join', () => {
     await db.transaction((tx) => forgottenByServer(tx));
     expect(await readMyRequest()).toEqual([]);
   });
+
+  it("a forgotten device drops the requests of a crawl it drops, and keeps a synced crawl's", async () => {
+    const crawlId = await pushCrawl();
+    // The start was accepted and never pulled: the crawl goes with the old person.
+    await db.run(
+      `INSERT INTO crawl_join_requests (id, crawl_id, name, asked_at, removed_earlier)
+       VALUES ('r1', ?, 'Dora', ?, 0)`,
+      [crawlId, later(0)],
+    );
+    await db.run(
+      `INSERT INTO crawl_join_requests (id, crawl_id, name, asked_at, removed_earlier)
+       VALUES ('r2', 'another-crawl', 'Edo', ?, 0)`,
+      [later(0)],
+    );
+    await db.transaction((tx) => forgottenByServer(tx));
+    expect(await readCrawls()).toEqual([]);
+    expect(await readRequests()).toMatchObject([{ id: 'r2' }]);
+  });
 });
 
 describe('the feeds read again from their start, over the rows that are there', () => {
@@ -538,6 +606,21 @@ describe('the feeds read again from their start, over the rows that are there', 
     await pull();
     expect(await readTables()).toEqual(before);
     expect(before.details).toMatchObject([{ lets_in: 'members', started_by_name: 'Ana' }]);
+  });
+
+  it('brings the requests that wait, and none that was answered or cancelled before', async () => {
+    const crawlId = await pushCrawl();
+    const dora = server.someoneAsks(crawlId, 'Dora');
+    const edo = server.someoneAsks(crawlId, 'Edo');
+    const fani = server.someoneAsks(crawlId, 'Fani');
+    server.answerRequest(edo.requestId, 'decline');
+    server.requestCancelled(fani.requestId);
+    await pull();
+    // As an app from before the table left it: the changes were passed over.
+    await db.run('DELETE FROM crawl_join_requests');
+    await readAgain();
+    await pull();
+    expect(await readRequests()).toMatchObject([{ id: dora.requestId, name: 'Dora' }]);
   });
 
   it('an ended crawl stays ended, with its end time, and has no code', async () => {
