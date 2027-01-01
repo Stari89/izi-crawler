@@ -635,6 +635,8 @@ const screens = {
     '"Make admin" adds an admin. Whoever tapped it stays one.',
     'A removed member keeps nothing: no past crawl, no montage. What they did stays in the crawl, and the chat says "Luka was removed".',
     'A removed member can ask to join again. Only an admin can let them back in.',
+    'Both need a connection ("Needs a connection"). When it cannot be done the sheet says why and stays: the member is an admin now, is no longer in the crawl, you are no admin any more, the crawl ended, or the server was not reached.',
+    'Until "Show on the map" is built, only an admin\'s rows of members who are no admins open the sheet. In the browser it is a dialog: Escape or a click beside it closes it.',
   ], html: `
     <div class="bar"><span data-back>&times;</span><span>Luka</span><span></span></div>
     <div class="hint">600 m away &middot; battery 8%</div>
@@ -779,7 +781,7 @@ const screens = {
     'The name is saved when the field is left. It has up to 40 characters; an empty field goes back to the name made from the start time, which shows as the placeholder.',
     '"Who lets people in" has two values, saved on the press. Someone who was removed can only be let back in by an admin.',
     'The name and "Who lets people in" need a connection: with none both are off, with the one line "The name and who lets people in need a connection." Saved, but not read back yet: "Saved. It shows here after the next sync." Until the crawl\'s settings have come from the server: "Getting what is set..."',
-    'A crawl can have several admins, all equal. "Stop being an admin" is disabled for the only admin, with the line "You are the only admin".',
+    'A crawl can have several admins, all equal. "Stop being an admin" is disabled for the only admin, with the line "You are the only admin". It asks first, on the screen ("Stop being an admin?", "Stop being an admin", "Cancel"), and needs a connection.',
     'Someone who leaves keeps the crawl in their past crawls and gets the montage when it ends.',
     '"Leave the crawl" asks first, on the screen ("Leave the crawl?", "Leave the crawl", "Cancel"), and says so when leaving ends the crawl or passes the admin role on. It needs a connection and leads to Home.',
     'When the last admin leaves, the member who has been in the crawl longest becomes an admin, with a chat log line.',
@@ -810,9 +812,9 @@ const screens = {
     <div class="link" data-go="settings-member">See it as another member</div>
     <div class="lbl">The crawl</div>
     <div class="btn" data-go="routes-mine">Save as a route</div>
-    <div class="btn" data-go="settings-member">Stop being an admin</div>
     <div class="btn" data-go="home">Leave the crawl</div>
     <div class="hint">You keep this crawl in your past crawls and get the montage when it ends.</div>
+    <div class="btn" data-go="settings-member">Stop being an admin</div>
     <div class="btn" data-go="montage">End the crawl</div>` },
 
   'settings-member': { name: 'Crawl settings (member)', notes: [
