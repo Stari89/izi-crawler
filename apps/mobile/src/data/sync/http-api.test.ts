@@ -341,6 +341,34 @@ describe('createHttpApi', () => {
     });
   });
 
+  it('leaves a crawl with a POST to its address that has the token and no body', async () => {
+    const crawl = {
+      id: newId(),
+      name: null,
+      startedAt: '2026-12-31T18:00:00.000Z',
+      endedAt: null,
+      leftAt: '2026-12-31T21:00:00.000Z',
+    };
+    const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(
+      async () => new Response(JSON.stringify({ crawl }), { status: 200 }),
+    );
+    const api = apiWith(fetchImpl, 'http://api.test');
+    await expect(api.leaveCrawl('t1', crawl.id)).resolves.toEqual({ crawl });
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`http://api.test/crawls/${crawl.id}/leave`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+    expect(init.headers).toEqual({ authorization: 'Bearer t1' });
+
+    await api.leaveCrawl('t1', '../me?x=1');
+    expect(fetchImpl.mock.calls[1]![0]).toBe('http://api.test/crawls/..%2Fme%3Fx%3D1/leave');
+    const refused = apiWith(stub(409, { statusCode: 409, code: 'crawl_ended', message: 'no' }));
+    await expect(refused.leaveCrawl('t1', newId())).rejects.toMatchObject({
+      status: 409,
+      code: 'crawl_ended',
+    });
+  });
+
   it("changes a crawl's settings with a POST to its address that has the token and the body", async () => {
     const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(
       async () => new Response('{}', { status: 200 }),

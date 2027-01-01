@@ -5,6 +5,8 @@ import {
   endedCrawl,
   inACrawl,
   joinDeclined,
+  leftCrawl,
+  removed,
   startedOffline,
   startRefused,
   waitingToJoin,
@@ -36,5 +38,7 @@ export const fixtureLibrary: {
     'ended-crawl': endedCrawl,
     'waiting-to-join': waitingToJoin,
     'join-declined': joinDeclined,
+    'left-crawl': leftCrawl,
+    removed,
   },
 };

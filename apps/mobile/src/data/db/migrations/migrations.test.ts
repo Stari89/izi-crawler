@@ -5,6 +5,7 @@ import { meta } from './0001-meta';
 import { sync } from './0002-sync';
 import { crawlDetails } from './0003-crawl-details';
 import { myJoinRequest } from './0004-my-join-request';
+import { crawlJoinRequests } from './0005-crawl-join-requests';
 import { migrations } from './index';
 
 async function migrated(): Promise<Database> {
@@ -12,6 +13,9 @@ async function migrated(): Promise<Database> {
   await migrate(db, migrations);
   return db;
 }
+
+// The crawl columns the older migrations knew: what they must keep. `left_at` came with 6.
+const CRAWL_COLUMNS = 'id, name, started_at, ended_at, pending_action_id';
 
 function insertAction(db: Database, id: string, status = 'waiting') {
   return db.run(
@@ -147,7 +151,7 @@ describe('the real migrations', () => {
       const db = await syncedBefore();
       const read = async () => ({
         me: await db.all('SELECT * FROM me'),
-        crawls: await db.all('SELECT * FROM crawls ORDER BY id'),
+        crawls: await db.all(`SELECT ${CRAWL_COLUMNS} FROM crawls ORDER BY id`),
         members: await db.all('SELECT * FROM crawl_members'),
         outbox: await db.all('SELECT * FROM outbox'),
       });
@@ -194,7 +198,7 @@ describe('the real migrations', () => {
       const db = await syncedBefore();
       const read = async () => ({
         me: await db.all('SELECT * FROM me'),
-        crawls: await db.all('SELECT * FROM crawls'),
+        crawls: await db.all(`SELECT ${CRAWL_COLUMNS} FROM crawls`),
         details: await db.all('SELECT * FROM crawl_details'),
       });
       const before = await read();
@@ -245,7 +249,7 @@ describe('the real migrations', () => {
       const db = await syncedBefore();
       const read = async () => ({
         me: await db.all('SELECT * FROM me'),
-        crawls: await db.all('SELECT * FROM crawls'),
+        crawls: await db.all(`SELECT ${CRAWL_COLUMNS} FROM crawls`),
         members: await db.all('SELECT * FROM crawl_members'),
       });
       const before = await read();
@@ -266,6 +270,63 @@ describe('the real migrations', () => {
         VALUES ('r', ?, 'Dora', ?, 0)`;
       await db.run(insert, [CRAWL, TIME]);
       await expect(db.run(insert, [CRAWL, TIME])).rejects.toThrow(/UNIQUE/);
+    });
+  });
+
+  describe('migration 6, on a database that synced before it', () => {
+    const CRAWL = '00000000-0000-7000-8000-0000000c0001';
+    const TIME = '2026-12-31T12:00:00.000Z';
+
+    async function syncedBefore(): Promise<Database> {
+      const db = createTestDatabase();
+      await migrate(db, [meta, sync, crawlDetails, myJoinRequest, crawlJoinRequests]);
+      await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
+      await db.run('INSERT INTO crawls (id, name, started_at) VALUES (?, ?, ?)', [
+        CRAWL,
+        'Stag',
+        TIME,
+      ]);
+      await db.run(
+        "INSERT INTO crawl_members (crawl_id, person_id, name, is_admin, joined_at) VALUES (?, 'p', 'Ana', 1, ?)",
+        [CRAWL, TIME],
+      );
+      await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 9)");
+      await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 7)', [CRAWL]);
+      return db;
+    }
+
+    it('sets every feed back to its start, keeps what the device has, and no crawl is left', async () => {
+      const db = await syncedBefore();
+      const read = async () => ({
+        me: await db.all('SELECT * FROM me'),
+        crawls: await db.all(`SELECT ${CRAWL_COLUMNS} FROM crawls`),
+        members: await db.all('SELECT * FROM crawl_members'),
+      });
+      const before = await read();
+      await migrate(db, migrations);
+      expect(await read()).toEqual(before);
+      expect(before.members).toHaveLength(1);
+      expect(await db.all('SELECT left_at FROM crawls')).toEqual([{ left_at: null }]);
+      expect(await db.all('SELECT feed, position FROM feed_positions ORDER BY feed')).toEqual([
+        { feed: CRAWL, position: 0 },
+        { feed: 'person', position: 0 },
+      ]);
+    });
+
+    it('makes removal_notices, empty, open by default, one row per removal', async () => {
+      const db = await syncedBefore();
+      await migrate(db, migrations);
+      expect(await db.all('SELECT * FROM removal_notices')).toEqual([]);
+      const insert = `INSERT INTO removal_notices (crawl_id, removed_at, crawl_name, crawl_started_at)
+        VALUES (?, ?, NULL, ?)`;
+      await db.run(insert, [CRAWL, TIME, TIME]);
+      expect(await db.all('SELECT closed, crawl_name FROM removal_notices')).toEqual([
+        { closed: 0, crawl_name: null },
+      ]);
+      await expect(db.run(insert, [CRAWL, TIME, TIME])).rejects.toThrow(/UNIQUE/);
+      // Removed from the same crawl a second time: a second row.
+      await db.run(insert, [CRAWL, '2026-12-31T13:00:00.000Z', TIME]);
+      expect(await db.all('SELECT * FROM removal_notices')).toHaveLength(2);
     });
   });
 });

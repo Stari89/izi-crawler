@@ -25,9 +25,15 @@ export function useIdentity(): { deviceId: string; registered: boolean } | null 
 // the requests to join it that the device holds, and each feed's position. The rows as they
 // are: a screen of the app reads the details through `useCrawl`, which shows no code for an
 // ended crawl, and the requests through `useRequestsToAnswer`, which gives only those this
-// person may answer. The device holds them all.
+// person may answer. The device holds them all. And the removal notices as they are, closed
+// ones too: what is left of a crawl the person was removed from.
 export function useStoredSyncState():
-  | { details: Map<string, string>; requests: Map<string, string>; positions: Map<string, number> }
+  | {
+      details: Map<string, string>;
+      requests: Map<string, string>;
+      positions: Map<string, number>;
+      removals: string[];
+    }
   | undefined {
   const details = useRows<{
     crawl_id: string;
@@ -49,8 +55,13 @@ export function useStoredSyncState():
     [],
     ['feed_positions'],
   );
+  const removals = useRows<{ crawl_id: string; removed_at: string; closed: number }>(
+    'SELECT crawl_id, removed_at, closed FROM removal_notices ORDER BY removed_at',
+    [],
+    ['removal_notices'],
+  );
   return useMemo(() => {
-    if (!details || !requests || !positions) return undefined;
+    if (!details || !requests || !positions || !removals) return undefined;
     // How many, not who: this screen is in every build, and a plain member is not shown the
     // names of those only an admin may answer.
     const held = new Map<string, { all: number; removed: number }>();
@@ -74,8 +85,12 @@ export function useStoredSyncState():
         ]),
       ),
       positions: new Map(positions.map((row) => [row.feed, row.position])),
+      removals: removals.map(
+        (row) =>
+          `${row.crawl_id.slice(0, 8)} at ${row.removed_at}${row.closed === 1 ? ' (closed)' : ''}`,
+      ),
     };
-  }, [details, requests, positions]);
+  }, [details, requests, positions, removals]);
 }
 
 // The identity exists from the first open: the app's root makes it.

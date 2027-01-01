@@ -12,14 +12,16 @@ import {
   NEEDS_CONNECTION,
   waitingLine,
 } from '@/components/join-lines';
+import { RemovalNotice } from '@/components/RemovalNotice';
 import { Text } from '@/components/ui/text';
 import { useAppData } from '@/data/app/AppDataProvider';
-import { activeCrawl, crawlTitle, useCrawls } from '@/data/crawls';
+import { activeCrawl, crawlTitle, isOver, useCrawls } from '@/data/crawls';
 import { useDatabase } from '@/data/DatabaseProvider';
 import { askToJoin, cancelJoinRequest, useMyJoinRequest } from '@/data/join-requests';
 import { useMe } from '@/data/me';
 import { useOffline } from '@/data/online';
 import { discard } from '@/data/outbox/outbox';
+import { closeRemovalNotice, useRemovalNotices } from '@/data/removal-notices';
 import { useLivePull } from '@/data/sync/use-live-pull';
 import { formatDay } from '@/lib/dates';
 import { startCrawlFlow } from '@/navigation/start-crawl';
@@ -31,15 +33,17 @@ const REFRESH_MS = 800;
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-// The Crawls tab, from the device's database: the crawl the person is in or the offer to start
-// one, the starts the server would not take, and the past crawls. Planned crawls come with
-// feature 8.
+// The Crawls tab, from the device's database: the crawls the person was removed from (one line
+// each, until it is closed), the crawl the person is in or the offer to start one, the starts
+// the server would not take, and the past crawls, those the person left among them. Planned
+// crawls come with feature 8.
 export default function CrawlsScreen() {
   const database = useDatabase();
   const appData = useAppData();
   const me = useMe();
   const crawls = useCrawls();
   const request = useMyJoinRequest();
+  const removals = useRemovalNotices();
   const offline = useOffline();
   // While a request waits, the answer is asked for every few seconds.
   useLivePull(request?.status === 'waiting');
@@ -49,8 +53,8 @@ export default function CrawlsScreen() {
   const [saying, setSaying] = useState<{ text: string; about: string | null } | null>(null);
   const setSaid = (text: string | null) =>
     setSaying(text === null ? null : { text, about: shownRequest });
-  const isOver = saying && isAboutNextSync(saying.text) && saying.about !== shownRequest;
-  const said = saying && !isOver ? saying.text : null;
+  const isStale = saying && isAboutNextSync(saying.text) && saying.about !== shownRequest;
+  const said = saying && !isStale ? saying.text : null;
   const [isAnswering, setIsAnswering] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -122,17 +126,31 @@ export default function CrawlsScreen() {
     note: offline ? NEEDS_CONNECTION : null,
     disabled: offline || isAnswering,
   };
+  const onCloseRemoval = (crawlId: string) => {
+    setSaid(null);
+    closeRemovalNotice(database, crawlId).catch((error: unknown) => {
+      setSaid(`Could not close it: ${message(error)}`);
+    });
+  };
+
   const notSent = (crawls ?? [])
-    .filter((crawl) => crawl.endedAt === null && crawl.sendState === 'refused')
+    .filter((crawl) => !isOver(crawl) && crawl.sendState === 'refused')
     .map((crawl) => ({
       id: crawl.id,
       name: crawlTitle(crawl),
       reason: crawl.refusalReason ?? 'the server did not take it',
     }));
+  // A crawl the person left is a past crawl at once. Until it ends its row says so, in place of
+  // the day it ended.
   const past = (crawls ?? []).flatMap((crawl) =>
-    crawl.endedAt === null
-      ? []
-      : { id: crawl.id, name: crawlTitle(crawl), line: `Ended ${formatDay(crawl.endedAt)}` },
+    isOver(crawl)
+      ? {
+          id: crawl.id,
+          name: crawlTitle(crawl),
+          line:
+            crawl.endedAt === null ? 'You left this crawl' : `Ended ${formatDay(crawl.endedAt)}`,
+        }
+      : [],
   );
 
   return (
@@ -150,8 +168,15 @@ export default function CrawlsScreen() {
       }
     >
       {/* Nothing is drawn until the crawls are read: the idle card must not flash by. */}
-      {crawls !== undefined && request !== undefined && (
+      {crawls !== undefined && request !== undefined && removals !== undefined && (
         <>
+          {removals.map((removal) => (
+            <RemovalNotice
+              key={removal.crawlId}
+              name={crawlTitle({ name: removal.crawlName, startedAt: removal.crawlStartedAt })}
+              onClose={() => onCloseRemoval(removal.crawlId)}
+            />
+          ))}
           {active ? (
             <HomeCard
               state="active"

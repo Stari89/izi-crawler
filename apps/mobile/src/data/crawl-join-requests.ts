@@ -25,9 +25,9 @@ type Row = {
 
 // The requests that wait in this crawl and that this person may answer, oldest first: all of
 // them for an admin; for any other member only when the crawl lets its members let people in,
-// and never the request of someone who was removed earlier. None in a crawl that has ended, and
-// none for a plain member before the crawl's details have come (only an admin is known to
-// answer then).
+// and never the request of someone who was removed earlier. None in a crawl that has ended or
+// that the person left (the device keeps the rows it had then), and none for a plain member
+// before the crawl's details have come (only an admin is known to answer then).
 //
 // The device holds every waiting request of the crawl, whoever may answer (the crawl's feed is
 // one for all its members). The rule is applied here, in the query, so that no screen gets a
@@ -36,7 +36,7 @@ export function useRequestsToAnswer(crawlId: string): CrawlJoinRequest[] | undef
   const rows = useRows<Row>(
     `SELECT r.id, r.crawl_id, r.name, r.asked_at, r.removed_earlier
      FROM crawl_join_requests r
-     JOIN crawls c ON c.id = r.crawl_id AND c.ended_at IS NULL
+     JOIN crawls c ON c.id = r.crawl_id AND c.ended_at IS NULL AND c.left_at IS NULL
      JOIN crawl_members m
        ON m.crawl_id = r.crawl_id AND m.person_id = (SELECT person_id FROM identity WHERE id = 1)
      LEFT JOIN crawl_details d ON d.crawl_id = r.crawl_id

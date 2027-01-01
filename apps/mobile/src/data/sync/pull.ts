@@ -3,6 +3,7 @@ import {
   type CrawlJoinRequestRecord,
   type CrawlRecord,
   type MemberRecord,
+  type MyCrawlRecord,
   type MyJoinRequestRecord,
   PULL_MAX_CRAWLS,
   type PullRequest,
@@ -10,6 +11,7 @@ import {
   type ReceivedCrawlFeedResult,
   type ReceivedPersonChange,
   type ReceivedPullResponse,
+  type RemovalRecord,
 } from '@izi-crawler/shared';
 
 import type { Database, Queries } from '../db/types';
@@ -17,8 +19,9 @@ import { keepWaitingNameOnMyMemberRows, writeServerName } from '../me';
 import { ApiResponseError, type SyncApi } from './api';
 import type { Session } from './session';
 
-// 'live': only the feeds of crawls that are on, for the poll that runs every few seconds while a
-// crawl's screen is open. A full pull asks every crawl the device holds, ended ones too.
+// 'live': only the feeds of crawls that are on and that the person has not left, for the poll
+// that runs every few seconds while a crawl's screen is open. A full pull asks every crawl the
+// device holds, ended ones and those the person left too.
 export type PullScope = 'all' | 'live';
 type Deps = { database: Database; api: SyncApi; session: Session; scope?: PullScope };
 type OkCrawl = Extract<ReceivedCrawlFeedResult, { status: 'ok' }>;
@@ -35,17 +38,19 @@ const MAX_REQUESTS = 1000;
 export async function pullFeeds({ database, api, session, scope = 'all' }: Deps): Promise<void> {
   // The crawls read to their end in this pull.
   const done = new Set<string>();
-  // The crawls this pull has asked for. A 'live' pull reads each of them to its end, also one
-  // that ended on the way: what is left of its feed would otherwise wait for a full cycle.
+  // The crawls this pull has asked for, and those the person's feed named in it. A 'live' pull
+  // reads each of them to its end, also one that ended on the way, and one the person left
+  // earlier that ended just now: what is left of its feed would otherwise wait for a full cycle.
   const begun = new Set<string>();
   for (let count = 0; count < MAX_REQUESTS; count++) {
     const request = await nextRequest(database, done, begun, scope);
     for (const { crawlId } of request.crawls) begun.add(crawlId);
     const response = await session.withToken((accessToken) => api.pull(accessToken, request));
     checkAnswer(request, response);
-    const { read, removed } = await database.transaction((tx) =>
+    const { read, removed, named } = await database.transaction((tx) =>
       writeAnswer(tx, request, response),
     );
+    for (const crawlId of named) begun.add(crawlId);
     // First the removed ones: a crawl that was removed and named again has to be read again.
     for (const crawlId of removed) done.delete(crawlId);
     for (const crawlId of read) done.add(crawlId);
@@ -63,7 +68,7 @@ async function crawlsToAsk(
 ): Promise<PullRequest['crawls']> {
   const rows = await db.all<{ feed: string; position: number; is_on: number }>(
     `SELECT feed, position,
-            feed IN (SELECT id FROM crawls WHERE ended_at IS NULL) AS is_on
+            feed IN (SELECT id FROM crawls WHERE ended_at IS NULL AND left_at IS NULL) AS is_on
      FROM feed_positions WHERE feed <> ? ORDER BY feed`,
     [PERSON_FEED],
   );
@@ -110,16 +115,20 @@ function checkAnswer(request: PullRequest, { person, crawls }: ReceivedPullRespo
   if (!isForRequest || isBroken()) throw new ApiResponseError(200, null);
 }
 
-// Returns the crawls that were read to their end, and those that were removed.
+// Returns the crawls that were read to their end, those that were removed, and those the
+// person's page had a record of.
 async function writeAnswer(
   tx: Queries,
   request: PullRequest,
   { person, crawls }: ReceivedPullResponse,
-): Promise<{ read: string[]; removed: string[] }> {
+): Promise<{ read: string[]; removed: string[]; named: string[] }> {
   const removed: string[] = [];
+  const named: string[] = [];
   for (const change of person.changes) {
     await writePersonChange(tx, change);
-    if ('gone' in change && change.kind === 'crawl') removed.push(change.id);
+    if ('skipped' in change || change.kind !== 'crawl') continue;
+    if ('gone' in change) removed.push(change.id);
+    else named.push(change.record.id);
   }
   await writePosition(tx, PERSON_FEED, person.position);
 
@@ -135,7 +144,7 @@ async function writeAnswer(
     const isGone = await writeCrawlPage(tx, crawl);
     if (!crawl.more && !isGone) read.push(crawl.crawlId);
   }
-  return { read, removed };
+  return { read, removed, named };
 }
 
 async function writePersonChange(tx: Queries, change: ReceivedPersonChange): Promise<void> {
@@ -150,10 +159,9 @@ async function writePersonChange(tx: Queries, change: ReceivedPersonChange): Pro
   } else if (change.kind === 'profile') {
     await writeServerName(tx, change.record.name);
   } else if (change.kind === 'removal') {
-    // The person was removed from a crawl. The crawl's rows went with the gone just before this;
-    // the notice itself is not kept yet.
+    await writeRemovalNotice(tx, change.record);
   } else {
-    await writeCrawl(tx, change.record);
+    await writeMyCrawl(tx, change.record);
     await tx.run(
       'INSERT INTO feed_positions (feed, position) VALUES (?, 0) ON CONFLICT (feed) DO NOTHING',
       [change.record.id],
@@ -209,19 +217,56 @@ async function writeCrawlChange(
   }
 }
 
-// The two below replace the whole row, so it is no longer one that waits for the server.
+// A crawl has a record in two feeds, and each writes its own part of the row. Either one says
+// that the server has the crawl, so the row is no longer one that waits for the server.
+//
+// An end the device already has stays, in both. "End the crawl" writes it from its own answer,
+// outside the cycle, and a page the server built just before the end may be written after it. A
+// crawl never starts again, so an older record must not say it is on.
 
+// The crawl's own feed: the name, the start and the end. When the person left is not its to say:
+// someone who left reads this feed again, up to the moment they went and all of it after the
+// end, and must stay someone who left.
 async function writeCrawl(tx: Queries, { id, name, startedAt, endedAt }: CrawlRecord) {
-  // An end the device already has stays. "End the crawl" writes it from its own answer, outside
-  // the cycle, and a page the server built just before the end may be written after it. A crawl
-  // never starts again, so an older record must not say it is on.
   await tx.run(
-    `REPLACE INTO crawls (id, name, started_at, ended_at)
-     VALUES (?, ?, ?, COALESCE(?, (SELECT ended_at FROM crawls WHERE id = ?)))`,
-    [id, name, startedAt, endedAt, id],
+    `INSERT INTO crawls (id, name, started_at, ended_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET
+       name = excluded.name,
+       started_at = excluded.started_at,
+       ended_at = COALESCE(excluded.ended_at, crawls.ended_at),
+       pending_action_id = NULL`,
+    [id, name, startedAt, endedAt],
   );
 }
 
+// The person's own feed: that the crawl is theirs, when they left it (null again once they are
+// let back in) and that it ended. On a row that is there it leaves the name alone: the name is
+// the crawl's feed's, this record is older, and read again after an update it would put an old
+// name back. For someone who left it would even be a name they were never given.
+async function writeMyCrawl(tx: Queries, record: MyCrawlRecord) {
+  const { id, name, startedAt, endedAt, leftAt } = record;
+  await tx.run(
+    `INSERT INTO crawls (id, name, started_at, ended_at, left_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET
+       ended_at = COALESCE(excluded.ended_at, crawls.ended_at),
+       left_at = excluded.left_at,
+       pending_action_id = NULL`,
+    [id, name, startedAt, endedAt, leftAt],
+  );
+}
+
+// The person was removed from a crawl. The crawl's rows went with the gone just before this
+// record, so the notice is made from the record alone. One row per removal: a feed that is read
+// again meets the key and changes nothing, and a notice the person closed stays closed.
+async function writeRemovalNotice(tx: Queries, record: RemovalRecord) {
+  await tx.run(
+    `INSERT OR IGNORE INTO removal_notices (crawl_id, removed_at, crawl_name, crawl_started_at)
+     VALUES (?, ?, ?, ?)`,
+    [record.crawlId, record.removedAt, record.crawlName, record.crawlStartedAt],
+  );
+}
+
+// Replaces the whole row, so it is no longer one that waits for the server.
 async function writeMember(tx: Queries, record: MemberRecord) {
   const { crawlId, personId, name, isAdmin, joinedAt } = record;
   await tx.run(
@@ -277,6 +322,8 @@ async function writeMyJoinRequest(tx: Queries, record: MyJoinRequestRecord) {
   );
 }
 
+// Everything the device holds of the crawl. Never a removal notice: that is what is left when
+// the crawl is gone.
 async function removeCrawl(tx: Queries, crawlId: string): Promise<void> {
   await tx.run('DELETE FROM crawl_join_requests WHERE crawl_id = ?', [crawlId]);
   await tx.run('DELETE FROM crawl_details WHERE crawl_id = ?', [crawlId]);

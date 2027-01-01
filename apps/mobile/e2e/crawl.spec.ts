@@ -231,8 +231,10 @@ test('with no connection "End the crawl" is off, and works when the connection i
   // The page's first sync has ended: a request cut off by going offline is a console error.
   await page.waitForLoadState('networkidle');
   await context.setOffline(true);
-  await expect(page.getByText('Needs a connection', { exact: true })).toBeVisible();
+  // Both actions of "The crawl" say why they are off.
+  await expect(page.getByText('Needs a connection', { exact: true })).toHaveCount(2);
   await expect(endTheCrawl).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Leave the crawl', exact: true })).toBeDisabled();
   // The name and who lets people in need one too.
   await expect(page.getByTestId('settings-need-connection')).toBeVisible();
   await expect(page.getByLabel('Name')).not.toBeEditable();

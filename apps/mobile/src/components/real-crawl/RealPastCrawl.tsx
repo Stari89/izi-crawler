@@ -5,14 +5,16 @@ import { FormScreen } from '@/components/FormScreen';
 import { NotFound } from '@/components/NotFound';
 import { GradientCard } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
-import { crawlTitle, useCrawl } from '@/data/crawls';
+import { crawlTitle, isOver, useCrawl } from '@/data/crawls';
 import { formatDay } from '@/lib/dates';
 import { colors, fonts } from '@/theme/tokens';
 
 import { useCrawlHref } from './use-ended-exit';
 
 // The Past crawl of a crawl from the device's database: only what is true of it. The stops, their
-// map and "Watch the montage" come with their features.
+// map and "Watch the montage" come with their features. A crawl the person left is a past crawl
+// for them while it is still on: the device holds it as it was when they left, and the rest of
+// it arrives when it ends.
 export function RealPastCrawl({ crawlId }: { crawlId: string }) {
   const data = useCrawl(crawlId);
   const mapHref = useCrawlHref(crawlId, 'map');
@@ -21,23 +23,34 @@ export function RealPastCrawl({ crawlId }: { crawlId: string }) {
   if (data === undefined) return blank;
   if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
   const { crawl, members } = data;
-  // A crawl that is still on has no Past crawl: its own screens show it. Only from the top of
+  // A crawl the person is in has no Past crawl: its own screens show it. Only from the top of
   // the stack: a redirect from beneath would take the place of the screen on top.
-  if (crawl.endedAt === null) return isFocused ? <Redirect href={mapHref} /> : blank;
+  if (!isOver(crawl)) return isFocused ? <Redirect href={mapHref} /> : blank;
+  // Once it has ended it is an ended crawl, for someone who left it too.
+  const hasEnded = crawl.endedAt !== null;
+  // When the last member leaves, the crawl's feed has taken everyone out: there is nobody to
+  // count.
+  const crew =
+    members.length === 0
+      ? 'No stops'
+      : `${members.length} ${members.length === 1 ? 'member' : 'members'} · No stops`;
   return (
     <FormScreen>
       <Stack.Screen options={{ title: crawlTitle(crawl) }} />
       <GradientCard>
         <View style={{ gap: 10 }}>
-          <Text variant="label">Ended</Text>
+          <Text variant="label">{hasEnded ? 'Ended' : 'You left this crawl'}</Text>
           <Text style={{ fontFamily: fonts.display, fontSize: 17 }}>
-            {formatDay(crawl.endedAt)}
+            {formatDay((crawl.endedAt ?? crawl.leftAt)!)}
           </Text>
-          <Text variant="muted">
-            {`${members.length} ${members.length === 1 ? 'member' : 'members'} · No stops`}
-          </Text>
+          <Text variant="muted">{crew}</Text>
         </View>
       </GradientCard>
+      {!hasEnded && (
+        <Text variant="muted" style={{ fontSize: 12.5 }}>
+          It is shown as it was when you left. The rest arrives when the crawl ends.
+        </Text>
+      )}
     </FormScreen>
   );
 }

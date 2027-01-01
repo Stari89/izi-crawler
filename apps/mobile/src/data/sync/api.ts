@@ -9,6 +9,7 @@ import type {
   CrawlSettingsRequest,
   CrawlSettingsResponse,
   EndCrawlResponse,
+  LeaveCrawlResponse,
   LookUpInviteRequest,
   LookUpInviteResponse,
   PullRequest,
@@ -33,6 +34,13 @@ export interface SyncApi {
   pull(accessToken: string, body: PullRequest): Promise<ReceivedPullResponse>;
   /** Ends a crawl the caller is an admin of, for everyone. Not part of a sync cycle. */
   endCrawl(accessToken: string, crawlId: string): Promise<EndCrawlResponse>;
+  /**
+   * Takes the caller out of a crawl that is on; the last member's leave ends it. The answer is
+   * the crawl as the caller's own feed has it from then on. Someone who left already is answered
+   * the same way, so it is safe to send twice; anyone else who is no member gets 404. Not part of
+   * a sync cycle; the feeds bring the change.
+   */
+  leaveCrawl(accessToken: string, crawlId: string): Promise<LeaveCrawlResponse>;
   /**
    * Changes the name or who lets people in, of a crawl that is on and that the caller is an admin
    * of. A key that is left out stays as it is. Not part of a sync cycle; the feed brings the change.

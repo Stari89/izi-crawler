@@ -128,6 +128,22 @@ export const screenList: ScreenEntry[] = [
     variant: 'not let in',
     needsFixture: true,
   },
+  {
+    group: 'Home',
+    title: 'Crawls (left a crawl)',
+    href: '/crawls?fixture=left-crawl',
+    path: '/crawls',
+    variant: 'left a crawl',
+    needsFixture: true,
+  },
+  {
+    group: 'Home',
+    title: 'Crawls (removed from a crawl)',
+    href: '/crawls?fixture=removed',
+    path: '/crawls',
+    variant: 'removed from a crawl',
+    needsFixture: true,
+  },
   { group: 'Home', title: 'Routes', href: '/routes?fixture=named', path: '/routes' },
   { group: 'Home', title: 'Plus button', href: '/new?fixture=named', path: '/new' },
   {
@@ -336,6 +352,12 @@ export const screenList: ScreenEntry[] = [
     path: '/crawl/[crawlId]/past',
   },
   fixtureCrawl('Past crawl (real crawl)', 'past', 'ended-crawl', 'real crawl'),
+  fixtureCrawl(
+    'Past crawl (real crawl, left and still on)',
+    'past',
+    'left-crawl',
+    'real crawl, left and still on',
+  ),
   { group: 'Profile', title: 'Profile', href: '/profile?fixture=named', path: '/profile' },
   {
     group: 'Profile',
