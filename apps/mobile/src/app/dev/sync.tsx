@@ -14,7 +14,12 @@ import { useDatabase } from '@/data/DatabaseProvider';
 import { useMe } from '@/data/me';
 import { useOffline } from '@/data/online';
 import { discard, useOutbox } from '@/data/outbox/outbox';
-import { setTesterName, startDevCrawl, useIdentity } from '@/data/sync/dev-sync';
+import {
+  setTesterName,
+  startDevCrawl,
+  useIdentity,
+  useStoredSyncState,
+} from '@/data/sync/dev-sync';
 import { type SyncRunner, useSyncStatus } from '@/data/sync/runner';
 import { fonts } from '@/theme/tokens';
 
@@ -54,6 +59,7 @@ function NameLine() {
 
 function Crawls() {
   const crawls = useCrawls();
+  const stored = useStoredSyncState();
   return (
     <>
       <Text variant="label">Crawls</Text>
@@ -62,6 +68,12 @@ function Crawls() {
         <Card key={crawl.id}>
           <Line>{`${crawl.startedAt} (${stateText(crawl.sendState, crawl.refusalReason)})`}</Line>
           {crawl.endedAt !== null && <Line>{`Ended ${crawl.endedAt}`}</Line>}
+          {stored && (
+            <>
+              <Line>{`Details: ${stored.details.get(crawl.id) ?? 'none'}`}</Line>
+              <Line>{`Feed position: ${stored.positions.get(crawl.id) ?? 'none'}`}</Line>
+            </>
+          )}
         </Card>
       ))}
     </>

@@ -80,7 +80,8 @@ test('a started crawl opens on its own screens, is sent, and Home leads back to 
   await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/invite$`));
   await expect(page.getByText(INVITE_CODE)).toBeVisible();
   await expect(page.getByText(/Share|QR|[Oo]bserver/)).toHaveCount(0);
-  await back(page).last().click();
+  // Invite's own back: the tabs beneath keep theirs in the page, hidden.
+  await back(page).filter({ visible: true }).click();
   await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/crew$`));
 
   // Crawl settings: the admin names the crawl, and who lets people in is theirs to choose.
