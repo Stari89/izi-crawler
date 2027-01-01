@@ -320,6 +320,9 @@ describe('with no connection, or no answer', () => {
     await waitFor(() => expect(saidLine()).toBe('Dora is in. It shows here after the next sync.'));
     // Off the list at once: a second press would only be refused.
     expect(screen.queryByRole('button', { name: 'Let Dora in' })).toBeNull();
+    // And off the tab's count, though the device still holds the row.
+    expect(onTab()).toBeUndefined();
+    expect(await requestRows()).toEqual([{ name: 'Dora' }]);
     expect(screen.getByText('Members · 1')).toBeTruthy();
     await sync();
     expect(await screen.findByText('Members · 2')).toBeTruthy();

@@ -6,10 +6,12 @@ import { StyleSheet, View } from 'react-native';
 import { CrawlProvider } from '@/components/crawl-tabs/crawl-context';
 import { CrawlTitleRow } from '@/components/CrawlTitleRow';
 import { NotFound } from '@/components/NotFound';
-import { RealCrawlProvider } from '@/components/real-crawl/real-crawl-context';
+import {
+  RealCrawlProvider,
+  RequestsToAnswerProvider,
+} from '@/components/real-crawl/real-crawl-context';
 import { useCrawlHref, useEndedExit } from '@/components/real-crawl/use-ended-exit';
 import { RouterTabBar } from '@/components/RouterTabBar';
-import { useRequestsToAnswer } from '@/data/crawl-join-requests';
 import { crawlTitle, useCrawl } from '@/data/crawls';
 import { useLivePull } from '@/data/sync/use-live-pull';
 import { type Crawl as SampleCrawl, findCrawl } from '@/sample';
@@ -75,9 +77,6 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   // What the others change (the name, who is in it, its end) comes within seconds while the
   // crawl is open.
   useLivePull(data != null && data.crawl.endedAt === null && data.crawl.sendState !== 'refused');
-  // How many wait for this person's answer: nothing else tells someone on another tab that a
-  // request came.
-  const waiting = useRequestsToAnswer(crawlId)?.length ?? 0;
   // What the tabs were last drawn with. While the database changes for another (a fixture a
   // later address names) the crawl is not known for a moment. The tabs stay mounted through
   // it, under a blank cover: a navigator that is unmounted and mounted again starts from its
@@ -106,22 +105,28 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   return (
     <View style={{ flex: 1 }}>
       <RealCrawlProvider value={shown}>
-        <Tabs
-          screenOptions={{
-            header: () => <CrawlTitleRow name={name} mode="member" />,
-            sceneStyle: { backgroundColor: colors.background },
-          }}
-          tabBar={(props) => (
-            <RouterTabBar
-              {...props}
-              icons={icons}
-              badges={{ crew: waiting }}
-              badgeWords={{ crew: 'waiting to join' }}
-            />
+        <RequestsToAnswerProvider crawlId={crawlId}>
+          {(requests) => (
+            <Tabs
+              screenOptions={{
+                header: () => <CrawlTitleRow name={name} mode="member" />,
+                sceneStyle: { backgroundColor: colors.background },
+              }}
+              tabBar={(props) => (
+                <RouterTabBar
+                  {...props}
+                  icons={icons}
+                  // How many wait for this person's answer: nothing else tells someone on
+                  // another tab that a request came.
+                  badges={{ crew: requests.waiting.length }}
+                  badgeWords={{ crew: 'waiting to join' }}
+                />
+              )}
+            >
+              {tabScreens}
+            </Tabs>
           )}
-        >
-          {tabScreens}
-        </Tabs>
+        </RequestsToAnswerProvider>
       </RealCrawlProvider>
       {data === undefined && (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />

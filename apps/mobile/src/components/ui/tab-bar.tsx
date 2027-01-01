@@ -69,16 +69,17 @@ function TabButton({
   onPress: () => void;
 }) {
   const Icon = tab.icon;
+  const badgeText = tab.badge ? `${tab.badge} ${tab.badgeWord ?? 'unread'}` : undefined;
   return (
     <Pressable
       accessibilityRole="tab"
-      accessibilityLabel={tab.label}
+      // A browser has no value to read on a tab, and the label replaces what is inside it: there
+      // the label says what the badge counts.
+      accessibilityLabel={isWeb && badgeText ? `${tab.label}, ${badgeText}` : tab.label}
       accessibilityState={{ selected: active }}
       {...webAriaState({ selected: active })}
       {...webKeyActivation('tab', onPress)}
-      accessibilityValue={
-        tab.badge ? { text: `${tab.badge} ${tab.badgeWord ?? 'unread'}` } : undefined
-      }
+      accessibilityValue={badgeText ? { text: badgeText } : undefined}
       onPress={onPress}
       style={{ flex: 1, alignItems: 'center', gap: 4 }}
     >

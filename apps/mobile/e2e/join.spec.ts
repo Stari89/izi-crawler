@@ -147,6 +147,7 @@ test('two people: one invites, the other asks, is declined, asks again and is le
     const wants = page.getByTestId('wants-to-join');
     await expect(wants.getByText('Wants to join · 1', { exact: true })).toBeVisible(soon);
     await expect(wants.getByText('Bor', { exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Crew, 1 waiting to join' })).toBeVisible();
     await wants.getByRole('button', { name: 'Decline Bor' }).click();
     await expect(wants).toHaveCount(0);
     await expect(page.getByText('Members · 1', { exact: true })).toBeVisible();

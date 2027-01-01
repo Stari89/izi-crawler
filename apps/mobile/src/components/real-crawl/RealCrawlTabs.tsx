@@ -16,13 +16,12 @@ import {
   answerJoinRequest,
   type AnswerJoinRequestOutcome,
   type CrawlJoinRequest,
-  useRequestsToAnswer,
 } from '@/data/crawl-join-requests';
 import { useOffline } from '@/data/online';
 import { webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
-import { type RealCrawl, useRealCrawl } from './real-crawl-context';
+import { type RealCrawl, useRealCrawl, useRequestsOfRealCrawl } from './real-crawl-context';
 
 // The four tabs of a crawl from the device's database. Each shows only what is true of the
 // crawl today; the parts whose feature is not built are left out, not filled with samples.
@@ -116,24 +115,19 @@ type Said = { line: string; until?: string };
 // need a connection, and the device writes nothing itself: the server is asked, and the sync
 // that follows takes the row away and brings the new member. Shown only while there is a
 // request, or something to say about the last answer.
-function WantsToJoin({ crawlId, requests }: { crawlId: string; requests: CrawlJoinRequest[] }) {
+function WantsToJoin({ crawlId }: { crawlId: string }) {
   const appData = useAppData();
+  const { waiting: shown, isOnDevice, markAnswered } = useRequestsOfRealCrawl();
   const offline = useOffline();
   const isFocused = useIsFocused();
   // The requests an answer is on its way for.
   const [busy, setBusy] = useState<readonly string[]>([]);
-  // Answered from here, or the server said they no longer wait: off the list at once, also
-  // when the sync that takes the row away has not run. A second press would only be refused.
-  const [answered, setAnswered] = useState<readonly string[]>([]);
   const [said, setSaid] = useState<Said | null>(null);
   // A line is about what was just done: it does not wait for the person on another tab.
   if (!isFocused && said !== null) setSaid(null);
 
-  const shown = requests.filter((request) => !answered.includes(request.id));
   const line =
-    said === null || (said.until !== undefined && !requests.some(({ id }) => id === said.until))
-      ? null
-      : said.line;
+    said === null || (said.until !== undefined && !isOnDevice(said.until)) ? null : said.line;
   if (shown.length === 0 && line === null) return null;
 
   const onAnswer = async (request: CrawlJoinRequest, answer: Answer) => {
@@ -143,7 +137,7 @@ function WantsToJoin({ crawlId, requests }: { crawlId: string; requests: CrawlJo
     try {
       const outcome = await answerJoinRequest(appData, crawlId, request.id, answer);
       if (outcome === 'done' || outcome === 'done-unseen' || outcome === 'gone') {
-        setAnswered((now) => [...now, request.id]);
+        markAnswered(request.id);
       }
       const text = answerLine(outcome, answer, request.name);
       if (text !== null) {
@@ -216,12 +210,11 @@ function WantsToJoin({ crawlId, requests }: { crawlId: string; requests: CrawlJo
 
 export function RealCrewTab() {
   const { crawl, members } = useRealCrawl();
-  const requests = useRequestsToAnswer(crawl.id);
   const invite = () =>
     router.push({ pathname: '/crawl/[crawlId]/invite', params: { crawlId: crawl.id } });
   return (
     <ScrollView contentContainerStyle={styles.crew}>
-      {requests !== undefined && <WantsToJoin crawlId={crawl.id} requests={requests} />}
+      <WantsToJoin crawlId={crawl.id} />
       <View style={styles.membersHeader}>
         <Text variant="label" style={styles.fill}>{`Members · ${members.length}`}</Text>
         <Pressable

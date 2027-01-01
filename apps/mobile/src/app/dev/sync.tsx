@@ -71,6 +71,7 @@ function Crawls() {
           {stored && (
             <>
               <Line>{`Details: ${stored.details.get(crawl.id) ?? 'none'}`}</Line>
+              <Line>{`Requests to join held: ${stored.requests.get(crawl.id) ?? 'none'}`}</Line>
               <Line>{`Feed position: ${stored.positions.get(crawl.id) ?? 'none'}`}</Line>
             </>
           )}

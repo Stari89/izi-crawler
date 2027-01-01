@@ -116,7 +116,10 @@ test('the badge sits on the icon and does not share the label row', async () => 
   const withBadge = tabs.map((t) => (t.key === 'chat' ? { ...t, badge: 3 } : t));
   await render(<TabBar tabs={withBadge} activeKey="map" onTabPress={jest.fn()} />);
   const chat = screen.getByRole('tab', { name: 'Chat' });
-  const [iconBox, labelRow] = chat.children as unknown as { props: { style: unknown }; children: unknown[] }[];
+  const [iconBox, labelRow] = chat.children as unknown as {
+    props: { style: unknown };
+    children: unknown[];
+  }[];
   expect(JSON.stringify(labelRow.children)).not.toContain('"3"');
   expect(JSON.stringify(iconBox.children)).toContain('"3"');
 });
