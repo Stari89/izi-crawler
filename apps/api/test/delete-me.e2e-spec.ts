@@ -152,21 +152,89 @@ describe('DELETE /me', () => {
         'SELECT seq, kind, record_id, record FROM crawl_changes WHERE crawl_id = $1 ORDER BY seq',
         [crawlId],
       );
-    const last = feed.at(-1)!;
-    expect(last).toMatchObject({ kind: 'member', record_id: leaving.personId, record: null });
+    const gone = feed.at(-2)!;
+    expect(gone).toMatchObject({ kind: 'member', record_id: leaving.personId, record: null });
+    // The crawl is on and the person started it: its details no longer carry their name.
+    const details = {
+      crawlId,
+      inviteCode: row!.invite_code,
+      letsIn: 'admins',
+      startedByName: null,
+    };
+    expect(feed.at(-1)).toMatchObject({
+      kind: 'crawl-details',
+      record_id: crawlId,
+      record: details,
+    });
 
-    const seq = Number(last.seq);
+    const seq = Number(gone.seq);
     const res = await pull(staying, [{ crawlId, after: seq - 1 }]);
     expect(res.status).toBe(200);
     expect(res.body.crawls).toEqual([
       {
         crawlId,
         status: 'ok',
-        changes: [{ seq, kind: 'member', id: leaving.personId, gone: true }],
-        position: seq,
+        changes: [
+          { seq, kind: 'member', id: leaving.personId, gone: true },
+          { seq: seq + 1, kind: 'crawl-details', id: crawlId, record: details },
+        ],
+        position: seq + 1,
         more: false,
       },
     ]);
+  });
+
+  it('a crawl the person started and is no longer in: it stays, says no starter, and gets no member gone change', async () => {
+    const leaving = await personWithCrawl('Ana');
+    const staying = await registeredDevice(app);
+    const { crawlId } = leaving;
+    // Leaving is a later slice: the membership is moved by hand.
+    await ds.query(
+      'INSERT INTO crawl_members (crawl_id, person_id, is_admin, joined_at) VALUES ($1, $2, true, $3)',
+      [crawlId, staying.personId, clock.now()],
+    );
+    await ds.query('DELETE FROM crawl_members WHERE crawl_id = $1 AND person_id = $2', [
+      crawlId,
+      leaving.personId,
+    ]);
+    const before = await count('crawl_changes WHERE crawl_id = $1', crawlId);
+
+    expect((await deleteMe(leaving)).status).toBe(204);
+
+    expect(await ds.query('SELECT started_by FROM crawls WHERE id = $1', [crawlId])).toEqual([
+      { started_by: null },
+    ]);
+    expect(await count('crawl_members WHERE crawl_id = $1', crawlId)).toBe(1);
+    const added: { kind: string; record: { startedByName: string | null } }[] = await ds.query(
+      'SELECT kind, record FROM crawl_changes WHERE crawl_id = $1 AND seq > $2 ORDER BY seq',
+      [crawlId, before],
+    );
+    expect(added).toMatchObject([{ kind: 'crawl-details', record: { startedByName: null } }]);
+  });
+
+  it('an ended crawl the person started keeps its feed as it ended', async () => {
+    const leaving = await personWithCrawl('Ana');
+    const staying = await registeredDevice(app);
+    const { crawlId } = leaving;
+    await ds.query(
+      'INSERT INTO crawl_members (crawl_id, person_id, is_admin, joined_at) VALUES ($1, $2, false, $3)',
+      [crawlId, staying.personId, clock.now()],
+    );
+    const ended = await request(app.getHttpServer())
+      .post(`/crawls/${crawlId}/end`)
+      .set('Authorization', `Bearer ${leaving.token}`);
+    expect(ended.status).toBe(200);
+    const before = await count('crawl_changes WHERE crawl_id = $1', crawlId);
+
+    expect((await deleteMe(leaving)).status).toBe(204);
+    expect(await ds.query('SELECT started_by FROM crawls WHERE id = $1', [crawlId])).toEqual([
+      { started_by: null },
+    ]);
+    const added: { kind: string }[] = await ds.query(
+      'SELECT kind FROM crawl_changes WHERE crawl_id = $1 AND seq > $2 ORDER BY seq',
+      [crawlId, before],
+    );
+    expect(added).toEqual([{ kind: 'member' }]);
   });
 
   it("the deleted person's token is 401 on the next call", async () => {

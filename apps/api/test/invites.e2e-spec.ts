@@ -192,6 +192,30 @@ describe('invites', () => {
       expect(second.code).toBe(first.code);
     });
 
+    it('a start that finds every code taken is answered 503 try_again, writes nothing, and is accepted when sent again', async () => {
+      const first = await started(await registeredDevice(app));
+      const device = await registeredDevice(app);
+      const feedBefore = (await personFeed(device.personId)).length;
+      const make = vi.spyOn(codes, 'make').mockReturnValue(first.code);
+
+      const action = startCrawl();
+      const res = await push(device, [action]);
+      expect(res.status).toBe(503);
+      expect(res.body).toMatchObject({ statusCode: 503, code: 'try_again' });
+      // Three tries of the transaction, five looks each.
+      expect(make).toHaveBeenCalledTimes(15);
+      expect(await ds.query('SELECT 1 FROM crawls WHERE id = $1', [action.crawlId])).toEqual([]);
+      expect(
+        await ds.query('SELECT 1 FROM processed_actions WHERE action_id = $1', [action.id]),
+      ).toEqual([]);
+      expect(await personFeed(device.personId)).toHaveLength(feedBefore);
+
+      make.mockRestore();
+      const again = await push(device, [action]);
+      expect(again.body).toEqual({ results: [{ id: action.id, status: 'accepted' }] });
+      expect((await crawlRow(action.crawlId)).invite_code).not.toBe(first.code);
+    });
+
     it('two starts that pick one code at the same moment: the later one is run again with another code', async () => {
       const device = await registeredDevice(app);
       const feedBefore = (await personFeed(device.personId)).length;
@@ -388,10 +412,80 @@ describe('invites', () => {
         sent(lookUp(device, { code: wrong(30) })),
         ...Array.from({ length: 5 }, () => sent(lookUp(device, { code }))),
       ]);
-      // Whatever the order, the count ends at the limit and never above it.
-      expect(answers[0]!.status === 404 || answers[0]!.status === 429).toBe(true);
+      // Whatever the order: the wrong code is counted only when it was answered as wrong, and
+      // every right code's try was given back.
+      expect([404, 429]).toContain(answers[0]!.status);
       for (const res of answers.slice(1)) expect([200, 429]).toContain(res.status);
-      expect((await misses(device)).count).toBeLessThanOrEqual(INVITE_MISSES_MAX);
+      expect((await misses(device)).count).toBe(
+        INVITE_MISSES_MAX - 1 + (answers[0]!.status === 404 ? 1 : 0),
+      );
+    });
+
+    it('a right code starts no window: the window begins with the wrong code that comes later', async () => {
+      const { code } = await started(await registeredDevice(app));
+      const device = await registeredDevice(app);
+      expect((await lookUp(device, { code })).status).toBe(200);
+      expect(await misses(device)).toEqual({ count: 0, windowAt: null });
+
+      clock.advance(300);
+      await miss(device, 1);
+      expect(await misses(device)).toEqual({ count: 1, windowAt: clock.now() });
+      // A right code in a window that has a miss leaves the window where it is.
+      const missAt = clock.now();
+      clock.advance(60);
+      expect((await lookUp(device, { code })).status).toBe(200);
+      expect(await misses(device)).toEqual({ count: 1, windowAt: missAt });
+    });
+
+    it('many right codes sent at the same moment: none is counted when all are answered', async () => {
+      const { code } = await started(await registeredDevice(app));
+      const device = await registeredDevice(app);
+      const answers = await Promise.all(
+        Array.from({ length: 20 }, () => sent(lookUp(device, { code }))),
+      );
+      // A try holds its place until its answer is known, so some may be told to wait: accepted.
+      for (const res of answers) expect([200, 429]).toContain(res.status);
+      expect(answers.some((res) => res.status === 200)).toBe(true);
+      expect(await misses(device)).toEqual({ count: 0, windowAt: null });
+    });
+
+    it('a device that is gone by the time its try is counted gets 401', async () => {
+      const { InvitesService } = await import('../src/crawls/invites.service.js');
+      const gone = { deviceId: uuidV7(), personId: uuidV7() };
+      await expect(app.get(InvitesService).lookUp(gone, 'K7P2QX')).rejects.toMatchObject({
+        status: 401,
+        response: { code: 'token_invalid' },
+      });
+    });
+
+    it('a look that fails is no miss', async () => {
+      const { InvitesService } = await import('../src/crawls/invites.service.js');
+      const device = await registeredDevice(app);
+      await miss(device, 1);
+      const real = ds.query.bind(ds);
+      const query = vi
+        .spyOn(ds, 'query')
+        .mockImplementation((sql: string, ...rest: unknown[]) =>
+          sql.includes('FROM crawls c LEFT JOIN')
+            ? Promise.reject(new Error('the connection was lost'))
+            : (real as (...args: unknown[]) => Promise<unknown>)(sql, ...rest),
+        );
+      const identity = { deviceId: device.deviceId, personId: device.personId };
+      await expect(app.get(InvitesService).lookUp(identity, 'K7P2QX')).rejects.toThrow(
+        'the connection was lost',
+      );
+      query.mockRestore();
+      expect((await misses(device)).count).toBe(1);
+    });
+
+    it('a crawl that ended with its code still on it (the API of the version before) is not found', async () => {
+      const ana = await registeredDevice(app);
+      const { crawlId, code } = await started(ana);
+      await ds.query('UPDATE crawls SET ended_at = $2 WHERE id = $1', [crawlId, clock.now()]);
+      expect((await crawlRow(crawlId)).invite_code).toBe(code);
+      const res = await lookUp(await registeredDevice(app), { code });
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject({ code: 'invite_not_found' });
     });
 
     it.each([

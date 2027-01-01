@@ -4,7 +4,12 @@ import request, { type Response } from 'supertest';
 import type { DataSource } from 'typeorm';
 import { type FakeClock, bootTestApp, restoreDbName } from './support/app.js';
 import { type TestDevice, registeredDevice, uuidV7 } from './support/device.js';
-import { type HeldTransaction, holdTransaction, waitForWaiting } from './support/locks.js';
+import {
+  type HeldTransaction,
+  holdTransaction,
+  settlesWithin,
+  waitForWaiting,
+} from './support/locks.js';
 
 type SignedIn = TestDevice & { token: string };
 type Change = { kind: string; record_id: string; record: Record<string, unknown> | null };
@@ -249,14 +254,71 @@ describe('POST /crawls/:crawlId/settings', () => {
     expect(await crawlRow(admin.crawlId)).toMatchObject({ name: null, lets_in: 'admins' });
   });
 
+  // The call needs no person but the caller today. Slice 3 adds everyone with a waiting request
+  // when `letsIn` changes: this keeps a stranger's call from locking them.
   it('a stranger’s call does not wait for a member’s lock', async () => {
     const admin = await adminWithCrawl();
     const stranger = await registeredDevice(app);
     const adminRow = await holdTransaction(ds);
     held.push(adminRow);
     await adminRow.lockPerson(admin.personId);
-    const res = await settings(stranger, admin.crawlId, { letsIn: 'members' });
-    expect(res.status).toBe(404);
+    const calling = sent(settings(stranger, admin.crawlId, { letsIn: 'members' }));
+    expect(await settlesWithin(calling, 2000)).toBe(true);
+    expect((await calling).status).toBe(404);
+  });
+
+  it('the end writes the details with the starter’s name as it is then', async () => {
+    const admin = await adminWithCrawl();
+    const renamed = await push(admin, [
+      { id: uuidV7(), type: 'set-name', happenedAt: iso(clock.now()), name: 'Ana B' },
+    ]);
+    expect(renamed.body.results[0].status).toBe('accepted');
+    expect((await settings(admin, admin.crawlId, { letsIn: 'members' })).status).toBe(200);
+    expect((await end(admin, admin.crawlId)).status).toBe(200);
+    expect((await crawlFeed(admin.crawlId)).at(-1)).toEqual({
+      kind: 'crawl-details',
+      record_id: admin.crawlId,
+      record: {
+        crawlId: admin.crawlId,
+        inviteCode: null,
+        letsIn: 'members',
+        startedByName: 'Ana B',
+      },
+    });
+  });
+
+  it('two admins, settings and End, both waiting for the crawl: one after the other, and no deadlock', async () => {
+    const admin = await adminWithCrawl();
+    const { crawlId } = admin;
+    // End locks the persons in ascending ID. It must hold the starter's row while it waits for
+    // the other admin's, or the test shows nothing: the other admin's ID is the higher one.
+    let second = await registeredDevice(app);
+    while (second.personId < admin.personId) second = await registeredDevice(app);
+    await addMember(crawlId, second);
+    await ds.query('UPDATE crawl_members SET is_admin = true WHERE person_id = $1', [
+      second.personId,
+    ]);
+    const before = (await crawlFeed(crawlId)).length;
+    const crawlRowLock = await holdTransaction(ds);
+    held.push(crawlRowLock);
+    await crawlRowLock.lockCrawl(crawlId);
+
+    // The settings call holds its caller's row; End waits for that row, or for the crawl's.
+    const changing = sent(settings(second, crawlId, { name: 'Stag night' }));
+    await waitForWaiting(ds, /crawls/);
+    const ending = sent(end(admin, crawlId));
+    await waitForWaiting(ds, /persons|crawls/, 2);
+    await crawlRowLock.release();
+
+    expect((await changing).status).toBe(200);
+    expect((await ending).status).toBe(200);
+    const feed = (await crawlFeed(crawlId)).slice(before);
+    expect(feed.map((c) => [c.kind, c.record!.name ?? null, c.record!.endedAt ?? null])).toEqual([
+      ['crawl', 'Stag night', null],
+      ['crawl', 'Stag night', iso(clock.now())],
+      ['crawl-details', null, null],
+    ]);
+    expect(warnings.filter((one) => one.includes('deadlock'))).toEqual([]);
   });
 
   it('an admin of a crawl that has ended gets 409 crawl_ended, and a plain member of it 403', async () => {
@@ -359,11 +421,18 @@ describe('POST /crawls/:crawlId/settings', () => {
       expect(feed.at(-1)).toMatchObject({ kind: 'crawl-details', record: { inviteCode: null } });
       expect(feed.at(-2)).toMatchObject({ kind: 'crawl' });
       expect(feed.at(-2)!.record!.endedAt).not.toBeNull();
-      // The end's records carry what the settings call left, when it came first.
+      // The settings call either came first, and the end's records carry what it left, or it came
+      // after the end and changed nothing.
       const row = await crawlRow(crawlId);
+      const first = changed.status === 200;
+      expect(row).toEqual({
+        name: first ? `Round ${round}` : null,
+        lets_in: first ? 'members' : 'admins',
+        invite_code: null,
+      });
       expect(feed.at(-2)!.record!.name).toBe(row.name);
       expect(feed.at(-1)!.record!.letsIn).toBe(row.lets_in);
-      expect(row.invite_code).toBeNull();
+      expect(feed).toHaveLength(first ? 7 : 5);
     }
     expect(warnings.filter((one) => one.includes('deadlock'))).toEqual([]);
   }, 30_000);

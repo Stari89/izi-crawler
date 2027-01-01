@@ -64,6 +64,12 @@ export class InvitesService {
    * first wrong code and does not move. A wrong code is 404 `invite_not_found`; a right one is not
    * counted. Every call that takes a code goes through here, so they share the one count.
    *
+   * Two things this accepts. The window is fixed, so ten wrong codes at its end and ten more at
+   * the start of the next can follow each other closely; over time it is still ten per window.
+   * And a try holds its place in the count until its answer is known, so of several tries sent at
+   * the same moment some can be answered 429 though their code is right: a device has no reason
+   * to send more than one at a time.
+   *
    * Call it outside any transaction. The try is counted first, in a statement of its own that is
    * committed at once and refuses at the limit, and given back when the code was right. Counting
    * only after a miss would let any number of requests sent at the same moment pass the check
@@ -72,18 +78,26 @@ export class InvitesService {
    */
   async findByCode(identity: Identity, code: string): Promise<InvitedCrawl> {
     const windowAt = await this.countTry(identity.deviceId);
-    const rows: InvitedCrawlRow[] = await this.ds.query(
-      `SELECT c.id, c.name, c.started_at, p.name AS started_by_name,
-              (SELECT count(*)::int FROM crawl_members m WHERE m.crawl_id = c.id) AS member_count
-       FROM crawls c LEFT JOIN persons p ON p.id = c.started_by
-       WHERE c.invite_code = $1 AND c.ended_at IS NULL`,
-      [code],
-    );
+    let rows: InvitedCrawlRow[];
+    try {
+      rows = await this.ds.query(
+        `SELECT c.id, c.name, c.started_at, p.name AS started_by_name,
+                (SELECT count(*)::int FROM crawl_members m WHERE m.crawl_id = c.id) AS member_count
+         FROM crawls c LEFT JOIN persons p ON p.id = c.started_by
+         WHERE c.invite_code = $1 AND c.ended_at IS NULL`,
+        [code],
+      );
+    } catch (error) {
+      // The look itself failed: nobody knows whether the code was wrong, so it is no miss.
+      await this.giveBack(identity.deviceId, windowAt).catch(() => undefined);
+      throw error;
+    }
     const row = rows[0];
     if (!row) {
       throw apiError(404, 'invite_not_found', 'No crawl has this code. It may have ended');
     }
-    await this.giveBack(identity.deviceId, windowAt);
+    // A give-back that fails leaves the try counted; the right answer is still given.
+    await this.giveBack(identity.deviceId, windowAt).catch(() => undefined);
     return {
       id: row.id,
       name: row.name,
@@ -126,10 +140,16 @@ export class InvitesService {
     throw apiError(429, 'too_many_tries', 'Too many wrong codes. Try again in a few minutes');
   }
 
-  /** The code was right: the try counted for it is taken off, if its window is still the one. */
+  /**
+   * The code was right: the try counted for it is taken off, if its window is still the one. A
+   * window left with no try in it is no window: the next one starts with the first wrong code,
+   * not with a right one that came before it (when the two were not sent at the same moment).
+   */
   private async giveBack(deviceId: string, windowAt: Date): Promise<void> {
     await this.ds.query(
-      `UPDATE devices SET invite_misses = invite_misses - 1
+      `UPDATE devices SET
+         invite_misses = invite_misses - 1,
+         invite_miss_window_at = CASE WHEN invite_misses > 1 THEN invite_miss_window_at END
        WHERE id = $1 AND invite_miss_window_at = $2 AND invite_misses > 0`,
       [deviceId, windowAt],
     );

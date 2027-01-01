@@ -19,6 +19,20 @@ function makeCode(): string {
  * crawl that is on gets a code and a `crawl-details` change in its feed, so that its members'
  * devices receive the code. That is the one place a feed change is written without `FeedService`
  * and a time is taken without `Clock`: a migration has neither.
+ *
+ * Nothing in the database says that an ended crawl has no code. The API of the version before
+ * still runs for a moment after this migration (and for longer after a rollback to its image): it
+ * ends a crawl without touching the code, and a `CHECK` would refuse that end. Such a crawl keeps
+ * its code, which no look-up finds (they ask for a crawl that is on). A crawl that API starts in
+ * that moment has no code and no `crawl-details` change, and a person whose data it deletes in
+ * that moment stays named as the starter of their crawls. Nothing repairs those three yet.
+ *
+ * `started_by` is a person's ID with no foreign key, on purpose. With one, the database reads the
+ * starter's row (`FOR KEY SHARE`) when a transaction writes a crawl's row a second time, and
+ * nearly every transaction does: the change, then the feed's number. That is a lock on a person
+ * taken after the crawl's, against the order every transaction keeps, and a call by one admin
+ * deadlocked with an End by the starter. "Delete my data" sets the column to null itself, under
+ * the crawl's lock.
  */
 export class InvitesAndSettings1798761600000 implements MigrationInterface {
   name = 'InvitesAndSettings1798761600000';
@@ -28,10 +42,8 @@ export class InvitesAndSettings1798761600000 implements MigrationInterface {
       ALTER TABLE crawls
         ADD COLUMN invite_code text,
         ADD COLUMN lets_in text NOT NULL DEFAULT 'admins',
-        ADD COLUMN started_by uuid REFERENCES persons (id),
+        ADD COLUMN started_by uuid,
         ADD CONSTRAINT crawls_invite_code_shape CHECK (invite_code ~ '^[2-9A-HJ-NP-Z]{6}$'),
-        ADD CONSTRAINT crawls_invite_code_only_while_on
-          CHECK (ended_at IS NULL OR invite_code IS NULL),
         ADD CONSTRAINT crawls_lets_in CHECK (lets_in IN ('admins', 'members')),
         ADD CONSTRAINT crawls_name_length
           CHECK (name IS NULL OR char_length(name) BETWEEN 1 AND 40)`);
@@ -100,7 +112,6 @@ export class InvitesAndSettings1798761600000 implements MigrationInterface {
       ALTER TABLE crawls
         DROP CONSTRAINT crawls_name_length,
         DROP CONSTRAINT crawls_lets_in,
-        DROP CONSTRAINT crawls_invite_code_only_while_on,
         DROP CONSTRAINT crawls_invite_code_shape,
         DROP COLUMN started_by,
         DROP COLUMN lets_in,

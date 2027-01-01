@@ -48,12 +48,12 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ### Joining a crawl
 - Nobody joins a crawl straight from an invite. Joining by link, QR code or short code sends a request, for an active and for a planned crawl, and someone in the crawl lets the person in or declines.
 - The request carries the person's name and photo, so the app asks for the name first when it has none.
-- The crawl has a setting, "Who lets people in", with two values: "Only admins" (the default) and "Any member". An admin can change it at any time. Someone who was removed from the crawl can only be let back in by an admin, whatever the setting says.
+- The crawl has a setting, "Who lets people in", with two values: "Only admins" (the default) and "Any member". An admin can change it while the crawl is on. Someone who was removed from the crawl can only be let back in by an admin, whatever the setting says.
 - Whoever may answer gets a push notification. The first answer counts.
 - While waiting, the person sees only the crawl's name, who started it and the member count. They can cancel the request. A request stays until it is answered or cancelled, or the crawl ends.
 - A declined person can ask again. Nothing blocks them, and the chat gets no log line for a declined request.
 - The short code is 6 letters and digits, without `0`, `1`, `I` and `O`, which read alike. The server makes it when the crawl's start reaches it. A crawl keeps the one code for as long as it is on; when the crawl ends the code stops working, and a later crawl may get the same one. The link and the QR code carry the same code.
-- A device that tries 10 wrong codes within 10 minutes is refused, right codes too, until those 10 minutes have passed.
+- A device gets 10 wrong codes in a window of 10 minutes, which starts with the first wrong one. After the tenth it is refused, right codes too, until that window has passed.
 - This is why an invite in the wrong hands lets nobody in, and why there are no block lists and no replacing of invite codes.
 
 ### Ending, leaving and being removed

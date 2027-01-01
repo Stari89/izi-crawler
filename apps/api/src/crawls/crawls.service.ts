@@ -110,7 +110,7 @@ export class CrawlsService implements OnModuleInit {
    * Ends a crawl that is on. The caller holds the crawl's row and the row of every member: the
    * end is written to the crawl's feed and to each member's. The invite code goes with the end,
    * so the codes in use are those of crawls that are on, and a look-up cannot tell an ended crawl
-   * from a wrong code.
+   * from a wrong code. (The database does not insist on it: see the migration.)
    */
   async endLocked(tx: EntityManager, crawl: Crawl): Promise<CrawlRecord> {
     crawl.endedAt = this.clock.now();
@@ -209,21 +209,36 @@ export class CrawlsService implements OnModuleInit {
   /**
    * Runs in the transaction that deletes the person, which holds the lock on the person's row.
    * Locks every crawl the person is in or started, in ascending ID, before it writes. Then, crawl
-   * by crawl: the person is no longer its starter (the column has no `ON DELETE` action, so that
-   * nothing changes a crawl's row without its lock), and is taken out of it: a crawl left with no
-   * member is deleted with its feed, the others get a member gone change.
+   * by crawl: the person is no longer its starter (the column has no foreign key, see the migration:
+   * this is what keeps it from naming a person who is gone), and is taken out of it: a crawl left with no
+   * member is deleted with its feed, the others get a member gone change. A crawl that is on and
+   * that the person started also gets its details again, without the starter's name; an ended
+   * crawl keeps the names it ended with.
    */
   async personLeaving(tx: EntityManager, personId: string): Promise<void> {
     for (const crawlId of await this.locks.lockEveryCrawlOf(tx, personId)) {
-      await tx.update(Crawl, { id: crawlId, startedBy: personId }, { startedBy: null });
+      const crawl = await tx.findOneByOrFail(Crawl, { id: crawlId });
+      const started = crawl.startedBy === personId;
+      if (started) {
+        crawl.startedBy = null;
+        await tx.update(Crawl, { id: crawlId }, { startedBy: null });
+      }
       const left = await tx.delete(CrawlMember, { crawlId, personId });
-      if (!left.affected) continue;
-      if ((await tx.countBy(CrawlMember, { crawlId })) === 0) {
+      if (left.affected && (await tx.countBy(CrawlMember, { crawlId })) === 0) {
         await tx.delete(Crawl, { id: crawlId });
         continue;
       }
-      // Passing the admin role on when the last admin leaves belongs to a later slice.
-      await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
+      if (left.affected) {
+        // Passing the admin role on when the last admin leaves belongs to a later slice.
+        await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
+      }
+      if (started && !crawl.endedAt) {
+        await this.feeds.appendToCrawl(tx, crawlId, {
+          kind: 'crawl-details',
+          id: crawlId,
+          record: toCrawlDetailsRecord(crawl, null),
+        });
+      }
     }
   }
 }
