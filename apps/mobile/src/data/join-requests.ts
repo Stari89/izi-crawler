@@ -19,7 +19,8 @@ export type MyJoinRequest = {
   // As it was when the record was written, not now.
   memberCount: number;
   answeredBy: 'admins' | 'members';
-  // 'let-in' and 'ended' are a request's last word: the row stays until the next request.
+  // 'let-in' and 'ended' are a request's last word: the row stays until the next request, or,
+  // for 'let-in', until the person is removed from that crawl.
   status: 'waiting' | 'declined' | 'let-in' | 'ended';
   askedAt: string;
   // The device holds this crawl, it is on and the person has not left it since: they were let

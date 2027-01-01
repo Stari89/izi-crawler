@@ -1318,18 +1318,21 @@ describe('leaving and being removed', () => {
     expect(await readNotices()).toMatchObject([{ crawl_id: crawlId, closed: 1 }]);
   });
 
-  it('removed: the request that let the person in goes too, and one made since stays', async () => {
-    const { crawlId, code } = await inCitasCrawl();
+  it('removed: the request that let the person in goes too', async () => {
+    const { crawlId } = await inCitasCrawl();
     expect(await readMyRequest()).toMatchObject([{ crawl_id: crawlId, status: 'let-in' }]);
     server.memberRemoved(crawlId, me.personId);
     await pull();
     expect(await readMyRequest()).toEqual([]);
-    // Read again from the start, with a request made after the removal: that one stays.
-    const requestId = newId();
-    await session.withToken((token) => server.askToJoin(token, { requestId, code }));
-    await db.run('UPDATE feed_positions SET position = 0');
+  });
+
+  it('removed: a request that waits for the same crawl stays', async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.memberRemoved(crawlId, me.personId);
+    // As when the person asks again before the removal is pulled: the row is the new request's.
+    await db.run("UPDATE my_join_request SET status = 'waiting'");
     await pull();
-    expect(await readMyRequest()).toMatchObject([{ id: requestId, status: 'waiting' }]);
+    expect(await readMyRequest()).toMatchObject([{ crawl_id: crawlId, status: 'waiting' }]);
   });
 
   it('a left crawl that ends between two requests of one pull is read to its end', async () => {
