@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.29)
+# Izi Crawler: Product Spec (draft v0.30)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -64,12 +64,15 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - **An admin can remove a member.** What the member did stays: check-ins, messages and photos. The chat gets the log line "<Name> was removed".
 - **Someone who was removed keeps nothing.** The crawl closes on their device with "You were removed from this crawl". It does not go to their past crawls, and they get no montage.
 - A removed person can ask to join again. Only an admin can let them back in, whatever "Who lets people in" says. A reinstalled app is a new identity and gets around this; that is accepted.
+- When they ask they are told what anyone who asks is told, and that an admin answers. After that they are told how the request ended and nothing newer of the crawl: not a new name, and not how many are in it now. Once an admin has let them back in they are a plain member like any other: if they later leave by themselves, they are someone who left.
+- A member can only be removed while the crawl is on.
 - An admin cannot remove another admin.
 
 ### Admins
 - A crawl can have several admins. The creator is the first. All admins have the same powers.
 - An admin can make any member an admin. The chat gets the log line "<Name> is now an admin". Whoever made them one stays an admin.
 - An admin can stop being one, as long as another admin remains. The chat gets "<Name> is no longer an admin".
+- Making an admin and stepping down are for a crawl that is on. In an ended crawl the role only passes on, when its last admin deletes their data.
 - Admins cannot touch each other: an admin cannot take the role from another admin or remove one from the crawl. An admin stops being one only by stepping down or leaving.
 - When the last admin leaves and members remain, the role passes to the member who has been in the crawl longest. The chat gets a log line.
 - **When every admin is silent:** nobody needs an account, so an admin's lost or dead phone could leave a crawl without anyone to end it. In an active crawl, when no admin's device has reached the server for 30 minutes, any member can ask to become an admin. The first to ask is the one who can take over. Every admin gets a push notification, "<Name> wants to become an admin", and can answer "I'm still here". If none answers in 10 minutes, the member becomes an admin and the chat gets "<Name> is now an admin". The silent admins stay admins. A phone in a pocket is silent too, which is why the request waits for an answer.

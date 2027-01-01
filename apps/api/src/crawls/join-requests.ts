@@ -1,6 +1,7 @@
 import type {
   CrawlJoinRequestRecord,
   JoinRequestStatus,
+  LetsIn,
   MyJoinRequestRecord,
 } from '@izi-crawler/shared';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
@@ -30,6 +31,17 @@ type Card = Omit<MyJoinRequestRecord, 'id' | 'status' | 'askedAt'>;
  *
  * What a person who is not a member gets of the crawl is only what `card` puts into the record of
  * their own feed: the name, the start, the starter's name, the member count and who answers.
+ *
+ * Someone who was removed from the crawl asks like anyone. The server remembers the removal
+ * (`crawl_past_members`), and until an admin lets them back in every request of theirs says so:
+ * to the members `removedEarlier`, and to themselves that an admin answers, whatever the crawl's
+ * "Who lets people in" says. That row is written and deleted with the crawl's row held, like a
+ * waiting request, so what is read of it here is final.
+ *
+ * And they are told nothing newer of the crawl than what they were told when they asked: every
+ * later record of their request (declined, ended) repeats that card (`asAsked`), and a change of
+ * "Who lets people in" writes them nothing, because an admin answers them either way. Only the
+ * record that lets them in has the crawl as it is: they are a member by then.
  */
 @Injectable()
 export class JoinRequests implements OnModuleInit {
@@ -91,12 +103,13 @@ export class JoinRequests implements OnModuleInit {
       answeredAt: null,
     });
     await tx.insert(JoinRequest, request);
+    const removed = await this.wasRemoved(tx, crawl.id, person.id);
     await this.feeds.appendToCrawl(tx, crawl.id, {
       kind: KIND,
       id: request.id,
-      record: toCrawlJoinRequestRecord(request, person.name),
+      record: toCrawlJoinRequestRecord(request, person.name, removed),
     });
-    const record = toMyRecord(await this.card(tx, crawl), request, 'waiting');
+    const record = toMyRecord(await this.card(tx, crawl), request, 'waiting', removed);
     await this.feeds.appendToPerson(tx, person.id, { kind: KIND, id: request.id, record });
     return record;
   }
@@ -168,6 +181,8 @@ export class JoinRequests implements OnModuleInit {
     }
     await tx.delete(JoinRequest, { id: request.id });
     // Someone who left, or was removed, and comes back: a person is in one of the two tables.
+    // With the row goes "removed earlier": an admin let them back in.
+    const removed = await this.wasRemoved(tx, crawl.id, personId);
     await tx.delete(CrawlPastMember, { crawlId: crawl.id, personId });
     const member = tx.create(CrawlMember, {
       crawlId: crawl.id,
@@ -194,7 +209,7 @@ export class JoinRequests implements OnModuleInit {
     await this.feeds.appendToPerson(tx, personId, {
       kind: KIND,
       id: request.id,
-      record: toMyRecord(await this.card(tx, crawl), request, 'let-in'),
+      record: toMyRecord(await this.card(tx, crawl), request, 'let-in', removed),
     });
     return 'done';
   }
@@ -214,7 +229,9 @@ export class JoinRequests implements OnModuleInit {
     await this.feeds.appendToPerson(tx, request.personId, {
       kind: KIND,
       id: request.id,
-      record: toMyRecord(await this.card(tx, crawl), request, 'declined'),
+      record: (await this.wasRemoved(tx, crawl.id, request.personId))
+        ? toMyRecord(await this.asAsked(tx, request), request, 'declined', true)
+        : toMyRecord(await this.card(tx, crawl), request, 'declined', false),
     });
   }
 
@@ -226,11 +243,14 @@ export class JoinRequests implements OnModuleInit {
     const waiting = await this.of(tx, crawl.id, 'waiting');
     if (waiting.length === 0) return;
     const card = await this.card(tx, crawl);
+    const removed = await this.removedFrom(tx, crawl.id);
     for (const request of waiting) {
+      // Nothing changed for someone who was removed earlier: an admin answers them as before.
+      if (removed.has(request.personId)) continue;
       await this.feeds.appendToPerson(tx, request.personId, {
         kind: KIND,
         id: request.id,
-        record: toMyRecord(card, request, 'waiting'),
+        record: toMyRecord(card, request, 'waiting', false),
       });
     }
   }
@@ -252,16 +272,19 @@ export class JoinRequests implements OnModuleInit {
     const requests = await this.of(tx, crawl.id, 'all');
     if (requests.length === 0) return;
     const card = await this.card(tx, crawl, code);
+    const removed = await this.removedFrom(tx, crawl.id);
     await tx.delete(JoinRequest, { crawlId: crawl.id });
     for (const request of requests) {
       const waiting = request.status === 'waiting';
+      const wasRemoved = removed.has(request.personId);
+      const told = waiting && wasRemoved ? await this.asAsked(tx, request) : card;
       if (waiting && tellCrawl) {
         await this.feeds.appendToCrawl(tx, crawl.id, { kind: KIND, id: request.id, record: null });
       }
       await this.feeds.appendToPerson(tx, request.personId, {
         kind: KIND,
         id: request.id,
-        record: waiting ? toMyRecord(card, request, 'ended') : null,
+        record: waiting ? toMyRecord(told, request, 'ended', wasRemoved) : null,
       });
     }
   }
@@ -276,8 +299,46 @@ export class JoinRequests implements OnModuleInit {
     await this.feeds.appendToCrawl(tx, request.crawlId, {
       kind: KIND,
       id: request.id,
-      record: toCrawlJoinRequestRecord(request, name),
+      record: toCrawlJoinRequestRecord(
+        request,
+        name,
+        await this.wasRemoved(tx, request.crawlId, personId),
+      ),
     });
+  }
+
+  /**
+   * Whether the person was removed from the crawl and has not been let back in since. The caller
+   * holds the crawl's row.
+   */
+  wasRemoved(tx: EntityManager, crawlId: string, personId: string): Promise<boolean> {
+    return tx.existsBy(CrawlPastMember, { crawlId, personId, how: 'removed' });
+  }
+
+  /**
+   * What the person's feed said of the crawl when they asked. Someone who was removed earlier
+   * gets this again in every later record of their request, and never the crawl as it is now.
+   */
+  private async asAsked(tx: EntityManager, request: JoinRequest): Promise<Card> {
+    const told = await this.asItStands(tx, request);
+    return {
+      crawlId: told.crawlId,
+      code: told.code,
+      crawlName: told.crawlName,
+      crawlStartedAt: told.crawlStartedAt,
+      startedByName: told.startedByName,
+      memberCount: told.memberCount,
+      answeredBy: told.answeredBy,
+    };
+  }
+
+  /** Everyone who was removed from the crawl and has not been let back in since. */
+  private async removedFrom(tx: EntityManager, crawlId: string): Promise<Set<string>> {
+    const rows = await tx.find(CrawlPastMember, {
+      where: { crawlId, how: 'removed' },
+      select: { personId: true },
+    });
+    return new Set(rows.map((row) => row.personId));
   }
 
   private of(tx: EntityManager, crawlId: string, which: 'waiting' | 'all'): Promise<JoinRequest[]> {
@@ -289,8 +350,7 @@ export class JoinRequests implements OnModuleInit {
 
   /**
    * All that a request's person gets of the crawl, as it is now. Who answers is the crawl's
-   * "Who lets people in"; a person who was removed earlier is always answered by an admin, which
-   * comes with removing.
+   * "Who lets people in" here; `toMyRecord` says an admin for a person who was removed earlier.
    */
   private async card(
     tx: EntityManager,
@@ -315,21 +375,27 @@ export class JoinRequests implements OnModuleInit {
   }
 }
 
+/** `removedEarlier`: only an admin answers this person, whatever the crawl says. */
 function toMyRecord(
   card: Card,
   request: JoinRequest,
   status: JoinRequestStatus,
+  removedEarlier: boolean,
 ): MyJoinRequestRecord {
-  return { id: request.id, ...card, status, askedAt: request.askedAt.toISOString() };
+  const answeredBy: LetsIn = removedEarlier ? 'admins' : card.answeredBy;
+  return { id: request.id, ...card, answeredBy, status, askedAt: request.askedAt.toISOString() };
 }
 
-/** `removedEarlier` is always false until a member can be removed. */
-function toCrawlJoinRequestRecord(request: JoinRequest, name: string): CrawlJoinRequestRecord {
+function toCrawlJoinRequestRecord(
+  request: JoinRequest,
+  name: string,
+  removedEarlier: boolean,
+): CrawlJoinRequestRecord {
   return {
     id: request.id,
     crawlId: request.crawlId,
     name,
     askedAt: request.askedAt.toISOString(),
-    removedEarlier: false,
+    removedEarlier,
   };
 }

@@ -24,3 +24,13 @@ export type CrawlSettingsRequest = z.infer<typeof crawlSettingsRequestSchema>;
 
 export const crawlSettingsResponseSchema = z.object({});
 export type CrawlSettingsResponse = z.infer<typeof crawlSettingsResponseSchema>;
+
+/** Removing a member, making a member an admin and stepping down answer with nothing. */
+export const removeMemberResponseSchema = z.object({});
+export type RemoveMemberResponse = z.infer<typeof removeMemberResponseSchema>;
+
+export const makeAdminResponseSchema = z.object({});
+export type MakeAdminResponse = z.infer<typeof makeAdminResponseSchema>;
+
+export const stepDownResponseSchema = z.object({});
+export type StepDownResponse = z.infer<typeof stepDownResponseSchema>;

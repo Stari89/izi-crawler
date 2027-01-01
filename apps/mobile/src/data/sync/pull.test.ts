@@ -849,6 +849,28 @@ describe('what goes', () => {
     expect(await positions()).toEqual({ person: 4 });
   });
 
+  // What the server writes to someone who was removed from a crawl: the crawl gone, and then the
+  // removal. The app keeps no notice of it yet; the crawl goes, and the feed moves on.
+  it('removed from a crawl: its rows go with the gone, and the removal that follows is read past', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.deliverCrawlGone(me.personId, crawlId);
+    server.deliverRaw(me.personId, {
+      kind: 'removal',
+      id: crawlId,
+      record: { crawlId, crawlName: null, crawlStartedAt: nowIso(), removedAt: later(MINUTE) },
+    });
+
+    await pull();
+    expect(await readCrawls()).toEqual([]);
+    expect(await readMembers()).toEqual([]);
+    expect(await readDetails()).toEqual([]);
+    expect(await positions()).toEqual({ person: 5 });
+    // Nothing of that crawl is asked for again.
+    await pull();
+    expect(requests().at(-1)).toEqual({ person: { after: 5 }, crawls: [] });
+  });
+
   it('a crawl gone from its own feed takes its members and its position with it', async () => {
     const crawlId = await pushCrawl();
     await pull();

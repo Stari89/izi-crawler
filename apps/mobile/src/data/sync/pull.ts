@@ -149,6 +149,9 @@ async function writePersonChange(tx: Queries, change: ReceivedPersonChange): Pro
     await writeMyJoinRequest(tx, change.record);
   } else if (change.kind === 'profile') {
     await writeServerName(tx, change.record.name);
+  } else if (change.kind === 'removal') {
+    // The person was removed from a crawl. The crawl's rows went with the gone just before this;
+    // the notice itself is not kept yet.
   } else {
     await writeCrawl(tx, change.record);
     await tx.run(
