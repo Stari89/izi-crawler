@@ -61,7 +61,9 @@ const BOR_ID = FIXTURE_MEMBER_ID;
 const CITA_ID = '00000000-0000-7000-8000-0000000b0003';
 
 // Two people wait to be let into the crawl: Dora, and Edo, who was removed from it earlier and
-// whom only an admin may let back in. Every member's device holds both.
+// whom only an admin may let back in. Every fixture holds both, also a plain member's, whose
+// device the server would send only the one they may answer: the screens then show that the
+// rule where the rows are read holds by itself.
 async function insertRequests(db: Queries): Promise<void> {
   const requests = [
     ['00000000-0000-7000-8000-0000000e0011', 'Dora', '2026-12-18T21:36:00.000Z', 0],

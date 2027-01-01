@@ -117,6 +117,11 @@ function borTakesOver(crawlId: string, me: string) {
 }
 
 const requestRows = () => appData().database.all('SELECT name FROM crawl_join_requests');
+const crawlPosition = async (crawlId: string) =>
+  (await appData().database.get<{ position: number }>(
+    'SELECT position FROM feed_positions WHERE feed = ?',
+    [crawlId],
+  ))!.position;
 // What the Crew tab's badge says to a screen reader, if it has one.
 const onTab = () => tab('Crew').props.accessibilityValue?.text;
 const saidLine = () => screen.queryByTestId('requests-said')?.props.children ?? null;
@@ -340,17 +345,77 @@ describe('with no connection, or no answer', () => {
 });
 
 describe('a plain member', () => {
-  it('sees no request where only admins let people in, though the device holds it', async () => {
+  it('sees no request where only admins let people in, and the device holds none', async () => {
+    const { crawlId, me } = await onCrew();
+    borTakesOver(crawlId, me);
+    const before = await crawlPosition(crawlId);
+    server.someoneAsks(crawlId, 'Dora');
+    await sync();
+    expect(await screen.findByText('Members · 2')).toBeTruthy();
+    // The request's change came as its number alone: the feed moved past it, and nothing is held.
+    await eventually(async () => expect(await crawlPosition(crawlId)).toBeGreaterThan(before));
+    await quietMoment();
+    expect(await requestRows()).toEqual([]);
+    expect(screen.queryByText(/Wants to join/)).toBeNull();
+    expect(screen.queryByText('Dora')).toBeNull();
+    expect(onTab()).toBeUndefined();
+  });
+
+  it('gets the request when made an admin, and loses it on stepping down', async () => {
     const { crawlId, me } = await onCrew();
     borTakesOver(crawlId, me);
     server.someoneAsks(crawlId, 'Dora');
     await sync();
-    expect(await screen.findByText('Members · 2')).toBeTruthy();
-    await eventually(async () => expect(await requestRows()).toEqual([{ name: 'Dora' }]));
+    await screen.findByText('Members · 2');
     await quietMoment();
-    expect(screen.queryByText(/Wants to join/)).toBeNull();
-    expect(screen.queryByText('Dora')).toBeNull();
-    expect(onTab()).toBeUndefined();
+    expect(await requestRows()).toEqual([]);
+
+    server.memberMadeAdmin(crawlId, me);
+    await sync();
+    expect(await screen.findByText('Wants to join · 1')).toBeTruthy();
+    expect(await requestRows()).toEqual([{ name: 'Dora' }]);
+
+    server.memberSteppedDown(crawlId, me);
+    await sync();
+    await waitFor(() => expect(screen.queryByText(/Wants to join/)).toBeNull());
+    await eventually(async () => expect(await requestRows()).toEqual([]));
+  });
+
+  it('gets the requests when any member may let people in, and loses them when only admins do', async () => {
+    const { crawlId, me } = await onCrew();
+    borTakesOver(crawlId, me);
+    server.someoneAsks(crawlId, 'Dora');
+    server.someoneAsks(crawlId, 'Edo', { removedEarlier: true });
+    await sync();
+    await screen.findByText('Members · 2');
+    await quietMoment();
+    expect(await requestRows()).toEqual([]);
+
+    server.settingsChange(crawlId, { letsIn: 'members' });
+    await sync();
+    expect(await screen.findByText('Wants to join · 1')).toBeTruthy();
+    // Never that of someone who was removed earlier: an admin answers them.
+    expect(await requestRows()).toEqual([{ name: 'Dora' }]);
+
+    server.settingsChange(crawlId, { letsIn: 'admins' });
+    await sync();
+    await waitFor(() => expect(screen.queryByText(/Wants to join/)).toBeNull());
+    await eventually(async () => expect(await requestRows()).toEqual([]));
+  });
+
+  it('who leaves loses the requests the device held', async () => {
+    const { app, crawlId, me } = await onCrew();
+    borTakesOver(crawlId, me);
+    server.settingsChange(crawlId, { letsIn: 'members' });
+    server.someoneAsks(crawlId, 'Dora');
+    await sync();
+    await screen.findByText('Wants to join · 1');
+    expect(await requestRows()).toEqual([{ name: 'Dora' }]);
+
+    server.memberLeaves(crawlId, me);
+    await sync();
+    await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
+    await eventually(async () => expect(await requestRows()).toEqual([]));
   });
 
   it('sees and answers them where any member does, but never someone removed earlier', async () => {
@@ -362,7 +427,8 @@ describe('a plain member', () => {
     await sync();
     expect(await screen.findByText('Wants to join · 1')).toBeTruthy();
     expect(screen.queryByText('Edo')).toBeNull();
-    await eventually(async () => expect(await requestRows()).toHaveLength(2));
+    // The device holds only the one she may answer.
+    expect(await requestRows()).toEqual([{ name: 'Dora' }]);
     await fireEvent.press(button('Let Dora in'));
     expect(await screen.findByText('Members · 3')).toBeTruthy();
     expect(screen.queryByText(/Wants to join/)).toBeNull();

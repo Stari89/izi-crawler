@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.16)
+# Izi Crawler: Screens (draft v0.17)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -69,7 +69,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - A link that was only opened, on a device the server does not know yet, shows the link's code and "Show the crawl" first, with the line "Nothing has been sent yet. This asks the server which crawl has the code." The crawl shows after that press. A device the server knows, and a code sent with "Join", show the crawl at once.
 - A person with no name is asked for one here, above the button (the title is then "Who are you?"); the button waits for it. A person who has a name sees "You'll ask as <name>."
 - Someone who is in a crawl sees "You are in a crawl" and "Back to crawl". Someone who waits to be let in sees "You asked to join this crawl." or, for another crawl, "You asked to join <name>" with "Cancel that request before you ask to join another crawl."; both have "See your request".
-- A code no crawl has, and the code of a crawl that has ended, show "Crawl not found". After ten wrong codes in ten minutes the page says "Too many tries. Wait a few minutes.", for a right code too.
+- A code no crawl has, and the code of a crawl that has ended, show "Crawl not found". So does the code of a crawl the person was removed from, so they have no "Ask to join" here ([#111](https://github.com/Stari89/izi-crawler/issues/111)). After ten wrong codes in ten minutes the page says "Too many tries. Wait a few minutes.", for a right code too.
 - Looking a code up and asking need a connection. With none the buttons are off with "Needs a connection", and a look-up that got no answer has "Try again".
 - When the page is the only screen (a link opened from outside the app, on a phone), it has "Back to Crawls".
 - In a browser the page has one more line: "Have the app? Open it there".

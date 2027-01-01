@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.31)
+# Izi Crawler: Product Spec (draft v0.32)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -40,6 +40,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - Every install of the app has its own identity from the first open. The app asks nothing to create it.
 - The identity is made on the device. The server first hears of it when the device has something to send: a name, a crawl, or an invite code the person asks about. An install that only looks around is never registered. Opening an invite link is looking around: the page shows the link's code and "Show the crawl", and nothing is sent before that press. A code typed on "Join a crawl" and sent with "Join" is the asking itself.
 - "Delete my data" on Profile deletes the person's data on the server and on the device, and the device starts again with a new identity. Once the server knows the device, it needs a connection.
+- With it the person's name goes from every crawl they were in or asked to join, also from what those crawls recorded earlier. The others no longer have them in the crew, and a crawl they started no longer says who started it, an ended one too. Their name stays only on the card of someone who had asked to join a crawl they started ([#111](https://github.com/Stari89/izi-crawler/issues/111)).
 - The app asks for a name and an optional photo, once, when they are first needed: on first starting or joining a crawl, or on first making a route public. The name is required and is 1 to 40 characters; the photo can be skipped. A name changed later shows in the crawls the person is in that are still on; an ended crawl keeps the names it ended with.
 - Signing in is optional and adds two things: the same crawls and routes on every device signed in to the account, and a backup. Without an account the device is the only key, and a lost or reset phone (or cleared browser data) loses its crawls and routes for good.
 - Signing in on a device that already has crawls and routes adds them to the account. Nothing is thrown away.
@@ -50,7 +51,8 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - The request carries the person's name and photo, so the app asks for the name first when it has none.
 - The crawl has a setting, "Who lets people in", with two values: "Only admins" (the default) and "Any member". An admin can change it while the crawl is on. Someone who was removed from the crawl can only be let back in by an admin, whatever the setting says.
 - Whoever may answer gets a push notification. The first answer counts.
-- While waiting, the person sees only the crawl's name, who started it and the member count. They can cancel the request. A request stays until it is answered or cancelled, or the crawl ends. A person waits in one crawl at a time, and not while they are in a crawl that is on: to ask somewhere else they cancel first, and starting a crawl of their own drops the request. A crawl has room for 20 waiting requests.
+- A request reaches only the people who may answer it. The server sends it to nobody else in the crawl, and to nobody at all once it is answered, cancelled or ended. When who may answer changes (the setting, a new admin, an admin who steps down, a member who leaves), the waiting requests follow.
+- While waiting, the person sees only the crawl's name, who started it and the member count, as they were when the person asked. What they are told when the request ends (declined, or the crawl ended) repeats that and adds nothing newer. "Who started it" is the starter's name while the starter is in the crawl; once the starter has left or was removed, it stays the name they had then. They can cancel the request. A request stays until it is answered or cancelled, or the crawl ends. A person waits in one crawl at a time, and not while they are in a crawl that is on: to ask somewhere else they cancel first, and starting a crawl of their own drops the request. A crawl has room for 20 waiting requests.
 - A declined person can ask again. Nothing blocks them, and the chat gets no log line for a declined request. After a decline they are told nothing more about the crawl, not even that it ended.
 - The short code is 6 letters and digits, without `0`, `1`, `I` and `O`, which read alike. The server makes it when the crawl's start reaches it. A crawl keeps the one code for as long as it is on; when the crawl ends the code stops working, and a later crawl may get the same one. The link and the QR code carry the same code.
 - A device gets 10 wrong codes in a window of 10 minutes, which starts with the first wrong one. After the tenth it is refused, right codes too, until that window has passed.
@@ -64,6 +66,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - **An admin can remove a member.** What the member did stays: check-ins, messages and photos. The chat gets the log line "<Name> was removed".
 - **Someone who was removed keeps nothing.** The crawl closes on their device with "You were removed from this crawl". It does not go to their past crawls, and they get no montage.
 - A removed person can ask to join again. Only an admin can let them back in, whatever "Who lets people in" says. A reinstalled app is a new identity and gets around this; that is accepted.
+- The crawl's code shows them nothing: looking it up answers them as for a wrong code, and counts as one. So the join page says "Crawl not found" to them and has no "Ask to join" today; whether and how they ask again is open ([#111](https://github.com/Stari89/izi-crawler/issues/111)). The server still takes a request of theirs.
 - When they ask they are told what anyone who asks is told, and that an admin answers. After that they are told how the request ended and nothing newer of the crawl: not a new name, and not how many are in it now. Once an admin has let them back in they are a plain member like any other: if they later leave by themselves, they are someone who left.
 - A member can only be removed while the crawl is on.
 - An admin cannot remove another admin.

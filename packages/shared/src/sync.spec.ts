@@ -6,6 +6,7 @@ import {
   personChangeSchema,
   receivedPersonChangeSchema,
   pullRequestSchema,
+  pullResponseSchema,
   pushRequestSchema,
   receivedPullResponseSchema,
   receivedPushResponseSchema,
@@ -122,6 +123,18 @@ describe('receivedPullResponseSchema', () => {
     expect(receivedPullResponseSchema.parse(answer(known, unknownKind, brokenRecord))).toEqual(
       answer(known, { seq: 2, skipped: true }, { seq: 3, skipped: true }),
     );
+  });
+  it('a crawl change that was kept from the reader is its number alone, and a device moves past it', () => {
+    const hidden = { seq: 2 };
+    const sent = { ...answer(known, hidden), person: page(known) };
+    expect(pullResponseSchema.parse(sent)).toEqual(sent);
+    expect(receivedPullResponseSchema.parse(sent).crawls[0]).toMatchObject({
+      changes: [known, { seq: 2, skipped: true }],
+    });
+    // The number alone: anything beside it is no hidden change. And never in a person's feed.
+    const withMore = { ...answer(known, { seq: 2, kind: 'join-request' }), person: page(known) };
+    expect(pullResponseSchema.safeParse(withMore).success).toBe(false);
+    expect(pullResponseSchema.safeParse({ ...sent, person: page(hidden) }).success).toBe(false);
   });
   it('refuses a change with no usable number, in either feed', () => {
     for (const seq of [undefined, null, '2', -1, 1.5]) {
