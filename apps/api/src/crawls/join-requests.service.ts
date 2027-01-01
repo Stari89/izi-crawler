@@ -179,7 +179,9 @@ export class JoinRequestsService {
 
   /**
    * Lets the requester in or declines. The first answer counts: a request that does not wait any
-   * more is 409 `request_gone`. An admin may answer, and any member when the crawl says so.
+   * more is 409 `request_gone`. An admin may answer, and any member when the crawl says so;
+   * but the request of someone who was removed from this crawl earlier is an admin's to answer,
+   * whatever the crawl says.
    *
    * The call writes to the requester's feed, so it holds the requester's row; for a caller who is
    * not a member it holds nobody's but the caller's, and answers 404 before anything else.
@@ -214,8 +216,11 @@ export class JoinRequestsService {
           ? await tx.findOneBy(JoinRequest, { id: requestId, crawlId, status: 'waiting' })
           : null;
         if (!request) throw requestGone();
-        if (!caller.isAdmin && crawl.letsIn !== 'members') {
-          throw apiError(403, 'not_admin', 'Only an admin can answer in this crawl');
+        const anyMember =
+          crawl.letsIn === 'members' &&
+          !(await this.requests.wasRemoved(tx, crawlId, request.personId));
+        if (!caller.isAdmin && !anyMember) {
+          throw apiError(403, 'not_admin', 'Only an admin can answer this request');
         }
         if (answer === 'decline') {
           await this.requests.decline(tx, crawl, request);

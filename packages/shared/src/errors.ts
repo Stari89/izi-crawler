@@ -28,6 +28,12 @@ export const API_ERROR_CODES = [
   'requests_full',
   // 409: the request does not wait any more: it was answered or cancelled. The first answer counted.
   'request_gone',
+  // 403: an admin cannot be removed, by another admin or by themselves.
+  'target_is_admin',
+  // 409: the crawl's only admin cannot stop being one.
+  'only_admin',
+  // 409: the person is not a member of the crawl (any more), so cannot be made an admin.
+  'member_gone',
   // 409 from a call on one crawl, 503 from the push and from deleting a person's data.
   'try_again',
   // What the API answers when the framework, not our own code, raised the error.

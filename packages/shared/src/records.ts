@@ -86,6 +86,20 @@ export const myJoinRequestRecordSchema = z.object({
 });
 export type MyJoinRequestRecord = z.infer<typeof myJoinRequestRecordSchema>;
 
+/**
+ * What a person who was removed from a crawl is told, in their own feed, with the crawl's record
+ * gone: which crawl it was, by the name it had then (and the start an unnamed crawl's name is
+ * made from), and when. It is all they keep of the crawl. Its ID is the crawl's, and it is never
+ * gone: someone who is removed a second time gets a second record, with its own `removedAt`.
+ */
+export const removalRecordSchema = z.object({
+  crawlId: idSchema,
+  crawlName: z.string().nullable(),
+  crawlStartedAt: timeSchema,
+  removedAt: timeSchema,
+});
+export type RemovalRecord = z.infer<typeof removalRecordSchema>;
+
 const seqSchema = z.number().int().nonnegative();
 
 export const personChangeSchema = z.union([
@@ -107,6 +121,13 @@ export const personChangeSchema = z.union([
     id: idSchema,
     record: myJoinRequestRecordSchema,
   }),
+  z.object({
+    seq: seqSchema,
+    kind: z.literal('removal'),
+    id: idSchema,
+    record: removalRecordSchema,
+  }),
+  // A `removal` record is never gone.
   z.object({
     seq: seqSchema,
     kind: z.enum(['profile', 'crawl', 'join-request']),

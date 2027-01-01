@@ -69,6 +69,18 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
   const deleteMe = (device: SignedIn) => as(device, http().delete('/me'));
   const leave = (device: SignedIn, crawlId: string) =>
     as(device, http().post(`/crawls/${crawlId}/leave`));
+  const remove = (device: SignedIn, crawlId: string, personId: string) =>
+    as(device, http().post(`/crawls/${crawlId}/members/${personId}/remove`));
+  const makeAdmin = (device: SignedIn, crawlId: string, personId: string) =>
+    as(device, http().post(`/crawls/${crawlId}/members/${personId}/make-admin`));
+  const stepDown = (device: SignedIn, crawlId: string) =>
+    as(device, http().post(`/crawls/${crawlId}/step-down`));
+
+  /** The admin removes the member. */
+  async function removed(admin: SignedIn, crawlId: string, device: TestDevice): Promise<void> {
+    const res = await remove(admin, crawlId, device.personId);
+    if (res.status !== 200) throw new Error(`remove: ${res.status} ${JSON.stringify(res.body)}`);
+  }
 
   /** One pull, checked against the wire schema: the person's feed and one crawl's. */
   async function pull(
@@ -134,6 +146,10 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
     end,
     deleteMe,
     leave,
+    remove,
+    makeAdmin,
+    stepDown,
+    removed,
     pull,
     asked,
     letIn,

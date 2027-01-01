@@ -197,6 +197,13 @@ describe('join requests', () => {
         await settings(outsider, crawlId, { letsIn: 'members' }),
         await answer(outsider, crawlId, uuidV7(), 'let-in'),
         await as(outsider, http().post(`/crawls/${crawlId}/leave`)),
+        await as(outsider, http().post(`/crawls/${crawlId}/members/${admin.personId}/remove`)),
+        await as(outsider, http().post(`/crawls/${crawlId}/members/${outsider.personId}/remove`)),
+        await as(
+          outsider,
+          http().post(`/crawls/${crawlId}/members/${outsider.personId}/make-admin`),
+        ),
+        await as(outsider, http().post(`/crawls/${crawlId}/step-down`)),
       ]) {
         expect(res.status).toBe(404);
         expect(res.body).toEqual(notFound);

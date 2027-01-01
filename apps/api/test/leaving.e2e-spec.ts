@@ -845,18 +845,9 @@ describe('leaving a crawl', () => {
       expect(await exists('crawls', ana.crawlId)).toBe(false);
     });
 
-    it('a row of someone who was removed keeps no crawl alive and reads nothing', async () => {
-      // Removing is a later slice; the row is put in by hand, as that slice will write it.
+    it('someone who was removed keeps no crawl alive and reads nothing', async () => {
       const { ana, borut } = await crawlOfThree();
-      await ds.query('DELETE FROM crawl_members WHERE crawl_id = $1 AND person_id = $2', [
-        ana.crawlId,
-        borut.personId,
-      ]);
-      await ds.query(
-        `INSERT INTO crawl_past_members (crawl_id, person_id, how, at, feed_seq_at)
-         VALUES ($1, $2, 'removed', $3, 5)`,
-        [ana.crawlId, borut.personId, clock.now()],
-      );
+      await j.removed(ana, ana.crawlId, borut);
 
       expect((await j.pull(borut, ana.crawlId)).crawl).toEqual({
         crawlId: ana.crawlId,
@@ -872,23 +863,12 @@ describe('leaving a crawl', () => {
       expect((await j.pull(borut, ana.crawlId)).crawl.status).toBe('unavailable');
     });
 
-    /** Removing is a later slice: the rows are changed by hand, as that slice will write them. */
-    async function removedByHand(crawlId: string, device: SignedIn): Promise<void> {
-      await ds.query('DELETE FROM crawl_members WHERE crawl_id = $1 AND person_id = $2', [
-        crawlId,
-        device.personId,
-      ]);
-      await ds.query(
-        `INSERT INTO crawl_past_members (crawl_id, person_id, how, at, feed_seq_at)
-         VALUES ($1, $2, 'removed', $3, 5)`,
-        [crawlId, device.personId, clock.now()],
-      );
-    }
+    const removedByAna = (ana: Admin, device: SignedIn) => j.removed(ana, ana.crawlId, device);
 
     it('the last member deletes their data and only a removed person is left: the crawl is deleted', async () => {
       const { ana, borut, cene } = await crawlOfThree();
-      await removedByHand(ana.crawlId, borut);
-      await removedByHand(ana.crawlId, cene);
+      await removedByAna(ana, borut);
+      await removedByAna(ana, cene);
       const borutBefore = await j.personFeed(borut);
 
       expect((await j.deleteMe(ana)).status).toBe(204);
@@ -900,7 +880,7 @@ describe('leaving a crawl', () => {
 
     it('an ended crawl whose last reader deletes their data is deleted, a removed person’s row or not', async () => {
       const { ana, borut, cene } = await crawlOfThree();
-      await removedByHand(ana.crawlId, borut);
+      await removedByAna(ana, borut);
       await left(cene, ana.crawlId);
       await left(ana, ana.crawlId);
       expect((await crawlRow(ana.crawlId))!.ended_at).not.toBeNull();
@@ -914,7 +894,7 @@ describe('leaving a crawl', () => {
 
     it('a removed person deletes their data: their row goes, and the crawl stays for those who can read it', async () => {
       const { ana, borut, cene } = await crawlOfThree();
-      await removedByHand(ana.crawlId, borut);
+      await removedByAna(ana, borut);
       await left(cene, ana.crawlId);
       await left(ana, ana.crawlId);
       const before = await j.crawlFeed(ana.crawlId);

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { FeedsModule } from '../feeds/feeds.module.js';
+import { CrawlAdmins } from './crawl-admins.js';
 import { CrawlLocks } from './crawl-locks.js';
 import { CrawlMembersFeed } from './crawl-members.feed.js';
 import { CrawlsController } from './crawls.controller.js';
@@ -18,6 +19,7 @@ import { StartCrawlHandler } from './start-crawl.handler.js';
   providers: [
     CrawlLocks,
     CrawlsService,
+    CrawlAdmins,
     StartCrawlHandler,
     CrawlMembersFeed,
     InviteCodes,

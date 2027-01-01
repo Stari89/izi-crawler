@@ -23,6 +23,11 @@ describe('apiErrorSchema', () => {
       expect.arrayContaining(['invite_not_found', 'too_many_tries', 'crawl_ended']),
     );
   });
+  it('has the codes of removing a member and of admins', () => {
+    expect(API_ERROR_CODES).toEqual(
+      expect.arrayContaining(['target_is_admin', 'only_admin', 'member_gone']),
+    );
+  });
   it('has the codes for errors the framework raises', () => {
     expect(API_ERROR_CODES).toEqual(
       expect.arrayContaining([

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PULL_MAX_CRAWLS,
   PUSH_MAX_ACTIONS,
+  crawlChangeSchema,
   personChangeSchema,
   pullRequestSchema,
   pushRequestSchema,
@@ -64,6 +65,24 @@ describe('personChangeSchema', () => {
       personChangeSchema.safeParse({ seq: 5, kind: 'crawl', id, record: { ...record, leftAt: 7 } })
         .success,
     ).toBe(false);
+  });
+  it('parses a removal, which is never gone and is no change of a crawl’s feed', () => {
+    const record = {
+      crawlId: id,
+      crawlName: null,
+      crawlStartedAt: '2026-12-21T10:00:00Z',
+      removedAt: '2026-12-21T11:00:00Z',
+    };
+    const change = { seq: 6, kind: 'removal', id, record };
+    expect(personChangeSchema.parse(change)).toEqual(change);
+    expect(personChangeSchema.safeParse({ seq: 7, kind: 'removal', id, gone: true }).success).toBe(
+      false,
+    );
+    expect(
+      personChangeSchema.safeParse({ ...change, record: { ...record, removedAt: undefined } })
+        .success,
+    ).toBe(false);
+    expect(crawlChangeSchema.safeParse(change).success).toBe(false);
   });
   it('refuses kind member', () => {
     expect(personChangeSchema.safeParse({ seq: 2, kind: 'member', id, gone: true }).success).toBe(
