@@ -1732,7 +1732,12 @@ describe('leaving and being removed', () => {
     server.settingsChange(crawlId, { letsIn: 'members' });
     const requestId = newId();
     const asked = await server.askToJoin(bor.token, { requestId, code });
-    expect(asked.request).toMatchObject({ answeredBy: 'admins', memberCount: 2, crawlName: null });
+    expect(asked.request).toMatchObject({
+      answeredBy: 'admins',
+      memberCount: 0,
+      crawlName: null,
+      startedByName: null,
+    });
     expect((await crawlFeed(ana, crawlId)).changes.at(-1)).toMatchObject({
       kind: 'join-request',
       record: { name: 'Bor', removedEarlier: true },
@@ -2503,8 +2508,89 @@ describe('who gets a request to join, and what a crawl keeps of a person', () =>
       await expect(ask(bor, code)).resolves.toMatchObject({
         request: { status: 'waiting', answeredBy: 'admins' },
       });
-      // Asking is no miss for them.
+      // The window has passed: the look-up is a wrong code again.
       await expectError(server.lookUpInvite(bor.token, { code }), 404, 'invite_not_found');
+    });
+
+    it('their request says of the crawl what the removal said, not the crawl as it is', async () => {
+      const { ana, bor, crawlId, code } = await crew();
+      server.settingsChange(crawlId, { name: 'As it was' });
+      server.memberRemoved(crawlId, bor.personId);
+      server.settingsChange(crawlId, { name: 'Later' });
+      await push(ana, [setName('Anamarija')]);
+      server.someoneAsks(crawlId, 'Dora');
+      const { request } = await ask(bor, code);
+      expect(request).toEqual({
+        id: request.id,
+        crawlId,
+        code,
+        crawlName: 'As it was',
+        crawlStartedAt: server.crawls.get(crawlId)!.startedAt,
+        startedByName: null,
+        memberCount: 0,
+        answeredBy: 'admins',
+        status: 'waiting',
+        askedAt: request.askedAt,
+      });
+      // Anyone else gets the crawl as it is.
+      const dan = await signedIn();
+      await push(dan, [setName('Dan')]);
+      expect((await ask(dan, code)).request).toMatchObject({
+        crawlName: 'Later',
+        startedByName: 'Anamarija',
+        memberCount: 2,
+      });
+    });
+
+    it('an ask of theirs that leaves no request is answered as a wrong code', async () => {
+      const { ana, bor, crawlId, code } = await crew();
+      server.memberRemoved(crawlId, bor.personId);
+      const declined = (await ask(bor, code)).request.id;
+      await server.answerJoinRequest(ana.token, crawlId, declined, { answer: 'decline' });
+      // Their own declined request, named by its ID, is no answer for them.
+      await expectError(
+        server.askToJoin(bor.token, { requestId: declined, code }),
+        404,
+        'invite_not_found',
+      );
+      // Waiting elsewhere: anyone else is told so, and gets a request of their own by its ID.
+      const other = server.crawlOf('Eva');
+      const elsewhere = (await ask(bor, other.code)).request.id;
+      const dan = await signedIn();
+      await push(dan, [setName('Dan')]);
+      const dans = (await ask(dan, other.code)).request;
+      await expectError(ask(dan, code), 409, 'request_open');
+      await expect(server.askToJoin(dan.token, { requestId: dans.id, code })).resolves.toEqual({
+        request: dans,
+      });
+      await expectError(ask(bor, code), 404, 'invite_not_found');
+      await expectError(
+        server.askToJoin(bor.token, { requestId: elsewhere, code }),
+        404,
+        'invite_not_found',
+      );
+      expect(server.requests.get(elsewhere)).toMatchObject({ status: 'waiting' });
+      // Asking elsewhere took the declined request away: nothing of theirs is in this crawl.
+      expect([...server.requests.values()].filter((one) => one.crawlId === crawlId)).toEqual([]);
+    });
+
+    it('every try of theirs is counted, as a wrong code is: asking and cancelling stops at ten', async () => {
+      const { bor, crawlId, code } = await crew();
+      server.memberRemoved(crawlId, bor.personId);
+      for (let i = 0; i < 5; i++) {
+        const { request } = await ask(bor, code);
+        // A repeat finds the request that waits, and is a try as well.
+        await expect(ask(bor, code)).resolves.toEqual({ request });
+        await server.cancelJoinRequest(bor.token, request.id);
+      }
+      await expectError(ask(bor, code), 429, 'too_many_tries');
+      await expectError(ask(bor, 'ZZZZZZ'), 429, 'too_many_tries');
+      // Someone who was not removed asks and cancels for nothing.
+      const dan = await signedIn();
+      await push(dan, [setName('Dan')]);
+      for (let i = 0; i < 12; i++) {
+        await server.cancelJoinRequest(dan.token, (await ask(dan, code)).request.id);
+      }
     });
 
     it('someone who left, and someone let back in, see the crawl like anyone', async () => {

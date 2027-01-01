@@ -1,8 +1,9 @@
-import type {
-  CrawlJoinRequestRecord,
-  JoinRequestStatus,
-  LetsIn,
-  MyJoinRequestRecord,
+import {
+  type CrawlJoinRequestRecord,
+  type JoinRequestStatus,
+  type LetsIn,
+  type MyJoinRequestRecord,
+  removalRecordSchema,
 } from '@izi-crawler/shared';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
@@ -33,12 +34,14 @@ export type WhichRequests = 'all' | 'only-admins' | 'any-member' | 'not-removed'
  * the crawl's feed, so its person's row is enough.
  *
  * What a person who is not a member gets of the crawl is only what `card` puts into the record of
- * their own feed: the name, the start, the starter's name, the member count and who answers.
+ * their own feed: the name, the start, the starter's name, the member count and who answers; or,
+ * for someone who was removed from it, the less that `removedCard` puts there.
  *
- * Someone who was removed from the crawl asks like anyone. The server remembers the removal
+ * Someone who was removed from the crawl may ask again. The server remembers the removal
  * (`crawl_past_members`), and until an admin lets them back in every request of theirs says so:
  * to the members `removedEarlier`, and to themselves that an admin answers, whatever the crawl's
- * "Who lets people in" says. That row is written and deleted with the crawl's row held, like a
+ * "Who lets people in" says. Their card is not the one anyone gets: it repeats what their removal
+ * told them and nothing of the crawl as it is (`removedCard`). That row is written and deleted with the crawl's row held, like a
  * waiting request, so what is read of it here is final.
  *
  * Nobody who asked is told anything newer of the crawl by how their request ends: the record
@@ -128,7 +131,10 @@ export class JoinRequests implements OnModuleInit {
       id: request.id,
       record: toCrawlJoinRequestRecord(request, person.name, removed),
     });
-    const record = toMyRecord(await this.card(tx, crawl), request, 'waiting', removed);
+    const card = removed
+      ? await this.removedCard(tx, crawl, person.id)
+      : await this.card(tx, crawl);
+    const record = toMyRecord(card, request, 'waiting', removed);
     await this.feeds.appendToPerson(tx, person.id, { kind: KIND, id: request.id, record });
     return record;
   }
@@ -429,6 +435,28 @@ export class JoinRequests implements OnModuleInit {
     };
   }
 
+  /**
+   * The card of someone who was removed from the crawl and asks again: what their removal told
+   * them (the crawl's name as it was then, and its start), the code they asked with, and no more.
+   * Not who started it, not how many are in it (0 here: "not told"), not the name it has now: the
+   * look-up hides the crawl from them, and asking must not show it. An admin answers them.
+   */
+  private async removedCard(tx: EntityManager, crawl: Crawl, personId: string): Promise<Card> {
+    const told = removalRecordSchema.safeParse(
+      await this.feeds.latestOfPerson(tx, personId, 'removal', crawl.id),
+    );
+    return {
+      crawlId: crawl.id,
+      code: crawl.inviteCode ?? '',
+      crawlName: told.success ? told.data.crawlName : null,
+      // A crawl's start never changes.
+      crawlStartedAt: crawl.startedAt.toISOString(),
+      startedByName: null,
+      memberCount: 0,
+      answeredBy: 'admins',
+    };
+  }
+
   /** Everyone who was removed from the crawl and has not been let back in since. */
   private async removedFrom(tx: EntityManager, crawlId: string): Promise<Set<string>> {
     const rows = await tx.find(CrawlPastMember, {
@@ -446,8 +474,9 @@ export class JoinRequests implements OnModuleInit {
   }
 
   /**
-   * All that a request's person gets of the crawl, as it is now, when they ask, when they are let
-   * in, and when "Who lets people in" changes while they wait. Who answers is the crawl's
+   * All that a request's person gets of the crawl, as it is now, when they ask (unless they were
+   * removed from it: `removedCard`), when they are let in, and when "Who lets people in" changes
+   * while they wait. Who answers is the crawl's
    * "Who lets people in" here; `toMyRecord` says an admin for a person who was removed earlier.
    */
   private async card(tx: EntityManager, crawl: Crawl): Promise<Card> {

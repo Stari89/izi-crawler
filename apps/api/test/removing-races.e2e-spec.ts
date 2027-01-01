@@ -1,3 +1,4 @@
+import { JOIN_REQUESTS_WAITING_MAX } from '@izi-crawler/shared';
 import type { INestApplication } from '@nestjs/common';
 import type { Response } from 'supertest';
 import type { DataSource } from 'typeorm';
@@ -477,6 +478,30 @@ describe('removing and admins, at the same moment as something else', () => {
         kind: 'join-request',
         record: { name: 'Borut', removedEarlier: true },
       });
+      await expectSound(ana.crawlId, ana, borut);
+    });
+
+    it('a member’s own ask behind their removal, where too many wait: a wrong code to them, not "too many"', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+      for (let i = 0; i < JOIN_REQUESTS_WAITING_MAX; i++) {
+        await j.asked(await j.person(`Waiting ${i}`), ana);
+      }
+      const feed = (await j.personFeed(borut)).length;
+
+      // The look saw a member; by the time the ask holds the crawl they were removed from it.
+      const [removed, asked] = await inOrder(
+        ana.crawlId,
+        () => j.remove(ana, ana.crawlId, borut.personId),
+        () => j.ask(borut, ana.code),
+        'a person',
+      );
+
+      expect(removed.status).toBe(200);
+      expect(asked.status).toBe(404);
+      expect(asked.body).toEqual((await j.ask(borut, 'ZZZZZZ')).body);
+      // Only the removal's two changes: the ask wrote nothing.
+      expect(await kindsOf(borut, feed)).toEqual(['crawl gone', 'removal']);
       await expectSound(ana.crawlId, ana, borut);
     });
 

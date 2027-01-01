@@ -190,7 +190,57 @@ export default function JoinCodeScreen() {
   }
 
   const found = state.kind === 'found' ? state.crawl : null;
-  if (state.kind === 'not-found' || turnedOut === 'not-found') return <NotFound what="Crawl" />;
+  // Asking said so: the code stays not found, and there is nothing more to try with it.
+  if (turnedOut === 'not-found') return <NotFound what="Crawl" />;
+
+  if (state.kind === 'not-found' && turnedOut === null) {
+    // The look-up answers someone who was removed from the crawl as it answers a wrong code, and
+    // they may still ask to join again. The page cannot tell the two apart, so it offers the ask
+    // for every code that was not found; for a wrong code the server's answer is "not found"
+    // again, which counts as one more wrong try and takes the offer away.
+    const onAskAnyway = async () => {
+      if (isAsking || offline) return;
+      setIsAsking(true);
+      setSaid(null);
+      try {
+        const outcome = await askToJoin(appData, database, code);
+        if (outcome === 'asked') {
+          openWaiting();
+          return;
+        }
+        if (outcome === 'not-found' || outcome === 'too-many-tries') setTurnedOut(outcome);
+        else setSaid(askLine(outcome));
+      } catch (error) {
+        setSaid(`Could not ask to join: ${message(error)}`);
+      }
+      setIsAsking(false);
+    };
+    return (
+      <NotFound what="Crawl">
+        <View style={{ alignSelf: 'stretch', gap: 12, marginTop: 8 }}>
+          <Text variant="muted" style={{ textAlign: 'center' }}>
+            If you were removed from this crawl, you can still ask to join again. An admin answers.
+          </Text>
+          <Button
+            variant="outline"
+            label="Ask to join anyway"
+            disabled={isAsking || offline}
+            onPress={() => void onAskAnyway()}
+          />
+          {offline && (
+            <Text variant="muted" style={{ textAlign: 'center', fontSize: 12.5 }}>
+              {NEEDS_CONNECTION}
+            </Text>
+          )}
+          {said !== null && (
+            <Text variant="muted" style={{ textAlign: 'center' }}>
+              {said}
+            </Text>
+          )}
+        </View>
+      </NotFound>
+    );
+  }
 
   if (found === null || turnedOut === 'too-many-tries') {
     const isTooMany = state.kind === 'too-many-tries' || turnedOut === 'too-many-tries';

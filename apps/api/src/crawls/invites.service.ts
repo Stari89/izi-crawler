@@ -85,7 +85,10 @@ export class InvitesService {
    *
    * `removed` says what someone who was removed from the crawl gets: the crawl, for asking to
    * join again (their request then says "removed earlier", and an admin answers it), or the 404
-   * of a wrong code, counted as one, for the look-up.
+   * of a wrong code, counted as one, for the look-up. Either way their try stays counted, whatever
+   * the caller then does with the crawl: every try with that code costs them one, as a wrong code
+   * does. So the count never tells the two apart, and asking and cancelling over and over (to
+   * learn whether the crawl is still on) stops at the limit.
    *
    * Call it outside any transaction. The try is counted first, in a statement of its own that is
    * committed at once and refuses at the limit, and given back when the code was right. Counting
@@ -121,7 +124,7 @@ export class InvitesService {
       throw inviteNotFound();
     }
     // A give-back that fails leaves the try counted; the right answer is still given.
-    await this.giveBack(identity.deviceId, windowAt).catch(() => undefined);
+    if (!row.removed) await this.giveBack(identity.deviceId, windowAt).catch(() => undefined);
     return {
       id: row.id,
       name: row.name,

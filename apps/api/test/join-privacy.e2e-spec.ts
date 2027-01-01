@@ -462,9 +462,11 @@ describe('joining, and what is kept from whom', () => {
 
       expect(asked.status).toBe(200);
       expect(asked.body.request).toMatchObject({ status: 'waiting', answeredBy: 'admins' });
-      // A right code in asking is no miss.
-      expect(await misses(dora)).toBe(0);
+      // Every try of theirs with the code is counted, as a wrong code is: an ask that leaves a
+      // request too.
+      expect(await misses(dora)).toBe(1);
       expect((await lookUp(dora, ana.code)).status).toBe(404);
+      expect(await misses(dora)).toBe(2);
 
       ok(await j.answer(ana, ana.crawlId, requestId, 'let-in'));
       expect((await lookUp(dora, ana.code)).status).toBe(200);

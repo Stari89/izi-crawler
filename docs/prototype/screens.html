@@ -328,7 +328,7 @@ const screens = {
     'Where an invite leads: its link, or its code sent with "Join". Shows the crawl first, so you know it is the right one.',
     'A link that was only opened, on a device the server does not know yet, shows the code and "Show the crawl" first: nothing is sent before that press.',
     'Asks for a name and an optional photo, once. If you already have a name, this is only the crawl and "Ask to join".',
-    'In a crawl already: "You are in a crawl". Waiting somewhere: "See your request". A wrong code, or an ended crawl: "Crawl not found".',
+    'In a crawl already: "You are in a crawl". Waiting somewhere: "See your request". A wrong code, or an ended crawl: "Crawl not found", with "Ask to join anyway" under it for every such code: the page cannot tell who was removed.',
     'In a browser: "Have the app? Open it there".',
     'Nobody joins without being let in: the button sends a request.',
     'No sign-in here.',
@@ -363,7 +363,7 @@ const screens = {
   'join-declined': { name: 'Not let in', notes: [
     'It names nobody.',
     'You can ask again. Nothing blocks you, and the crew can decline again.',
-    'Someone who was removed from the crawl sees "Crawl not found" for its code. Whether they can ask again is open (#111); only an admin could let them back in.',
+    'Someone who was removed from the crawl sees "Crawl not found" for its code, with "Ask to join anyway" under it. Only an admin can let them back in.',
   ], html: `
     <div class="bar"><span data-go="home">&larr;</span><span>Join a crawl</span><span></span></div>
     <div class="title">Friday night</div>
@@ -1115,10 +1115,13 @@ const screens = {
   'not-found': { name: 'Not found', notes: [
     'Shown when a crawl, route or other page does not exist, or the link is wrong.',
     'Observers get no link back.',
+    'The line about being removed and "Ask to join anyway" are on the join page only (this mock draws them always), for every code that was not found. Someone who was removed then waits for an admin; for any other code it stays not found, without the button.',
   ], html: `
     <div class="grow"></div>
     <div class="title">Crawl not found</div>
     <div class="hint">It may have ended, or the link is wrong.</div>
+    <div class="hint">If you were removed from this crawl, you can still ask to join again. An admin answers.</div>
+    <div class="btn" data-go="join-waiting">Ask to join anyway</div>
     <div class="link" data-go="home">Back to Crawls</div>
     <div class="grow"></div>` },
 
