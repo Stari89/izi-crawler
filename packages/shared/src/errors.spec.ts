@@ -12,6 +12,12 @@ describe('apiErrorSchema', () => {
       false,
     );
   });
+  it('parses try_again, at either of its statuses', () => {
+    for (const statusCode of [409, 503]) {
+      const error = { statusCode, code: 'try_again', message: 'Later' };
+      expect(apiErrorSchema.parse(error)).toEqual(error);
+    }
+  });
   it('has the codes for errors the framework raises', () => {
     expect(API_ERROR_CODES).toEqual(
       expect.arrayContaining([

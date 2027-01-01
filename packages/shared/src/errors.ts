@@ -12,6 +12,8 @@ export const API_ERROR_CODES = [
   'crawl_not_found',
   'device_exists',
   'person_exists',
+  // 409 from a call on one crawl, 503 from the push and from deleting a person's data.
+  'try_again',
   // What the API answers when the framework, not our own code, raised the error.
   'malformed_request',
   'not_found',

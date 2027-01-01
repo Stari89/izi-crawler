@@ -1,8 +1,6 @@
 import type { CrawlRecord } from '@izi-crawler/shared';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { InjectDataSource } from '@nestjs/typeorm';
-import type { DataSource, EntityManager } from 'typeorm';
-import { z } from 'zod';
+import type { EntityManager } from 'typeorm';
 import { apiError } from '../common/api-error.js';
 import { Clock } from '../common/clock.js';
 import { PersonEvents } from '../common/person-events.js';
@@ -10,23 +8,20 @@ import { FeedService } from '../feeds/feed.service.js';
 import { Person } from '../identity/person.entity.js';
 import type { Identity } from '../identity/token.service.js';
 import type { ActionContext, ActionOutcome } from '../sync/action-handler.js';
+import { CrawlLocks, crawlNotFound } from './crawl-locks.js';
 import { toCrawlRecord, toMemberRecord } from './crawl-record.js';
 import { CrawlMember } from './crawl-member.entity.js';
 import { Crawl } from './crawl.entity.js';
 
-const uuidSchema = z.uuid();
-
-const crawlNotFound = () => apiError(404, 'crawl_not_found', 'No such crawl');
-
 /**
  * Starting and ending crawls. A person is in at most one active crawl. Transactions lock persons
- * first, then crawls: ending and a person leaving take crawls in ascending ID, a push in the order
- * of its actions.
+ * first, in ascending ID, then crawls, in ascending ID (`CrawlLocks`): a call on one crawl runs in
+ * `inCrawl`, and a push locks the person's crawls that are on before its first action.
  */
 @Injectable()
 export class CrawlsService implements OnModuleInit {
   constructor(
-    @InjectDataSource() private readonly ds: DataSource,
+    @Inject(CrawlLocks) private readonly locks: CrawlLocks,
     @Inject(Clock) private readonly clock: Clock,
     @Inject(FeedService) private readonly feeds: FeedService,
     @Inject(PersonEvents) private readonly events: PersonEvents,
@@ -38,7 +33,8 @@ export class CrawlsService implements OnModuleInit {
 
   /**
    * Runs in the push transaction, which holds the lock on the person's row: two starts by one
-   * person never run at the same time, so the "one active crawl" check holds.
+   * person never run at the same time, so the "one active crawl" check holds. The crawl's row is
+   * new, so the locks its appends take are on a row nobody else can see yet.
    */
   async start(ctx: ActionContext, crawlId: string): Promise<ActionOutcome> {
     const { tx, personId } = ctx;
@@ -82,61 +78,69 @@ export class CrawlsService implements OnModuleInit {
 
   /** Ends the crawl; an admin only. Ending an ended crawl changes nothing. */
   end(identity: Identity, crawlId: string): Promise<CrawlRecord> {
-    if (!uuidSchema.safeParse(crawlId).success) return Promise.reject(crawlNotFound());
-    return this.ds.transaction(async (tx) => {
-      const before = await tx.find(CrawlMember, { where: { crawlId }, select: { personId: true } });
-      if (!before.some((m) => m.personId === identity.personId)) throw crawlNotFound();
+    const { personId } = identity;
+    return this.locks.inCrawl(
+      identity,
+      crawlId,
+      (tx) => this.crewOf(tx, crawlId, personId),
+      async (tx, crawl) => {
+        const caller = await tx.findOneBy(CrawlMember, { crawlId, personId });
+        if (!caller) throw crawlNotFound();
+        if (!caller.isAdmin) throw apiError(403, 'not_admin', 'Only an admin can end the crawl');
+        if (crawl.endedAt) return toCrawlRecord(crawl);
+        return this.endLocked(tx, crawl);
+      },
+    );
+  }
 
-      await tx.query('SELECT id FROM persons WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [
-        before.map((m) => m.personId),
-      ]);
-      await tx.query('SELECT id FROM crawls WHERE id = $1 FOR UPDATE', [crawlId]);
-
-      const caller = await tx.findOneBy(CrawlMember, { crawlId, personId: identity.personId });
-      if (!caller) throw crawlNotFound();
-      if (!caller.isAdmin) throw apiError(403, 'not_admin', 'Only an admin can end the crawl');
-
-      const crawl = await tx.findOneByOrFail(Crawl, { id: crawlId });
-      if (crawl.endedAt) return toCrawlRecord(crawl);
-
-      crawl.endedAt = this.clock.now();
-      await tx.update(Crawl, { id: crawlId }, { endedAt: crawl.endedAt });
-      const record = toCrawlRecord(crawl);
-      await this.feeds.appendToCrawl(tx, crawlId, { kind: 'crawl', id: crawlId, record });
-      const members = await tx.find(CrawlMember, {
-        where: { crawlId },
-        order: { personId: 'ASC' },
-      });
-      for (const member of members) {
-        await this.feeds.appendToPerson(tx, member.personId, {
-          kind: 'crawl',
-          id: crawlId,
-          record,
-        });
-      }
-      return record;
+  /**
+   * Ends a crawl that is on. The caller holds the crawl's row and the row of every member: the
+   * end is written to the crawl's feed and to each member's.
+   */
+  async endLocked(tx: EntityManager, crawl: Crawl): Promise<CrawlRecord> {
+    crawl.endedAt = this.clock.now();
+    await tx.update(Crawl, { id: crawl.id }, { endedAt: crawl.endedAt });
+    const record = toCrawlRecord(crawl);
+    await this.feeds.appendToCrawl(tx, crawl.id, { kind: 'crawl', id: crawl.id, record });
+    const members = await tx.find(CrawlMember, {
+      where: { crawlId: crawl.id },
+      order: { personId: 'ASC' },
+      select: { personId: true },
     });
+    for (const member of members) {
+      await this.feeds.appendToPerson(tx, member.personId, {
+        kind: 'crawl',
+        id: crawl.id,
+        record,
+      });
+    }
+    return record;
+  }
+
+  /**
+   * The persons an end needs: every member, when the caller is one. For anyone else nobody, so
+   * that a stranger's call locks no member's row before it is answered 404.
+   */
+  private async crewOf(tx: EntityManager, crawlId: string, callerId: string): Promise<string[]> {
+    const members = await tx.find(CrawlMember, { where: { crawlId }, select: { personId: true } });
+    const ids = members.map((member) => member.personId);
+    return ids.includes(callerId) ? ids : [];
   }
 
   /**
    * Runs in the transaction that deletes the person, which holds the lock on the person's row.
-   * Takes the person out of every crawl, in ascending crawl ID: a crawl left with no member is
-   * deleted with its feed, the others get a member gone change.
+   * Locks every crawl the person is in, in ascending ID, before it writes, then takes the person
+   * out of each: a crawl left with no member is deleted with its feed, the others get a member
+   * gone change.
    */
   async personLeaving(tx: EntityManager, personId: string): Promise<void> {
-    const memberships = await tx.find(CrawlMember, {
-      where: { personId },
-      order: { crawlId: 'ASC' },
-      select: { crawlId: true },
-    });
-    for (const { crawlId } of memberships) {
-      await tx.query('SELECT id FROM crawls WHERE id = $1 FOR UPDATE', [crawlId]);
+    for (const crawlId of await this.locks.lockEveryCrawlOf(tx, personId)) {
       await tx.delete(CrawlMember, { crawlId, personId });
       if ((await tx.countBy(CrawlMember, { crawlId })) === 0) {
         await tx.delete(Crawl, { id: crawlId });
         continue;
       }
-      // Passing the admin role on when the last admin leaves belongs to a later feature.
+      // Passing the admin role on when the last admin leaves belongs to a later slice.
       await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
     }
   }

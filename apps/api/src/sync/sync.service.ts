@@ -16,6 +16,8 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In } from 'typeorm';
 import { apiError } from '../common/api-error.js';
 import { Clock } from '../common/clock.js';
+import { retryTransaction } from '../common/retry-transaction.js';
+import { CrawlLocks } from '../crawls/crawl-locks.js';
 import { CrawlMember } from '../crawls/crawl-member.entity.js';
 import { FeedService } from '../feeds/feed.service.js';
 import type { Identity } from '../identity/token.service.js';
@@ -41,6 +43,7 @@ export class SyncService {
     @Inject(Clock) private readonly clock: Clock,
     @Inject(ACTION_HANDLERS) handlers: ActionHandler<unknown>[],
     @Inject(FeedService) private readonly feeds: FeedService,
+    @Inject(CrawlLocks) private readonly crawlLocks: CrawlLocks,
   ) {
     this.handlers = new Map();
     for (const handler of handlers) {
@@ -53,22 +56,31 @@ export class SyncService {
 
   /**
    * One transaction for the whole batch. Any unexpected error rolls it all back; the device sends
-   * the batch again, and the stored answers make that safe.
+   * the batch again, and the stored answers make that safe. Its locks come first, in the order
+   * every transaction keeps: the person, then the person's crawls that are on, in ascending ID.
+   * A batch that lost a deadlock is run again; when the tries run out the answer is 503, which a
+   * device takes as "not reached" and sends again later. Never 409: that stops a device's sync.
    */
   push(identity: Identity, request: PushRequest): Promise<PushResponse> {
     const now = this.clock.now();
     const sentAt = new Date(request.sentAt);
-    return this.ds.transaction(async (tx) => {
-      // Two batches of one person never interleave: the second waits here for the first.
-      const locked: unknown[] = await tx.query('SELECT id FROM persons WHERE id = $1 FOR UPDATE', [
-        identity.personId,
-      ]);
-      if (locked.length === 0) throw personGone();
-      const batch: Batch = { tx, personId: identity.personId, sentAt, now };
-      const results: ActionResult[] = [];
-      for (const action of request.actions) results.push(await this.process(batch, action));
-      return { results };
-    });
+    return retryTransaction(
+      this.ds,
+      async (tx) => {
+        // Two batches of one person never interleave: the second waits here for the first.
+        const locked: unknown[] = await tx.query(
+          'SELECT id FROM persons WHERE id = $1 FOR UPDATE',
+          [identity.personId],
+        );
+        if (locked.length === 0) throw personGone();
+        await this.crawlLocks.lockCrawlsThatAreOn(tx, identity.personId);
+        const batch: Batch = { tx, personId: identity.personId, sentAt, now };
+        const results: ActionResult[] = [];
+        for (const action of request.actions) results.push(await this.process(batch, action));
+        return { results };
+      },
+      (cause) => apiError(503, 'try_again', 'The server is busy. Try again', cause),
+    );
   }
 
   /**

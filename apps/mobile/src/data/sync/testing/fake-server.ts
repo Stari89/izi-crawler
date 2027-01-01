@@ -316,6 +316,8 @@ export function createFakeServer(): FakeServer {
     persons.set(personId, { name });
     nameChangedAt.set(personId, happenedAt);
     appendToPerson(personId, { kind: 'profile', id: personId, record: { personId, name } });
+    // The real API writes only into crawls that are on (since feature 2, slice 1); this follows
+    // it in feature 2, slice 4, together with the device's own rows.
     for (const crawlId of crawlIdsOf(personId)) appendMember(crawlId, personId);
     return ACCEPTED;
   }
