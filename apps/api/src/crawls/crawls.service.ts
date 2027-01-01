@@ -1,4 +1,9 @@
-import type { CrawlDetailsRecord, CrawlRecord, CrawlSettingsRequest } from '@izi-crawler/shared';
+import type {
+  CrawlDetailsRecord,
+  CrawlRecord,
+  CrawlSettingsRequest,
+  MyCrawlRecord,
+} from '@izi-crawler/shared';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { apiError } from '../common/api-error.js';
@@ -10,14 +15,20 @@ import { Person } from '../identity/person.entity.js';
 import type { Identity } from '../identity/token.service.js';
 import type { ActionContext, ActionOutcome } from '../sync/action-handler.js';
 import { CrawlLocks, crawlEnded, crawlNotFound } from './crawl-locks.js';
-import { toCrawlDetailsRecord, toCrawlRecord, toMemberRecord } from './crawl-record.js';
+import {
+  toCrawlDetailsRecord,
+  toCrawlRecord,
+  toMemberRecord,
+  toMyCrawlRecord,
+} from './crawl-record.js';
 import { CrawlMember } from './crawl-member.entity.js';
+import { CrawlPastMember } from './crawl-past-member.entity.js';
 import { Crawl } from './crawl.entity.js';
 import { InviteCodes } from './invite-codes.js';
 import { JoinRequests } from './join-requests.js';
 
 /**
- * Starting and ending crawls, and their settings. A person is in at most one active crawl.
+ * Starting, leaving and ending crawls, and their settings. A person is in at most one active crawl.
  * Transactions lock persons first, in ascending ID, then crawls, in ascending ID (`CrawlLocks`): a
  * call on one crawl runs in `inCrawl`, and a push locks the person's crawls that are on before its
  * first action.
@@ -94,7 +105,11 @@ export class CrawlsService implements OnModuleInit {
       id: crawlId,
       record: toCrawlDetailsRecord(crawl, person.name),
     });
-    await this.feeds.appendToPerson(tx, personId, { kind: 'crawl', id: crawlId, record });
+    await this.feeds.appendToPerson(tx, personId, {
+      kind: 'crawl',
+      id: crawlId,
+      record: toMyCrawlRecord(crawl, null),
+    });
     return { status: 'accepted' };
   }
 
@@ -116,14 +131,75 @@ export class CrawlsService implements OnModuleInit {
   }
 
   /**
-   * Ends a crawl that is on. The caller holds the crawl's row, the row of every member and the
-   * row of everyone with a request, waiting or declined: the end is written to the crawl's feed,
-   * to each member's, and to each requester's. The invite code goes with the end,
+   * Leaves the crawl. The leaver keeps the crawl as it was when they left: from now on they read
+   * its feed up to this moment and no further, and all of it once it has ended. They can ask to
+   * join again like anyone, and come back as a plain member.
+   *
+   * - Others remain: the crawl's feed says the member is gone, and when the leaver was the last
+   *   admin the role passes on (`passAdminOn`).
+   * - Nobody remains: the crawl ends, as at "End the crawl".
+   *
+   * The one call on a crawl that does not answer 404 to every non-member: someone who left
+   * already gets their record again, so the call is safe to send twice. Anyone else who is not a
+   * member gets the 404 of a crawl that does not exist, before anything else is looked at.
+   */
+  leave(identity: Identity, crawlId: string): Promise<MyCrawlRecord> {
+    const { personId } = identity;
+    return this.locks.inCrawl(
+      identity,
+      crawlId,
+      (tx) => this.leaveNeeds(tx, crawlId, personId),
+      async (tx, crawl) => {
+        const member = await tx.findOneBy(CrawlMember, { crawlId, personId });
+        if (!member) {
+          if (!(await tx.existsBy(CrawlPastMember, { crawlId, personId, how: 'left' }))) {
+            throw crawlNotFound();
+          }
+          return this.asTheLeaverHasIt(tx, crawlId, personId);
+        }
+        if (crawl.endedAt) throw crawlEnded();
+
+        const at = this.clock.now();
+        await tx.delete(CrawlMember, { crawlId, personId });
+        // A row of an earlier going that an older API left beside the member's row is replaced.
+        await tx.delete(CrawlPastMember, { crawlId, personId });
+        // The number is set below, when everything the leaver may still read has been written.
+        await tx.insert(CrawlPastMember, { crawlId, personId, how: 'left', at, feedSeqAt: 0 });
+        await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
+        const remain = (await tx.countBy(CrawlMember, { crawlId })) > 0;
+        if (remain) {
+          if (member.isAdmin) await this.passAdminOn(tx, crawlId);
+        } else {
+          // Writes the leaver's own record too: they are among those who left by now.
+          await this.endLocked(tx, crawl);
+        }
+        await tx.query(
+          `UPDATE crawl_past_members SET feed_seq_at = (SELECT feed_seq FROM crawls WHERE id = $1)
+           WHERE crawl_id = $1 AND person_id = $2`,
+          [crawlId, personId],
+        );
+        const record = toMyCrawlRecord(crawl, at);
+        if (remain) {
+          await this.feeds.appendToPerson(tx, personId, { kind: 'crawl', id: crawlId, record });
+        }
+        return record;
+      },
+    );
+  }
+
+  /**
+   * Ends a crawl that is on. The caller holds the crawl's row, the row of every member, of
+   * everyone who left and of everyone with a request, waiting or declined: the end is written to
+   * the crawl's feed and to each of theirs. The invite code goes with the end,
    * so the codes in use are those of crawls that are on, and a look-up cannot tell an ended crawl
    * from a wrong code. (The database does not insist on it: see the migration.)
    *
    * No request outlives the crawl. The crawl's feed gets a gone for each waiting one first, so
    * it ends on its `crawl` and `crawl-details` records.
+   *
+   * The record in a person's own feed is built per person: for someone who left it carries when
+   * they left, and one record for all would clear that on their device. From the end on, those
+   * who left read the whole feed (`readableCrawls`). Someone who was removed is told nothing.
    */
   async endLocked(tx: EntityManager, crawl: Crawl): Promise<CrawlRecord> {
     const code = crawl.inviteCode;
@@ -147,7 +223,22 @@ export class CrawlsService implements OnModuleInit {
       await this.feeds.appendToPerson(tx, member.personId, {
         kind: 'crawl',
         id: crawl.id,
-        record,
+        record: toMyCrawlRecord(crawl, null),
+      });
+    }
+    const left = await tx.find(CrawlPastMember, {
+      where: { crawlId: crawl.id, how: 'left' },
+      order: { personId: 'ASC' },
+    });
+    const memberIds = new Set(members.map((member) => member.personId));
+    for (const one of left) {
+      // A member comes first: a row of an earlier leaving beside their own (see `leave`) is not
+      // a second record.
+      if (memberIds.has(one.personId)) continue;
+      await this.feeds.appendToPerson(tx, one.personId, {
+        kind: 'crawl',
+        id: crawl.id,
+        record: toMyCrawlRecord(crawl, one.at),
       });
     }
     return record;
@@ -218,29 +309,64 @@ export class CrawlsService implements OnModuleInit {
   }
 
   /**
-   * The persons an end needs, when the caller is a member: every member, and everyone with a
-   * request, waiting or declined. For anyone else nobody, so that a stranger's call locks no
-   * row but their own before it is answered 404.
+   * The persons an end needs, when the caller is a member: every member, everyone who left, and
+   * everyone with a request, waiting or declined. For anyone else nobody, so that a stranger's
+   * call locks no row but their own before it is answered 404.
    */
   private async endNeeds(tx: EntityManager, crawlId: string, callerId: string): Promise<string[]> {
     const members = await tx.find(CrawlMember, { where: { crawlId }, select: { personId: true } });
     const ids = members.map((member) => member.personId);
     if (!ids.includes(callerId)) return [];
-    return [...ids, ...(await this.requests.requesters(tx, crawlId, 'all'))];
+    return [...ids, ...(await this.othersAnEndWritesTo(tx, crawlId))];
   }
 
   /**
-   * The other persons "Delete my data" writes to: everyone with a request in a crawl the person
-   * is the only member of. That crawl goes with the person, and its requests end with it.
+   * The persons a leave needs besides the caller. Nobody while other members remain: the leave
+   * then writes to the crawl's feed and the leaver's own. When the caller is the only member the
+   * crawl ends with them, and the end writes to everyone who left and everyone with a request.
+   * For a caller who is not a member nobody, as everywhere.
+   */
+  private async leaveNeeds(
+    tx: EntityManager,
+    crawlId: string,
+    callerId: string,
+  ): Promise<string[]> {
+    const members = await tx.find(CrawlMember, { where: { crawlId }, select: { personId: true } });
+    if (members.length !== 1 || members[0]!.personId !== callerId) return [];
+    return this.othersAnEndWritesTo(tx, crawlId);
+  }
+
+  /** Besides the members: everyone who left the crawl, and everyone with a request in it. */
+  private async othersAnEndWritesTo(tx: EntityManager, crawlId: string): Promise<string[]> {
+    const left = await tx.find(CrawlPastMember, {
+      where: { crawlId, how: 'left' },
+      select: { personId: true },
+    });
+    return [
+      ...left.map((one) => one.personId),
+      ...(await this.requests.requesters(tx, crawlId, 'all')),
+    ];
+  }
+
+  /**
+   * The other persons "Delete my data" writes to, in the crawls the person is the only member
+   * of: everyone with a request there (the requests end with the crawl), and everyone who left
+   * one that is on (it ends, and they are told).
    */
   private async leavingNeeds(tx: EntityManager, personId: string): Promise<string[]> {
     const rows: { person_id: string }[] = await tx.query(
-      `SELECT DISTINCT r.person_id FROM join_requests r
-       WHERE r.person_id <> $1
-         AND EXISTS (SELECT 1 FROM crawl_members m
-                     WHERE m.crawl_id = r.crawl_id AND m.person_id = $1)
-         AND NOT EXISTS (SELECT 1 FROM crawl_members o
-                         WHERE o.crawl_id = r.crawl_id AND o.person_id <> $1)`,
+      `WITH alone AS (
+         SELECT m.crawl_id FROM crawl_members m
+         WHERE m.person_id = $1
+           AND NOT EXISTS (SELECT 1 FROM crawl_members o
+                           WHERE o.crawl_id = m.crawl_id AND o.person_id <> $1)
+       )
+       SELECT r.person_id FROM join_requests r
+       WHERE r.crawl_id IN (SELECT crawl_id FROM alone) AND r.person_id <> $1
+       UNION
+       SELECT p.person_id FROM crawl_past_members p JOIN crawls c ON c.id = p.crawl_id
+       WHERE p.crawl_id IN (SELECT crawl_id FROM alone) AND p.how = 'left'
+         AND c.ended_at IS NULL`,
       [personId],
     );
     return rows.map((row) => row.person_id);
@@ -262,8 +388,12 @@ export class CrawlsService implements OnModuleInit {
    * - The person is taken out of it. Others remain: a member gone change, and when the person
    *   was the last admin the role passes to the member who has been in the crawl longest (on a
    *   tie the lowest ID), in an ended crawl too: a crawl with members has an admin. Nobody
-   *   remains: every request of the crawl ends as at an end, so nobody waits for ever, and the
-   *   crawl is deleted with its feed.
+   *   remains, but someone left it earlier: the member gone change, and a crawl that is on ends,
+   *   as at "End the crawl", so those who left keep it and can read all of it. Nobody remains and
+   *   nobody left: every request of the crawl ends as at an end, so nobody waits for ever, and
+   *   the crawl is deleted with its feed.
+   * - The person left it or was removed from it: that row goes. An ended crawl that now has no
+   *   member and nobody who left is deleted: nobody could read it again.
    *
    * The older `member` records keep the person's name in a crawl others are still in (#78).
    */
@@ -287,13 +417,28 @@ export class CrawlsService implements OnModuleInit {
       const membership = await tx.findOneBy(CrawlMember, { crawlId, personId });
       if (membership) {
         await tx.delete(CrawlMember, { crawlId, personId });
-        if ((await tx.countBy(CrawlMember, { crawlId })) === 0) {
+        // A row of an earlier leaving beside the member's own (see `leave`) goes with it, or it
+        // would count as a reader below and go later by the cascade.
+        await tx.delete(CrawlPastMember, { crawlId, personId });
+        const remain = (await tx.countBy(CrawlMember, { crawlId })) > 0;
+        if (!remain && !(await this.hasReaders(tx, crawlId))) {
           await this.requests.endAll(tx, crawl, crawl.inviteCode, false);
           await tx.delete(Crawl, { id: crawlId });
           continue;
         }
         await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
-        if (membership.isAdmin) await this.passAdminOn(tx, crawlId);
+        if (remain) {
+          if (membership.isAdmin) await this.passAdminOn(tx, crawlId);
+        } else if (!crawl.endedAt) {
+          // Only those who left are left: it ends, with its details written there.
+          await this.endLocked(tx, crawl);
+          continue;
+        }
+      } else if ((await tx.delete(CrawlPastMember, { crawlId, personId })).affected) {
+        if (crawl.endedAt && !(await this.hasReaders(tx, crawlId))) {
+          await tx.delete(Crawl, { id: crawlId });
+          continue;
+        }
       }
       if (started && !crawl.endedAt) {
         await this.feeds.appendToCrawl(tx, crawlId, {
@@ -303,6 +448,29 @@ export class CrawlsService implements OnModuleInit {
         });
       }
     }
+  }
+
+  /**
+   * The crawl's record as the feed of someone who left holds it now, unchanged: what a repeated
+   * leave is answered with. Never built from the crawl's row: that has what happened since (a new
+   * name), which is not theirs to have until the crawl ends, and the end writes them a record.
+   */
+  private async asTheLeaverHasIt(
+    tx: EntityManager,
+    crawlId: string,
+    personId: string,
+  ): Promise<MyCrawlRecord> {
+    const record = await this.feeds.latestOfPerson(tx, personId, 'crawl', crawlId);
+    if (!record) throw new Error(`Someone who left ${crawlId} has no record of it in their feed`);
+    return record as MyCrawlRecord;
+  }
+
+  /** Whether anyone can read the crawl's feed: a member, or someone who left. */
+  private async hasReaders(tx: EntityManager, crawlId: string): Promise<boolean> {
+    return (
+      (await tx.existsBy(CrawlMember, { crawlId })) ||
+      (await tx.existsBy(CrawlPastMember, { crawlId, how: 'left' }))
+    );
   }
 
   /**

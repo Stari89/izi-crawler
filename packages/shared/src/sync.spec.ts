@@ -49,6 +49,22 @@ describe('personChangeSchema', () => {
       true,
     );
   });
+  it('reads a crawl record written before leaving existed as one that was not left', () => {
+    const record = { id, name: null, startedAt: '2026-12-21T10:00:00Z', endedAt: null };
+    const old = personChangeSchema.parse({ seq: 3, kind: 'crawl', id, record });
+    expect(old).toEqual({ seq: 3, kind: 'crawl', id, record: { ...record, leftAt: null } });
+    const left = { ...record, leftAt: '2026-12-21T11:00:00Z' };
+    expect(personChangeSchema.parse({ seq: 4, kind: 'crawl', id, record: left })).toEqual({
+      seq: 4,
+      kind: 'crawl',
+      id,
+      record: left,
+    });
+    expect(
+      personChangeSchema.safeParse({ seq: 5, kind: 'crawl', id, record: { ...record, leftAt: 7 } })
+        .success,
+    ).toBe(false);
+  });
   it('refuses kind member', () => {
     expect(personChangeSchema.safeParse({ seq: 2, kind: 'member', id, gone: true }).success).toBe(
       false,

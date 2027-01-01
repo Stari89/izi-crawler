@@ -1,9 +1,16 @@
 import { z } from 'zod';
 import { nameSchema } from './identity';
-import { crawlRecordSchema, letsInSchema } from './records';
+import { crawlRecordSchema, letsInSchema, myCrawlRecordSchema } from './records';
 
 export const endCrawlResponseSchema = z.object({ crawl: crawlRecordSchema });
 export type EndCrawlResponse = z.infer<typeof endCrawlResponseSchema>;
+
+/**
+ * Leaving answers with the crawl as the leaver's own feed has it from then on: with `leftAt`, and
+ * with `endedAt` when the last member left and the crawl ended with them.
+ */
+export const leaveCrawlResponseSchema = z.object({ crawl: myCrawlRecordSchema });
+export type LeaveCrawlResponse = z.infer<typeof leaveCrawlResponseSchema>;
 
 /**
  * What an admin changes of a crawl that is on. A key that is left out stays as it is. `name` is

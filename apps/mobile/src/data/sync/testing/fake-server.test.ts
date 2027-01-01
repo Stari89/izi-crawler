@@ -310,7 +310,9 @@ describe('pushing', () => {
     expect([...server.crawls]).toEqual([[crawlId, record]]);
     const { inviteCode } = server.details.get(crawlId)!;
     const answer = await pull(device, 2, { crawlId, after: 0 });
-    expect(answer.person.changes).toEqual([{ seq: 3, kind: 'crawl', id: crawlId, record }]);
+    expect(answer.person.changes).toEqual([
+      { seq: 3, kind: 'crawl', id: crawlId, record: { ...record, leftAt: null } },
+    ]);
     expect(answer.crawls).toEqual([
       {
         crawlId,
@@ -1317,6 +1319,8 @@ describe('the script', () => {
 
     expect(server.crawls.get(crawlId)).toEqual(record);
     const change = { kind: 'crawl', id: crawlId, record };
+    // In a person's own feed the record also says that they have not left.
+    const mine = { ...change, record: { ...record, leftAt: null } };
     // The code goes with the end: the crawl's feed ends on its details, with none.
     expect((await crawlFeed(ana, crawlId, 3)).changes).toEqual([
       { seq: 4, ...change },
@@ -1328,7 +1332,7 @@ describe('the script', () => {
       },
     ]);
     expect(server.details.get(crawlId)!.inviteCode).toBeNull();
-    expect((await pull(ana, 3)).person.changes).toEqual([{ seq: 4, ...change }]);
+    expect((await pull(ana, 3)).person.changes).toEqual([{ seq: 4, ...mine }]);
     expect(server.calls.filter(({ call }) => call === 'endCrawl')).toEqual([
       { call: 'endCrawl', body: { crawlId } },
       { call: 'endCrawl', body: { crawlId } },
@@ -1370,12 +1374,13 @@ describe('the script', () => {
     const record = { id: crawlId, name: null, startedAt: at(0), endedAt: at(MINUTE) };
     expect(server.crawls.get(crawlId)).toEqual(record);
     const change = { kind: 'crawl', id: crawlId, record };
+    const mine = { ...change, record: { ...record, leftAt: null } };
     expect((await crawlFeed(ana, crawlId, 4)).changes).toMatchObject([
       { seq: 5, ...change },
       { seq: 6, kind: 'crawl-details', record: { inviteCode: null } },
     ]);
-    expect((await pull(ana, 3)).person.changes).toEqual([{ seq: 4, ...change }]);
-    expect((await pull(bea, 1)).person.changes).toEqual([{ seq: 2, ...change }]);
+    expect((await pull(ana, 3)).person.changes).toEqual([{ seq: 4, ...mine }]);
+    expect((await pull(bea, 1)).person.changes).toEqual([{ seq: 2, ...mine }]);
   });
 
   it('dropFromCrawl makes the crawl unavailable to the person', async () => {

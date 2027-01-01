@@ -1,6 +1,6 @@
 import { FEED_PAGE_SIZE } from '@izi-crawler/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { type EntityManager, MoreThan } from 'typeorm';
+import { And, type EntityManager, LessThanOrEqual, MoreThan } from 'typeorm';
 import { Clock } from '../common/clock.js';
 import { CrawlChange } from './crawl-change.entity.js';
 import { PersonChange } from './person-change.entity.js';
@@ -26,6 +26,23 @@ export class FeedService {
     return this.append(tx, 'crawls', 'crawl_changes', 'crawl_id', crawlId, change);
   }
 
+  /**
+   * The newest record of one thing in a person's own feed, as their device has it (null when the
+   * newest says it is gone, undefined when the feed never held it).
+   */
+  async latestOfPerson(
+    tx: EntityManager,
+    personId: string,
+    kind: string,
+    recordId: string,
+  ): Promise<unknown> {
+    const change = await tx.getRepository(PersonChange).findOne({
+      where: { personId, kind, recordId },
+      order: { seq: 'DESC' },
+    });
+    return change ? change.record : undefined;
+  }
+
   async readPerson(
     tx: EntityManager,
     personId: string,
@@ -40,14 +57,25 @@ export class FeedService {
     return this.page(changes, last);
   }
 
+  /**
+   * A page of the crawl's feed after `after`. With `upTo`, the feed ends at that number for this
+   * reader (someone who left reads up to the moment they left), and `upTo` stands in for the
+   * feed's last number everywhere: no change beyond it is read, a position beyond it starts the
+   * feed again, it is the answer's position when there is nothing to send, and `more` counts up to
+   * it only. The real last number must never reach such a reader: it would say how much happened
+   * since, and a device that kept it as its position would skip those changes on the day the cap
+   * goes (the crawl ended, or the person was let back in).
+   */
   async readCrawl(
     tx: EntityManager,
     crawlId: string,
     after: number,
+    upTo?: number,
   ): Promise<FeedPage<CrawlChange>> {
-    const last = await this.lastNumber(tx, 'crawls', crawlId);
+    const real = await this.lastNumber(tx, 'crawls', crawlId);
+    const last = upTo === undefined ? real : Math.min(real, upTo);
     const changes = await tx.getRepository(CrawlChange).find({
-      where: { crawlId, seq: MoreThan(after > last ? 0 : after) },
+      where: { crawlId, seq: And(MoreThan(after > last ? 0 : after), LessThanOrEqual(last)) },
       order: { seq: 'ASC' },
       take: FEED_PAGE_SIZE + 1,
     });

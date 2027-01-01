@@ -161,7 +161,7 @@ describe('starting and ending a crawl', () => {
         },
       ]);
       expect(await personFeed(device.personId)).toEqual([
-        { kind: 'crawl', record_id: action.crawlId, record: crawlRecord },
+        { kind: 'crawl', record_id: action.crawlId, record: { ...crawlRecord, leftAt: null } },
       ]);
     });
 
@@ -278,8 +278,10 @@ describe('starting and ending a crawl', () => {
         },
       ]);
       expect((await crawlSettings(crawlId)).invite_code).toBeNull();
-      expect((await personFeed(admin.personId)).at(-1)).toEqual(change);
-      expect(await personFeed(member.personId)).toEqual([change]);
+      // In a person's own feed the record also says that they have not left.
+      const mine = { ...change, record: { ...record, leftAt: null } };
+      expect((await personFeed(admin.personId)).at(-1)).toEqual(mine);
+      expect(await personFeed(member.personId)).toEqual([mine]);
     });
 
     it('the end answer parses with endCrawlResponseSchema', async () => {

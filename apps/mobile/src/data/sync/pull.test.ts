@@ -290,6 +290,72 @@ describe('a change the app cannot read', () => {
     expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 5 }] });
   });
 
+  // The server can already say that a person left a crawl. The app shows nothing of it yet, and
+  // must go on as before when the records arrive.
+  it('a crawl record that says the person left is written as the crawl it is, and a removal is skipped', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    const record = { id: crawlId, name: null, startedAt: nowIso(), endedAt: null };
+    server.deliverRaw(me.personId, {
+      kind: 'crawl',
+      id: crawlId,
+      record: { ...record, leftAt: later(MINUTE) },
+    });
+    server.deliverRaw(me.personId, {
+      kind: 'removal',
+      id: crawlId,
+      record: { crawlId, crawlName: null, crawlStartedAt: nowIso(), removedAt: later(MINUTE) },
+    });
+    server.deliverRaw(me.personId, {
+      kind: 'crawl',
+      id: crawlId,
+      record: { ...record, leftAt: later(MINUTE), endedAt: later(HOUR) },
+    });
+
+    await pull();
+    expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: later(HOUR) }]);
+    expect(await positions()).toEqual({ person: 6, [crawlId]: 3 });
+  });
+
+  it("a crawl's feed that ends below the device's position, as for someone who left, is kept there", async () => {
+    const crawlId = await pushCrawl();
+    await addBea(crawlId);
+    await pull();
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 4 });
+    // The server's answer to someone who left at 2 and asks from beyond it: the feed from its
+    // start up to the number they left at, which is all the device held then.
+    const capped: SyncApi = {
+      ...server,
+      pull: async (token, request) => {
+        const answer = await server.pull(token, {
+          ...request,
+          crawls: request.crawls.map((crawl) => ({ ...crawl, after: 0 })),
+        });
+        return {
+          ...answer,
+          crawls: answer.crawls.map((crawl) =>
+            crawl.status === 'ok'
+              ? {
+                  ...crawl,
+                  changes: crawl.changes.filter((change) => change.seq <= 2),
+                  position: 2,
+                  more: false,
+                }
+              : crawl,
+          ),
+        };
+      },
+    };
+
+    await pull(capped);
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 2 });
+    expect((await memberNames()).sort()).toEqual(['Ana', 'Bea']);
+    // The cap goes (the crawl ended): the device reads on from its number, with no gap.
+    await pull();
+    expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 2 }] });
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 4 });
+  });
+
   it("a request to join the crawl is stored while it waits, with the person's name as it is now", async () => {
     const crawlId = await pushCrawl();
     await pull();

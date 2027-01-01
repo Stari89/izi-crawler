@@ -2,6 +2,7 @@ import {
   type CrawlSettingsRequest,
   type CrawlSettingsResponse,
   type EndCrawlResponse,
+  type LeaveCrawlResponse,
   crawlSettingsRequestSchema,
 } from '@izi-crawler/shared';
 import { Body, Controller, HttpCode, Inject, Param, Post } from '@nestjs/common';
@@ -21,6 +22,15 @@ export class CrawlsController {
     @Param('crawlId') crawlId: string,
   ): Promise<EndCrawlResponse> {
     return { crawl: await this.crawls.end(identity, crawlId) };
+  }
+
+  @Post(':crawlId/leave')
+  @HttpCode(200)
+  async leave(
+    @CurrentIdentity() identity: Identity,
+    @Param('crawlId') crawlId: string,
+  ): Promise<LeaveCrawlResponse> {
+    return { crawl: await this.crawls.leave(identity, crawlId) };
   }
 
   @Post(':crawlId/settings')
