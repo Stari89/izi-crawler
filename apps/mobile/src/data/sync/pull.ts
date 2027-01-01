@@ -50,8 +50,14 @@ export async function pullFeeds({ database, api, session, scope = 'all' }: Deps)
     const { read, removed, named } = await database.transaction((tx) =>
       writeAnswer(tx, request, response),
     );
-    for (const crawlId of named) begun.add(crawlId);
-    // First the removed ones: a crawl that was removed and named again has to be read again.
+    // First the named and the removed ones. A crawl that was read to its end earlier in this pull
+    // and is named now has news (it ended after the person left, or they were let back in), and
+    // one that was removed and named again starts over: both have to be read again. One that is
+    // named and read in the same answer is done, since the server answers from one moment.
+    for (const crawlId of named) {
+      begun.add(crawlId);
+      done.delete(crawlId);
+    }
     for (const crawlId of removed) done.delete(crawlId);
     for (const crawlId of read) done.add(crawlId);
     if (!response.person.more && (await crawlsToAsk(database, done, begun, scope)).length === 0)
@@ -150,8 +156,14 @@ async function writeAnswer(
 async function writePersonChange(tx: Queries, change: ReceivedPersonChange): Promise<void> {
   if ('skipped' in change) return;
   if ('gone' in change) {
-    if (change.kind === 'crawl') await removeCrawl(tx, change.id);
-    else if (change.kind === 'join-request') {
+    if (change.kind === 'crawl') {
+      await removeCrawl(tx, change.id);
+      // The request that let the person into it says what the crawl was and holds its code. Its
+      // last record is never followed by a gone, so it goes here. A request made since waits.
+      await tx.run("DELETE FROM my_join_request WHERE crawl_id = ? AND status = 'let-in'", [
+        change.id,
+      ]);
+    } else if (change.kind === 'join-request') {
       await tx.run('DELETE FROM my_join_request WHERE id = ?', [change.id]);
     }
   } else if (change.kind === 'join-request') {

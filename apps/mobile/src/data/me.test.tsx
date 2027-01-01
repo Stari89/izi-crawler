@@ -297,6 +297,15 @@ describe('my name in my member rows', () => {
     expect(await memberNames()).toEqual(['Then', 'Ana']);
   });
 
+  it('a crawl the person left keeps the name they had then, though it is still on', async () => {
+    await setServerName('Ana');
+    await addMember('left', identity.personId, 'Ana');
+    await db.run("UPDATE crawls SET left_at = ? WHERE id = 'left'", [PINNED_TIME]);
+    await addMember('on', identity.personId, 'Ana');
+    await setName(db, 'Bo');
+    expect(await memberNames()).toEqual(['Ana', 'Bo']);
+  });
+
   it('a new name shows on my rows at once, in every crawl that is on, and on nobody else', async () => {
     await setServerName('Ana');
     await addMember('crawl-1', identity.personId, 'Ana');

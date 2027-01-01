@@ -531,6 +531,8 @@ export function createFakeServer(): FakeServer {
       dropRequest(request, { tellPerson: true });
       return false;
     }
+    // Read before the past row goes: the record says who could answer, and only admins could.
+    const removed = wasRemoved(request);
     requests.delete(requestId);
     members.get(crawlId)!.set(personId, { isAdmin: false, joinedAt: toIso(serverNow()) });
     // Back in: no longer someone who left, or who was removed.
@@ -542,7 +544,12 @@ export function createFakeServer(): FakeServer {
       id: crawlId,
       record: { ...crawls.get(crawlId)!, leftAt: null },
     });
-    tellPerson(request, 'let-in');
+    const record = myRecord(request, 'let-in');
+    appendToPerson(personId, {
+      kind: 'join-request',
+      id: requestId,
+      record: removed ? { ...record, answeredBy: 'admins' } : record,
+    });
     return true;
   }
 

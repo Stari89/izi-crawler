@@ -145,6 +145,18 @@ describe('useRequestsToAnswer', () => {
     await db.run("UPDATE crawl_members SET person_id = 'someone-else'");
     await waitFor(() => expect(result.current).toEqual([]));
   });
+
+  it('gives none for a crawl the person left, though the device kept its requests and their member row', async () => {
+    await crawlWith({ isAdmin: true }, 'members');
+    const { result } = await render();
+    await waitFor(() => expect(result.current).toEqual([EDO, DORA]));
+    await db.run('UPDATE crawls SET left_at = ?', [at(5)]);
+    await waitFor(() => expect(result.current).toEqual([]));
+    expect(await db.all('SELECT id FROM crawl_join_requests')).toHaveLength(2);
+    expect(await db.all('SELECT person_id FROM crawl_members')).toEqual([
+      { person_id: identity.personId },
+    ]);
+  });
 });
 
 describe('answerJoinRequest', () => {

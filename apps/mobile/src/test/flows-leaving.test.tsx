@@ -215,10 +215,12 @@ describe('"Leave the crawl", for a plain member', () => {
   });
 
   it('the past row opens the Past crawl as it was when the person left', async () => {
-    const { app, crawlId } = await asMember();
+    const { app, crawlId, me } = await asMember();
     joins(crawlId, 'Cita');
     await sync();
     await openSettings();
+    // She leaves a day after the crawl started.
+    server.setServerClockOffset(24 * 60 * 60 * 1000);
     await leaveHere();
     await expectCrawlsAlone(app);
 
@@ -226,6 +228,9 @@ describe('"Leave the crawl", for a plain member', () => {
     expect(app.getPathname()).toBe(`/crawl/${crawlId}/past`);
     expect(await screen.findByText(LEFT)).toBeTruthy();
     expect(screen.queryByText('Ended')).toBeNull();
+    const leftDay = formatDay(server.pastMembers.get(crawlId)!.get(me)!.at);
+    expect(leftDay).not.toBe(formatDay(server.crawls.get(crawlId)!.startedAt));
+    expect(screen.getByText(leftDay)).toBeTruthy();
     // Bor and Cita: she is no longer one of them.
     expect(screen.getByText('2 members · No stops')).toBeTruthy();
     expect(
@@ -465,6 +470,58 @@ describe('leaving with no connection', () => {
     expect(isOff('Leave the crawl')).toBe(false);
     expect(app.getPathname()).toMatch(/\/settings$/);
     expect(await deviceCrawls()).toMatchObject([{ left_at: null }]);
+  });
+
+  it('a crawl the server ended meanwhile is not left: the sync that follows puts it under Past, ended', async () => {
+    const { app, crawlId, me } = await asMember();
+    await openSettings();
+    server.crawlEnds(crawlId);
+    await leaveHere();
+
+    // The refusal is followed by a sync, and the end it brings closes the crawl's screens.
+    await expectCrawlsAlone(app);
+    expect(callsOf('leaveCrawl')).toBe(1);
+    expect(server.pastMembers.get(crawlId)?.has(me) ?? false).toBe(false);
+    const { endedAt } = server.crawls.get(crawlId)!;
+    expect(await deviceCrawls()).toEqual([
+      { id: crawlId, name: null, ended_at: endedAt, left_at: null },
+    ]);
+    expect(await screen.findByText(`Ended ${formatDay(endedAt!)}`)).toBeTruthy();
+    expect(screen.getByText('Past')).toBeTruthy();
+    expect(screen.queryByText(LEFT)).toBeNull();
+  });
+
+  it('someone the server removed meanwhile does not leave: the sync that follows ends on Crawls with the notice', async () => {
+    const { app, crawlId, me } = await asMember();
+    await openSettings();
+    server.memberRemoved(crawlId, me);
+    await leaveHere();
+
+    await expectCrawlsAlone(app);
+    expect(callsOf('leaveCrawl')).toBe(1);
+    expect(await deviceCrawls()).toEqual([]);
+    expect(await screen.findByText(REMOVED)).toBeTruthy();
+    expect(screen.getByText(titleOf(crawlId))).toBeTruthy();
+    expect(screen.queryByText('Past')).toBeNull();
+    expect(screen.queryByText(LEFT)).toBeNull();
+  });
+
+  it('a leave the server did, whose sync failed, is said, and the crawl stays until the next sync', async () => {
+    const { app, crawlId, me } = await asMember();
+    await openSettings();
+    server.failNext('pull', new ApiUnreachableError('lost'));
+    await leaveHere();
+    expect(
+      await screen.findByText('You left the crawl. It shows here after the next sync.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Leave the crawl?')).toBeNull();
+    expect(app.getPathname()).toMatch(/\/settings$/);
+    expect(server.members.get(crawlId)!.has(me)).toBe(false);
+    expect(await deviceCrawls()).toMatchObject([{ left_at: null }]);
+
+    await sync();
+    await expectCrawlsAlone(app);
+    expect(await screen.findByText(LEFT)).toBeTruthy();
   });
 
   it('in a fixture there is no server to leave it on', async () => {

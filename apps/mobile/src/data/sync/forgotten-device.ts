@@ -23,6 +23,9 @@ export async function forgottenByServer(tx: Queries): Promise<void> {
     `DELETE FROM crawl_join_requests WHERE crawl_id IN (SELECT id FROM crawls WHERE ${UNSEEN})`,
   );
   await tx.run(`DELETE FROM crawls WHERE ${UNSEEN}`);
+  // A notice that is hidden because the person was let back in is over. The crawl goes with the
+  // next pull, which tells the new person nothing of it, and the notice would show again.
+  await tx.run('UPDATE removal_notices SET closed = 1 WHERE crawl_id IN (SELECT id FROM crawls)');
   // The request was the old person's: the new one has none, and no feed would say it is gone.
   await tx.run('DELETE FROM my_join_request');
   // Or the new person's profile, which has no name, would take it away.

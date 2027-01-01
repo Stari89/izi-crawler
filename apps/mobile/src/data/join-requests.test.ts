@@ -194,6 +194,17 @@ describe('useMyJoinRequest', () => {
     await waitFor(() => expect(result.current).toBeNull());
   });
 
+  it('is not in a crawl the person left, though they were let in and it is still on', async () => {
+    await insert('let-in', 'admins');
+    await db.run("INSERT INTO crawls (id, started_at, left_at) VALUES ('c1', ?, ?)", [
+      PINNED_TIME,
+      PINNED_TIME,
+    ]);
+    const { result } = await renderDataHook(db, () => useMyJoinRequest());
+    await waitFor(() => expect(result.current).toMatchObject({ status: 'let-in' }));
+    expect(result.current).toMatchObject({ inCrawl: false });
+  });
+
   it('takes who answers as the admins when it does not know the value', async () => {
     await insert('declined', 'a-later-value');
     const { result } = await renderDataHook(db, () => useMyJoinRequest());

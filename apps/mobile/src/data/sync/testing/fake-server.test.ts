@@ -1747,10 +1747,20 @@ describe('leaving and being removed', () => {
     ]);
 
     // An admin lets them back in: a plain member again, no longer "removed earlier".
+    // Their record still says an admin answered, whoever lets people in by then.
+    server.settingsChange(crawlId, { letsIn: 'members' });
     const again = newId();
     await server.askToJoin(bor.token, { requestId: again, code });
+    const asking = (await pull(bor)).person.position;
     await server.answerJoinRequest(ana.token, crawlId, again, { answer: 'let-in' });
     expect(server.pastMembers.get(crawlId)!.has(bor.personId)).toBe(false);
+    expect(await myChanges(bor, asking)).toContainEqual(
+      expect.objectContaining({
+        kind: 'join-request',
+        id: again,
+        record: expect.objectContaining({ status: 'let-in', answeredBy: 'admins' }),
+      }),
+    );
     expect((await crawlPage(bor, crawlId)).status).toBe('ok');
   });
 

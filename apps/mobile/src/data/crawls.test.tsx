@@ -322,6 +322,20 @@ describe('useCrawl', () => {
     });
   });
 
+  it('never gives a code for a crawl the person left, though the row still has it', async () => {
+    const id = await startCrawl(db);
+    await addDetails(id, 'K7P2QX', 'admins', 'Ana');
+    await db.run('UPDATE crawls SET left_at = ? WHERE id = ?', [PINNED_TIME, id]);
+    const { result } = await renderDataHook(db, () => useCrawl(id));
+    await waitFor(() => expect(result.current?.crawl.leftAt).toBe(PINNED_TIME));
+    expect(result.current?.crawl.endedAt).toBeNull();
+    expect(result.current?.details).toEqual({
+      inviteCode: null,
+      letsIn: 'admins',
+      startedByName: 'Ana',
+    });
+  });
+
   it('reads a value of who lets people in that it does not know as the stricter one', async () => {
     const id = await startCrawl(db);
     await addDetails(id, 'K7P2QX', 'everyone', null);
