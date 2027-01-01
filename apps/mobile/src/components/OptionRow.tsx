@@ -17,19 +17,31 @@ type Props = {
   children?: React.ReactNode;
   // On the right.
   trailing?: React.ReactNode;
+  // Shown, and not to be chosen: dimmed, and a press does nothing.
+  disabled?: boolean;
 };
 
 // A radio row. The selected one gets the sunset gradient border, the same way a focused text field
 // does; both states have the same 1 px frame, so the row never changes size.
-export function OptionRow({ selected, onPress, title, accessibilityLabel, children, trailing }: Props) {
+export function OptionRow({
+  selected,
+  onPress,
+  title,
+  accessibilityLabel,
+  children,
+  trailing,
+  disabled = false,
+}: Props) {
   return (
     <Pressable
       accessibilityRole="radio"
-      accessibilityState={{ selected, checked: selected }}
-      {...webAriaState({ checked: selected })}
-      {...webKeyActivation('radio', onPress)}
+      accessibilityState={{ selected, checked: selected, disabled }}
+      {...webAriaState({ checked: selected, disabled })}
+      {...webKeyActivation('radio', disabled ? undefined : onPress)}
       accessibilityLabel={accessibilityLabel}
-      onPress={onPress}
+      disabled={disabled}
+      onPress={disabled ? undefined : onPress}
+      style={{ opacity: disabled ? 0.5 : 1 }}
     >
       <View
         style={{

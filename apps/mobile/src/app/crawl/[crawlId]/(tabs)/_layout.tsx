@@ -10,6 +10,7 @@ import { RealCrawlProvider } from '@/components/real-crawl/real-crawl-context';
 import { useCrawlHref, useEndedExit } from '@/components/real-crawl/use-ended-exit';
 import { RouterTabBar } from '@/components/RouterTabBar';
 import { crawlTitle, useCrawl } from '@/data/crawls';
+import { useLivePull } from '@/data/sync/use-live-pull';
 import { type Crawl as SampleCrawl, findCrawl } from '@/sample';
 import { colors } from '@/theme/tokens';
 
@@ -70,6 +71,9 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   const data = useCrawl(crawlId);
   const endedExit = useEndedExit(data?.crawl);
   const pastHref = useCrawlHref(crawlId, 'past');
+  // What the others change (the name, who is in it, its end) comes within seconds while the
+  // crawl is open.
+  useLivePull(data != null && data.crawl.endedAt === null && data.crawl.sendState !== 'refused');
   // What the tabs were last drawn with. While the database changes for another (a fixture a
   // later address names) the crawl is not known for a moment. The tabs stay mounted through
   // it, under a blank cover: a navigator that is unmounted and mounted again starts from its

@@ -1,8 +1,8 @@
 import { createContext, useContext, type ReactNode } from 'react';
 
-import type { Crawl, CrawlMember } from '@/data/crawls';
+import type { Crawl, CrawlDetails, CrawlMember } from '@/data/crawls';
 
-export type RealCrawl = { crawl: Crawl; members: CrawlMember[] };
+export type RealCrawl = { crawl: Crawl; members: CrawlMember[]; details: CrawlDetails | null };
 
 const RealCrawlContext = createContext<RealCrawl | null>(null);
 

@@ -67,6 +67,7 @@ const later = (ms: number) => new Date(Date.parse(PINNED_TIME) + ms).toISOString
 const readMe = () => db.get('SELECT name, server_name, name_action_id FROM me');
 const readCrawls = () => db.all('SELECT * FROM crawls');
 const readMembers = () => db.all('SELECT * FROM crawl_members ORDER BY rowid');
+const readDetails = () => db.all('SELECT * FROM crawl_details ORDER BY crawl_id');
 const memberNames = async () => (await readMembers()).map(({ name }) => name);
 
 async function positions(): Promise<Record<string, number>> {
@@ -78,11 +79,12 @@ const readTables = async () => ({
   me: await readMe(),
   crawls: await readCrawls(),
   members: await readMembers(),
+  details: await readDetails(),
   positions: await positions(),
 });
 
 // Ana has a crawl, and the server has both. Nothing is pulled yet.
-// The person's feed: profile, name, crawl. The crawl's feed: crawl, member.
+// The person's feed: profile, name, crawl. The crawl's feed: crawl, member, details.
 async function pushCrawl(): Promise<string> {
   await setName(db, 'Ana');
   const crawlId = await startCrawl(db);
@@ -128,7 +130,7 @@ describe('what arrives', () => {
         pending_action_id: null,
       },
     ]);
-    expect(await positions()).toEqual({ person: 3, [crawlId]: 2 });
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 3 });
   });
 
   it('a person with no name yet gets their row', async () => {
@@ -219,7 +221,7 @@ describe('what arrives', () => {
       { name: 'Ana', is_admin: 1 },
       { name: 'Bea', is_admin: 0 },
     ]);
-    expect(await positions()).toEqual({ person: 3, [crawlId]: 3 });
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 4 });
   });
 
   it('an ended crawl gets its end', async () => {
@@ -263,10 +265,10 @@ describe('a change the app cannot read', () => {
     // The name before it and the crawl after it.
     expect(await readMe()).toMatchObject({ server_name: 'Ana' });
     expect(await readCrawls()).toMatchObject([{ id: crawlId, pending_action_id: null }]);
-    expect(await positions()).toEqual({ person: 4, [crawlId]: 2 });
+    expect(await positions()).toEqual({ person: 4, [crawlId]: 3 });
 
     await pull();
-    expect(requests().at(-1)).toEqual({ person: { after: 4 }, crawls: [{ crawlId, after: 2 }] });
+    expect(requests().at(-1)).toEqual({ person: { after: 4 }, crawls: [{ crawlId, after: 3 }] });
   });
 
   it.each<[string, () => object]>([
@@ -279,30 +281,6 @@ describe('a change the app cannot read', () => {
 
     await pull();
     expect(await memberNames()).toEqual(['Ana', 'Bea']);
-    expect(await positions()).toEqual({ person: 3, [crawlId]: 4 });
-
-    await pull();
-    expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 4 }] });
-  });
-
-  // The server sends this kind since feature 2's slice 2; the app stores it from slice 4.
-  it("a crawl's details are passed over: the number counts and nothing is written", async () => {
-    const crawlId = await pushCrawl();
-    await pull();
-    const before = { crawls: await readCrawls(), members: await readMembers(), me: await readMe() };
-    const details = (inviteCode: string | null) => ({
-      kind: 'crawl-details',
-      id: crawlId,
-      record: { crawlId, inviteCode, letsIn: 'admins', startedByName: 'Ana' },
-    });
-    server.deliverRaw(crawlId, details('K7P2QX'));
-    await addBea(crawlId);
-    server.deliverRaw(crawlId, details(null));
-
-    await pull();
-    expect(await readCrawls()).toEqual(before.crawls);
-    expect(await readMe()).toEqual(before.me);
-    expect(await memberNames()).toEqual(['Ana', 'Bea']);
     expect(await positions()).toEqual({ person: 3, [crawlId]: 5 });
 
     await pull();
@@ -314,7 +292,12 @@ describe('a change the app cannot read', () => {
     const crawlId = await pushCrawl();
     const bea = await addBea(crawlId);
     await pull();
-    const before = { crawls: await readCrawls(), members: await readMembers(), me: await readMe() };
+    const before = {
+      crawls: await readCrawls(),
+      members: await readMembers(),
+      me: await readMe(),
+      details: await readDetails(),
+    };
     const at = '2027-01-01T20:00:00.000Z';
     const requestId = newId();
     const otherCrawl = newId();
@@ -348,10 +331,11 @@ describe('a change the app cannot read', () => {
     expect(await readCrawls()).toEqual(before.crawls);
     expect(await readMembers()).toEqual(before.members);
     expect(await readMe()).toEqual(before.me);
-    expect(await positions()).toEqual({ person: 5, [crawlId]: 5 });
+    expect(await readDetails()).toEqual(before.details);
+    expect(await positions()).toEqual({ person: 5, [crawlId]: 6 });
 
     await pull();
-    expect(requests().at(-1)).toEqual({ person: { after: 5 }, crawls: [{ crawlId, after: 5 }] });
+    expect(requests().at(-1)).toEqual({ person: { after: 5 }, crawls: [{ crawlId, after: 6 }] });
   });
 
   it('is skipped when it is all a page has', async () => {
@@ -360,6 +344,222 @@ describe('a change the app cannot read', () => {
     server.setPageSize(1);
     await pull();
     expect((await positions()).person).toBe(4);
+  });
+});
+
+describe("a crawl's details", () => {
+  const CODE = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/;
+  const detailsOf = (crawlId: string) =>
+    db.get<{ invite_code: string | null; lets_in: string; started_by_name: string | null }>(
+      'SELECT invite_code, lets_in, started_by_name FROM crawl_details WHERE crawl_id = ?',
+      [crawlId],
+    );
+
+  it('come with the crawl: the code, who lets people in and who started it', async () => {
+    const crawlId = await pushCrawl();
+    expect(await readDetails()).toEqual([]);
+    await pull();
+    const details = await detailsOf(crawlId);
+    expect(details).toEqual({
+      invite_code: server.details.get(crawlId)!.inviteCode,
+      lets_in: 'admins',
+      started_by_name: 'Ana',
+    });
+    expect(details!.invite_code).toMatch(CODE);
+  });
+
+  it('a change of who lets people in replaces the row, and the code stays', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    const { invite_code } = (await detailsOf(crawlId))!;
+    server.settingsChange(crawlId, { letsIn: 'members' });
+    await pull();
+    expect(await readDetails()).toEqual([
+      { crawl_id: crawlId, invite_code, lets_in: 'members', started_by_name: 'Ana' },
+    ]);
+  });
+
+  it('a new name of the crawl comes in its feed, and leaves the details alone', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    const before = await readDetails();
+    server.settingsChange(crawlId, { name: 'Stag night' });
+    await pull();
+    expect(await readCrawls()).toMatchObject([{ id: crawlId, name: 'Stag night' }]);
+    expect(await readDetails()).toEqual(before);
+    server.settingsChange(crawlId, { name: null });
+    await pull();
+    expect(await readCrawls()).toMatchObject([{ id: crawlId, name: null }]);
+  });
+
+  it('the end takes the code away', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.crawlEnds(crawlId);
+    await pull();
+    expect(await detailsOf(crawlId)).toEqual({
+      invite_code: null,
+      lets_in: 'admins',
+      started_by_name: 'Ana',
+    });
+  });
+
+  it('a record as a newer server could send it is skipped, and the row stays', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    const before = await readDetails();
+    server.deliverRaw(crawlId, {
+      kind: 'crawl-details',
+      id: crawlId,
+      record: { crawlId, inviteCode: 'K7P2QX', letsIn: 'observers', startedByName: 'Ana' },
+    });
+    await pull();
+    expect(await readDetails()).toEqual(before);
+    expect((await positions())[crawlId]).toBe(4);
+  });
+});
+
+// What migration 3 asks for: every position is 0 again, and the rows are still there.
+describe('the feeds read again from their start, over the rows that are there', () => {
+  const readAgain = () => db.run('UPDATE feed_positions SET position = 0');
+
+  it('ends with the same rows and positions, and brings the details an older app passed over', async () => {
+    const crawlId = await pushCrawl();
+    const bea = await addBea(crawlId);
+    server.deliverGone(crawlId, 'member', bea);
+    server.settingsChange(crawlId, { name: 'Stag night', letsIn: 'members' });
+    await setName(db, 'Anja');
+    await push();
+    await pull();
+    const before = await readTables();
+    expect(before.crawls).toMatchObject([{ name: 'Stag night' }]);
+    expect(before.members).toMatchObject([{ name: 'Anja' }]);
+
+    // As an app from before the table left it.
+    await db.run('DELETE FROM crawl_details');
+    await readAgain();
+    await pull();
+    expect(await readTables()).toEqual(before);
+    expect(before.details).toMatchObject([{ lets_in: 'members', started_by_name: 'Ana' }]);
+  });
+
+  it('an ended crawl stays ended, with its end time, and has no code', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.crawlEnds(crawlId);
+    await pull();
+    const before = await readTables();
+    await readAgain();
+    await pull();
+    expect(await readTables()).toEqual(before);
+    expect(before.crawls).toMatchObject([{ id: crawlId, ended_at: PINNED_TIME }]);
+    expect(before.details).toMatchObject([{ invite_code: null }]);
+  });
+
+  it('a name that waits stays the one that shows, and a start that waits is not touched', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.crawlEnds(crawlId);
+    await pull();
+    await setName(db, 'Anja');
+    const waiting = await startCrawl(db);
+    // A record replaces its row, which moves it to the end of its table: the order is not kept.
+    const byId = async () => {
+      const { crawls, members, ...rest } = await readTables();
+      const key = (row: unknown) => JSON.stringify(row);
+      const sorted = (rows: unknown[]) => [...rows].sort((x, y) => key(x).localeCompare(key(y)));
+      return { ...rest, crawls: sorted(crawls), members: sorted(members) };
+    };
+    const before = await byId();
+    await readAgain();
+    await pull();
+    expect(await byId()).toEqual(before);
+    expect(before.me).toMatchObject({ name: 'Anja', server_name: 'Ana' });
+    expect(before.crawls).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: waiting, ended_at: null })]),
+    );
+    expect(await db.all('SELECT type FROM outbox ORDER BY seq')).toEqual([
+      { type: 'set-name' },
+      { type: 'start-crawl' },
+    ]);
+  });
+
+  it('a crawl the person is no longer in goes, as it would have', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    await readAgain();
+    server.dropFromCrawl(me.personId, crawlId);
+    await pull();
+    expect(await readCrawls()).toEqual([]);
+    expect(await readDetails()).toEqual([]);
+  });
+});
+
+describe("a poll's smaller pull", () => {
+  const live = () => pullFeeds({ database: db, api: server, session, scope: 'live' });
+
+  async function endedAndOn(): Promise<{ ended: string; on: string }> {
+    const ended = await pushCrawl();
+    await pull();
+    server.crawlEnds(ended);
+    await pull();
+    const on = await startCrawl(db);
+    await push();
+    await pull();
+    return { ended, on };
+  }
+
+  it("asks the person's feed and the crawls that are on, and no ended crawl", async () => {
+    const { ended, on } = await endedAndOn();
+    const count = requests().length;
+    await live();
+    expect(requests().slice(count)).toEqual([
+      { person: { after: 5 }, crawls: [{ crawlId: on, after: 3 }] },
+    ]);
+    await pull();
+    expect(
+      requests()
+        .at(-1)!
+        .crawls.map(({ crawlId }) => crawlId)
+        .sort(),
+    ).toEqual([ended, on].sort());
+  });
+
+  it('brings a change of a crawl that is on', async () => {
+    const { on } = await endedAndOn();
+    server.settingsChange(on, { name: 'Stag night', letsIn: 'members' });
+    await live();
+    expect(await db.get('SELECT name FROM crawls WHERE id = ?', [on])).toEqual({
+      name: 'Stag night',
+    });
+    expect(await db.get('SELECT lets_in FROM crawl_details WHERE crawl_id = ?', [on])).toEqual({
+      lets_in: 'members',
+    });
+  });
+
+  it("brings an end, with the crawl's own last records, and then leaves that crawl alone", async () => {
+    const { on } = await endedAndOn();
+    server.crawlEnds(on);
+    await live();
+    expect(await db.get('SELECT ended_at FROM crawls WHERE id = ?', [on])).toEqual({
+      ended_at: PINNED_TIME,
+    });
+    expect(await db.get('SELECT invite_code FROM crawl_details WHERE crawl_id = ?', [on])).toEqual({
+      invite_code: null,
+    });
+    expect((await positions())[on]).toBe(5);
+
+    await live();
+    expect(requests().at(-1)).toEqual({ person: { after: 6 }, crawls: [] });
+  });
+
+  it('reads a crawl the person is newly in, named by their own feed', async () => {
+    await live();
+    expect(requests()).toEqual([{ person: { after: 0 }, crawls: [] }]);
+    const crawlId = await pushCrawl();
+    await live();
+    expect(await readMembers()).toHaveLength(1);
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 3 });
   });
 });
 
@@ -373,16 +573,18 @@ describe('what goes', () => {
     server.deliverGone(crawlId, 'member', bea);
     await pull();
     expect(await memberNames()).toEqual(['Ana']);
-    expect(await positions()).toEqual({ person: 3, [crawlId]: 4 });
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 5 });
   });
 
   it("a crawl gone from the person's feed takes its members and its position with it", async () => {
     const crawlId = await pushCrawl();
     await pull();
+    expect(await readDetails()).toHaveLength(1);
     server.deliverCrawlGone(me.personId, crawlId);
     await pull();
     expect(await readCrawls()).toEqual([]);
     expect(await readMembers()).toEqual([]);
+    expect(await readDetails()).toEqual([]);
     expect(await positions()).toEqual({ person: 4 });
   });
 
@@ -404,32 +606,33 @@ describe('what goes', () => {
     server.crawlEnds(crawlId);
     await pull();
     expect(await memberNames()).toEqual(['Ana', 'Bea']);
-    expect(await positions()).toEqual({ person: 5, [crawlId]: 4 });
+    expect(await positions()).toEqual({ person: 5, [crawlId]: 6 });
   });
 
   it('a crawl removed after it was read to its end is read again when it is named again', async () => {
     const crawlId = await pushCrawl();
-    // One change a page. The crawl has three, and is read before the person's feed removes it.
-    for (let i = 0; i < 4; i++) server.deliverCrawlGone(me.personId, newId());
+    // One change a page. The crawl has five, and is read before the person's feed removes it.
+    for (let i = 0; i < 6; i++) server.deliverCrawlGone(me.personId, newId());
     server.deliverCrawlGone(me.personId, crawlId);
     server.crawlEnds(crawlId);
     server.setPageSize(1);
     await pull();
     expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: PINNED_TIME }]);
     expect(await memberNames()).toEqual(['Ana']);
-    expect(await positions()).toEqual({ person: 9, [crawlId]: 3 });
+    expect(await positions()).toEqual({ person: 11, [crawlId]: 5 });
   });
 
   it('a crawl gone from its own feed is removed again when it is named again', async () => {
     const crawlId = await pushCrawl();
     // One change a page. The crawl's last one is its removal, and the person's feed still has its end.
-    for (let i = 0; i < 4; i++) server.deliverCrawlGone(me.personId, newId());
+    for (let i = 0; i < 6; i++) server.deliverCrawlGone(me.personId, newId());
     server.crawlEnds(crawlId);
     server.deliverGone(crawlId, 'crawl', crawlId);
     server.setPageSize(1);
     await pull();
     expect(await readCrawls()).toEqual([]);
-    expect(await positions()).toEqual({ person: 8 });
+    expect(await readDetails()).toEqual([]);
+    expect(await positions()).toEqual({ person: 10 });
   });
 
   it('a crawl that answers unavailable is dropped', async () => {
@@ -439,6 +642,7 @@ describe('what goes', () => {
     await pull();
     expect(await readCrawls()).toEqual([]);
     expect(await readMembers()).toEqual([]);
+    expect(await readDetails()).toEqual([]);
     expect(await positions()).toEqual({ person: 3 });
 
     await pull();
@@ -492,10 +696,10 @@ describe('the requests', () => {
     await pull();
     const asked = requests().slice(before);
     expect(asked.map(({ crawls }) => crawls)).toEqual(
-      [2, 4, 6].map((after) => [{ crawlId, after }]),
+      [3, 5, 7].map((after) => [{ crawlId, after }]),
     );
     expect(await memberNames()).toEqual(['Ana 4']);
-    expect(await positions()).toEqual({ person: 3, [crawlId]: 7 });
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 8 });
   });
 
   it('150 crawls are asked for as 100 and 50', async () => {
@@ -531,7 +735,7 @@ describe('the requests', () => {
       },
     });
     expect(requests().slice(count)).toEqual([
-      { person: { after: 3 }, crawls: [{ crawlId, after: 2 }] },
+      { person: { after: 3 }, crawls: [{ crawlId, after: 3 }] },
     ]);
     expect(answers).toMatchObject([{ person: { changes: [] }, crawls: [{ changes: [] }] }]);
     expect(await readTables()).toEqual(before);
@@ -540,7 +744,7 @@ describe('the requests', () => {
   it('a server that starts again from 1 is followed', async () => {
     const crawlId = await pushCrawl();
     await pull();
-    expect(await positions()).toEqual({ person: 3, [crawlId]: 2 });
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 3 });
 
     server.forgetDevice(me.deviceId);
     // The session registers the device again.
@@ -556,7 +760,7 @@ describe('the requests', () => {
     await db.run('UPDATE feed_positions SET position = 9');
     await pull();
     expect(requests().at(-1)).toEqual({ person: { after: 9 }, crawls: [{ crawlId, after: 9 }] });
-    expect(await positions()).toEqual({ person: 3, [crawlId]: 2 });
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 3 });
   });
 
   it('a feed that never ends is given up after 1000 requests', async () => {

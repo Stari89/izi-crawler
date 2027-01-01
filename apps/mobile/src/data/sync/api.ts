@@ -2,6 +2,8 @@ import type {
   ApiErrorCode,
   ChallengeRequest,
   ChallengeResponse,
+  CrawlSettingsRequest,
+  CrawlSettingsResponse,
   EndCrawlResponse,
   PullRequest,
   PushRequest,
@@ -25,6 +27,15 @@ export interface SyncApi {
   pull(accessToken: string, body: PullRequest): Promise<ReceivedPullResponse>;
   /** Ends a crawl the caller is an admin of, for everyone. Not part of a sync cycle. */
   endCrawl(accessToken: string, crawlId: string): Promise<EndCrawlResponse>;
+  /**
+   * Changes the name or who lets people in, of a crawl that is on and that the caller is an admin
+   * of. A key that is left out stays as it is. Not part of a sync cycle; the feed brings the change.
+   */
+  changeCrawlSettings(
+    accessToken: string,
+    crawlId: string,
+    body: CrawlSettingsRequest,
+  ): Promise<CrawlSettingsResponse>;
   /** Deletes the caller's person, their devices and what hangs off them. Not part of a sync cycle. */
   deleteMe(accessToken: string): Promise<void>;
   /**

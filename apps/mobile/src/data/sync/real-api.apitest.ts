@@ -6,6 +6,7 @@ import { createTestDatabase } from '../db/testing/test-database';
 import type { Database } from '../db/types';
 import { type AppData, createAppData } from '../app/app-data';
 import { deleteOnServer } from '../app/delete-my-data';
+import { saveCrawlSettings } from '../crawl-settings';
 import { startCrawl } from '../crawls';
 import { readIdentity } from '../identity/identity';
 import { createMemoryKeyStore } from '../identity/key-store';
@@ -129,7 +130,45 @@ describe('the app-wide controller against the real API', () => {
     // start another, which it would refuse while the first was on.
     const crawlId = await startCrawl(app.database);
     await until(async () => (await waiting()) === 0, 'the crawl is sent');
+    const details = () =>
+      app.database.get<{ invite_code: string | null; lets_in: string; started_by_name: string }>(
+        'SELECT invite_code, lets_in, started_by_name FROM crawl_details WHERE crawl_id = ?',
+        [crawlId],
+      );
+    await until(async () => (await details()) !== null, 'the details came');
+    const { invite_code: code } = (await details())!;
+    expect(code).toMatch(/^[2-9A-HJ-NP-Z]{6}$/);
+
+    // Crawl settings: the server saves, and the sync after the call brings it to the device.
+    expect(await saveCrawlSettings(app, crawlId, { name: ' Stag night ', letsIn: 'members' })).toBe(
+      'saved',
+    );
+    expect(await app.database.get('SELECT name FROM crawls WHERE id = ?', [crawlId])).toEqual({
+      name: 'Stag night',
+    });
+    expect(await details()).toEqual({
+      invite_code: code,
+      lets_in: 'members',
+      started_by_name: 'Ana',
+    });
+    expect(await saveCrawlSettings(app, crawlId, { name: '' })).toBe('saved');
+    expect(await app.database.get('SELECT name FROM crawls WHERE id = ?', [crawlId])).toEqual({
+      name: null,
+    });
+    expect(
+      await saveCrawlSettings(app, '00000000-0000-7000-8000-00000000dead', { name: 'x' }),
+    ).toBe('not-found');
+    // A poll is a cycle like any other to the server.
+    app.poll();
+    await until(
+      async () => app.state().kind === 'open' && (await waiting()) === 0,
+      'the poll is over',
+    );
+
     expect(await app.endCrawl(crawlId)).toBe('ended');
+    // The end takes the code away, and the settings of an ended crawl cannot change.
+    await until(async () => (await details())?.invite_code === null, 'the code went with the end');
+    expect(await saveCrawlSettings(app, crawlId, { name: 'Late' })).toBe('ended');
     const ended = await app.database.get<{ ended_at: string | null }>(
       'SELECT ended_at FROM crawls WHERE id = ?',
       [crawlId],

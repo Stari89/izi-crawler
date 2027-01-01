@@ -277,9 +277,9 @@ describe('pushing', () => {
     expect((await pull(device, 3)).person.changes).toEqual([
       { seq: 4, kind: 'profile', id: personId, record: { personId, name: 'Bea' } },
     ]);
-    expect((await crawlFeed(device, crawlId, 2)).changes).toEqual([
+    expect((await crawlFeed(device, crawlId, 3)).changes).toEqual([
       {
-        seq: 3,
+        seq: 4,
         kind: 'member',
         id: personId,
         record: { crawlId, personId, name: 'Bea', isAdmin: true, joinedAt: at(0) },
@@ -287,13 +287,17 @@ describe('pushing', () => {
     ]);
   });
 
-  it('a new name reaches ended crawls too', async () => {
+  it('a new name does not reach an ended crawl, which keeps the names it ended with', async () => {
     const device = await withCrawl();
     server.crawlEnds(device.crawlId);
-    await push(device, [setName('Bea')]);
+    const next = startCrawl();
+    await push(device, [next, setName('Bea')]);
     const { changes } = await crawlFeed(device, device.crawlId);
-    const kinds = ['crawl', 'member', 'crawl', 'member'];
+    const kinds = ['crawl', 'member', 'crawl-details', 'crawl', 'crawl-details'];
     expect(changes).toMatchObject(kinds.map((kind) => ({ kind })));
+    // The crawl that is on gets it.
+    const on = await crawlFeed(device, (next as unknown as { crawlId: string }).crawlId, 3);
+    expect(on.changes).toMatchObject([{ seq: 4, kind: 'member', record: { name: 'Bea' } }]);
   });
 
   it('starts a crawl, with its changes in both feeds', async () => {
@@ -304,6 +308,7 @@ describe('pushing', () => {
 
     const record = { id: crawlId, name: null, startedAt: at(0), endedAt: null };
     expect([...server.crawls]).toEqual([[crawlId, record]]);
+    const { inviteCode } = server.details.get(crawlId)!;
     const answer = await pull(device, 2, { crawlId, after: 0 });
     expect(answer.person.changes).toEqual([{ seq: 3, kind: 'crawl', id: crawlId, record }]);
     expect(answer.crawls).toEqual([
@@ -318,11 +323,28 @@ describe('pushing', () => {
             id: personId,
             record: { crawlId, personId, name: 'Ana', isAdmin: true, joinedAt: at(0) },
           },
+          {
+            seq: 3,
+            kind: 'crawl-details',
+            id: crawlId,
+            record: { crawlId, inviteCode, letsIn: 'admins', startedByName: 'Ana' },
+          },
         ],
-        position: 2,
+        position: 3,
         more: false,
       },
     ]);
+  });
+
+  it('gives each crawl that is on a code of its own, of 6 characters that do not read alike', async () => {
+    const codes = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      const { crawlId } = await withCrawl();
+      const { inviteCode } = server.details.get(crawlId)!;
+      expect(inviteCode).toMatch(/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
+      codes.add(inviteCode!);
+    }
+    expect(codes.size).toBe(20);
   });
 
   it('repeats the stored answer and does nothing twice', async () => {
@@ -474,21 +496,23 @@ describe('pulling', () => {
   it('gives only what came after a position, and keeps the position when nothing did', async () => {
     const device = await withCrawl();
     const { crawlId } = device;
-    const answer = await pull(device, 2, { crawlId, after: 1 });
+    const answer = await pull(device, 2, { crawlId, after: 2 });
     expect(answer.person.changes.map((c) => c.seq)).toEqual([3]);
-    expect(answer.crawls).toMatchObject([{ changes: [{ seq: 2 }], position: 2 }]);
+    expect(answer.crawls).toMatchObject([{ changes: [{ seq: 3 }], position: 3 }]);
 
-    expect(await pull(device, 3, { crawlId, after: 2 })).toEqual({
+    expect(await pull(device, 3, { crawlId, after: 3 })).toEqual({
       person: { changes: [], position: 3, more: false },
-      crawls: [{ crawlId, status: 'ok', changes: [], position: 2, more: false }],
+      crawls: [{ crawlId, status: 'ok', changes: [], position: 3, more: false }],
     });
   });
 
   it('reads a position past the end as 0', async () => {
     const device = await withCrawl();
-    const answer = await pull(device, 4, { crawlId: device.crawlId, after: 3 });
+    const answer = await pull(device, 4, { crawlId: device.crawlId, after: 4 });
     expect(answer.person.changes.map((c) => c.seq)).toEqual([1, 2, 3]);
-    expect(answer.crawls).toMatchObject([{ changes: [{ seq: 1 }, { seq: 2 }], position: 2 }]);
+    expect(answer.crawls).toMatchObject([
+      { changes: [{ seq: 1 }, { seq: 2 }, { seq: 3 }], position: 3 },
+    ]);
   });
 
   it("answers in the request's order, unavailable for a foreign or an unknown crawl", async () => {
@@ -501,7 +525,7 @@ describe('pulling', () => {
     expect(answer.crawls.map((c) => c.crawlId)).toEqual(asked);
     expect(answer.crawls[0]).toEqual({ crawlId: bea.crawlId, status: 'unavailable' });
     expect(answer.crawls[2]).toEqual({ crawlId: unknown, status: 'unavailable' });
-    expect(answer.crawls[1]).toMatchObject({ status: 'ok', position: 2 });
+    expect(answer.crawls[1]).toMatchObject({ status: 'ok', position: 3 });
     expect(answer.crawls[3]).toEqual(answer.crawls[1]);
     expect(JSON.stringify(answer)).not.toContain(bea.personId);
   });
@@ -520,13 +544,13 @@ describe('pulling', () => {
     // A last page that is exactly full has no more after it.
     const second = await pull(device, 2, { crawlId, after: 2 });
     expect(second.person).toMatchObject({ changes: [{ seq: 3 }, { seq: 4 }], more: false });
-    expect(second.crawls).toMatchObject([{ position: 3, more: false }]);
+    expect(second.crawls).toMatchObject([{ position: 4, more: false }]);
   });
 
   it("has the real server's page size", async () => {
     const device = await withCrawl();
     const { crawlId, personId } = device;
-    for (let i = 2; i < FEED_PAGE_SIZE + 1; i++) {
+    for (let i = 3; i < FEED_PAGE_SIZE + 1; i++) {
       server.deliver(crawlId, memberOf(crawlId, personId, `Ana ${i}`));
     }
     const page = await crawlFeed(device, crawlId);
@@ -540,6 +564,104 @@ describe('pulling', () => {
       after: 0,
     }));
     await expectError(pull(await signedIn(), 0, ...crawls), 400, 'invalid_request');
+  });
+});
+
+describe('crawl settings', () => {
+  const change = (device: SignedIn & { crawlId: string }, body: object) =>
+    server.changeCrawlSettings(device.token, device.crawlId, body);
+
+  it("a new name is a crawl record in the crawl's feed only, and null takes it away", async () => {
+    const ana = await withCrawl();
+    const { crawlId } = ana;
+    await expect(change(ana, { name: '  Stag night ' })).resolves.toEqual({});
+    const record = { id: crawlId, name: 'Stag night', startedAt: at(0), endedAt: null };
+    expect(server.crawls.get(crawlId)).toEqual(record);
+    expect((await crawlFeed(ana, crawlId, 3)).changes).toEqual([
+      { seq: 4, kind: 'crawl', id: crawlId, record },
+    ]);
+    expect((await pull(ana, 3)).person.changes).toEqual([]);
+
+    await change(ana, { name: null });
+    expect(server.crawls.get(crawlId)!.name).toBeNull();
+    expect((await crawlFeed(ana, crawlId, 4)).changes).toMatchObject([
+      { seq: 5, kind: 'crawl', record: { name: null } },
+    ]);
+  });
+
+  it('who lets people in is written as the details again, with the code as it was', async () => {
+    const ana = await withCrawl();
+    const { crawlId } = ana;
+    const { inviteCode } = server.details.get(crawlId)!;
+    await change(ana, { letsIn: 'members' });
+    expect((await crawlFeed(ana, crawlId, 3)).changes).toEqual([
+      {
+        seq: 4,
+        kind: 'crawl-details',
+        id: crawlId,
+        record: { crawlId, inviteCode, letsIn: 'members', startedByName: 'Ana' },
+      },
+    ]);
+  });
+
+  it('what is left out, or is as it was, writes nothing', async () => {
+    const ana = await withCrawl();
+    await change(ana, {});
+    await change(ana, { name: null, letsIn: 'admins' });
+    expect((await crawlFeed(ana, ana.crawlId, 3)).changes).toEqual([]);
+  });
+
+  it('is for an admin of a crawl that is on, and the checks come in that order', async () => {
+    const ana = await withCrawl();
+    const bea = await signedIn();
+    const { crawlId } = ana;
+    const asBea = (body: object) => server.changeCrawlSettings(bea.token, crawlId, body);
+    await expectError(asBea({ name: 'Mine' }), 404, 'crawl_not_found');
+    await expectError(
+      server.changeCrawlSettings(ana.token, newId(), { name: 'x' }),
+      404,
+      'crawl_not_found',
+    );
+    await expectError(server.changeCrawlSettings('nope', crawlId, {}), 401, 'token_invalid');
+    server.deliver(crawlId, memberOf(crawlId, bea.personId, 'Bea'));
+    await expectError(asBea({ name: 'Mine' }), 403, 'not_admin');
+    server.crawlEnds(crawlId);
+    await expectError(asBea({ name: 'Mine' }), 403, 'not_admin');
+    await expectError(change(ana, { name: 'Late' }), 409, 'crawl_ended');
+    expect(server.crawls.get(crawlId)!.name).toBeNull();
+  });
+
+  it('answers 400 to a body that does not fit: a bad name, an unknown value or key', async () => {
+    const ana = await withCrawl();
+    for (const bad of [{ name: '' }, { name: 'x'.repeat(41) }, { letsIn: 'all' }, { extra: 1 }]) {
+      await expectError(change(ana, bad), 400, 'invalid_request');
+    }
+    // The token is checked before the body.
+    await expectError(
+      server.changeCrawlSettings('nope', ana.crawlId, { name: '' }),
+      401,
+      'token_invalid',
+    );
+  });
+
+  it('can lose its answer after the change was made', async () => {
+    const ana = await withCrawl();
+    server.failNext('changeCrawlSettings', new ApiUnreachableError('lost'), {
+      afterApplying: true,
+    });
+    await expect(change(ana, { name: 'Stag night' })).rejects.toBeInstanceOf(ApiUnreachableError);
+    expect(server.crawls.get(ana.crawlId)!.name).toBe('Stag night');
+  });
+
+  it('settingsChange changes it as another admin would, and throws for a crawl it does not know', async () => {
+    const ana = await withCrawl();
+    server.settingsChange(ana.crawlId, { name: 'Stag night', letsIn: 'members' });
+    expect((await crawlFeed(ana, ana.crawlId, 3)).changes).toMatchObject([
+      { seq: 4, kind: 'crawl', record: { name: 'Stag night' } },
+      { seq: 5, kind: 'crawl-details', record: { letsIn: 'members' } },
+    ]);
+    const unknown = newId();
+    expect(() => server.settingsChange(unknown, { name: 'x' })).toThrow(unknown);
   });
 });
 
@@ -725,9 +847,17 @@ describe('the script', () => {
     const bea = await signedIn();
     const { crawlId } = ana;
     server.deliver(crawlId, memberOf(crawlId, bea.personId, 'Bea'));
+    const { inviteCode } = server.details.get(crawlId)!;
     server.forgetDevice(ana.deviceId);
-    expect((await crawlFeed(bea, crawlId, 3)).changes).toEqual([
-      { seq: 4, kind: 'member', id: ana.personId, gone: true },
+    // Who started it is then unknown, and the members are told.
+    expect((await crawlFeed(bea, crawlId, 4)).changes).toEqual([
+      { seq: 5, kind: 'member', id: ana.personId, gone: true },
+      {
+        seq: 6,
+        kind: 'crawl-details',
+        id: crawlId,
+        record: { crawlId, inviteCode, letsIn: 'admins', startedByName: null },
+      },
     ]);
   });
 
@@ -738,9 +868,9 @@ describe('the script', () => {
     const record = memberOf(crawlId, bea.personId, 'Bea');
     server.deliver(crawlId, record);
 
-    const change = { seq: 3, kind: 'member', id: bea.personId, record };
-    expect((await crawlFeed(ana, crawlId, 2)).changes).toEqual([change]);
-    expect((await crawlFeed(bea, crawlId, 2)).changes).toEqual([change]);
+    const change = { seq: 4, kind: 'member', id: bea.personId, record };
+    expect((await crawlFeed(ana, crawlId, 3)).changes).toEqual([change]);
+    expect((await crawlFeed(bea, crawlId, 3)).changes).toEqual([change]);
   });
 
   it('endCrawl ends the crawl for an admin, writes it to the feeds, and answers the same again', async () => {
@@ -754,7 +884,17 @@ describe('the script', () => {
 
     expect(server.crawls.get(crawlId)).toEqual(record);
     const change = { kind: 'crawl', id: crawlId, record };
-    expect((await crawlFeed(ana, crawlId, 2)).changes).toEqual([{ seq: 3, ...change }]);
+    // The code goes with the end: the crawl's feed ends on its details, with none.
+    expect((await crawlFeed(ana, crawlId, 3)).changes).toEqual([
+      { seq: 4, ...change },
+      {
+        seq: 5,
+        kind: 'crawl-details',
+        id: crawlId,
+        record: { crawlId, inviteCode: null, letsIn: 'admins', startedByName: 'Ana' },
+      },
+    ]);
+    expect(server.details.get(crawlId)!.inviteCode).toBeNull();
     expect((await pull(ana, 3)).person.changes).toEqual([{ seq: 4, ...change }]);
     expect(server.calls.filter(({ call }) => call === 'endCrawl')).toEqual([
       { call: 'endCrawl', body: { crawlId } },
@@ -797,7 +937,10 @@ describe('the script', () => {
     const record = { id: crawlId, name: null, startedAt: at(0), endedAt: at(MINUTE) };
     expect(server.crawls.get(crawlId)).toEqual(record);
     const change = { kind: 'crawl', id: crawlId, record };
-    expect((await crawlFeed(ana, crawlId, 3)).changes).toEqual([{ seq: 4, ...change }]);
+    expect((await crawlFeed(ana, crawlId, 4)).changes).toMatchObject([
+      { seq: 5, ...change },
+      { seq: 6, kind: 'crawl-details', record: { inviteCode: null } },
+    ]);
     expect((await pull(ana, 3)).person.changes).toEqual([{ seq: 4, ...change }]);
     expect((await pull(bea, 1)).person.changes).toEqual([{ seq: 2, ...change }]);
   });
@@ -820,8 +963,8 @@ describe('the script', () => {
     server.deliver(crawlId, memberOf(crawlId, bea.personId, 'Bea'));
     server.deliverGone(crawlId, 'member', bea.personId);
 
-    expect((await crawlFeed(ana, crawlId, 3)).changes).toEqual([
-      { seq: 4, kind: 'member', id: bea.personId, gone: true },
+    expect((await crawlFeed(ana, crawlId, 4)).changes).toEqual([
+      { seq: 5, kind: 'member', id: bea.personId, gone: true },
     ]);
     expect((await pull(bea, 0, { crawlId, after: 0 })).crawls).toEqual([
       { crawlId, status: 'unavailable' },
@@ -832,8 +975,8 @@ describe('the script', () => {
     const device = await withCrawl();
     const { crawlId } = device;
     server.deliverGone(crawlId, 'crawl', crawlId);
-    expect((await crawlFeed(device, crawlId, 2)).changes).toEqual([
-      { seq: 3, kind: 'crawl', id: crawlId, gone: true },
+    expect((await crawlFeed(device, crawlId, 3)).changes).toEqual([
+      { seq: 4, kind: 'crawl', id: crawlId, gone: true },
     ]);
   });
 
@@ -856,7 +999,7 @@ describe('the script', () => {
       changes: [{ seq: 4, skipped: true }],
       position: 4,
     });
-    expect((await crawlFeed(device, crawlId, 2)).changes).toEqual([{ seq: 3, skipped: true }]);
+    expect((await crawlFeed(device, crawlId, 3)).changes).toEqual([{ seq: 4, skipped: true }]);
     const unknown = newId();
     expect(() => server.deliverRaw(unknown, change)).toThrow(unknown);
   });

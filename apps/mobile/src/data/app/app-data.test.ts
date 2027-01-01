@@ -690,6 +690,8 @@ describe('End the crawl', () => {
     const crawlId = await inACrawl();
     server.failNext('endCrawl', new ApiResponseError(403, 'not_admin'));
     expect(await app.endCrawl(crawlId)).toBe('not-admin');
+    server.failNext('endCrawl', new ApiResponseError(409, 'try_again'));
+    expect(await app.endCrawl(crawlId)).toBe('try-again');
     server.failNext('endCrawl', new ApiResponseError(500, null));
     expect(await app.endCrawl(crawlId)).toBe('failed');
     expect(await crawlRow(crawlId)).toEqual({ ended_at: null });
@@ -801,5 +803,143 @@ describe('the sync, from Dev → Sync', () => {
     const calls = server.calls.length;
     app.requestSync();
     await until(() => server.calls.length > calls, 'a cycle ran');
+  });
+});
+
+describe('a call that needs a connection', () => {
+  const pullsMade = () => callsOf().filter((call) => call === 'pull').length;
+
+  async function inACrawl(): Promise<string> {
+    await named();
+    const crawlId = await startCrawl(app.database);
+    await until(
+      async () => (await app.database.get('SELECT 1 FROM crawl_details')) !== null,
+      'the crawl came back',
+    );
+    await idle();
+    return crawlId;
+  }
+
+  const rename = (crawlId: string, name: string | null) =>
+    app.call((api, token) => api.changeCrawlSettings(token, crawlId, { name }));
+
+  it('asks with the token of the sync, then syncs, and only then answers', async () => {
+    const crawlId = await inACrawl();
+    const tokens = callsOf().filter((call) => call === 'token').length;
+    const pulls = pullsMade();
+
+    expect(await rename(crawlId, 'Stag night')).toEqual({ kind: 'ok', value: {}, synced: true });
+    // The device wrote nothing itself: the name is there because the pull brought it.
+    expect(await app.database.get('SELECT name FROM crawls WHERE id = ?', [crawlId])).toEqual({
+      name: 'Stag night',
+    });
+    expect(pullsMade()).toBeGreaterThan(pulls);
+    expect(callsOf().filter((call) => call === 'token')).toHaveLength(tokens);
+  });
+
+  it('answers ok and not synced when the sync after it fails: the change is made', async () => {
+    const crawlId = await inACrawl();
+    server.failNext('pull', new ApiResponseError(500, null));
+    expect(await rename(crawlId, 'Stag night')).toEqual({ kind: 'ok', value: {}, synced: false });
+    expect(server.crawls.get(crawlId)!.name).toBe('Stag night');
+    expect(await app.database.get('SELECT name FROM crawls WHERE id = ?', [crawlId])).toEqual({
+      name: null,
+    });
+  });
+
+  it('answers ok and not synced while the sync is paused', async () => {
+    const crawlId = await inACrawl();
+    await app.pauseSync();
+    expect(await rename(crawlId, 'Stag night')).toEqual({ kind: 'ok', value: {}, synced: false });
+  });
+
+  it('with no answer it is unreached, and the sync tries to find out', async () => {
+    const crawlId = await inACrawl();
+    const pulls = pullsMade();
+    server.failNext('changeCrawlSettings', new ApiUnreachableError('lost'), {
+      afterApplying: true,
+    });
+    expect(await rename(crawlId, 'Stag night')).toEqual({ kind: 'unreached' });
+    await until(() => pullsMade() > pulls, 'a pull followed');
+    await until(
+      async () =>
+        (await app.database.get<{ name: string | null }>('SELECT name FROM crawls'))!.name ===
+        'Stag night',
+      'the change that was made all the same arrived',
+    );
+  });
+
+  it("gives the server's refusal with its status and code, and a pull follows", async () => {
+    const crawlId = await inACrawl();
+    const pulls = pullsMade();
+    server.failNext('changeCrawlSettings', new ApiResponseError(409, 'try_again'));
+    expect(await rename(crawlId, 'x')).toEqual({ kind: 'refused', status: 409, code: 'try_again' });
+    server.failNext('changeCrawlSettings', new ApiResponseError(500, null));
+    expect(await rename(crawlId, 'x')).toEqual({ kind: 'refused', status: 500, code: null });
+    await until(() => pullsMade() > pulls, 'a pull followed');
+  });
+
+  it('a token the server no longer takes is replaced', async () => {
+    const crawlId = await inACrawl();
+    server.expireTokens();
+    expect((await rename(crawlId, 'Stag night')).kind).toBe('ok');
+  });
+
+  it('a device that never registered registers for it', async () => {
+    await opened();
+    expect(server.calls).toEqual([]);
+    const outcome = await app.call((api, token) =>
+      api.changeCrawlSettings(token, '00000000-0000-7000-8000-00000000dead', {}),
+    );
+    expect(outcome).toEqual({ kind: 'refused', status: 404, code: 'crawl_not_found' });
+    expect(callsOf()).toContain('registerDevice');
+    expect(openState().runner).not.toBeNull();
+  });
+
+  it('a fixture, or an app with no API address, has no server to ask', async () => {
+    await opened('in-a-crawl');
+    const make = jest.fn();
+    expect(await app.call(make)).toEqual({ kind: 'off' });
+    expect(make).not.toHaveBeenCalled();
+    expect(server.calls).toEqual([]);
+  });
+
+  it('rejects for a fault of the app itself, and when no database is open', async () => {
+    await expect(app.call(async () => 1)).rejects.toThrow('No database is open');
+    await named();
+    await expect(
+      app.call(async () => {
+        throw new TypeError('a bug');
+      }),
+    ).rejects.toThrow('a bug');
+  });
+
+  it('a delete asked for during the call waits for its answer, not for its sync', async () => {
+    const crawlId = await inACrawl();
+    server.slow(30);
+    const calling = rename(crawlId, 'Stag night');
+    const deleting = app.deleteMyData();
+    expect(await calling).toMatchObject({ kind: 'ok' });
+    expect(await deleting).toBe('deleted');
+    expect(server.crawls.get(crawlId)).toBeUndefined();
+  });
+});
+
+describe('a poll', () => {
+  it('runs a cycle while the sync is idle, and nothing without a sync', async () => {
+    await opened();
+    app.poll();
+    expect(server.calls).toEqual([]);
+    await app.close();
+    app.poll();
+
+    await named();
+    const pulls = callsOf().filter((call) => call === 'pull').length;
+    app.poll();
+    await until(
+      () => callsOf().filter((call) => call === 'pull').length === pulls + 1,
+      'the poll pulled',
+    );
+    await idle();
   });
 });

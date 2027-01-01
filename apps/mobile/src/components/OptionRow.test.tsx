@@ -40,3 +40,17 @@ test('children and trailing render', async () => {
   expect(screen.getByText('next on the route')).toBeTruthy();
   expect(screen.getByText('20 m')).toBeTruthy();
 });
+
+test('disabled: dimmed, said to be so, and a press does nothing', async () => {
+  const onPress = jest.fn();
+  await render(<OptionRow selected disabled onPress={onPress} title="X" />);
+  const row = screen.getByRole('radio', { name: 'X' });
+  expect(row.props.accessibilityState).toMatchObject({ disabled: true, checked: true });
+  await fireEvent.press(row);
+  expect(onPress).not.toHaveBeenCalled();
+});
+
+test('not disabled unless asked', async () => {
+  await render(<OptionRow selected={false} onPress={() => {}} title="X" />);
+  expect(screen.getByRole('radio', { name: 'X' }).props.accessibilityState.disabled).toBe(false);
+});

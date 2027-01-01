@@ -1,16 +1,18 @@
 import { router } from 'expo-router';
 import { Settings } from 'lucide-react-native';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { GradientText } from '@/components/ui/gradient-text';
 import { Pill } from '@/components/ui/pill';
 import { Text } from '@/components/ui/text';
+import { webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
-import { useRealCrawl } from './real-crawl-context';
+import { type RealCrawl, useRealCrawl } from './real-crawl-context';
 
 // The four tabs of a crawl from the device's database. Each shows only what is true of the
 // crawl today; the parts whose feature is not built are left out, not filled with samples.
@@ -34,26 +36,50 @@ export function RealStopsTab() {
   );
 }
 
-export function RealChatTab() {
-  const { members } = useRealCrawl();
-  // The members come in the order they joined: the first one started the crawl.
+// Who started the crawl is in its details. A crawl that has none yet (its start has not come
+// back from the server) has one member, who started it. With the details, no name means the
+// person who started it is gone or never gave one.
+function startLine(details: RealCrawl['details'], members: RealCrawl['members']): string {
+  if (details !== null) {
+    return details.startedByName === null
+      ? 'The crawl started'
+      : `${details.startedByName} started the crawl`;
+  }
   const starter = members[0];
+  return starter ? `${starter.name ?? NO_NAME} started the crawl` : 'The crawl started';
+}
+
+export function RealChatTab() {
+  const { members, details } = useRealCrawl();
   return (
     <ScrollView style={styles.fill} contentContainerStyle={styles.lines}>
-      {starter && (
-        <View style={styles.log}>
-          <Text style={styles.logText}>{`${starter.name ?? NO_NAME} started the crawl`}</Text>
-        </View>
-      )}
+      <View style={styles.log}>
+        <Text style={styles.logText}>{startLine(details, members)}</Text>
+      </View>
     </ScrollView>
   );
 }
 
 export function RealCrewTab() {
   const { crawl, members } = useRealCrawl();
+  const invite = () =>
+    router.push({ pathname: '/crawl/[crawlId]/invite', params: { crawlId: crawl.id } });
   return (
     <ScrollView contentContainerStyle={styles.crew}>
-      <Text variant="label">{`Members · ${members.length}`}</Text>
+      <View style={styles.membersHeader}>
+        <Text variant="label" style={styles.fill}>{`Members · ${members.length}`}</Text>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Invite"
+          hitSlop={8}
+          {...webKeyActivation('link', invite)}
+          onPress={invite}
+        >
+          <GradientText accessible={false} style={styles.link}>
+            Invite
+          </GradientText>
+        </Pressable>
+      </View>
       <Card className="py-1">
         {members.map((member, index) => {
           const name = member.name ?? NO_NAME;
@@ -100,6 +126,8 @@ const styles = StyleSheet.create({
   log: { alignSelf: 'center', maxWidth: '100%' },
   logText: { fontFamily: fonts.body, fontSize: 11.5, color: colors.mutedForeground },
   crew: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 16, gap: 10 },
+  membersHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  link: { fontFamily: fonts.bodySemibold, fontSize: 14 },
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },
   name: { flexShrink: 1, minWidth: 0, fontFamily: fonts.bodySemibold, fontSize: 14.5 },
   separator: { height: 1, backgroundColor: colors.border, marginHorizontal: -16 },

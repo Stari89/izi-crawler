@@ -253,8 +253,74 @@ describe('useCrawl', () => {
             joinedAt: PINNED_TIME,
           },
         ],
+        // The server has not told of it yet.
+        details: null,
       }),
     );
+  });
+
+  const addDetails = (id: string, code: string | null, letsIn: string, startedBy: string | null) =>
+    db.run(
+      'INSERT INTO crawl_details (crawl_id, invite_code, lets_in, started_by_name) VALUES (?, ?, ?, ?)',
+      [id, code, letsIn, startedBy],
+    );
+
+  it('gives the details, and follows them', async () => {
+    const id = await startCrawl(db);
+    await addDetails(id, 'K7P2QX', 'admins', 'Ana');
+    const { result } = await renderDataHook(db, () => useCrawl(id));
+    await waitFor(() =>
+      expect(result.current?.details).toEqual({
+        inviteCode: 'K7P2QX',
+        letsIn: 'admins',
+        startedByName: 'Ana',
+      }),
+    );
+    await act(async () => {
+      await db.run(
+        "UPDATE crawl_details SET lets_in = 'members', started_by_name = NULL WHERE crawl_id = ?",
+        [id],
+      );
+    });
+    await waitFor(() =>
+      expect(result.current?.details).toEqual({
+        inviteCode: 'K7P2QX',
+        letsIn: 'members',
+        startedByName: null,
+      }),
+    );
+    // One row per member still, with the details beside each.
+    expect(result.current?.members).toHaveLength(1);
+  });
+
+  it('never gives a code for an ended crawl, whatever its row says', async () => {
+    const id = await startCrawl(db);
+    await addDetails(id, 'K7P2QX', 'admins', 'Ana');
+    const { result } = await renderDataHook(db, () => useCrawl(id));
+    await waitFor(() => expect(result.current?.details?.inviteCode).toBe('K7P2QX'));
+    await act(async () => {
+      await db.run('UPDATE crawls SET ended_at = ? WHERE id = ?', [PINNED_TIME, id]);
+    });
+    await waitFor(() => expect(result.current?.crawl.endedAt).toBe(PINNED_TIME));
+    expect(result.current?.details).toEqual({
+      inviteCode: null,
+      letsIn: 'admins',
+      startedByName: 'Ana',
+    });
+  });
+
+  it('reads a value of who lets people in that it does not know as the stricter one', async () => {
+    const id = await startCrawl(db);
+    await addDetails(id, 'K7P2QX', 'everyone', null);
+    const { result } = await renderDataHook(db, () => useCrawl(id));
+    await waitFor(() => expect(result.current?.details?.letsIn).toBe('admins'));
+  });
+
+  it("does not give another crawl's details", async () => {
+    const id = await startCrawl(db);
+    await addDetails(newId(), 'K7P2QX', 'members', 'Bor');
+    const { result } = await renderDataHook(db, () => useCrawl(id));
+    await waitFor(() => expect(result.current).toMatchObject({ crawl: { id }, details: null }));
   });
 
   it('gives a crawl whose members are not here yet', async () => {

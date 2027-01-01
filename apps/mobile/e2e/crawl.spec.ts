@@ -11,6 +11,10 @@ const CRAWL_URL = /\/crawl\/([0-9a-f-]{36})\/map$/;
 // The name made for a crawl with none: the weekday and the part of the day.
 const MADE_NAME = /^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day (morning|afternoon|night)$/;
 
+// An invite code: 6 characters, none of which reads like another.
+const INVITE_CODE = /^[2-9A-HJ-NP-Z]{6}$/;
+const CRAWL_NAME = 'Stag night';
+
 const tab = (page: Page, name: string) => page.getByRole('tab', { name });
 // The title row's back, while one tab has been open: each opened tab keeps its own title row in
 // the page.
@@ -70,18 +74,36 @@ test('a started crawl opens on its own screens, is sent, and Home leads back to 
   await tab(page, 'Crew').click();
   await expect(page.getByText('Members · 1', { exact: true })).toBeVisible();
   await expect(page.getByText('Admin', { exact: true })).toBeVisible();
-  await expect(page.getByText('Invite', { exact: true })).toHaveCount(0);
 
+  // Invite: the code the server made, and nothing of what is not built.
+  await page.getByRole('link', { name: 'Invite', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/invite$`));
+  await expect(page.getByText(INVITE_CODE)).toBeVisible();
+  await expect(page.getByText(/Share|QR|[Oo]bserver/)).toHaveCount(0);
+  await back(page).last().click();
+  await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/crew$`));
+
+  // Crawl settings: the admin names the crawl, and who lets people in is theirs to choose.
   await page.getByRole('button', { name: 'Crawl settings' }).click();
   await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/settings$`));
-  await expect(page.getByLabel('Name')).toHaveValue(MADE_NAME);
-  await expect(page.getByLabel('Name')).not.toBeEditable();
+  const name = page.getByLabel('Name');
+  await expect(name).toBeEditable();
+  await expect(name).toHaveValue('');
+  await expect(name).toHaveAttribute('placeholder', MADE_NAME);
+  await expect(page.getByRole('radio', { name: 'Only admins' })).toBeChecked();
+  await page.getByRole('radio', { name: 'Any member' }).click();
+  await expect(page.getByRole('radio', { name: 'Any member' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Any member' })).toBeEnabled();
+  await name.fill(CRAWL_NAME);
+  await name.blur();
 
   await crawlIsSent(page);
 
-  // Home: the crawl, live, and the way back into it.
+  // Home: the crawl, live, under its new name, and the way back into it.
   await page.goto('/crawls');
   await expect(page.getByText('Live now', { exact: true })).toBeVisible();
+  await expect(page.getByText(CRAWL_NAME, { exact: true })).toBeVisible();
+  await expect(page.getByText(MADE_NAME)).toHaveCount(0);
   await expect(page.getByText('No stops yet', { exact: true })).toBeVisible();
   await expect(page.getByText('Start a crawl', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to crawl' }).click();
@@ -99,7 +121,12 @@ test('a started crawl opens on its own screens, is sent, and Home leads back to 
   await page.goto('/');
   await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/map$`));
   await page.reload();
-  await expect(title(page)).toBeVisible();
+  await expect(page.getByText(CRAWL_NAME, { exact: true }).last()).toBeVisible();
+  // What was chosen is what the server has: the reload read it again.
+  await page.goto(`/crawl/${crawlId}/settings`);
+  await expect(page.getByLabel('Name')).toHaveValue(CRAWL_NAME);
+  await expect(page.getByRole('radio', { name: 'Any member' })).toBeChecked();
+  await page.goto(`/crawl/${crawlId}/map`);
   await back(page).click();
   await expect(page).toHaveURL(/\/crawls$/);
   await expect(page.getByText('Live now', { exact: true })).toBeVisible();
@@ -165,6 +192,10 @@ test('a crawl is ended in its settings, moves to Past, and opens as the Past cra
   await expect(page.getByText('1 member · No stops', { exact: true })).toBeVisible();
   await page.goto(`/crawl/${crawlId}/settings`);
   await expect(page).toHaveURL(pastUrl);
+  // An ended crawl has no invite.
+  await page.goto(`/crawl/${crawlId}/invite`);
+  await expect(page).toHaveURL(pastUrl);
+  await expect(page.getByText(INVITE_CODE)).toHaveCount(0);
   await page.goto('/');
   await expect(page).toHaveURL(/\/crawls$/);
 
@@ -195,9 +226,15 @@ test('with no connection "End the crawl" is off, and works when the connection i
   await context.setOffline(true);
   await expect(page.getByText('Needs a connection', { exact: true })).toBeVisible();
   await expect(endTheCrawl).toBeDisabled();
+  // The name and who lets people in need one too.
+  await expect(page.getByTestId('settings-need-connection')).toBeVisible();
+  await expect(page.getByLabel('Name')).not.toBeEditable();
+  await expect(page.getByRole('radio', { name: 'Any member' })).toBeDisabled();
 
   await context.setOffline(false);
   await expect(endTheCrawl).toBeEnabled();
+  await expect(page.getByLabel('Name')).toBeEditable();
+  await expect(page.getByTestId('settings-need-connection')).toHaveCount(0);
   await endTheCrawl.click();
   await endTheCrawl.click();
   await expect(page).toHaveURL(/\/crawls$/);
@@ -227,7 +264,17 @@ test('with no connection a crawl starts, waits, and is sent when the connection 
   await expect(page.getByText('Live now', { exact: true })).toBeVisible();
   await expect(page.getByText('Waiting to send', { exact: true })).toBeVisible();
 
+  // No invite yet: the server makes the code. It appears by itself when the crawl is sent.
+  await page.getByRole('button', { name: 'Back to crawl' }).click();
+  await tab(page, 'Crew').click();
+  await page.getByRole('link', { name: 'Invite', exact: true }).click();
+  await expect(
+    page.getByText('The invite appears when you are back online.', { exact: true }),
+  ).toBeVisible();
   await context.setOffline(false);
+  await expect(page.getByText(INVITE_CODE)).toBeVisible();
+  await page.goto('/crawls');
+
   await expect(page.getByText('No stops yet', { exact: true })).toBeVisible();
   await expect(page.getByText('Waiting to send', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Offline', { exact: true })).toHaveCount(0);

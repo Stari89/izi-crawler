@@ -265,6 +265,7 @@ describe('the newest tab wins', () => {
         push: guarded(server.push),
         pull: guarded(server.pull),
         endCrawl: guarded(server.endCrawl),
+        changeCrawlSettings: guarded(server.changeCrawlSettings),
         deleteMe: guarded(server.deleteMe),
         close() {
           mine.isClosed = true;

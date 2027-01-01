@@ -341,6 +341,48 @@ describe('createHttpApi', () => {
     });
   });
 
+  it("changes a crawl's settings with a POST to its address that has the token and the body", async () => {
+    const fetchImpl = jest.fn<Promise<Response>, [string, RequestInit]>(
+      async () => new Response('{}', { status: 200 }),
+    );
+    const api = apiWith(fetchImpl, 'http://api.test');
+    const crawlId = newId();
+    await expect(
+      api.changeCrawlSettings('t1', crawlId, { name: null, letsIn: 'members' }),
+    ).resolves.toEqual({});
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`http://api.test/crawls/${crawlId}/settings`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ name: null, letsIn: 'members' });
+    expect(init.headers).toEqual({
+      'content-type': 'application/json',
+      authorization: 'Bearer t1',
+    });
+
+    await api.changeCrawlSettings('t1', '../me?x=1', {}).catch(() => undefined);
+    expect(fetchImpl.mock.calls[1]![0]).toBe('http://api.test/crawls/..%2Fme%3Fx%3D1/settings');
+  });
+
+  it.each([
+    [403, 'not_admin'],
+    [404, 'crawl_not_found'],
+    [409, 'crawl_ended'],
+    [409, 'try_again'],
+    [400, 'invalid_request'],
+    [400, 'malformed_request'],
+    [404, 'not_found'],
+    [413, 'body_too_large'],
+    [429, 'too_many_tries'],
+    [500, 'internal_error'],
+  ])("gives the API's refusal to change the settings: %i %s", async (status, code) => {
+    const refused = apiWith(stub(status, { statusCode: status, code, message: 'no' }));
+    await expect(refused.changeCrawlSettings('t1', newId(), {})).rejects.toMatchObject({
+      name: 'ApiResponseError',
+      status,
+      code,
+    });
+  });
+
   it("gives the code of the API's refusal to delete, and unreachable for a gateway", async () => {
     const refused = apiWith(stub(401, { statusCode: 401, code: 'token_invalid', message: 'no' }));
     await expect(refused.deleteMe('t1')).rejects.toMatchObject({

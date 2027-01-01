@@ -1,6 +1,7 @@
 import {
   apiErrorSchema,
   challengeResponseSchema,
+  crawlSettingsResponseSchema,
   endCrawlResponseSchema,
   receivedPullResponseSchema,
   receivedPushResponseSchema,
@@ -109,6 +110,13 @@ export function createHttpApi(
         `/crawls/${encodeURIComponent(crawlId)}/end`,
         undefined,
         endCrawlResponseSchema,
+        accessToken,
+      ),
+    changeCrawlSettings: (accessToken, crawlId, body) =>
+      post(
+        `/crawls/${encodeURIComponent(crawlId)}/settings`,
+        body,
+        crawlSettingsResponseSchema,
         accessToken,
       ),
     registerDevice: (body) => post('/devices', body, registerDeviceResponseSchema),

@@ -7,6 +7,7 @@ import type { KeyStore } from '../identity/key-store';
 import { isSystemOnline, onOnlineChange, setApiReachable, watchSystemConnection } from '../online';
 import { hasWaiting } from '../outbox/outbox';
 import { ApiResponseError, ApiUnreachableError, type SyncApi } from './api';
+import type { PullScope } from './pull';
 import { createSession, type Session } from './session';
 import { syncOnce } from './sync-once';
 
@@ -24,6 +25,16 @@ export type SyncRunner = {
   // With `always`, once more after it whatever is waiting: for a change made on the server
   // during the cycle, which its pull may have asked for too early to see.
   requestSync(opts?: { always?: boolean }): void;
+  // One cycle now, and whether it ended well: true when a cycle that began after this call has
+  // pushed and pulled. False at once when no cycle can start (no connection, a runner that has
+  // stopped trying or was stopped for good), and false when that cycle fails, or the one in
+  // flight does, since none follows a failure. It never waits for a retry. For what must show
+  // right after a direct call changed something on the server.
+  syncNow(): Promise<boolean>;
+  // For a screen that waits for others' changes, every few seconds: one cycle whose pull asks
+  // only for the crawls that are on, and only when the runner is idle. Not during a cycle, not
+  // while it waits to retry (a poll never shortens that pause) and not when it has stopped.
+  poll(): void;
   // The same object until it changes.
   status(): SyncStatus;
   onStatus(listener: () => void): () => void;
@@ -67,6 +78,13 @@ export function startSync(deps: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   // The cycle in flight, or the last one. It never rejects.
   let cycle: Promise<void> = Promise.resolve();
+  // Who waits for a cycle's end (syncNow): for the one in flight, and for the one after it.
+  let waitingForThis: ((endedWell: boolean) => void)[] = [];
+  let waitingForNext: ((endedWell: boolean) => void)[] = [];
+
+  function answer(waiters: ((endedWell: boolean) => void)[], endedWell: boolean): void {
+    for (const resolve of waiters.splice(0)) resolve(endedWell);
+  }
 
   function setStatus(next: SyncStatus): void {
     if (next === status) return;
@@ -97,11 +115,14 @@ export function startSync(deps: {
     cycle = runCycle();
   }
 
-  async function runCycle(): Promise<void> {
+  async function runCycle(scope: PullScope = 'all'): Promise<void> {
     isRunning = true;
+    // Whoever asked before this cycle began is answered by it.
+    waitingForThis = waitingForNext;
+    waitingForNext = [];
     setStatus(SYNCING);
     try {
-      await syncOnce({ database, api, session });
+      await syncOnce({ database, api, session, scope });
     } catch (error) {
       if (!isEnded) endFailed(error);
       return;
@@ -112,6 +133,7 @@ export function startSync(deps: {
   async function endWell(): Promise<void> {
     nextPause = 0;
     setApiReachable(true);
+    answer(waitingForThis, true);
     // Still running while it looks, so a trigger meanwhile makes it look once more.
     while (isOneMoreWanted) {
       isOneMoreWanted = false;
@@ -125,12 +147,17 @@ export function startSync(deps: {
       }
     }
     isRunning = false;
+    // The cycle they waited for did not start: the connection went meanwhile.
+    answer(waitingForNext, false);
     setStatus(IDLE);
   }
 
   function endFailed(error: unknown): void {
     // One more now would hammer an API that fails: the pause decides.
     isRunning = isOneMoreWanted = isOneMoreForced = false;
+    // Also who waits for the next one: no cycle follows a failure until the pause has passed.
+    answer(waitingForThis, false);
+    answer(waitingForNext, false);
     failedCycles += 1;
     const pause = RETRY_PAUSES_MS[nextPause];
     nextPause = Math.min(nextPause + 1, RETRY_PAUSES_MS.length - 1);
@@ -184,8 +211,23 @@ export function startSync(deps: {
   ];
   trigger();
 
+  function syncNow(): Promise<boolean> {
+    if (isEnded || !isSystemOnline() || status.kind === 'stopped') return Promise.resolve(false);
+    return new Promise((resolve) => {
+      waitingForNext.push(resolve);
+      trigger(true);
+    });
+  }
+
+  function poll(): void {
+    if (isEnded || isRunning || status !== IDLE || !isSystemOnline()) return;
+    cycle = runCycle('live');
+  }
+
   return {
     requestSync: (opts) => trigger(opts?.always === true),
+    syncNow,
+    poll,
     status: () => status,
     onStatus(listener) {
       statusListeners.add(listener);
@@ -199,6 +241,9 @@ export function startSync(deps: {
         cancelTimer();
         removers.forEach((remove) => remove());
         statusListeners.clear();
+        // The cycle in flight may still end well, but nobody is told: its database is closing.
+        answer(waitingForThis, false);
+        answer(waitingForNext, false);
       }
       // No cycle starts once it has ended, so the one in flight is the last.
       return cycle;

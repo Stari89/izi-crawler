@@ -26,7 +26,7 @@ export type ScreenEntry = {
 
 const fixtureCrawl = (
   title: string,
-  screen: 'map' | 'stops' | 'chat' | 'crew' | 'settings' | 'past',
+  screen: 'map' | 'stops' | 'chat' | 'crew' | 'settings' | 'invite' | 'past',
   fixture: string,
   variant: string,
 ): ScreenEntry => ({
@@ -201,6 +201,26 @@ export const screenList: ScreenEntry[] = [
   fixtureCrawl(
     'Crawl settings (real crawl, waiting to send)',
     'settings',
+    'started-offline',
+    'real crawl, waiting to send',
+  ),
+  fixtureCrawl(
+    'Crew (real crawl, three members)',
+    'crew',
+    'crew-admin',
+    'real crawl, three members',
+  ),
+  fixtureCrawl('Chat (real crawl, a member)', 'chat', 'crew-member', 'real crawl, a member'),
+  fixtureCrawl(
+    'Crawl settings (real crawl, a member)',
+    'settings',
+    'crew-member',
+    'real crawl, a member',
+  ),
+  fixtureCrawl('Invite (real crawl)', 'invite', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl(
+    'Invite (real crawl, waiting to send)',
+    'invite',
     'started-offline',
     'real crawl, waiting to send',
   ),
