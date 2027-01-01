@@ -1,5 +1,6 @@
 import {
   type CrawlDetailsRecord,
+  FEED_PAGE_SIZE,
   type CrawlJoinRequestRecord,
   type CrawlRecord,
   type MemberRecord,
@@ -30,6 +31,14 @@ type PersonPage = ReceivedPullResponse['person'];
 // The row of the person's feed. Every other row is a crawl's, named by its ID.
 const PERSON_FEED = 'person';
 const MAX_REQUESTS = 1000;
+// How many changes of crawls' feeds are kept aside at a time, over all crawls: see below.
+export const HELD_CHANGES_MAX = 5 * FEED_PAGE_SIZE;
+
+// The pages of one crawl's feed that are kept aside, as one, where the next one starts, and the
+// stored position the read began from (0, or a higher one when the server started the feed again):
+// it stays the stored one until the pages are written.
+type HeldCrawl = { changes: OkCrawl['changes']; position: number; stored: number };
+type HeldCrawls = ReadonlyMap<string, HeldCrawl>;
 
 // Reads the person's feed and the feed of every crawl it names to their ends. Each answer is
 // written in one transaction with its positions, so an error loses nothing: the next pull goes on
@@ -45,6 +54,14 @@ const MAX_REQUESTS = 1000;
 // the last one, in one transaction: the tables go from what they were to what the whole feed
 // says, and a pull that fails on the way has written nothing of it. No request is made inside
 // that transaction. While pages are kept aside no crawl is asked for.
+//
+// A crawl's own feed read from its first change is kept aside the same way, each crawl by
+// itself: its older records would show a member with a role they no longer have, or a request
+// that was answered, until the page with the newer record arrived. Its pages are written together
+// with its last one, in that answer's transaction. Unlike the person's, this is bounded, because
+// a crawl's feed can be long: at most HELD_CHANGES_MAX changes are kept aside at a time, over all
+// crawls. A page there is no room for is written with the ones kept before it, and that crawl
+// goes on page by page, so a long feed still gets somewhere on a connection that keeps failing.
 // Nothing here guards against two calls at the same time: the caller runs one at a time.
 export async function pullFeeds({ database, api, session, scope = 'all' }: Deps): Promise<void> {
   // The crawls read to their end in this pull.
@@ -55,8 +72,9 @@ export async function pullFeeds({ database, api, session, scope = 'all' }: Deps)
   const begun = new Set<string>();
   // The pages of the person's feed that are kept aside, as one, if any are.
   let held: PersonPage | null = null;
+  let heldCrawls: HeldCrawls = new Map();
   for (let count = 0; count < MAX_REQUESTS; count++) {
-    const request: PullRequest = await nextRequest(database, done, begun, scope, held);
+    const request: PullRequest = await nextRequest(database, done, begun, scope, held, heldCrawls);
     for (const { crawlId } of request.crawls) begun.add(crawlId);
     const response = await session.withToken((accessToken) => api.pull(accessToken, request));
     checkAnswer(request, response);
@@ -73,9 +91,10 @@ export async function pullFeeds({ database, api, session, scope = 'all' }: Deps)
     const isFromStart: boolean = held !== null || isRestart || request.person.after === 0;
     const isKeptAside: boolean = isFromStart && page.more;
     held = isKeptAside ? whole : null;
-    const { read, removed, named } = await database.transaction((tx) =>
-      writeAnswer(tx, request, response.crawls, isKeptAside ? null : whole),
+    const { read, removed, named, kept } = await database.transaction((tx) =>
+      writeAnswer(tx, request, response.crawls, isKeptAside ? null : whole, heldCrawls),
     );
+    heldCrawls = kept;
     // First the named and the removed ones. A crawl that was read to its end earlier in this pull
     // and is named now has news (it ended after the person left, or they were let back in), and
     // one that was removed and named again starts over: both have to be read again. One that is
@@ -115,12 +134,20 @@ async function nextRequest(
   begun: ReadonlySet<string>,
   scope: PullScope,
   held: PersonPage | null,
+  heldCrawls: HeldCrawls,
 ): Promise<PullRequest> {
   // The next page of a read that is kept aside: the stored position has not moved.
   if (held !== null) return { person: { after: held.position }, crawls: [] };
   const after = (await positionOf(db, PERSON_FEED)) ?? 0;
-  const crawls = await crawlsToAsk(db, done, begun, scope);
-  return { person: { after }, crawls: crawls.slice(0, PULL_MAX_CRAWLS) };
+  const crawls = (await crawlsToAsk(db, done, begun, scope)).slice(0, PULL_MAX_CRAWLS);
+  return {
+    person: { after },
+    // The same for a crawl.
+    crawls: crawls.map((crawl) => ({
+      crawlId: crawl.crawlId,
+      after: heldCrawls.get(crawl.crawlId)?.position ?? crawl.after,
+    })),
+  };
 }
 
 // A feed's numbers have no gaps, so a page starts right after the position asked from. It starts
@@ -150,14 +177,16 @@ function checkAnswer(request: PullRequest, { person, crawls }: ReceivedPullRespo
 }
 
 // `person` is null when the answer's page of the person's feed is kept aside: then only the
-// crawls' pages are written. Returns the crawls that were read to their end, those that were
-// removed, and those the person's page had a record of.
+// crawls' pages are written. `held` has the crawls' pages kept aside before this answer. Returns
+// the crawls that were read to their end, those that were removed, those the person's page had a
+// record of, and the crawls' pages that are kept aside now.
 async function writeAnswer(
   tx: Queries,
   request: PullRequest,
   crawls: ReceivedPullResponse['crawls'],
   person: PersonPage | null,
-): Promise<{ read: string[]; removed: string[]; named: string[] }> {
+  held: HeldCrawls,
+): Promise<{ read: string[]; removed: string[]; named: string[]; kept: HeldCrawls }> {
   const removed: string[] = [];
   const named: string[] = [];
   for (const change of person?.changes ?? []) {
@@ -169,18 +198,40 @@ async function writeAnswer(
   if (person !== null) await writePosition(tx, PERSON_FEED, person.position);
 
   const read: string[] = [];
+  const kept = new Map(held);
+  const heldCount = () => [...kept.values()].reduce((sum, { changes }) => sum + changes.length, 0);
   for (const [i, crawl] of crawls.entries()) {
+    const before = kept.get(crawl.crawlId);
+    const asked = request.crawls[i]!.after;
+    kept.delete(crawl.crawlId);
     if (crawl.status === 'unavailable') {
       await removeCrawl(tx, crawl.crawlId);
       continue;
     }
     // The person's page may have removed the crawl, and even named it again at 0. This page then
     // follows on rows that are gone: the crawl is asked for again, if it still has a position.
-    if ((await positionOf(tx, crawl.crawlId)) !== request.crawls[i]!.after) continue;
-    const isGone = await writeCrawlPage(tx, crawl);
+    // A crawl with pages kept aside was asked from their end, and its stored position is the one
+    // their read began from. Named again at 0 after a read that began at 0, its pages are still
+    // the start of its feed, and the read goes on.
+    const stored = before ? before.stored : asked;
+    if ((await positionOf(tx, crawl.crawlId)) !== stored) continue;
+    // As for the person's feed: a feed that started again drops the pages kept aside.
+    const isRestart = asked > 0 && (crawl.changes[0]?.seq === 1 || crawl.position < asked);
+    const earlier = before && !isRestart ? before.changes : [];
+    const whole: OkCrawl = { ...crawl, changes: [...earlier, ...crawl.changes] };
+    const isFromStart = before !== undefined || isRestart || asked === 0;
+    if (isFromStart && crawl.more && heldCount() + whole.changes.length <= HELD_CHANGES_MAX) {
+      kept.set(crawl.crawlId, { changes: whole.changes, position: crawl.position, stored });
+      continue;
+    }
+    const isGone = await writeCrawlPage(tx, whole);
     if (!crawl.more && !isGone) read.push(crawl.crawlId);
   }
-  return { read, removed, named };
+  // A crawl the person's page took away is not asked for again: its pages would stay, and count.
+  for (const crawlId of removed) {
+    if ((await positionOf(tx, crawlId)) === null) kept.delete(crawlId);
+  }
+  return { read, removed, named, kept };
 }
 
 async function writePersonChange(tx: Queries, change: ReceivedPersonChange): Promise<void> {
