@@ -1,4 +1,5 @@
 import {
+  FEED_PAGE_SIZE,
   type MemberRecord,
   type PullRequest,
   type ReceivedCrawlFeedResult,
@@ -23,7 +24,7 @@ import { pinClockAndIds, PINNED_TIME, renderDataHook } from '../testing/device-d
 import { ApiUnreachableError, type SyncApi } from './api';
 import { forgottenByServer } from './forgotten-device';
 import { createHttpApi } from './http-api';
-import { pullFeeds } from './pull';
+import { HELD_CHANGES_MAX, pullFeeds } from './pull';
 import { pushOutbox } from './push';
 import { createSession, type Session } from './session';
 import { createFakeServer, type FakeServer } from './testing/fake-server';
@@ -1592,6 +1593,195 @@ describe('leaving and being removed', () => {
       // Nothing of the pages kept aside was written: the crawl they take away is still here.
       expect(await readCrawls()).toHaveLength(1);
       expect(await readNotices()).toEqual([]);
+    });
+  });
+
+  // A crawl's own feed read from its first change has its older records too: a member who is an
+  // admin now as none, a request that was answered as one that waits. Over several pages nothing
+  // of the earlier ones may show before the last is there.
+  describe("a crawl's feed read from its start over several pages", () => {
+    // Every state of a table that anything reading the database could have seen.
+    function watch<T>(table: string, read: () => Promise<T>) {
+      const seen: Promise<T>[] = [];
+      const stop = db.onChange((tables) => {
+        if (tables.has(table)) seen.push(read());
+      });
+      return async () => {
+        stop();
+        return Promise.all(seen);
+      };
+    }
+
+    const readRoles = () =>
+      db.all('SELECT name, is_admin FROM crawl_members ORDER BY joined_at, name');
+
+    const crawlsFromTheStart = async () => {
+      await db.run("UPDATE feed_positions SET position = 0 WHERE feed <> 'person'");
+      server.setPageSize(2);
+    };
+
+    // Answers the first `good` pull requests, and then none.
+    const failingAfter = (good: number): SyncApi => {
+      let count = 0;
+      return {
+        ...server,
+        pull: async (token, request) => {
+          if (++count > good) throw new ApiUnreachableError('no answer');
+          return server.pull(token, request);
+        },
+      };
+    };
+
+    it('read again: a member who was made an admin is never shown as none', async () => {
+      const { crawlId } = await inCitasCrawl();
+      server.memberMadeAdmin(crawlId, me.personId);
+      await pull();
+      const roles = await readRoles();
+      expect(roles).toEqual([
+        { name: 'Ana', is_admin: 1 },
+        { name: 'Cita', is_admin: 1 },
+      ]);
+      const held = await positions();
+
+      await crawlsFromTheStart();
+      const seen = watch('crawl_members', readRoles);
+      const before = requests().length;
+      await pull();
+      const states = await seen();
+      expect(states.length).toBeGreaterThan(0);
+      for (const state of states) expect(state).toEqual(roles);
+      expect(await positions()).toEqual(held);
+      // The feed did take more than one answer.
+      const asked = requests()
+        .slice(before)
+        .map(({ crawls }) => crawls[0]?.after);
+      expect(asked.slice(0, 3)).toEqual([0, 2, 4]);
+    });
+
+    it('read again: a request that was answered never shows again', async () => {
+      const { crawlId } = await inCitasCrawl();
+      const dora = server.someoneAsks(crawlId, 'Dora');
+      await pull();
+      expect(await readRequests()).toHaveLength(1);
+      server.answerRequest(dora.requestId, 'decline');
+      await pull();
+      expect(await readRequests()).toEqual([]);
+
+      await crawlsFromTheStart();
+      const seen = watch('crawl_join_requests', readRequests);
+      await pull();
+      for (const state of await seen()) expect(state).toEqual([]);
+      expect(await readRequests()).toEqual([]);
+    });
+
+    it('a pull that fails between two answers leaves the crawl as it was', async () => {
+      const { crawlId } = await inCitasCrawl();
+      server.memberMadeAdmin(crawlId, me.personId);
+      await pull();
+      const roles = await readRoles();
+      const held = await positions();
+
+      await crawlsFromTheStart();
+      await expect(pull(failingAfter(2))).rejects.toThrow(ApiUnreachableError);
+      expect(await readRoles()).toEqual(roles);
+      // Nothing of the read is kept: the next pull starts it again, and ends where it was.
+      expect((await positions())[crawlId]).toBe(0);
+      await pull();
+      expect(await readRoles()).toEqual(roles);
+      expect(await positions()).toEqual(held);
+    });
+
+    it('a first read: the members show together, as they are now', async () => {
+      await setName(db, 'Ana');
+      await push();
+      const crawl = server.crawlOf('Cita');
+      const bea = await addBea(crawl.crawlId);
+      await session.withToken((token) =>
+        server.askToJoin(token, { requestId: newId(), code: crawl.code }),
+      );
+      server.answerRequest([...server.requests.keys()].at(-1)!, 'let-in');
+      server.memberLeaves(crawl.crawlId, bea);
+
+      server.setPageSize(2);
+      const seen = watch('crawl_members', memberNames);
+      await pull();
+      const states = await seen();
+      expect(states.length).toBeGreaterThan(0);
+      for (const state of states) expect([...state].sort()).toEqual(['Ana', 'Cita']);
+    });
+
+    it('two crawls are each written with their own last page', async () => {
+      const own = await pushCrawl();
+      await pull();
+      server.crawlEnds(own);
+      const { crawlId } = await inCitasCrawl();
+      server.memberMadeAdmin(crawlId, me.personId);
+      for (let i = 0; i < 6; i++) server.deliver(crawlId, memberOf(crawlId, me.personId, 'Ana'));
+      await pull();
+      const before = await readTables();
+      expect(before.positions[own]).toBeLessThan(before.positions[crawlId]!);
+
+      await crawlsFromTheStart();
+      const seen = watch('feed_positions', positions);
+      await pull();
+      // Each feed's position goes from 0 to its end in one step, the shorter feed's first. (Every
+      // answer writes the person's position, so a state is seen more than once.)
+      const steps = (await seen()).map((state) => `${state[own]} ${state[crawlId]}`);
+      expect([...new Set(steps)]).toEqual([
+        '0 0',
+        `${before.positions[own]} 0`,
+        `${before.positions[own]} ${before.positions[crawlId]}`,
+      ]);
+      const byName = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort();
+      const after = await readTables();
+      expect(byName(after.members)).toEqual(byName(before.members));
+      expect(byName(after.crawls)).toEqual(byName(before.crawls));
+    });
+
+    it('the person is removed while pages are kept aside: nothing of them is written', async () => {
+      const { crawlId } = await inCitasCrawl();
+      for (let i = 0; i < 6; i++) server.deliver(crawlId, memberOf(crawlId, me.personId, 'Anja'));
+      await pull();
+      const roles = await readRoles();
+
+      await crawlsFromTheStart();
+      let count = 0;
+      const api: SyncApi = {
+        ...server,
+        pull: async (token, request) => {
+          const answer = await server.pull(token, request);
+          if (++count === 2) server.memberRemoved(crawlId, me.personId);
+          return answer;
+        },
+      };
+      const seen = watch('crawl_members', readRoles);
+      await pull(api);
+      const states = await seen();
+      for (const state of states) expect([roles, []]).toContainEqual(state);
+      expect(await readCrawls()).toEqual([]);
+      expect(await readMembers()).toEqual([]);
+      expect(await readNotices()).toHaveLength(1);
+      expect(Object.keys(await positions())).toEqual(['person']);
+    });
+
+    it('a feed too long to keep aside is written when the room is used up, then page by page', async () => {
+      const crawlId = await pushCrawl();
+      const pages = HELD_CHANGES_MAX / FEED_PAGE_SIZE;
+      // The feed has three changes already. Two pages more than there is room for, and a bit.
+      const extra = HELD_CHANGES_MAX + 2 * FEED_PAGE_SIZE;
+      for (let i = 0; i < extra; i++) {
+        server.deliver(crawlId, memberOf(crawlId, me.personId, `Ana ${i}`));
+      }
+      const seen = watch('feed_positions', positions);
+      await pull();
+      const written = [...new Set((await seen()).map((state) => state[crawlId]))];
+      expect(written).toEqual([
+        0,
+        (pages + 1) * FEED_PAGE_SIZE,
+        (pages + 2) * FEED_PAGE_SIZE,
+        extra + 3,
+      ]);
+      expect(await memberNames()).toEqual([`Ana ${extra - 1}`]);
     });
   });
 
