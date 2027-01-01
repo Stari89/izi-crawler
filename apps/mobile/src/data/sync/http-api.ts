@@ -5,6 +5,7 @@ import {
   challengeResponseSchema,
   crawlSettingsResponseSchema,
   endCrawlResponseSchema,
+  leaveCrawlResponseSchema,
   lookUpInviteResponseSchema,
   receivedPullResponseSchema,
   receivedPushResponseSchema,
@@ -113,6 +114,13 @@ export function createHttpApi(
         `/crawls/${encodeURIComponent(crawlId)}/end`,
         undefined,
         endCrawlResponseSchema,
+        accessToken,
+      ),
+    leaveCrawl: (accessToken, crawlId) =>
+      post(
+        `/crawls/${encodeURIComponent(crawlId)}/leave`,
+        undefined,
+        leaveCrawlResponseSchema,
         accessToken,
       ),
     changeCrawlSettings: (accessToken, crawlId, body) =>

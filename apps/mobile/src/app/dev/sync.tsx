@@ -68,6 +68,7 @@ function Crawls() {
         <Card key={crawl.id}>
           <Line>{`${crawl.startedAt} (${stateText(crawl.sendState, crawl.refusalReason)})`}</Line>
           {crawl.endedAt !== null && <Line>{`Ended ${crawl.endedAt}`}</Line>}
+          {crawl.leftAt !== null && <Line>{`Left ${crawl.leftAt}`}</Line>}
           {stored && (
             <>
               <Line>{`Details: ${stored.details.get(crawl.id) ?? 'none'}`}</Line>
@@ -77,6 +78,14 @@ function Crawls() {
           )}
         </Card>
       ))}
+      {stored && stored.removals.length > 0 && (
+        <Card>
+          <Line>Removed from:</Line>
+          {stored.removals.map((removal) => (
+            <Line key={removal}>{removal}</Line>
+          ))}
+        </Card>
+      )}
     </>
   );
 }

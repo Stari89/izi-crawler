@@ -573,8 +573,10 @@ describe('Crawl settings, for a plain member', () => {
     expect(isOff('Only admins')).toBe(true);
     expect(screen.getByText('Only an admin can change these.')).toBeTruthy();
     expect(screen.queryByText(NEEDS_CONNECTION)).toBeNull();
+    // A plain member can leave the crawl, and cannot end it.
     expect(screen.queryByText('End the crawl')).toBeNull();
-    expect(screen.queryByText('The crawl')).toBeNull();
+    expect(screen.getByText('The crawl')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Leave the crawl' })).toBeEnabled();
   });
 
   it('an admin in a fixture sees the name, and is told it cannot be changed there', async () => {

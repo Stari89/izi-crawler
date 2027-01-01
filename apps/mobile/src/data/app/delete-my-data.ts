@@ -10,6 +10,7 @@ import { ApiResponseError, type SyncApi } from '../sync/api';
 // compares this list with the schema).
 export const DEVICE_TABLES = [
   'outbox',
+  'removal_notices',
   'my_join_request',
   'crawl_join_requests',
   'crawl_details',

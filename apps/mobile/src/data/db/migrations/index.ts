@@ -4,6 +4,7 @@ import { sync } from './0002-sync';
 import { crawlDetails } from './0003-crawl-details';
 import { myJoinRequest } from './0004-my-join-request';
 import { crawlJoinRequests } from './0005-crawl-join-requests';
+import { leavingAndRemoval } from './0006-leaving-and-removal';
 
 export const migrations: readonly Migration[] = [
   meta,
@@ -11,4 +12,5 @@ export const migrations: readonly Migration[] = [
   crawlDetails,
   myJoinRequest,
   crawlJoinRequests,
+  leavingAndRemoval,
 ];

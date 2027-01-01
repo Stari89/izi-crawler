@@ -175,10 +175,12 @@ describe('starting a crawl', () => {
     const name = screen.getByLabelText('Name');
     // No name of its own yet: the field is empty over the made one, for the admin to fill.
     expect(name.props).toMatchObject({ value: '', placeholder: await titleOf(crawlId) });
-    // Sent: nothing to discard. Ending the crawl is the next slice.
-    for (const gone of ['Discard', 'Leave the crawl', 'Save as a route', 'Mute notifications']) {
+    // Sent: nothing to discard, and it can be left or ended.
+    for (const gone of ['Discard', 'Save as a route', 'Mute notifications']) {
       expect(screen.queryByText(gone)).toBeNull();
     }
+    expect(button('Leave the crawl')).toBeEnabled();
+    expect(button('End the crawl')).toBeEnabled();
   });
 
   it('with a name already, the plus sheet starts it in one tap', async () => {
@@ -336,6 +338,9 @@ describe('with no connection', () => {
     expect(
       screen.getByText('Not sent yet. Discarding removes the crawl from this device.'),
     ).toBeTruthy();
+    // The server does not have it: there is nothing there to leave or to end.
+    expect(screen.queryByText('Leave the crawl')).toBeNull();
+    expect(screen.queryByText('End the crawl')).toBeNull();
     await fireEvent.press(button('Discard'));
 
     await waitFor(() => expect(app.getPathname()).toBe('/crawls'));

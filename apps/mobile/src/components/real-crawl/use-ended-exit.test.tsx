@@ -36,6 +36,7 @@ const live: Crawl = {
   name: null,
   startedAt: '2026-12-31T20:00:00.000Z',
   endedAt: null,
+  leftAt: null,
   sendState: 'sent',
   refusalReason: null,
   startActionId: null,
@@ -92,6 +93,57 @@ describe('useEndedExit', () => {
     mockIsFocused = true;
     await hook.rerender({ crawl: ended });
     expect(resetToHome).toHaveBeenCalledTimes(1);
+  });
+
+  const left: Crawl = { ...live, leftAt: '2026-12-31T22:00:00.000Z' };
+
+  it('a crawl the person had left before the screen showed it gives way to its Past crawl', async () => {
+    expect((await rendered(left)).result.current).toBe('past');
+    expect(resetToHome).not.toHaveBeenCalled();
+  });
+
+  it('a crawl the person leaves while the screen shows it resets to Crawls, once', async () => {
+    const hook = await rendered(live);
+    await hook.rerender({ crawl: left });
+    expect(hook.result.current).toBe('blank');
+    expect(resetToHome).toHaveBeenCalledTimes(1);
+    // It ends later, with the screen still there for a moment: nothing more.
+    await hook.rerender({ crawl: { ...left, endedAt: '2026-12-31T23:00:00.000Z' } });
+    expect(resetToHome).toHaveBeenCalledTimes(1);
+  });
+
+  it('a crawl that goes from the device while the screen shows it resets to Crawls', async () => {
+    const hook = await rendered(live);
+    await hook.rerender({ crawl: null });
+    expect(hook.result.current).toBe('blank');
+    expect(resetToHome).toHaveBeenCalledTimes(1);
+  });
+
+  it('a screen beneath another, whose crawl goes, resets only when it comes to the top', async () => {
+    const hook = await rendered(live);
+    mockIsFocused = false;
+    await hook.rerender({ crawl: null });
+    expect(hook.result.current).toBe('blank');
+    expect(resetToHome).not.toHaveBeenCalled();
+    mockIsFocused = true;
+    await hook.rerender({ crawl: null });
+    expect(resetToHome).toHaveBeenCalledTimes(1);
+  });
+
+  it("a crawl whose start is refused while the screen shows it is the screen's own to handle", async () => {
+    const hook = await rendered({ ...live, sendState: 'waiting' });
+    await hook.rerender({ crawl: { ...live, sendState: 'refused' } });
+    expect(hook.result.current).toBe('none');
+    expect(resetToHome).not.toHaveBeenCalled();
+  });
+
+  it('a crawl seen live in one fixture and missing in another did not go here', async () => {
+    mockFixture = 'in-a-crawl';
+    const hook = await rendered(live);
+    mockFixture = 'removed';
+    await hook.rerender({ crawl: null });
+    expect(hook.result.current).toBe('none');
+    expect(resetToHome).not.toHaveBeenCalled();
   });
 
   it('a crawl seen live in one fixture and ended in another did not end here', async () => {

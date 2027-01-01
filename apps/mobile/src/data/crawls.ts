@@ -14,6 +14,9 @@ export type Crawl = {
   name: string | null;
   startedAt: string;
   endedAt: string | null;
+  // When this person left it. The device then holds the crawl as it was at that moment, and all
+  // of it once it has ended. Null for a member, and again for someone who was let back in.
+  leftAt: string | null;
   sendState: SendState;
   refusalReason: string | null;
   // The outbox entry of the start while it has one, waiting or refused: what `discard` takes.
@@ -48,6 +51,7 @@ type CrawlRow = {
   name: string | null;
   started_at: string;
   ended_at: string | null;
+  left_at: string | null;
   pending_action_id: string | null;
   status: EntryStatus | null;
   refusal_reason: string | null;
@@ -55,13 +59,14 @@ type CrawlRow = {
 };
 
 const CRAWL_COLUMNS =
-  'c.id, c.name, c.started_at, c.ended_at, c.pending_action_id, o.status, o.refusal_reason, o.first_sent_at';
+  'c.id, c.name, c.started_at, c.ended_at, c.left_at, c.pending_action_id, o.status, o.refusal_reason, o.first_sent_at';
 
 const toCrawl = (row: CrawlRow): Crawl => ({
   id: row.id,
   name: row.name,
   startedAt: row.started_at,
   endedAt: row.ended_at,
+  leftAt: row.left_at,
   sendState: sendStateOf(row.pending_action_id, row.status),
   refusalReason: row.refusal_reason,
   startActionId: row.status === null ? null : row.pending_action_id,
@@ -74,10 +79,21 @@ export function crawlTitle(crawl: Pick<Crawl, 'name' | 'startedAt'>): string {
   return unnamedCrawlName(crawl.startedAt, -new Date(crawl.startedAt).getTimezoneOffset());
 }
 
-// The crawl the person is in, if any: not ended, and its start not refused. A person is in at
-// most one (startCrawl has the same rule in SQL).
+// The crawl is over for this person: it ended, or they left it. Such a crawl is a past crawl.
+export function isOver(crawl: Pick<Crawl, 'endedAt' | 'leftAt'>): boolean {
+  return crawl.endedAt !== null || crawl.leftAt !== null;
+}
+
+// The person is in this crawl now: it is on, they have not left it, and its start was not
+// refused.
+export function isIn(crawl: Pick<Crawl, 'endedAt' | 'leftAt' | 'sendState'>): boolean {
+  return !isOver(crawl) && crawl.sendState !== 'refused';
+}
+
+// The crawl the person is in, if any. A person is in at most one (startCrawl has the same rule
+// in SQL).
 export function activeCrawl(crawls: readonly Crawl[]): Crawl | null {
-  return crawls.find((crawl) => crawl.endedAt === null && crawl.sendState !== 'refused') ?? null;
+  return crawls.find(isIn) ?? null;
 }
 
 // Newest start first.
@@ -142,8 +158,9 @@ function toDetails(row: CrawlWithMemberRow): CrawlDetails | null {
   if (row.details_crawl_id === null) return null;
   return {
     // An ended crawl shows no code, whatever the row says: the end may have been written on
-    // this device before the feed took the code away.
-    inviteCode: row.ended_at === null ? row.invite_code : null,
+    // this device before the feed took the code away. Nor does a crawl the person left: the
+    // device keeps the row as it was, and the code in it is a member's to show.
+    inviteCode: row.ended_at === null && row.left_at === null ? row.invite_code : null,
     // A value a later server may add counts as the stricter one.
     letsIn: row.lets_in === 'members' ? 'members' : 'admins',
     startedByName: row.started_by_name,
@@ -163,7 +180,7 @@ export function startCrawl(database: Database): Promise<string> {
     if (!identity) throw new Error('Starting a crawl needs an identity');
     const active = await tx.get(
       `SELECT 1 FROM crawls c LEFT JOIN outbox o ON o.id = c.pending_action_id
-       WHERE c.ended_at IS NULL AND o.status IS NOT 'refused' LIMIT 1`,
+       WHERE c.ended_at IS NULL AND c.left_at IS NULL AND o.status IS NOT 'refused' LIMIT 1`,
     );
     if (active) throw new AlreadyInCrawlError();
 

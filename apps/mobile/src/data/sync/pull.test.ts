@@ -69,6 +69,7 @@ const readMe = () => db.get('SELECT name, server_name, name_action_id FROM me');
 const readCrawls = () => db.all('SELECT * FROM crawls');
 const readMembers = () => db.all('SELECT * FROM crawl_members ORDER BY rowid');
 const readDetails = () => db.all('SELECT * FROM crawl_details ORDER BY crawl_id');
+const readNotices = () => db.all('SELECT * FROM removal_notices ORDER BY removed_at');
 const readMyRequest = () => db.all('SELECT * FROM my_join_request');
 const readRequests = () => db.all('SELECT * FROM crawl_join_requests ORDER BY asked_at, rowid');
 const memberNames = async () => (await readMembers()).map(({ name }) => name);
@@ -130,6 +131,7 @@ describe('what arrives', () => {
         name: null,
         started_at: later(HOUR),
         ended_at: null,
+        left_at: null,
         pending_action_id: null,
       },
     ]);
@@ -288,33 +290,6 @@ describe('a change the app cannot read', () => {
 
     await pull();
     expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 5 }] });
-  });
-
-  // The server can already say that a person left a crawl. The app shows nothing of it yet, and
-  // must go on as before when the records arrive.
-  it('a crawl record that says the person left is written as the crawl it is, and a removal is skipped', async () => {
-    const crawlId = await pushCrawl();
-    await pull();
-    const record = { id: crawlId, name: null, startedAt: nowIso(), endedAt: null };
-    server.deliverRaw(me.personId, {
-      kind: 'crawl',
-      id: crawlId,
-      record: { ...record, leftAt: later(MINUTE) },
-    });
-    server.deliverRaw(me.personId, {
-      kind: 'removal',
-      id: crawlId,
-      record: { crawlId, crawlName: null, crawlStartedAt: nowIso(), removedAt: later(MINUTE) },
-    });
-    server.deliverRaw(me.personId, {
-      kind: 'crawl',
-      id: crawlId,
-      record: { ...record, leftAt: later(MINUTE), endedAt: later(HOUR) },
-    });
-
-    await pull();
-    expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: later(HOUR) }]);
-    expect(await positions()).toEqual({ person: 6, [crawlId]: 3 });
   });
 
   it("a crawl's feed that ends below the device's position, as for someone who left, is kept there", async () => {
@@ -849,28 +824,6 @@ describe('what goes', () => {
     expect(await positions()).toEqual({ person: 4 });
   });
 
-  // What the server writes to someone who was removed from a crawl: the crawl gone, and then the
-  // removal. The app keeps no notice of it yet; the crawl goes, and the feed moves on.
-  it('removed from a crawl: its rows go with the gone, and the removal that follows is read past', async () => {
-    const crawlId = await pushCrawl();
-    await pull();
-    server.deliverCrawlGone(me.personId, crawlId);
-    server.deliverRaw(me.personId, {
-      kind: 'removal',
-      id: crawlId,
-      record: { crawlId, crawlName: null, crawlStartedAt: nowIso(), removedAt: later(MINUTE) },
-    });
-
-    await pull();
-    expect(await readCrawls()).toEqual([]);
-    expect(await readMembers()).toEqual([]);
-    expect(await readDetails()).toEqual([]);
-    expect(await positions()).toEqual({ person: 5 });
-    // Nothing of that crawl is asked for again.
-    await pull();
-    expect(requests().at(-1)).toEqual({ person: { after: 5 }, crawls: [] });
-  });
-
   it('a crawl gone from its own feed takes its members and its position with it', async () => {
     const crawlId = await pushCrawl();
     await pull();
@@ -1166,5 +1119,254 @@ describe('an answer that cannot be used', () => {
     server.corruptNextPull((response) => ({ ...response, crawls: [] }));
     await expect(pull()).rejects.toMatchObject(unusable);
     expect(await readTables()).toEqual(before);
+  });
+});
+
+describe('leaving and being removed', () => {
+  const live = () => pullFeeds({ database: db, api: server, session, scope: 'live' });
+  const readLeft = () => db.all('SELECT id, name, ended_at, left_at FROM crawls');
+
+  // Ana is a plain member of Cita's crawl, let in through her request, and has pulled it all.
+  async function inCitasCrawl() {
+    await setName(db, 'Ana');
+    await push();
+    const crawl = server.crawlOf('Cita');
+    await session.withToken((token) =>
+      server.askToJoin(token, { requestId: newId(), code: crawl.code }),
+    );
+    const requestId = [...server.requests.keys()].at(-1)!;
+    server.answerRequest(requestId, 'let-in');
+    await pull();
+    return crawl;
+  }
+
+  it('left: the crawl stays, with the time, as it was then; nothing later arrives', async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.memberLeaves(crawlId, me.personId);
+    server.settingsChange(crawlId, { name: 'Later' });
+    server.someoneAsks(crawlId, 'Dora');
+    await pull();
+    expect(await readLeft()).toEqual([
+      { id: crawlId, name: null, ended_at: null, left_at: PINNED_TIME },
+    ]);
+    // Her own going is part of what she holds: she is no longer among the members.
+    expect(await memberNames()).toEqual(['Cita']);
+    expect(await readRequests()).toEqual([]);
+    const held = await positions();
+    await pull();
+    expect(await positions()).toEqual(held);
+    expect(await readLeft()).toMatchObject([{ name: null }]);
+  });
+
+  it('left: the poll leaves the crawl alone, and brings its end, which opens the rest', async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.memberLeaves(crawlId, me.personId);
+    await live();
+    expect(await readLeft()).toMatchObject([{ left_at: PINNED_TIME, ended_at: null }]);
+    server.settingsChange(crawlId, { name: 'Later' });
+    const count = requests().length;
+    await live();
+    expect(requests().slice(count)).toMatchObject([{ crawls: [] }]);
+
+    server.crawlEnds(crawlId);
+    await live();
+    expect(await readLeft()).toEqual([
+      { id: crawlId, name: 'Later', ended_at: PINNED_TIME, left_at: PINNED_TIME },
+    ]);
+    expect(await readDetails()).toMatchObject([{ crawl_id: crawlId, invite_code: null }]);
+  });
+
+  it("the crawl's own record never says the person is back: only their feed's does", async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.memberLeaves(crawlId, me.personId);
+    await pull();
+    // The whole of both feeds again, as after a migration: the crawl's records are older than
+    // the leaving, and are written over the row.
+    await db.run('UPDATE feed_positions SET position = 0');
+    await pull();
+    expect(await readLeft()).toEqual([
+      { id: crawlId, name: null, ended_at: null, left_at: PINNED_TIME },
+    ]);
+    expect(await memberNames()).toEqual(['Cita']);
+  });
+
+  it('let back in: the crawl is on again, read to its end, with her in it', async () => {
+    const { crawlId, code } = await inCitasCrawl();
+    server.memberLeaves(crawlId, me.personId);
+    await pull();
+    server.settingsChange(crawlId, { name: 'Later' });
+    const requestId = newId();
+    await session.withToken((token) => server.askToJoin(token, { requestId, code }));
+    await pull();
+    expect(await readLeft()).toMatchObject([{ left_at: PINNED_TIME, name: null }]);
+    server.answerRequest(requestId, 'let-in');
+    await live();
+    expect(await readLeft()).toEqual([
+      { id: crawlId, name: 'Later', ended_at: null, left_at: null },
+    ]);
+    expect((await memberNames()).sort()).toEqual(['Ana', 'Cita']);
+    const { changes } = (await server
+      .pull(await session.withToken(async (t) => t), {
+        person: { after: 0 },
+        crawls: [{ crawlId, after: 0 }],
+      })
+      .then((answer) => answer.crawls[0])) as OkCrawl;
+    expect((await positions())[crawlId]).toBe(changes.at(-1)!.seq);
+  });
+
+  it('the last member: the leave ends the crawl, and the row has both times', async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    server.memberLeaves(crawlId, me.personId);
+    await live();
+    expect(await readLeft()).toEqual([
+      { id: crawlId, name: null, ended_at: PINNED_TIME, left_at: PINNED_TIME },
+    ]);
+    expect(await readMembers()).toEqual([]);
+    expect(await readDetails()).toMatchObject([{ invite_code: null }]);
+  });
+
+  it('removed: nothing of the crawl stays but the notice, and nothing of it is asked for again', async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.settingsChange(crawlId, { name: 'Stag night' });
+    server.someoneAsks(crawlId, 'Dora');
+    await pull();
+    expect(await readRequests()).toHaveLength(1);
+    const started = ((await readCrawls()) as { started_at: string }[])[0]!.started_at;
+
+    server.memberRemoved(crawlId, me.personId);
+    await live();
+    expect(await readCrawls()).toEqual([]);
+    expect(await readMembers()).toEqual([]);
+    expect(await readDetails()).toEqual([]);
+    expect(await readRequests()).toEqual([]);
+    expect(Object.keys(await positions())).toEqual(['person']);
+    expect(await readNotices()).toEqual([
+      {
+        crawl_id: crawlId,
+        removed_at: PINNED_TIME,
+        crawl_name: 'Stag night',
+        crawl_started_at: started,
+        closed: 0,
+      },
+    ]);
+    const count = requests().length;
+    await pull();
+    expect(requests().slice(count)).toMatchObject([{ crawls: [] }]);
+  });
+
+  it('a removal read again is the same notice, and a closed one stays closed', async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.memberRemoved(crawlId, me.personId);
+    await pull();
+    await db.run('UPDATE removal_notices SET closed = 1');
+    await db.run('UPDATE feed_positions SET position = 0');
+    await pull();
+    expect(await readNotices()).toMatchObject([{ crawl_id: crawlId, closed: 1 }]);
+    expect(await readCrawls()).toEqual([]);
+  });
+
+  it('removed a second time: a second notice, open', async () => {
+    const { crawlId, code } = await inCitasCrawl();
+    server.memberRemoved(crawlId, me.personId);
+    await pull();
+    await db.run('UPDATE removal_notices SET closed = 1');
+    const requestId = newId();
+    await session.withToken((token) => server.askToJoin(token, { requestId, code }));
+    server.answerRequest(requestId, 'let-in');
+    await pull();
+    expect(await readLeft()).toMatchObject([{ id: crawlId, left_at: null }]);
+    server.setServerClockOffset(HOUR);
+    server.memberRemoved(crawlId, me.personId);
+    await pull();
+    expect(await readCrawls()).toEqual([]);
+    expect(await readNotices()).toMatchObject([
+      { crawl_id: crawlId, removed_at: PINNED_TIME, closed: 1 },
+      { crawl_id: crawlId, closed: 0 },
+    ]);
+  });
+
+  it('a removal record as a newer server could send it is skipped', async () => {
+    await inCitasCrawl();
+    const before = (await positions()).person!;
+    server.deliverRaw(me.personId, { kind: 'removal', id: newId(), record: { crawlId: 7 } });
+    await pull();
+    expect(await readNotices()).toEqual([]);
+    expect((await positions()).person).toBe(before + 1);
+  });
+
+  it('a device the server forgot keeps its notices', async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.memberRemoved(crawlId, me.personId);
+    await pull();
+    await db.transaction((tx) => forgottenByServer(tx));
+    expect(await readNotices()).toHaveLength(1);
+  });
+
+  it('a device the server forgot closes the notice of a crawl the person is back in', async () => {
+    const { crawlId, code } = await inCitasCrawl();
+    server.memberRemoved(crawlId, me.personId);
+    await pull();
+    const requestId = newId();
+    await session.withToken((token) => server.askToJoin(token, { requestId, code }));
+    server.answerRequest(requestId, 'let-in');
+    await pull();
+    expect(await readNotices()).toMatchObject([{ closed: 0 }]);
+    // Hidden while the crawl is held. The new person's pull takes the crawl away, with no
+    // removal: the old notice must not show again.
+    await db.transaction((tx) => forgottenByServer(tx));
+    expect(await readNotices()).toMatchObject([{ crawl_id: crawlId, closed: 1 }]);
+  });
+
+  it('removed: the request that let the person in goes too', async () => {
+    const { crawlId } = await inCitasCrawl();
+    expect(await readMyRequest()).toMatchObject([{ crawl_id: crawlId, status: 'let-in' }]);
+    server.memberRemoved(crawlId, me.personId);
+    await pull();
+    expect(await readMyRequest()).toEqual([]);
+  });
+
+  it('removed: a request that waits for the same crawl stays', async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.memberRemoved(crawlId, me.personId);
+    // As when the person asks again before the removal is pulled: the row is the new request's.
+    await db.run("UPDATE my_join_request SET status = 'waiting'");
+    await pull();
+    expect(await readMyRequest()).toMatchObject([{ crawl_id: crawlId, status: 'waiting' }]);
+  });
+
+  it('a left crawl that ends between two requests of one pull is read to its end', async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.memberLeaves(crawlId, me.personId);
+    server.settingsChange(crawlId, { name: 'Later' });
+    // The first answer reads the crawl as far as the leaver may; the crawl ends before the second.
+    let answers = 0;
+    const api: SyncApi = {
+      ...server,
+      pull: async (token, request) => {
+        const answer = await server.pull(token, request);
+        if (++answers > 1) return answer;
+        server.crawlEnds(crawlId);
+        return { ...answer, person: { ...answer.person, more: true } };
+      },
+    };
+    await pull(api);
+    expect(await readLeft()).toEqual([
+      { id: crawlId, name: 'Later', ended_at: PINNED_TIME, left_at: PINNED_TIME },
+    ]);
+    expect(await readDetails()).toMatchObject([{ crawl_id: crawlId, invite_code: null }]);
+  });
+
+  it("the person's record leaves the crawl's name alone and ends the wait for its start", async () => {
+    const { crawlId } = await inCitasCrawl();
+    server.settingsChange(crawlId, { name: 'Later' });
+    await pull();
+    await db.run("UPDATE crawls SET pending_action_id = 'an-action'");
+    // Only the person's feed again: its record of the crawl is older than the name.
+    await db.run("UPDATE feed_positions SET position = 0 WHERE feed = 'person'");
+    await pull();
+    expect(await db.all('SELECT name, pending_action_id FROM crawls')).toEqual([
+      { name: 'Later', pending_action_id: null },
+    ]);
   });
 });

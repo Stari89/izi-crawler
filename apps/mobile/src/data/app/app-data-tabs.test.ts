@@ -265,6 +265,7 @@ describe('the newest tab wins', () => {
         push: guarded(server.push),
         pull: guarded(server.pull),
         endCrawl: guarded(server.endCrawl),
+        leaveCrawl: guarded(server.leaveCrawl),
         changeCrawlSettings: guarded(server.changeCrawlSettings),
         lookUpInvite: guarded(server.lookUpInvite),
         askToJoin: guarded(server.askToJoin),

@@ -248,6 +248,7 @@ const screens = {
     'Planned crawls on other days sit in the list.',
     'The app opens here and asks nothing first. There is no Welcome screen.',
     'The first crawl you start asks "Who are you?" on the way.',
+    'A crawl you were removed from is gone from here. A plain notice above the card names it and says "You were removed from this crawl", until you close it.',
   ], html: homeScreen(`
     <div class="hero">
       <span class="hint">TONIGHT</span>
@@ -780,6 +781,7 @@ const screens = {
     'The name and "Who lets people in" need a connection: with none both are off, with the one line "The name and who lets people in need a connection." Saved, but not read back yet: "Saved. It shows here after the next sync." Until the crawl\'s settings have come from the server: "Getting what is set..."',
     'A crawl can have several admins, all equal. "Stop being an admin" is disabled for the only admin, with the line "You are the only admin".',
     'Someone who leaves keeps the crawl in their past crawls and gets the montage when it ends.',
+    '"Leave the crawl" asks first, on the screen ("Leave the crawl?", "Leave the crawl", "Cancel"), and says so when leaving ends the crawl or passes the admin role on. It needs a connection and leads to Home.',
     'When the last admin leaves, the member who has been in the crawl longest becomes an admin, with a chat log line.',
     'Open: the default toggles.',
   ], html: `

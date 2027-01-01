@@ -12,7 +12,7 @@ import {
 } from '@/components/real-crawl/real-crawl-context';
 import { useCrawlHref, useEndedExit } from '@/components/real-crawl/use-ended-exit';
 import { RouterTabBar } from '@/components/RouterTabBar';
-import { crawlTitle, useCrawl } from '@/data/crawls';
+import { crawlTitle, isIn, useCrawl } from '@/data/crawls';
 import { useLivePull } from '@/data/sync/use-live-pull';
 import { type Crawl as SampleCrawl, findCrawl } from '@/sample';
 import { colors } from '@/theme/tokens';
@@ -72,11 +72,11 @@ function SampleCrawlTabs({ crawl }: { crawl: SampleCrawl }) {
 // Only what is true of the crawl: no SOS pill and no "Check in" until those are built.
 function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   const data = useCrawl(crawlId);
-  const endedExit = useEndedExit(data?.crawl);
+  const endedExit = useEndedExit(data === null ? null : data?.crawl);
   const pastHref = useCrawlHref(crawlId, 'past');
-  // What the others change (the name, who is in it, its end) comes within seconds while the
-  // crawl is open.
-  useLivePull(data != null && data.crawl.endedAt === null && data.crawl.sendState !== 'refused');
+  // What the others change (the name, who is in it, its end, this person being removed) comes
+  // within seconds while the crawl is open.
+  useLivePull(data != null && isIn(data.crawl));
   // What the tabs were last drawn with. While the database changes for another (a fixture a
   // later address names) the crawl is not known for a moment. The tabs stay mounted through
   // it, under a blank cover: a navigator that is unmounted and mounted again starts from its
@@ -87,17 +87,20 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   // moment, and a redirect that followed it would lead to the device's own database.
   const [leavingTo, setLeavingTo] = useState<Href | null>(null);
   const blank = <View style={{ flex: 1, backgroundColor: colors.background }} />;
-  // An ended crawl that is opened has no tabs: it goes to its Past crawl.
+  // A crawl that had ended, or that the person had left, has no tabs when it is opened: it goes
+  // to its Past crawl.
   if (leavingTo === null && endedExit === 'past') setLeavingTo(pastHref);
   if (leavingTo !== null) return <Redirect href={leavingTo} />;
-  const isLive = data != null && data.crawl.sendState !== 'refused' && endedExit === 'none';
+  const isLive = data != null && isIn(data.crawl) && endedExit === 'none';
   if (isLive && drawn !== data) setDrawn(data);
   if (data === undefined && drawn === null) return blank;
   if (data !== undefined && !isLive) {
+    // The crawl closed while its tabs were open (it ended, the person left it or was removed
+    // from it): they are leaving for Crawls. Beneath another screen they wait, blank.
+    if (endedExit === 'blank') return blank;
     // A crawl whose start the server refused is not one the person is in: Home has its row.
     if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
-    // An ended crawl has no tabs. Ended while they were open: they are leaving for Crawls.
-    // (Opened when it had ended already, it left for its Past crawl above.)
+    // Opened when it was over already, it left for its Past crawl above.
     return blank;
   }
   const shown = data ?? drawn!;

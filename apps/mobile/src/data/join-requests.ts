@@ -19,11 +19,13 @@ export type MyJoinRequest = {
   // As it was when the record was written, not now.
   memberCount: number;
   answeredBy: 'admins' | 'members';
-  // 'let-in' and 'ended' are a request's last word: the row stays until the next request.
+  // 'let-in' and 'ended' are a request's last word: the row stays until the next request, or,
+  // for 'let-in', until the person is removed from that crawl.
   status: 'waiting' | 'declined' | 'let-in' | 'ended';
   askedAt: string;
-  // The device holds this crawl and it is on: the person was let in and is in it now. Read with
-  // the request in one query, so a screen never sees "let in" without the crawl.
+  // The device holds this crawl, it is on and the person has not left it since: they were let
+  // in and are in it now. Read with the request in one query, so a screen never sees "let in"
+  // without the crawl.
   inCrawl: boolean;
 };
 
@@ -45,7 +47,8 @@ type MyJoinRequestRow = {
 export function useMyJoinRequest(): MyJoinRequest | null | undefined {
   const rows = useRows<MyJoinRequestRow>(
     `SELECT r.*,
-            EXISTS (SELECT 1 FROM crawls c WHERE c.id = r.crawl_id AND c.ended_at IS NULL) AS in_crawl
+            EXISTS (SELECT 1 FROM crawls c
+                    WHERE c.id = r.crawl_id AND c.ended_at IS NULL AND c.left_at IS NULL) AS in_crawl
      FROM my_join_request r LIMIT 1`,
     [],
     ['my_join_request', 'crawls'],

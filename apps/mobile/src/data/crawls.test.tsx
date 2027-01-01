@@ -7,6 +7,8 @@ import {
   AlreadyInCrawlError,
   type Crawl,
   crawlTitle,
+  isIn,
+  isOver,
   startCrawl,
   useCrawl,
   useCrawls,
@@ -70,6 +72,7 @@ describe('startCrawl', () => {
         name: null,
         started_at: PINNED_TIME,
         ended_at: null,
+        left_at: null,
         pending_action_id: entry.id,
       },
     ]);
@@ -123,6 +126,15 @@ describe('startCrawl', () => {
     await expect(startCrawl(db)).resolves.not.toBe(first);
   });
 
+  it('is not blocked by a crawl the person left, which is still on', async () => {
+    const first = await startCrawl(db);
+    await db.run('UPDATE crawls SET left_at = ?, pending_action_id = NULL WHERE id = ?', [
+      PINNED_TIME,
+      first,
+    ]);
+    await expect(startCrawl(db)).resolves.not.toBe(first);
+  });
+
   it('is not blocked by a refused crawl', async () => {
     const first = await startCrawl(db);
     await refuseTheStart();
@@ -150,7 +162,7 @@ describe('useCrawls', () => {
     await act(async () => {
       id = await startCrawl(db);
     });
-    const crawl = { id, name: null, startedAt: PINNED_TIME, endedAt: null };
+    const crawl = { id, name: null, startedAt: PINNED_TIME, endedAt: null, leftAt: null };
     const [entry] = await nextBatch(db, 1);
     const startActionId = entry!.id;
     await waitFor(() =>
@@ -239,6 +251,7 @@ describe('useCrawl', () => {
           name: null,
           startedAt: PINNED_TIME,
           endedAt: null,
+          leftAt: null,
           sendState: 'waiting',
           refusalReason: null,
           startActionId,
@@ -309,6 +322,20 @@ describe('useCrawl', () => {
     });
   });
 
+  it('never gives a code for a crawl the person left, though the row still has it', async () => {
+    const id = await startCrawl(db);
+    await addDetails(id, 'K7P2QX', 'admins', 'Ana');
+    await db.run('UPDATE crawls SET left_at = ? WHERE id = ?', [PINNED_TIME, id]);
+    const { result } = await renderDataHook(db, () => useCrawl(id));
+    await waitFor(() => expect(result.current?.crawl.leftAt).toBe(PINNED_TIME));
+    expect(result.current?.crawl.endedAt).toBeNull();
+    expect(result.current?.details).toEqual({
+      inviteCode: null,
+      letsIn: 'admins',
+      startedByName: 'Ana',
+    });
+  });
+
   it('reads a value of who lets people in that it does not know as the stricter one', async () => {
     const id = await startCrawl(db);
     await addDetails(id, 'K7P2QX', 'everyone', null);
@@ -342,6 +369,7 @@ const crawlAt = (startedAt: string, rest: Partial<Crawl> = {}): Crawl => ({
   name: null,
   startedAt,
   endedAt: null,
+  leftAt: null,
   sendState: 'sent',
   refusalReason: null,
   startActionId: null,
@@ -386,5 +414,23 @@ describe('activeCrawl', () => {
     expect(activeCrawl([ended, refused, waiting])).toBe(waiting);
     expect(activeCrawl([ended, refused])).toBeNull();
     expect(activeCrawl([])).toBeNull();
+  });
+
+  it('is not a crawl the person left, though it is still on', () => {
+    const left = crawlAt('2026-12-31T20:00:00.000Z', { leftAt: '2026-12-31T21:00:00.000Z' });
+    const on = crawlAt('2026-12-31T22:00:00.000Z');
+    expect(activeCrawl([left])).toBeNull();
+    expect(activeCrawl([left, on])).toBe(on);
+  });
+});
+
+describe('isOver and isIn', () => {
+  it('a crawl is over for the person once it ended or they left it', () => {
+    const on = crawlAt(PINNED_TIME);
+    const ended = crawlAt(PINNED_TIME, { endedAt: PINNED_TIME });
+    const left = crawlAt(PINNED_TIME, { leftAt: PINNED_TIME });
+    const refused = crawlAt(PINNED_TIME, { sendState: 'refused' });
+    expect([on, ended, left, refused].map(isOver)).toEqual([false, true, true, false]);
+    expect([on, ended, left, refused].map(isIn)).toEqual([true, false, false, false]);
   });
 });

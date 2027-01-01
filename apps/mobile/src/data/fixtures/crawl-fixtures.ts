@@ -235,3 +235,44 @@ export const joinDeclined: Fixture = {
   clock: CLOCK,
   load: (db) => insertMyRequest(db, 'declined'),
 };
+
+// Ana left Bor's crawl an hour ago, and it is still on. She holds it as it was when she left:
+// Bor and Cita in it, and herself no longer. She is in no crawl now.
+export const leftCrawl: Fixture = {
+  name: 'left-crawl',
+  clock: CLOCK,
+  async load(db) {
+    await insertFixtureIdentity(db, true);
+    await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
+    await db.run(
+      "INSERT INTO crawls (id, name, started_at, left_at) VALUES (?, 'Stag night', ?, ?)",
+      [FIXTURE_CRAWL_ID, STARTED_AT, '2026-12-18T20:40:00.000Z'],
+    );
+    await insertMember(db, { personId: BOR_ID, name: 'Bor', isAdmin: true, joinedAt: STARTED_AT });
+    await insertMember(db, {
+      personId: CITA_ID,
+      name: 'Cita',
+      isAdmin: false,
+      joinedAt: '2026-12-18T19:40:00.000Z',
+    });
+    await insertDetails(db, { inviteCode: INVITE_CODE, startedByName: 'Bor' });
+    await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 4)");
+    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 7)', [FIXTURE_CRAWL_ID]);
+  },
+};
+
+// Ana was removed from Bor's crawl. Nothing of it is left on her device but the notice.
+export const removed: Fixture = {
+  name: 'removed',
+  clock: CLOCK,
+  async load(db) {
+    await insertFixtureIdentity(db, true);
+    await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
+    await db.run(
+      `INSERT INTO removal_notices (crawl_id, removed_at, crawl_name, crawl_started_at)
+       VALUES (?, ?, 'Stag night', ?)`,
+      [FIXTURE_CRAWL_ID, '2026-12-18T21:30:00.000Z', STARTED_AT],
+    );
+    await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 5)");
+  },
+};

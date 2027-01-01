@@ -11,6 +11,7 @@ import { saveCrawlSettings } from '../crawl-settings';
 import { startCrawl } from '../crawls';
 import { readIdentity } from '../identity/identity';
 import { askToJoin, cancelJoinRequest, lookUpInvite } from '../join-requests';
+import { leaveCrawl } from '../leaving';
 import { createMemoryKeyStore } from '../identity/key-store';
 import { readActionTables } from '../testing/device-database';
 import { setName } from '../me';
@@ -335,4 +336,161 @@ describe('the app-wide controller against the real API', () => {
       }
     }
   }, 60_000);
+
+  // Three devices again: Ana starts a crawl, Bor and Cita are let in. Leaving is the app's own
+  // call. Nothing in the app removes a member yet, so Ana's device asks the API for that itself,
+  // with her token.
+  it('leaves and is let back in, is removed and keeps only the notice; the role passes on, and the last leave ends the crawl', async () => {
+    app = createAppData({
+      open: (fixture) => openAppDatabase(fixture),
+      createApi: () => api,
+      deviceKeyStore: createMemoryKeyStore(),
+    });
+    app.open(null);
+    await until(async () => app.state().kind === 'open', 'the database is open');
+    await setName(app.database, 'Ana');
+    const crawlId = await startCrawl(app.database);
+    const codeOf = async () =>
+      (
+        await app.database.get<{ invite_code: string | null }>(
+          'SELECT invite_code FROM crawl_details WHERE crawl_id = ?',
+          [crawlId],
+        )
+      )?.invite_code ?? null;
+    await until(async () => (await codeOf()) !== null, 'the code came');
+    const code = (await codeOf())!;
+
+    const synced = async (device: AppData) => expect(await device.syncNow()).toBe(true);
+    const crawlOn = (database: Database) =>
+      database.get<{ name: string | null; ended: number; left: number }>(
+        `SELECT name, ended_at IS NOT NULL AS ended, left_at IS NOT NULL AS left
+         FROM crawls WHERE id = ?`,
+        [crawlId],
+      );
+    const membersOn = async (database: Database) =>
+      (
+        await database.all<{ name: string; is_admin: number }>(
+          'SELECT name, is_admin FROM crawl_members WHERE crawl_id = ? ORDER BY name',
+          [crawlId],
+        )
+      ).map(({ name, is_admin }) => (is_admin === 1 ? `${name} (admin)` : name));
+    const requestsOn = async (database: Database) =>
+      database.all<{ id: string; name: string; removed_earlier: number }>(
+        'SELECT id, name, removed_earlier FROM crawl_join_requests WHERE crawl_id = ?',
+        [crawlId],
+      );
+
+    const guests: AppData[] = [];
+    async function joined(name: string) {
+      const database = createTestDatabase();
+      await migrate(database, migrations);
+      const device = createAppData({
+        open: async () => ({ database, fixture: null }),
+        createApi: () => api,
+        deviceKeyStore: createMemoryKeyStore(),
+      });
+      guests.push(device);
+      device.open(null);
+      await until(async () => device.state().kind === 'open', "a guest's database is open");
+      await setName(database, name);
+      await letIn(device, database);
+      return { device, database, personId: (await readIdentity(database))!.personId };
+    }
+    // The device asks, Ana lets it in, and the device has the crawl.
+    async function letIn(device: AppData, database: Database, removedEarlier = false) {
+      expect(await askToJoin(device, database, code)).toBe('asked');
+      await synced(app);
+      const [request] = await requestsOn(app.database);
+      expect(request).toMatchObject({ removed_earlier: removedEarlier ? 1 : 0 });
+      expect(await answerJoinRequest(app, crawlId, request!.id, 'let-in')).toBe('done');
+      await synced(device);
+    }
+
+    try {
+      const bor = await joined('Bor');
+      const cita = await joined('Cita');
+      await synced(app);
+      expect(await membersOn(app.database)).toEqual(['Ana (admin)', 'Bor', 'Cita']);
+
+      // Bor leaves: he keeps the crawl as it was then, with himself gone from it.
+      expect(await leaveCrawl(bor.device, crawlId)).toBe('left');
+      expect(await crawlOn(bor.database)).toEqual({ name: null, ended: 0, left: 1 });
+      expect(await membersOn(bor.database)).toEqual(['Ana (admin)', 'Cita']);
+      await synced(app);
+      expect(await membersOn(app.database)).toEqual(['Ana (admin)', 'Cita']);
+      // A second leave is answered as the first was, and nobody else can leave for him.
+      expect(await leaveCrawl(bor.device, crawlId)).toBe('left');
+
+      // What happens afterwards does not reach him.
+      expect(await saveCrawlSettings(app, crawlId, { name: 'Later' })).toBe('saved');
+      await synced(bor.device);
+      expect(await crawlOn(bor.database)).toEqual({ name: null, ended: 0, left: 1 });
+      const heldAt = await bor.database.all('SELECT feed, position FROM feed_positions');
+      await synced(bor.device);
+      expect(await bor.database.all('SELECT feed, position FROM feed_positions')).toEqual(heldAt);
+
+      // He asks again by the code and is let in: all of it, and in it again.
+      await letIn(bor.device, bor.database);
+      expect(await crawlOn(bor.database)).toEqual({ name: 'Later', ended: 0, left: 0 });
+      expect(await membersOn(bor.database)).toEqual(['Ana (admin)', 'Bor', 'Cita']);
+
+      // Ana removes him. Nothing of the crawl stays on his device but the notice.
+      const removal = await app.call(async (_api, token) => {
+        const response = await fetch(`${url}/crawls/${crawlId}/members/${bor.personId}/remove`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+        });
+        return response.status;
+      });
+      expect(removal).toMatchObject({ kind: 'ok' });
+      expect((removal as { value: number }).value).toBeLessThan(300);
+      await synced(bor.device);
+      expect(await crawlOn(bor.database)).toBeNull();
+      for (const table of ['crawl_members', 'crawl_details', 'crawl_join_requests']) {
+        expect(await bor.database.all(`SELECT * FROM ${table}`)).toEqual([]);
+      }
+      expect(await bor.database.all('SELECT feed FROM feed_positions')).toEqual([
+        { feed: 'person' },
+      ]);
+      expect(
+        await bor.database.all('SELECT crawl_id, crawl_name, closed FROM removal_notices'),
+      ).toEqual([{ crawl_id: crawlId, crawl_name: 'Later', closed: 0 }]);
+      expect(await membersOn(app.database)).toEqual(['Ana (admin)', 'Cita']);
+      // The server has nothing more of it for him, and he cannot leave what he is not in.
+      expect(await leaveCrawl(bor.device, crawlId)).toBe('not-found');
+      expect(await saveCrawlSettings(app, crawlId, { name: 'Later still' })).toBe('saved');
+      await synced(bor.device);
+      expect(await bor.database.all('SELECT 1 FROM crawls')).toEqual([]);
+      expect(await bor.database.all('SELECT crawl_name FROM removal_notices')).toEqual([
+        { crawl_name: 'Later' },
+      ]);
+
+      // He may ask again, marked as removed earlier, and an admin lets him back in.
+      await letIn(bor.device, bor.database, true);
+      expect(await crawlOn(bor.database)).toEqual({ name: 'Later still', ended: 0, left: 0 });
+      expect(await leaveCrawl(bor.device, crawlId)).toBe('left');
+
+      // The only admin leaves: the role passes to the member who has been there longest.
+      expect(await leaveCrawl(app, crawlId)).toBe('left');
+      expect(await crawlOn(app.database)).toEqual({ name: 'Later still', ended: 0, left: 1 });
+      expect(await membersOn(app.database)).toEqual(['Cita (admin)']);
+      await synced(cita.device);
+      expect(await membersOn(cita.database)).toEqual(['Cita (admin)']);
+
+      // The last member leaves: the crawl ends, for her and for those who left before.
+      expect(await leaveCrawl(cita.device, crawlId)).toBe('left');
+      expect(await crawlOn(cita.database)).toEqual({ name: 'Later still', ended: 1, left: 1 });
+      await synced(app);
+      expect(await crawlOn(app.database)).toEqual({ name: 'Later still', ended: 1, left: 1 });
+      await synced(bor.device);
+      expect(await crawlOn(bor.database)).toEqual({ name: 'Later still', ended: 1, left: 1 });
+      // Nobody leaves an ended crawl a second time: the answer is the one they had.
+      expect(await leaveCrawl(cita.device, crawlId)).toBe('left');
+    } finally {
+      for (const device of guests) {
+        await device.deleteMyData().catch(() => undefined);
+        await device.close();
+      }
+    }
+  }, 90_000);
 });
