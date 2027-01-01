@@ -1,6 +1,6 @@
 import { router, useIsFocused } from 'expo-router';
 import { Settings } from 'lucide-react-native';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { NEEDS_CONNECTION, NO_SERVER, UNREACHED } from '@/components/join-lines';
@@ -89,7 +89,7 @@ function answerLine(
         : 'Declined. It shows here after the next sync.';
     case 'gone':
       // The server does not say which of the two it was.
-      return `${name} is no longer waiting: someone else answered, or they cancelled.`;
+      return `${name} is no longer waiting: they were answered already, or they cancelled.`;
     case 'ended':
       return 'The crawl has ended.';
     case 'not-allowed':
@@ -107,8 +107,9 @@ function answerLine(
   }
 }
 
-// What was said last. `until` names the request a line about the next sync is about: the line
-// is over once that request has left the device.
+// What was said last. `until` names the request a line about the next sync, or about a call
+// that got no answer, is about: the line is over once that request has left the device (the
+// answer may have arrived though its reply did not).
 type Said = { line: string; until?: string };
 
 // "Wants to join": the requests this person may answer, each with "Let in" and "Decline". Both
@@ -122,6 +123,8 @@ function WantsToJoin({ crawlId }: { crawlId: string }) {
   const isFocused = useIsFocused();
   // The requests an answer is on its way for.
   const [busy, setBusy] = useState<readonly string[]>([]);
+  // The same, known at once: two presses can come before the render that turns the row off.
+  const sending = useRef(new Set<string>());
   const [said, setSaid] = useState<Said | null>(null);
   // A line is about what was just done: it does not wait for the person on another tab.
   if (!isFocused && said !== null) setSaid(null);
@@ -131,7 +134,8 @@ function WantsToJoin({ crawlId }: { crawlId: string }) {
   if (shown.length === 0 && line === null) return null;
 
   const onAnswer = async (request: CrawlJoinRequest, answer: Answer) => {
-    if (busy.includes(request.id)) return;
+    if (sending.current.has(request.id)) return;
+    sending.current.add(request.id);
     setBusy((now) => [...now, request.id]);
     setSaid(null);
     try {
@@ -141,11 +145,15 @@ function WantsToJoin({ crawlId }: { crawlId: string }) {
       }
       const text = answerLine(outcome, answer, request.name);
       if (text !== null) {
-        setSaid({ line: text, until: outcome === 'done-unseen' ? request.id : undefined });
+        setSaid({
+          line: text,
+          until: outcome === 'done-unseen' || outcome === 'unreached' ? request.id : undefined,
+        });
       }
     } catch (error) {
       setSaid({ line: `Could not answer: ${messageOf(error)}` });
     }
+    sending.current.delete(request.id);
     setBusy((now) => now.filter((id) => id !== request.id));
   };
 

@@ -28,12 +28,14 @@ Observer link ── Observer view ── Montage
 There is no Welcome screen. The app opens on Home and asks nothing first. An invite link on a new install opens the join page.
 
 ### Sign in / Create account
+
 - Opened from Profile only. Nothing in the app needs it.
 - Continue with Google, continue with Apple, or email and password. "Forgot password?" is here.
 - Creating an account is the same screen. It has no name field: the name comes from Profile.
 - After signing in, the user is back on Profile.
 
 ### Home
+
 - A bottom bar with three items: the Crawls tab, a round gradient button labelled "Crawl!" in the middle, and the Routes tab.
 - The profile is an avatar in the top right corner of both tabs: the user's photo, their initial, or a plain person icon before they have a name.
 - **Crawls tab:** one big card, then the planned crawls and the past crawls.
@@ -61,10 +63,12 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 ## Joining and inviting
 
 ### Join a crawl
+
 - Scan the QR code or type the short code. **Built so far:** the code only. The field takes the 6 characters in any case, with spaces or dashes, and a pasted join link gives its code. "Join" is on once the text is a code, and opens the join page. Scanning comes with the QR code.
 - An invite link skips this screen.
 
 ### Join page
+
 - Where an invite leads: its link, or its code sent with "Join". It shows the crawl first, so the person knows it is the right one: the label "Live now", its name, who started it and the member count. Then "Ask to join": nobody joins without being let in.
 - A link that was only opened, on a device the server does not know yet, shows the link's code and "Show the crawl" first, with the line "Nothing has been sent yet. This asks the server which crawl has the code." The crawl shows after that press. A device the server knows, and a code sent with "Join", show the crawl at once.
 - A person with no name is asked for one here, above the button (the title is then "Who are you?"); the button waits for it. A person who has a name sees "You'll ask as <name>."
@@ -75,12 +79,14 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - In a browser the page has one more line: "Have the app? Open it there".
 
 ### Who are you?
+
 - Asks for a name and an optional photo, once: the first time the user starts or joins a crawl, or makes a route public. The name is required, 1 to 40 characters; the button stays disabled without one. The photo is a round button with a camera icon; skipping it is fine.
 - When joining, the name is asked on the join page, under the crawl.
 - When starting, there is no crawl to show. The button is "Continue". A user who already has a name skips this screen.
 - There is no sign-in on this screen.
 
 ### Waiting to be let in
+
 - Opened by "Ask to join". It shows the crawl card again, the line "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". Nothing else of the crawl shows. Someone who was removed always sees the admin line. The line "You will get a notification." comes with notifications.
 - Only Crawls is beneath it: the screens the person asked from are gone.
 - The app can be closed while waiting: the request stays, and shows as the card on Home.
@@ -91,12 +97,14 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - Asking, cancelling and the answer all need a connection.
 
 ### Location
+
 - Shown once per crawl to everyone who is let into it, and to the person who starts it.
 - Offers live location sharing (off by default) and says what observers can see.
 - Explains that SOS needs location access. "Continue" brings up the phone's permission prompts, then opens the crawl.
 - Refusing the permission doesn't block joining. An SOS then goes out without a location.
 
 ### Invite
+
 - Opened from the Crew tab of a crawl, and from the title row of a planned crawl. Any member can open it.
 - Join section: the QR code, the short code and "Share join link", which hands the link to the phone's share sheet (a browser without one copies it and says "Link copied"). The QR code comes with its slice. An invite lets nobody in by itself: whoever uses it asks to join, and a line under the code says who lets them in (an admin, or anyone in the crawl).
 - A crawl that has ended has no invite: its code stops working, and the screen leads to the past crawl.
@@ -107,6 +115,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 A route is a reusable list of stops with a name. It has no date and no members.
 
 ### Routes
+
 - The second tab of Home. It is also the picker when planning a crawl ("Choose a saved route"), where it opens over the plan with a close button and no bottom bar.
 - Three sub-tabs: Nearby, Mine and Shared.
 - **Nearby:** a map that starts at the user's location, with public routes drawn on it, and a "Popular here" list below. The map can be panned to look at another town. Popularity is the number of crawls started with the route.
@@ -114,6 +123,7 @@ A route is a reusable list of stops with a name. It has no date and no members.
 - **Shared:** routes whose link the user opened.
 
 ### Route
+
 - The route on a map and the ordered list of stops.
 - The author can add, remove and reorder stops, and rename, share or delete the route. Stops are reordered by dragging a handle and removed with a bin button.
 - People who opened an editable link can add, remove and reorder stops. They can't rename, share or delete it.
@@ -122,6 +132,7 @@ A route is a reusable list of stops with a name. It has no date and no members.
 - Someone else's public route shows the author's name and the times used, and has "Report this route". The author's name leads nowhere: there are no profiles.
 
 ### Share a route
+
 - Visibility, one choice: only me, people with the link, or everyone (public). The chosen option has the gradient border.
 - A separate switch: "People with the link can edit the stops".
 - "Share link". The link opens in the app only.
@@ -131,11 +142,13 @@ A route is a reusable list of stops with a name. It has no date and no members.
 ## Planning
 
 ### Plan a crawl
+
 - Name, date and time, and the route. Only the date is required.
 - Route: "Choose a saved route" or "Build one here". A chosen route shows as a card with a remove button. With nothing chosen, the crawl has no route.
 - The crawl gets its own copy of the route. Later changes to the saved route don't reach the crawl, and changes in the crawl don't reach the saved route.
 
 ### Planned crawl
+
 - Opened from "Planned" on Home, by the admins and by members who were let in.
 - Shows one card with the date, the member count and "Invite", then the route on a map and in a list.
 - A "Wants to join" group sits under the card, the same as on the Crew tab. The member count opens the list of members, with the same member's sheet without "Show on the map". "Become an admin" is for an active crawl only.
@@ -147,12 +160,14 @@ A route is a reusable list of stops with a name. It has no date and no members.
 One screen with four tabs and a "Check in" button, in a bottom bar like the one on Home (a round gradient button, labelled "Check in").
 
 ### Shared parts
+
 - **Title row:** back to Home, the crawl name, and a red SOS pill in the top right corner. SOS is in the same place on every tab. The name stays on one line. A crawl with no name shows the one made from its start ("Friday night", see the spec), by the clock of the device that shows it. With no connection, a small muted "Offline" pill sits beside the name. An observer sees the name and an "observing" pill, with no back arrow and no SOS.
 - **Bottom bar:** Map, Stops, "Check in", Chat (with the unread count), Crew. The places are on the left, the people on the right, and "Check in" is in the middle, on every tab.
 - **Crew strip** (Map and Chat): where the crew is, for how long, and the next stop with its distance, for example "Crew is at Lajbah, 35 min, next: Kavarna Rog, 400 m". Tapping it opens the Stops tab. With no connection it shows its age in place of the duration: "Crew is at Lajbah, as of 22:40".
 - **SOS banner:** while someone else's SOS is open, a red bar sits under the header on every screen that has one (for members; observers get none), with the sender and the distance. A tap opens the SOS receiver screen. The sender sees no banner, because their only screen is "SOS sent". Dev has a "Sample SOS" switch (Off, Theirs, Mine) to show it.
 
 ### Map tab
+
 - The map fills the screen, with the crew strip floating over its top. It is dark, in the app's colours, and the same on Android, iOS and the web. A small "© OpenStreetMap contributors" line sits in its corner, as on every map in the app.
 - Members who share their location.
 - With a route: the route line, split into done and still ahead, and the stops as numbered pins.
@@ -160,6 +175,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - Tapping a venue or a stop pin offers "Check in here".
 
 ### Stops tab
+
 - Visited stops, the current one and those still ahead. Without a route, it lists the stops so far.
 - The next stop has its own "Check in" button: one tap, with no venue to pick.
 - Stops ahead have "Directions", which opens the phone's maps app.
@@ -169,6 +185,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - A stop that may be the same place as the one before it has the line "Same place as <name>?" under its name. The rule for when is in `docs/spec.md` ("Check-in trigger"). Observers do not see the line.
 
 ### Chat tab
+
 - Text messages and photos from members.
 - Log lines written by the app, mixed in: joined, left, was removed, is now an admin, is no longer an admin, checked in ("Ana checked the crew in at Lajbah"), route changed, heading home, home safe, SOS sent, SOS resolved, crawl started, crawl ended.
 - Tapping a check-in line shows that stop on the map.
@@ -180,9 +197,10 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - With no connection, an observer's message field is replaced by the line "Needs a connection".
 
 ### Crew tab
+
 - **Strip:** where the crew is measured from the user ("250 m from you, 3 min walk"), with "Directions".
 - **Me:** the location sharing toggle, with the line on what observers see.
-- **Wants to join:** shown above the members, to whoever may answer (admins, or every member when the crawl says "Any member"), and only while there are requests. The heading counts them ("Wants to join · 2"), and the Crew tab's icon carries the same count on every tab of the crawl, so someone on the Map sees that a request came. One row per request: the photo or initial, the name, "Decline" and "Let in". Neither asks first: a declined person can ask again. The first answer counts and the row disappears for everyone. The request of someone who was removed earlier shows to admins only, with the small line "Removed earlier" under the name. Both buttons need a connection: with none they are off, with the line "Needs a connection". When the answer came too late the line under the rows says so: "<Name> is no longer waiting: someone else answered, or they cancelled."
+- **Wants to join:** shown above the members, to whoever may answer (admins, or every member when the crawl says "Any member"), and only while there are requests. The heading counts them ("Wants to join · 2"), and the Crew tab's icon carries the same count on every tab of the crawl, so someone on the Map sees that a request came. One row per request: the photo or initial, the name, "Decline" and "Let in". Neither asks first: a declined person can ask again. The first answer counts and the row disappears for everyone. The request of someone who was removed earlier shows to admins only, with the small line "Removed earlier" under the name. Both buttons need a connection: with none they are off, with the line "Needs a connection". When the answer came too late the line under the rows says so: "<Name> is no longer waiting: they were answered already, or they cancelled."
 - **Members:** one status line each: with the crew, how far away, not sharing, or gone home. Each has their photo or initial. Admin and low battery show as small labels next to the name. A button shows the member on the Map tab. "Invite" sits next to the heading. Several members can have the Admin label.
 - **A member's sheet:** tapping a member opens a sheet with "Show on the map". An admin also gets "Make admin" and "Remove from the crawl", each with a confirmation. Neither shows on another admin. Whoever made someone an admin stays one. The actions have no colour.
 - **Become an admin:** when no admin has been connected for 30 minutes, a row under the heading says "No admin has been around for a while" with "Become an admin". After a tap it reads "<Name> asked to become an admin. Waiting for an admin, 10 min" for everyone. An admin sees a prompt on every screen of the crawl, "<Name> wants to become an admin", with "I'm still here"; a tap ends the request. With no answer in 10 minutes the member becomes an admin, with the chat log line "<Name> is now an admin". The silent admins stay admins.
@@ -191,6 +209,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - With no connection the location sharing toggle still works (it is the member's own setting); positions and distances are the last known ones. "Invite" still opens, except for a crawl started with no connection that has not reached the server: it has no code yet, and the screen says "The invite appears when you are back online."
 
 ### Heading home
+
 - "I'm heading home" tells the crew the member left for home. The member stays in the crawl, can still read the chat and gets the montage. It is not "Leave the crawl".
 - It offers to share the member's location on the way, on by default, for the trip only.
 - The button then becomes "Home safe".
@@ -199,6 +218,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - The app doesn't remind the member to tap "Home safe" and raises no alarm when they don't.
 
 ### Check in
+
 - Opened with the middle button of the bottom bar. A member can also check in from the Stops tab (the next stop) and from the map (a venue or a stop pin).
 - A list of nearby venues with the nearest preselected (the selected venue has the gradient border). On a crawl with a route, the next stop comes first when it is nearby.
 - "Check in" moves the whole crew: the strip changes to the new stop and the chat gets a log line. The screen says so: "Checking in moves the whole crew."
@@ -210,12 +230,14 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - **No connection:** checking in works. The list holds the venues of the crawl's route and of its earlier stops, with the next stop first; "Somewhere else" offers only "Not listed?". The check-in shows at once as waiting to send.
 
 ### Pick a place ("Somewhere else")
+
 - Search the venues (pubs, bars, beer gardens, nightclubs and cafes from OpenStreetMap), pick from the "Nearby" list, or use "Not listed?": enter a name, with a pin at the user's location. The screen says "The pin goes where you are standing."
 - The same picker adds stops to a route.
 - Until venue search is built (feature 12), only self-entered places and places the crawl already used are offered.
 - With no connection the search field is disabled, with the line "Needs a connection". "Not listed?" works.
 
 ### Stop
+
 - Opened from the Stops tab. Shows "Arrived", "Stayed" ("So far" on the current stop), who checked in, and the photos sent during the stop (at most six tiles). It names the member who made the check-in.
 - "Change venue" and "Undo check-in", for the member who made the check-in and for any admin. A stop that was not visited yet has neither. Both need a connection.
 - A stop whose check-in is waiting to send has "Discard" in their place.
@@ -225,6 +247,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - All three need a connection.
 
 ### Crawl settings
+
 - **Admin:** the name, "Who lets people in" with the two options "Only admins" and "Any member" (one is always selected; "Only admins" at first), one collapsible "Observer permissions" row, closed at first, with a summary line. Opened, it shows "Can see" (one toggle per kind of data: route, check-ins, photos, chat, members, live locations, SOS events) and "Can do" (the switch "Observers can write in the chat"). Then the "Me" group with "Mute notifications", and a group "The crawl" with the four actions "Save as a route", "Stop being an admin", "Leave the crawl" and "End the crawl". The actions have no colour.
 - "Stop being an admin" makes that admin a plain member. For the only admin it is disabled, with the line "You are the only admin".
 - The name is saved when the field is left. The field is empty while the crawl has no name of its own, over the name made from its start ("Friday night"); emptying it gives that name back. A name has up to 40 characters.
@@ -242,16 +265,19 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ## SOS
 
 ### SOS (sender)
+
 - A round red hold-to-send button in the middle. A white ring runs round it for the 2 seconds it takes, and letting go early empties it and sends nothing.
 - At the bottom: "For a real emergency, call. The app does not replace 112." and "Call 112", which opens the dialer.
 - With no connection the button still works, and "Call 112" moves to the top of the screen.
 
 ### SOS sent (sender)
+
 - A red status card ("Your SOS is on"), a map with the sender's red pin, the list of who is on their way, "I'm fine, end SOS" and "Call 112".
 - Until the SOS ends this is the only screen the sender can reach: there is no back arrow or swipe, and every other route leads back here. "I'm fine, end SOS" frees the app.
 - **No connection:** the status card reads "Not sent yet. No connection." and is not red, "Call 112" is the first button, and the list of who is on their way is replaced by "The app keeps trying and sends your SOS the moment it can." "Cancel" takes the place of "I'm fine, end SOS". When the SOS goes out, the screen turns into the usual one.
 
 ### SOS (receiver)
+
 - Opened from the push notification or the red banner.
 - A red card on the gradient names who needs help and says when it was sent and how far away, over a map with the sender's red pin. Then who is on their way, "On my way" and "Open in maps".
 - After "On my way", the user joins the list and the button becomes "Mark as resolved", which ends the SOS.
@@ -259,18 +285,19 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ## Observers
 
 ### Observer view
+
 - Opened with the observer link, in a browser or in the app, without signing in.
 - The same four tabs as the members' crawl screen: Map, Stops, Chat and Crew. Everything that changes the crawl is left out: "Check in", SOS, "Add a stop", "Invite", the settings, the location toggle and "I'm heading home". The one exception is writing in the chat, when an admin allows it.
 - The title row shows the crawl name and "observing".
 - It updates live. When an admin hides a kind, it disappears at once, and a tab with nothing left to show disappears from the bar.
 - What each tab needs:
 
-| Tab | Shown when the admins allow | Notes |
-|---|---|---|
-| Map | route, check-ins or live locations | It shows whichever of the three are allowed. |
-| Stops | route or check-ins | The route gives the stops ahead, the check-ins give the stops visited. |
-| Chat | chat | Photos need the photos kind too. Observers never see the "Same place as <name>?" hint. Each log line follows its own kind: check-in lines need check-ins, SOS lines need SOS events, and the joined, left, was removed, admin and heading-home lines need members. "Message removed" shows with the chat kind. |
-| Crew | members | Distance, position and battery need live locations too. |
+| Tab   | Shown when the admins allow        | Notes                                                                                                                                                                                                                                                                                                          |
+| ----- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Map   | route, check-ins or live locations | It shows whichever of the three are allowed.                                                                                                                                                                                                                                                                   |
+| Stops | route or check-ins                 | The route gives the stops ahead, the check-ins give the stops visited.                                                                                                                                                                                                                                         |
+| Chat  | chat                               | Photos need the photos kind too. Observers never see the "Same place as <name>?" hint. Each log line follows its own kind: check-in lines need check-ins, SOS lines need SOS events, and the joined, left, was removed, admin and heading-home lines need members. "Message removed" shows with the chat kind. |
+| Crew  | members                            | Distance, position and battery need live locations too.                                                                                                                                                                                                                                                        |
 
 - **Writing in the chat:** a separate switch for the admins, off by default, which needs the chat kind. The observer enters a name before the first message. Their messages are marked "observer" and are text only. With the switch off, the field is replaced by the line "Observers can't write in this crawl."
 - The crew strip ("Crew is at Lajbah") needs check-ins.
@@ -283,6 +310,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ## After the crawl
 
 ### Montage
+
 - Full-screen cards on the dark background with the orange glow, one stat or highlight each. Tap right for the next, left to go back. A progress bar is on top, with the crawl's name and a close button, and "1 of 3" above each card.
 - Every card but the last says "Tap for the next card".
 - The last card has "Share the montage", "Watch again" and "Save the route".
@@ -290,6 +318,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - Members, and those who left the crawl, see everything. Anyone else who opens the montage link, someone who was removed included, sees only the kinds observers were allowed when the crawl ended.
 
 ### Past crawl
+
 - Opened from "Past crawls" on Home. Read-only, with one exception: a stop here still offers "Merge", "No, different place" and "Undo merge", because a check-in made with no connection can arrive after the crawl ended. The montage is recomputed. It opens with no connection, from the copy on the device.
 - A crawl the user left is listed here too. Until that crawl ends it shows what it held when they left, with "You left this crawl" in place of "Watch the montage"; the montage arrives when the crawl ends. A crawl the user was removed from is not listed.
 - An "Ended" card with the summary and "Watch the montage", a map of the stops, and the stops as a numbered timeline (time, duration and photos under each name). A stop opens with its photos.
@@ -299,6 +328,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ## Profile
 
 ### Profile
+
 - One screen for everyone. The avatar (the photo, or the initial; tapping it sets or changes the photo) and the name field, with "The name and photo your crew sees." There is no bio or public page. Both can be changed with no connection.
 - **Not signed in:** a card, "Keep your crawls", with "Sign in to keep your crawls and routes if you lose this phone, and to use them on your other devices." and the buttons "Sign in" and "Create an account". This is the only place the app makes that offer.
 - **Not signed in:** also a plain "Delete my data" at the bottom. It asks first, on the screen: "Delete your data?", with "Delete" and "Cancel". It removes the name and the crawls from the device and from the server, and the app is then as on its first open, with a new identity.

@@ -83,8 +83,11 @@ describe('useRequestsToAnswer', () => {
     await crawlWith({ isAdmin: true }, 'admins');
     const { result } = await render();
     await waitFor(() => expect(result.current).toEqual([EDO, DORA]));
-    await db.run("UPDATE crawl_details SET lets_in = 'members'");
-    await db.run('DELETE FROM crawl_details');
+  });
+
+  it('an admin gets them before the details have come', async () => {
+    await crawlWith({ isAdmin: true }, null);
+    const { result } = await render();
     await waitFor(() => expect(result.current).toEqual([EDO, DORA]));
   });
 
@@ -116,12 +119,22 @@ describe('useRequestsToAnswer', () => {
       "INSERT INTO crawl_details (crawl_id, invite_code, lets_in) VALUES (?, 'K7P2QX', 'a-later-value')",
       [CRAWL],
     );
-    await db.run("UPDATE crawl_join_requests SET name = 'Dorotea' WHERE id = 'dora'");
+    // The query has run on the unknown value when it follows the role there and back.
+    await db.run('UPDATE crawl_members SET is_admin = 1');
+    await waitFor(() => expect(result.current).toEqual([EDO, DORA]));
+    await db.run('UPDATE crawl_members SET is_admin = 0');
     await waitFor(() => expect(result.current).toEqual([]));
   });
 
   it('gives none for an ended crawl, for a crawl the person is not in, and never another crawl’s', async () => {
     await crawlWith({ isAdmin: true }, 'members');
+    // Another crawl this person is an admin of, with a request of its own.
+    await db.run("INSERT INTO crawls (id, started_at) VALUES ('c2', ?)", [PINNED_TIME]);
+    await db.run(
+      `INSERT INTO crawl_members (crawl_id, person_id, name, is_admin, joined_at)
+       VALUES ('c2', ?, 'Ana', 1, ?)`,
+      [identity.personId, PINNED_TIME],
+    );
     await insertRequest('fani', 'Fani', at(3), false, 'c2');
     const { result } = await render();
     await waitFor(() => expect(result.current).toEqual([EDO, DORA]));

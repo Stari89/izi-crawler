@@ -39,8 +39,8 @@ export function useStoredSyncState():
     [],
     ['crawl_details'],
   );
-  const requests = useRows<{ crawl_id: string; name: string; removed_earlier: number }>(
-    'SELECT crawl_id, name, removed_earlier FROM crawl_join_requests ORDER BY asked_at, rowid',
+  const requests = useRows<{ crawl_id: string; removed_earlier: number }>(
+    'SELECT crawl_id, removed_earlier FROM crawl_join_requests',
     [],
     ['crawl_join_requests'],
   );
@@ -51,14 +51,22 @@ export function useStoredSyncState():
   );
   return useMemo(() => {
     if (!details || !requests || !positions) return undefined;
-    const held = new Map<string, string[]>();
+    // How many, not who: this screen is in every build, and a plain member is not shown the
+    // names of those only an admin may answer.
+    const held = new Map<string, { all: number; removed: number }>();
     for (const row of requests) {
-      const names = held.get(row.crawl_id) ?? [];
-      names.push(row.removed_earlier === 1 ? `${row.name} (removed earlier)` : row.name);
-      held.set(row.crawl_id, names);
+      const count = held.get(row.crawl_id) ?? { all: 0, removed: 0 };
+      count.all += 1;
+      if (row.removed_earlier === 1) count.removed += 1;
+      held.set(row.crawl_id, count);
     }
     return {
-      requests: new Map([...held].map(([crawlId, names]) => [crawlId, names.join(', ')])),
+      requests: new Map(
+        [...held].map(([crawlId, { all, removed }]) => [
+          crawlId,
+          removed > 0 ? `${all} (${removed} removed earlier)` : String(all),
+        ]),
+      ),
       details: new Map(
         details.map((row) => [
           row.crawl_id,

@@ -41,7 +41,7 @@ const isOff = (name: string) => button(name).props.accessibilityState.disabled =
 const CRAWL_MAP = /^\/crawl\/([^/]+)\/map$/;
 const UNREACHED = 'Could not reach the server. Try again when you are back online.';
 const GONE = (name: string) =>
-  `${name} is no longer waiting: someone else answered, or they cancelled.`;
+  `${name} is no longer waiting: they were answered already, or they cancelled.`;
 
 const appData = () =>
   sharedAppData(() => {
@@ -311,6 +311,8 @@ describe('with no connection, or no answer', () => {
     await fireEvent.press(button('Let Dora in'));
     expect(await screen.findByText('Members · 2')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Let Dora in' })).toBeNull());
+    // Nothing is left to answer, so the group and what it said are gone.
+    await waitFor(() => expect(screen.queryByTestId('wants-to-join')).toBeNull());
   });
 
   it('an answer the sync could not bring yet says so, and the line goes when it has', async () => {
@@ -345,6 +347,7 @@ describe('a plain member', () => {
     await sync();
     expect(await screen.findByText('Members · 2')).toBeTruthy();
     await eventually(async () => expect(await requestRows()).toEqual([{ name: 'Dora' }]));
+    await quietMoment();
     expect(screen.queryByText(/Wants to join/)).toBeNull();
     expect(screen.queryByText('Dora')).toBeNull();
     expect(onTab()).toBeUndefined();

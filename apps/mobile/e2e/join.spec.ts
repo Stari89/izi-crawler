@@ -176,9 +176,6 @@ test('two people: one invites, the other asks, is declined, asks again and is le
       await expect(crew.getByText('Bor', { exact: true })).toBeVisible();
       await expect(crew.getByText('Admin', { exact: true })).toHaveCount(1);
     }
-    // A plain member where only admins let people in is shown no requests.
-    await expect(guest.getByText(/Wants to join/)).toHaveCount(0);
-
     await deleteMyData(guest);
     expect(await guestProblems()).toEqual([]);
   } finally {
