@@ -42,6 +42,8 @@ import {
   lookUpInviteRequestSchema,
   type LookUpInviteResponse,
   lookUpInviteResponseSchema,
+  type MakeAdminResponse,
+  makeAdminResponseSchema,
   type MemberRecord,
   memberRecordSchema,
   type MyCrawlRecord,
@@ -65,8 +67,12 @@ import {
   type RegisterDeviceResponse,
   registerDeviceResponseSchema,
   registrationMessage,
+  type RemoveMemberResponse,
+  removeMemberResponseSchema,
   setNameActionSchema,
   startCrawlActionSchema,
+  type StepDownResponse,
+  stepDownResponseSchema,
   tokenMessage,
   type TokenRequest,
   tokenRequestSchema,
@@ -101,7 +107,10 @@ export type FakeServer = SyncApi & {
       | 'changeCrawlSettings'
       | 'askToJoin'
       | 'cancelJoinRequest'
-      | 'answerJoinRequest',
+      | 'answerJoinRequest'
+      | 'removeMember'
+      | 'makeAdmin'
+      | 'stepDown',
     error: Error,
     opts: { afterApplying: true },
   ): void;
@@ -135,6 +144,16 @@ export type FakeServer = SyncApi & {
    * `removal` record, which crawl it was and when. From then on they read nothing of it.
    */
   memberRemoved(crawlId: string, personId: string): void;
+  /**
+   * An admin makes a member who is none an admin, as the make-admin call does: the crawl's feed
+   * has the member again, with the role.
+   */
+  memberMadeAdmin(crawlId: string, personId: string): void;
+  /**
+   * An admin who is not the only one steps down, as the step-down call does: the crawl's feed
+   * has the member again, without the role.
+   */
+  memberSteppedDown(crawlId: string, personId: string): void;
   /**
    * A crawl another person started: they are registered with this name and have no device. For
    * the tests of someone who asks to join it.
@@ -865,6 +884,64 @@ export function createFakeServer(): FakeServer {
     appendToPerson(personId, { kind: 'removal', id: crawlId, record });
   }
 
+  // What POST /crawls/:crawlId/members/:personId/remove does: the checks in the real API's order.
+  // Only after every refusal is a target who is not in the crawl answered as done.
+  function removeFor(
+    { personId }: Identity,
+    crawlId: string,
+    targetId: string,
+  ): RemoveMemberResponse {
+    const caller = members.get(crawlId)?.get(personId);
+    if (!caller) throw apiError(404, 'crawl_not_found');
+    if (crawls.get(crawlId)!.endedAt !== null) throw apiError(409, 'crawl_ended');
+    // An ID typed in capitals is the same person. One that is no ID is nobody's.
+    const gone = targetId.toLowerCase();
+    const target = members.get(crawlId)!.get(gone);
+    if (target?.isAdmin) throw apiError(403, 'target_is_admin');
+    if (!caller.isAdmin) throw apiError(403, 'not_admin');
+    if (target) remove(crawlId, gone);
+    return {};
+  }
+
+  // The member's role, and their record in the crawl's feed.
+  function setRole(crawlId: string, personId: string, isAdmin: boolean): void {
+    const crew = members.get(crawlId)!;
+    crew.set(personId, { ...crew.get(personId)!, isAdmin });
+    appendMember(crawlId, personId);
+  }
+
+  const adminCount = (crawlId: string) =>
+    [...members.get(crawlId)!.values()].filter(({ isAdmin }) => isAdmin).length;
+
+  // What POST /crawls/:crawlId/members/:personId/make-admin does: the checks in the real API's
+  // order. Only after every refusal is a target who is an admin already answered as done.
+  function makeAdminFor(
+    { personId }: Identity,
+    crawlId: string,
+    targetId: string,
+  ): MakeAdminResponse {
+    const caller = members.get(crawlId)?.get(personId);
+    if (!caller) throw apiError(404, 'crawl_not_found');
+    if (crawls.get(crawlId)!.endedAt !== null) throw apiError(409, 'crawl_ended');
+    const chosen = targetId.toLowerCase();
+    const target = members.get(crawlId)!.get(chosen);
+    if (!target) throw apiError(409, 'member_gone');
+    if (!caller.isAdmin) throw apiError(403, 'not_admin');
+    if (!target.isAdmin) setRole(crawlId, chosen, true);
+    return {};
+  }
+
+  // What POST /crawls/:crawlId/step-down does: a member who is no admin is answered as done.
+  function stepDownFor({ personId }: Identity, crawlId: string): StepDownResponse {
+    const caller = members.get(crawlId)?.get(personId);
+    if (!caller) throw apiError(404, 'crawl_not_found');
+    if (crawls.get(crawlId)!.endedAt !== null) throw apiError(409, 'crawl_ended');
+    if (!caller.isAdmin) return {};
+    if (adminCount(crawlId) < 2) throw apiError(409, 'only_admin');
+    setRole(crawlId, personId, false);
+    return {};
+  }
+
   // What POST /crawls/:crawlId/end does: a member who is an admin ends it for everyone.
   function endCrawlFor({ personId }: Identity, crawlId: string): EndCrawlResponse {
     const member = members.get(crawlId)?.get(personId);
@@ -998,6 +1075,19 @@ export function createFakeServer(): FakeServer {
         const identity = identify(accessToken);
         return answerFor(identity, crawlId, requestId, read(answerJoinRequestSchema, body));
       }),
+    // No body: the crawl and the person are in the address.
+    removeMember: (accessToken, crawlId, personId) =>
+      answer('removeMember', { crawlId, personId }, removeMemberResponseSchema, () =>
+        removeFor(identify(accessToken), crawlId, personId),
+      ),
+    makeAdmin: (accessToken, crawlId, personId) =>
+      answer('makeAdmin', { crawlId, personId }, makeAdminResponseSchema, () =>
+        makeAdminFor(identify(accessToken), crawlId, personId),
+      ),
+    stepDown: (accessToken, crawlId) =>
+      answer('stepDown', { crawlId }, stepDownResponseSchema, () =>
+        stepDownFor(identify(accessToken), crawlId),
+      ),
     registerDevice: (body) =>
       answer('registerDevice', body, registerDeviceResponseSchema, (sent) =>
         register(read(registerDeviceRequestSchema, sent)),
@@ -1097,6 +1187,25 @@ export function createFakeServer(): FakeServer {
       }
       if (member.isAdmin) throw scriptError(`${personId} is an admin: nobody removes an admin`);
       remove(crawlId, personId);
+    },
+    memberMadeAdmin(crawlId, personId) {
+      const member = members.get(crawlId)?.get(personId);
+      if (!member || crawls.get(crawlId)!.endedAt !== null) {
+        throw scriptError(`no person ${personId} in a crawl ${crawlId} that is on`);
+      }
+      if (member.isAdmin) throw scriptError(`${personId} is an admin already`);
+      setRole(crawlId, personId, true);
+    },
+    memberSteppedDown(crawlId, personId) {
+      const member = members.get(crawlId)?.get(personId);
+      if (!member || crawls.get(crawlId)!.endedAt !== null) {
+        throw scriptError(`no person ${personId} in a crawl ${crawlId} that is on`);
+      }
+      if (!member.isAdmin) throw scriptError(`${personId} is no admin`);
+      if (adminCount(crawlId) < 2) {
+        throw scriptError(`${personId} is the only admin: the only admin cannot step down`);
+      }
+      setRole(crawlId, personId, false);
     },
     crawlOf(name) {
       const personId = newId();

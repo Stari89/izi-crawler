@@ -1488,26 +1488,27 @@ describe('the script', () => {
   });
 });
 
-describe('leaving and being removed', () => {
-  // Ana's crawl with Bor and Cita in it, let in through their requests: Bor first.
-  async function crew() {
-    const ana = await withCrawl();
-    const { crawlId } = ana;
-    const code = server.details.get(crawlId)!.inviteCode!;
-    const join = async (name: string) => {
-      const device = await signedIn();
-      await push(device, [setName(name)]);
-      moveClock(MINUTE);
-      const requestId = newId();
-      await server.askToJoin(device.token, { requestId, code });
-      server.answerRequest(requestId, 'let-in');
-      return device;
-    };
-    const bor = await join('Bor');
-    const cita = await join('Cita');
+// Ana's crawl with Bor and Cita in it, let in through their requests: Bor first.
+async function crew() {
+  const ana = await withCrawl();
+  const { crawlId } = ana;
+  const code = server.details.get(crawlId)!.inviteCode!;
+  const join = async (name: string) => {
+    const device = await signedIn();
+    await push(device, [setName(name)]);
     moveClock(MINUTE);
-    return { ana, bor, cita, crawlId, code };
-  }
+    const requestId = newId();
+    await server.askToJoin(device.token, { requestId, code });
+    server.answerRequest(requestId, 'let-in');
+    return device;
+  };
+  const bor = await join('Bor');
+  const cita = await join('Cita');
+  moveClock(MINUTE);
+  return { ana, bor, cita, crawlId, code };
+}
+
+describe('leaving and being removed', () => {
   const leave = (device: SignedIn, crawlId: string) => server.leaveCrawl(device.token, crawlId);
   const myChanges = async (device: SignedIn, after: number) =>
     (await pull(device, after)).person.changes;
@@ -1803,5 +1804,396 @@ describe('leaving and being removed', () => {
     await expect(leave(bor, crawlId)).rejects.toThrow(ApiUnreachableError);
     expect(server.members.get(crawlId)!.has(bor.personId)).toBe(false);
     await expect(leave(bor, crawlId)).resolves.toMatchObject({ crawl: { leftAt: at(3 * MINUTE) } });
+  });
+});
+
+describe('what an admin does to the crew', () => {
+  const remove = (device: SignedIn, crawlId: string, personId: string) =>
+    server.removeMember(device.token, crawlId, personId);
+  const makeAdmin = (device: SignedIn, crawlId: string, personId: string) =>
+    server.makeAdmin(device.token, crawlId, personId);
+  const stepDown = (device: SignedIn, crawlId: string) => server.stepDown(device.token, crawlId);
+  const crawlPage = async (device: SignedIn, crawlId: string, after = 0) =>
+    (await pull(device, 0, { crawlId, after })).crawls[0]!;
+  // Every feed's last number: a call that changes nothing leaves them as they are.
+  const written = async (crawlId: string, ...devices: SignedIn[]) => [
+    (await crawlFeed(devices[0]!, crawlId)).position,
+    ...(await Promise.all(devices.map(async (device) => (await pull(device)).person.position))),
+  ];
+  const roleOf = (crawlId: string, { personId }: Device) =>
+    server.members.get(crawlId)!.get(personId)?.isAdmin;
+
+  describe('removing a member', () => {
+    it('takes the member away for both who stay, and leaves the removed person only the notice', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      server.settingsChange(crawlId, { name: 'Stag night' });
+      const before = (await crawlFeed(ana, crawlId)).position;
+      const mine = (await pull(bor)).person.position;
+      const others = await written(crawlId, ana, cita);
+
+      await expect(remove(ana, crawlId, bor.personId)).resolves.toEqual({});
+
+      expect(server.calls.at(-1)).toEqual({
+        call: 'removeMember',
+        body: { crawlId, personId: bor.personId },
+      });
+      for (const device of [ana, cita]) {
+        expect((await crawlFeed(device, crawlId, before)).changes).toEqual([
+          { seq: before + 1, kind: 'member', id: bor.personId, gone: true },
+        ]);
+      }
+      expect((await pull(bor, mine)).person.changes).toEqual([
+        { seq: mine + 1, kind: 'crawl', id: crawlId, gone: true },
+        {
+          seq: mine + 2,
+          kind: 'removal',
+          id: crawlId,
+          record: {
+            crawlId,
+            crawlName: 'Stag night',
+            crawlStartedAt: at(0),
+            removedAt: at(3 * MINUTE),
+          },
+        },
+      ]);
+      expect(await crawlPage(bor, crawlId)).toEqual({ crawlId, status: 'unavailable' });
+      expect(server.members.get(crawlId)!.has(bor.personId)).toBe(false);
+      expect(server.pastMembers.get(crawlId)!.get(bor.personId)).toEqual({
+        how: 'removed',
+        at: at(3 * MINUTE),
+        feedSeqAt: before + 1,
+      });
+      // Nothing in the own feed of anyone who stays.
+      expect((await written(crawlId, ana, cita)).slice(1)).toEqual(others.slice(1));
+    });
+
+    it('does what the script’s removal does', async () => {
+      const byCall = await crew();
+      await remove(byCall.ana, byCall.crawlId, byCall.bor.personId);
+      const called = {
+        crawl: (await crawlFeed(byCall.ana, byCall.crawlId)).changes.map(({ seq }) => seq),
+        person: (await pull(byCall.bor)).person.changes.map((change) =>
+          'kind' in change ? change.kind : null,
+        ),
+        past: server.pastMembers.get(byCall.crawlId)!.get(byCall.bor.personId)!.how,
+      };
+
+      setClock(() => new Date(START));
+      server = createFakeServer();
+      const byScript = await crew();
+      server.memberRemoved(byScript.crawlId, byScript.bor.personId);
+      expect({
+        crawl: (await crawlFeed(byScript.ana, byScript.crawlId)).changes.map(({ seq }) => seq),
+        person: (await pull(byScript.bor)).person.changes.map((change) =>
+          'kind' in change ? change.kind : null,
+        ),
+        past: server.pastMembers.get(byScript.crawlId)!.get(byScript.bor.personId)!.how,
+      }).toEqual(called);
+    });
+
+    it('someone who is not in the crawl gets 404 before anything else', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const stranger = await signedIn();
+      await expectError(remove(stranger, crawlId, bor.personId), 404, 'crawl_not_found');
+      await expectError(remove(stranger, crawlId, ana.personId), 404, 'crawl_not_found');
+      await expectError(remove(ana, newId(), bor.personId), 404, 'crawl_not_found');
+      // Someone who left, and someone who was removed.
+      await server.leaveCrawl(cita.token, crawlId);
+      await expectError(remove(cita, crawlId, ana.personId), 404, 'crawl_not_found');
+      await remove(ana, crawlId, bor.personId);
+      await expectError(remove(bor, crawlId, ana.personId), 404, 'crawl_not_found');
+      // Also of a crawl that has ended.
+      await server.endCrawl(ana.token, crawlId);
+      await expectError(remove(stranger, crawlId, ana.personId), 404, 'crawl_not_found');
+      expect(server.members.get(crawlId)!.has(ana.personId)).toBe(true);
+    });
+
+    it('an ended crawl comes before what is wrong with the target or the caller', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      await server.endCrawl(ana.token, crawlId);
+      await expectError(remove(ana, crawlId, bor.personId), 409, 'crawl_ended');
+      await expectError(remove(ana, crawlId, ana.personId), 409, 'crawl_ended');
+      await expectError(remove(bor, crawlId, ana.personId), 409, 'crawl_ended');
+      await expectError(remove(bor, crawlId, cita.personId), 409, 'crawl_ended');
+      await expectError(remove(ana, crawlId, newId()), 409, 'crawl_ended');
+      expect(server.members.get(crawlId)!.size).toBe(3);
+    });
+
+    it('nobody removes an admin, themselves included, and that comes before who asks', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const before = await written(crawlId, ana, bor, cita);
+      // Herself.
+      await expectError(remove(ana, crawlId, ana.personId), 403, 'target_is_admin');
+      // A plain member who tries is told about the target, not about themselves.
+      await expectError(remove(bor, crawlId, ana.personId), 403, 'target_is_admin');
+      server.memberMadeAdmin(crawlId, bor.personId);
+      await expectError(remove(ana, crawlId, bor.personId), 403, 'target_is_admin');
+      expect(server.members.get(crawlId)!.size).toBe(3);
+      expect((await written(crawlId, ana, bor, cita)).slice(1)).toEqual(before.slice(1));
+    });
+
+    it('only an admin removes: a plain member gets 403, also for someone who is not there', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const before = await written(crawlId, ana, bor, cita);
+      await expectError(remove(bor, crawlId, cita.personId), 403, 'not_admin');
+      await expectError(remove(bor, crawlId, bor.personId), 403, 'not_admin');
+      await expectError(remove(bor, crawlId, newId()), 403, 'not_admin');
+      await expectError(remove(bor, crawlId, 'nobody'), 403, 'not_admin');
+      expect(await written(crawlId, ana, bor, cita)).toEqual(before);
+    });
+
+    it('a target who is not in the crawl is done, and nothing is written', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      await remove(ana, crawlId, bor.personId);
+      await server.leaveCrawl(cita.token, crawlId);
+      const stranger = await signedIn();
+      const before = await written(crawlId, ana, bor, cita, stranger);
+      const past = structuredClone([...server.pastMembers.get(crawlId)!]);
+
+      // Removed already, gone by themselves, never there, and no ID at all.
+      for (const target of [bor.personId, cita.personId, stranger.personId, newId(), 'nobody']) {
+        await expect(remove(ana, crawlId, target)).resolves.toEqual({});
+      }
+
+      expect(await written(crawlId, ana, bor, cita, stranger)).toEqual(before);
+      expect([...server.pastMembers.get(crawlId)!]).toEqual(past);
+    });
+
+    it('an ID typed in capitals is the same person', async () => {
+      const { ana, bor, crawlId } = await crew();
+      await remove(ana, crawlId, bor.personId.toUpperCase());
+      expect(server.members.get(crawlId)!.has(bor.personId)).toBe(false);
+      expect((await pull(bor)).person.changes.at(-1)).toMatchObject({ kind: 'removal' });
+    });
+
+    it('a removal whose answer is lost was made all the same, and sent again is done', async () => {
+      const { ana, bor, crawlId } = await crew();
+      server.failNext('removeMember', new ApiUnreachableError('lost'), { afterApplying: true });
+      await expect(remove(ana, crawlId, bor.personId)).rejects.toThrow(ApiUnreachableError);
+      expect(server.members.get(crawlId)!.has(bor.personId)).toBe(false);
+      const before = await written(crawlId, ana, bor);
+      await expect(remove(ana, crawlId, bor.personId)).resolves.toEqual({});
+      expect(await written(crawlId, ana, bor)).toEqual(before);
+    });
+
+    it('needs a token', async () => {
+      const { bor, crawlId } = await crew();
+      await expectError(server.removeMember('nobody', crawlId, bor.personId), 401, 'token_invalid');
+      await expectError(server.makeAdmin('nobody', crawlId, bor.personId), 401, 'token_invalid');
+      await expectError(server.stepDown('nobody', crawlId), 401, 'token_invalid');
+    });
+  });
+
+  describe('making a member an admin', () => {
+    it('writes the member with the role to the crawl’s feed, for everyone in it, and to nobody’s own', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const before = await written(crawlId, ana, bor, cita);
+
+      await expect(makeAdmin(ana, crawlId, bor.personId)).resolves.toEqual({});
+
+      expect(server.calls.at(-1)).toEqual({
+        call: 'makeAdmin',
+        body: { crawlId, personId: bor.personId },
+      });
+      for (const device of [ana, bor, cita]) {
+        expect((await crawlFeed(device, crawlId, before[0])).changes).toEqual([
+          {
+            seq: before[0]! + 1,
+            kind: 'member',
+            id: bor.personId,
+            record: {
+              crawlId,
+              personId: bor.personId,
+              name: 'Bor',
+              isAdmin: true,
+              joinedAt: at(MINUTE),
+            },
+          },
+        ]);
+      }
+      expect((await written(crawlId, ana, bor, cita)).slice(1)).toEqual(before.slice(1));
+      expect(roleOf(crawlId, ana)).toBe(true);
+
+      // One among equals: the new admin makes the next.
+      await expect(makeAdmin(bor, crawlId, cita.personId)).resolves.toEqual({});
+      expect(roleOf(crawlId, cita)).toBe(true);
+    });
+
+    it('someone who is an admin already is done, and nothing is written', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      await makeAdmin(ana, crawlId, bor.personId);
+      const before = await written(crawlId, ana, bor, cita);
+      await expect(makeAdmin(ana, crawlId, bor.personId)).resolves.toEqual({});
+      await expect(makeAdmin(ana, crawlId, ana.personId)).resolves.toEqual({});
+      await expect(makeAdmin(bor, crawlId, ana.personId.toUpperCase())).resolves.toEqual({});
+      expect(await written(crawlId, ana, bor, cita)).toEqual(before);
+    });
+
+    it('the checks come in the real order: 404, ended, the target is gone, no admin, and only then done', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const stranger = await signedIn();
+      const before = await written(crawlId, ana, bor, cita);
+
+      await expectError(makeAdmin(stranger, crawlId, bor.personId), 404, 'crawl_not_found');
+      await expectError(makeAdmin(stranger, crawlId, stranger.personId), 404, 'crawl_not_found');
+      await expectError(makeAdmin(ana, newId(), bor.personId), 404, 'crawl_not_found');
+      // A target who is not in the crawl, for a plain member too: before who asks.
+      for (const caller of [ana, bor]) {
+        await expectError(makeAdmin(caller, crawlId, stranger.personId), 409, 'member_gone');
+        await expectError(makeAdmin(caller, crawlId, newId()), 409, 'member_gone');
+        await expectError(makeAdmin(caller, crawlId, 'nobody'), 409, 'member_gone');
+      }
+      // A plain member makes nobody an admin, and gets no 200 for someone who is one.
+      await expectError(makeAdmin(bor, crawlId, cita.personId), 403, 'not_admin');
+      await expectError(makeAdmin(bor, crawlId, bor.personId), 403, 'not_admin');
+      await expectError(makeAdmin(bor, crawlId, ana.personId), 403, 'not_admin');
+      expect(await written(crawlId, ana, bor, cita)).toEqual(before);
+      expect(roleOf(crawlId, bor)).toBe(false);
+
+      // Someone who was removed is gone, and is no member who may ask.
+      await server.removeMember(ana.token, crawlId, cita.personId);
+      await expectError(makeAdmin(ana, crawlId, cita.personId), 409, 'member_gone');
+      await expectError(makeAdmin(cita, crawlId, bor.personId), 404, 'crawl_not_found');
+
+      await server.endCrawl(ana.token, crawlId);
+      await expectError(makeAdmin(ana, crawlId, bor.personId), 409, 'crawl_ended');
+      await expectError(makeAdmin(ana, crawlId, ana.personId), 409, 'crawl_ended');
+      await expectError(makeAdmin(bor, crawlId, newId()), 409, 'crawl_ended');
+      await expectError(makeAdmin(stranger, crawlId, bor.personId), 404, 'crawl_not_found');
+    });
+  });
+
+  describe('stepping down', () => {
+    it('writes the caller without the role to the crawl’s feed, and they stay a member', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      await makeAdmin(ana, crawlId, bor.personId);
+      const before = await written(crawlId, ana, bor, cita);
+
+      await expect(stepDown(ana, crawlId)).resolves.toEqual({});
+
+      expect(server.calls.at(-1)).toEqual({ call: 'stepDown', body: { crawlId } });
+      for (const device of [ana, bor, cita]) {
+        expect((await crawlFeed(device, crawlId, before[0])).changes).toEqual([
+          {
+            seq: before[0]! + 1,
+            kind: 'member',
+            id: ana.personId,
+            record: {
+              crawlId,
+              personId: ana.personId,
+              name: 'Ana',
+              isAdmin: false,
+              joinedAt: at(0),
+            },
+          },
+        ]);
+      }
+      expect((await written(crawlId, ana, bor, cita)).slice(1)).toEqual(before.slice(1));
+      expect(roleOf(crawlId, ana)).toBe(false);
+      expect(roleOf(crawlId, bor)).toBe(true);
+      // She is a plain member from now on.
+      await expectError(remove(ana, crawlId, cita.personId), 403, 'not_admin');
+    });
+
+    it('the only admin cannot, and a member who is no admin is done with nothing written', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const before = await written(crawlId, ana, bor, cita);
+      await expectError(stepDown(ana, crawlId), 409, 'only_admin');
+      await expect(stepDown(bor, crawlId)).resolves.toEqual({});
+      expect(await written(crawlId, ana, bor, cita)).toEqual(before);
+      expect(roleOf(crawlId, ana)).toBe(true);
+
+      // Of two, one may; the one who is left may not, and the first is done when asked again.
+      await makeAdmin(ana, crawlId, bor.personId);
+      await stepDown(ana, crawlId);
+      const after = await written(crawlId, ana, bor, cita);
+      await expectError(stepDown(bor, crawlId), 409, 'only_admin');
+      await expect(stepDown(ana, crawlId)).resolves.toEqual({});
+      expect(await written(crawlId, ana, bor, cita)).toEqual(after);
+    });
+
+    it('someone who is not in the crawl gets 404, and an ended crawl comes before the rest', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const stranger = await signedIn();
+      await expectError(stepDown(stranger, crawlId), 404, 'crawl_not_found');
+      await expectError(stepDown(ana, newId()), 404, 'crawl_not_found');
+      await server.removeMember(ana.token, crawlId, cita.personId);
+      await expectError(stepDown(cita, crawlId), 404, 'crawl_not_found');
+
+      await server.endCrawl(ana.token, crawlId);
+      // For the only admin and for a plain member alike.
+      await expectError(stepDown(ana, crawlId), 409, 'crawl_ended');
+      await expectError(stepDown(bor, crawlId), 409, 'crawl_ended');
+      await expectError(stepDown(stranger, crawlId), 404, 'crawl_not_found');
+    });
+
+    it('a step down whose answer is lost was made all the same, and sent again is done', async () => {
+      const { ana, bor, crawlId } = await crew();
+      await makeAdmin(ana, crawlId, bor.personId);
+      server.failNext('stepDown', new ApiUnreachableError('lost'), { afterApplying: true });
+      await expect(stepDown(ana, crawlId)).rejects.toThrow(ApiUnreachableError);
+      expect(roleOf(crawlId, ana)).toBe(false);
+      await expect(stepDown(ana, crawlId)).resolves.toEqual({});
+    });
+  });
+
+  describe('from elsewhere, by the script', () => {
+    it('a member is made an admin and steps down, as the calls do it', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const before = await written(crawlId, ana, bor, cita);
+
+      server.memberMadeAdmin(crawlId, bor.personId);
+      server.memberSteppedDown(crawlId, ana.personId);
+
+      expect((await crawlFeed(cita, crawlId, before[0])).changes).toEqual([
+        {
+          seq: before[0]! + 1,
+          kind: 'member',
+          id: bor.personId,
+          record: {
+            crawlId,
+            personId: bor.personId,
+            name: 'Bor',
+            isAdmin: true,
+            joinedAt: at(MINUTE),
+          },
+        },
+        {
+          seq: before[0]! + 2,
+          kind: 'member',
+          id: ana.personId,
+          record: { crawlId, personId: ana.personId, name: 'Ana', isAdmin: false, joinedAt: at(0) },
+        },
+      ]);
+      expect((await written(crawlId, ana, bor, cita)).slice(1)).toEqual(before.slice(1));
+      // The server goes by it: Bor is the only admin now.
+      await expectError(stepDown(bor, crawlId), 409, 'only_admin');
+      await expectError(makeAdmin(ana, crawlId, cita.personId), 403, 'not_admin');
+    });
+
+    it('for someone with no device too', async () => {
+      const { crawlId, personId: ana } = server.crawlOf('Ana');
+      const { requestId, personId: bor } = server.someoneAsks(crawlId, 'Bor');
+      server.answerRequest(requestId, 'let-in');
+      server.memberMadeAdmin(crawlId, bor);
+      server.memberSteppedDown(crawlId, ana);
+      expect([...server.members.get(crawlId)!].map(([id, { isAdmin }]) => [id, isAdmin])).toEqual([
+        [ana, false],
+        [bor, true],
+      ]);
+    });
+
+    it('refuses what the calls would not do', async () => {
+      const { ana, bor, crawlId } = await crew();
+      expect(() => server.memberMadeAdmin(crawlId, ana.personId)).toThrow('admin already');
+      expect(() => server.memberMadeAdmin(crawlId, newId())).toThrow('no person');
+      expect(() => server.memberMadeAdmin(newId(), bor.personId)).toThrow('no person');
+      expect(() => server.memberSteppedDown(crawlId, bor.personId)).toThrow('no admin');
+      expect(() => server.memberSteppedDown(crawlId, ana.personId)).toThrow('only admin');
+      expect(() => server.memberSteppedDown(crawlId, newId())).toThrow('no person');
+      await server.endCrawl(ana.token, crawlId);
+      expect(() => server.memberMadeAdmin(crawlId, bor.personId)).toThrow('that is on');
+      expect(() => server.memberSteppedDown(crawlId, ana.personId)).toThrow('that is on');
+    });
   });
 });

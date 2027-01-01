@@ -7,9 +7,12 @@ import {
   endCrawlResponseSchema,
   leaveCrawlResponseSchema,
   lookUpInviteResponseSchema,
+  makeAdminResponseSchema,
   receivedPullResponseSchema,
   receivedPushResponseSchema,
   registerDeviceResponseSchema,
+  removeMemberResponseSchema,
+  stepDownResponseSchema,
   tokenResponseSchema,
 } from '@izi-crawler/shared';
 import { ApiResponseError, ApiUnreachableError, type SyncApi } from './api';
@@ -147,6 +150,27 @@ export function createHttpApi(
         `/crawls/${encodeURIComponent(crawlId)}/join-requests/${encodeURIComponent(requestId)}/answer`,
         body,
         answerJoinResponseSchema,
+        accessToken,
+      ),
+    removeMember: (accessToken, crawlId, personId) =>
+      post(
+        `/crawls/${encodeURIComponent(crawlId)}/members/${encodeURIComponent(personId)}/remove`,
+        undefined,
+        removeMemberResponseSchema,
+        accessToken,
+      ),
+    makeAdmin: (accessToken, crawlId, personId) =>
+      post(
+        `/crawls/${encodeURIComponent(crawlId)}/members/${encodeURIComponent(personId)}/make-admin`,
+        undefined,
+        makeAdminResponseSchema,
+        accessToken,
+      ),
+    stepDown: (accessToken, crawlId) =>
+      post(
+        `/crawls/${encodeURIComponent(crawlId)}/step-down`,
+        undefined,
+        stepDownResponseSchema,
         accessToken,
       ),
     registerDevice: (body) => post('/devices', body, registerDeviceResponseSchema),
