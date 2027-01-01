@@ -61,10 +61,28 @@ export class JoinRequestsService {
    * Safe to send twice: the same `requestId` again, or a second ask while one waits in this
    * crawl, is answered with the request as it stands. A person has one waiting request, and none
    * while they are in a crawl that is on. A declined request of theirs is replaced by the new one.
+   *
+   * Someone who was removed from the crawl may ask again, and the look-up shows them nothing of
+   * it. So this call must not be a second look-up for them: it either leaves (or finds) a request
+   * of theirs that waits in this crawl, in front of the admins, with a card that says no more
+   * than their removal did (`JoinRequests.open`); or it answers exactly as for a code no crawl
+   * has, counted as a wrong code, whatever the refusal would have been for anyone else (in
+   * another crawl, waiting elsewhere, too many waiting, the request ID taken, try again).
    */
   async ask(identity: Identity, body: AskToJoinRequest): Promise<MyJoinRequestRecord> {
     const found = await this.invites.findByCode(identity, body.code, { removed: 'found' });
-    return this.inCrawlWithCode(identity, found.id, body);
+    let record: MyJoinRequestRecord;
+    try {
+      record = await this.inCrawlWithCode(identity, found.id, body);
+    } catch (error) {
+      if (found.removedTry === null) throw error;
+      if (isRefusal(error)) throw inviteNotFound();
+      // Not a refusal: nobody knows what the ask would have come to, so it is no miss.
+      await this.invites.giveBackTry(identity, found);
+      throw error;
+    }
+    await this.invites.giveBackTry(identity, found);
+    return record;
   }
 
   private async inCrawlWithCode(
@@ -250,6 +268,16 @@ export class JoinRequestsService {
     if (request.status === 'waiting' && request.crawlId !== lockedCrawlId) return;
     await this.requests.drop(tx, request);
   }
+}
+
+/**
+ * An answer that says the ask was understood and not done: every 4xx but the one that is about
+ * the caller's token alone.
+ */
+function isRefusal(error: unknown): boolean {
+  if (!(error instanceof HttpException)) return false;
+  const status = error.getStatus();
+  return status >= 400 && status < 500 && status !== 401;
 }
 
 function isCrawlNotFound(error: unknown): boolean {

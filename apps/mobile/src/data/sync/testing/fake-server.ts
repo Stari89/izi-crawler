@@ -395,6 +395,28 @@ export function createFakeServer(): FakeServer {
     const { id, crawlId, code, askedAt } = request;
     const crawl = crawls.get(crawlId);
     const had = details.get(crawlId);
+    // Someone who was removed and asks again is told what their removal said and no more: the
+    // look-up hides the crawl from them, and asking must not show it.
+    const removal =
+      status === 'waiting' && pastOf(crawlId, request.personId)?.how === 'removed'
+        ? personFeeds
+            .get(request.personId)
+            ?.findLast((change) => change.kind === 'removal' && change.id === crawlId)
+        : undefined;
+    if (removal?.kind === 'removal') {
+      return {
+        id,
+        crawlId,
+        code,
+        crawlName: removal.record.crawlName,
+        crawlStartedAt: removal.record.crawlStartedAt,
+        startedByName: null,
+        memberCount: 0,
+        answeredBy: 'admins',
+        status,
+        askedAt,
+      };
+    }
     return {
       id,
       crawlId,
@@ -512,12 +534,13 @@ export function createFakeServer(): FakeServer {
   // The crawl that is on and has this code, under the limit on wrong codes: the try is counted
   // first and given back when the code was right, as the real API does. `removed` says what
   // someone who was removed from the crawl gets: the crawl, for asking again, or the 404 of a
-  // wrong code, counted as one, for the look-up.
+  // wrong code, counted as one, for the look-up. When they get the crawl their try stays counted,
+  // and `giveBack` is what takes it off: an ask of theirs that leaves no request is a wrong code.
   function findByCode(
     { deviceId, personId }: Identity,
     code: string,
     opts: { removed: 'found' | 'as-wrong-code' },
-  ): string {
+  ): { crawlId: string; giveBack: (() => void) | null } {
     const nowMs = serverNow();
     const had = misses.get(deviceId);
     const window =
@@ -532,15 +555,21 @@ export function createFakeServer(): FakeServer {
     if (!found || (isRemoved && opts.removed === 'as-wrong-code')) {
       throw apiError(404, 'invite_not_found');
     }
-    if (counted.count > 1) misses.set(deviceId, { ...counted, count: counted.count - 1 });
-    else misses.delete(deviceId);
-    return found[0];
+    const giveBack = () => {
+      const now = misses.get(deviceId);
+      if (!now || now.windowAt !== counted.windowAt) return;
+      if (now.count > 1) misses.set(deviceId, { ...now, count: now.count - 1 });
+      else misses.delete(deviceId);
+    };
+    if (isRemoved) return { crawlId: found[0], giveBack };
+    giveBack();
+    return { crawlId: found[0], giveBack: null };
   }
 
   // What POST /invites/lookup does. The crawl's ID is not part of the answer.
   // Someone who was removed from the crawl is answered as for a code no crawl has.
   function lookUp(identity: Identity, { code }: LookUpInviteRequest): LookUpInviteResponse {
-    const crawlId = findByCode(identity, code, { removed: 'as-wrong-code' });
+    const { crawlId } = findByCode(identity, code, { removed: 'as-wrong-code' });
     const { name, startedAt } = crawls.get(crawlId)!;
     return {
       crawl: {
@@ -563,10 +592,30 @@ export function createFakeServer(): FakeServer {
     return last.record;
   }
 
-  // What POST /join-requests does: the checks in the real API's order.
-  function ask(identity: Identity, { requestId, code }: AskToJoinRequest): AskToJoinResponse {
+  // What POST /join-requests does. For someone who was removed from the crawl it is no second
+  // look-up: it leaves (or finds) a request of theirs that waits there, or it answers as for a
+  // code no crawl has, counted as a wrong code, whatever the refusal would have been.
+  function ask(identity: Identity, body: AskToJoinRequest): AskToJoinResponse {
+    const { crawlId, giveBack } = findByCode(identity, body.code, { removed: 'found' });
+    if (giveBack === null) return askIn(identity, crawlId, body);
+    let answered: AskToJoinResponse;
+    try {
+      answered = askIn(identity, crawlId, body);
+    } catch (error) {
+      if (error instanceof ApiResponseError) throw apiError(404, 'invite_not_found');
+      throw error;
+    }
+    giveBack();
+    return answered;
+  }
+
+  // The checks in the real API's order.
+  function askIn(
+    identity: Identity,
+    crawlId: string,
+    { requestId, code }: AskToJoinRequest,
+  ): AskToJoinResponse {
     const { personId } = identity;
-    const crawlId = findByCode(identity, code, { removed: 'found' });
     const same = requests.get(requestId);
     if (same && same.personId !== personId) throw apiError(400, 'invalid_request');
     if (persons.get(personId)!.name === null) throw apiError(409, 'name_required');

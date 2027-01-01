@@ -1,4 +1,4 @@
-import { apiErrorSchema } from '@izi-crawler/shared';
+import { apiErrorSchema, JOIN_REQUESTS_WAITING_MAX } from '@izi-crawler/shared';
 import type { INestApplication } from '@nestjs/common';
 import request, { type Response } from 'supertest';
 import type { DataSource } from 'typeorm';
@@ -83,7 +83,9 @@ describe('removing a member', () => {
    * The rule for someone who was removed: from the removal on they have nothing of the crawl.
    * Its feed is `unavailable` from any position, every call on it is the 404 of a crawl that does
    * not exist, and what their own feed has gained since the removal is nothing but records of a
-   * request of their own, with the keys any requester gets. `since` is the length of their feed
+   * request of their own, with the keys any requester gets. Until they are let back in such a
+   * record says of the crawl what their removal said and no more: the name it had then and its
+   * start, nobody who started it and no count of members. `since` is the length of their feed
    * right after the removal; `strangers` are people whose IDs and names they never had.
    */
   async function expectNothingMore(
@@ -99,10 +101,23 @@ describe('removing a member', () => {
       });
       expect(res.status).toBe(200);
       expect(res.body.crawls).toEqual([{ crawlId, status: 'unavailable' }]);
-      const later = (res.body.person.changes as { kind: string; record?: object }[]).slice(since);
-      for (const change of later) {
+      type Sent = { kind: string; record?: Record<string, unknown> };
+      const changes = res.body.person.changes as Sent[];
+      const removal = changes
+        .slice(0, since)
+        .findLast((one) => one.kind === 'removal' && one.record?.crawlId === crawlId)!.record!;
+      for (const change of changes.slice(since)) {
         expect(change.kind).toBe('join-request');
-        if (change.record) expect(Object.keys(change.record).sort()).toEqual(REQUEST_KEYS);
+        if (!change.record) continue;
+        expect(Object.keys(change.record).sort()).toEqual(REQUEST_KEYS);
+        if (change.record.crawlId !== crawlId || change.record.status === 'let-in') continue;
+        expect(change.record).toMatchObject({
+          crawlName: removal.crawlName,
+          crawlStartedAt: removal.crawlStartedAt,
+          startedByName: null,
+          memberCount: 0,
+          answeredBy: 'admins',
+        });
       }
       const text = JSON.stringify(res.body);
       for (const stranger of strangers) {
@@ -517,7 +532,9 @@ describe('removing a member', () => {
           id: requestId,
           status: 'waiting',
           answeredBy: 'admins',
-          memberCount: 2,
+          crawlName: null,
+          startedByName: null,
+          memberCount: 0,
         });
         expect(other.body.request).toMatchObject({ answeredBy: letsIn });
         expect((await j.crawlFeed(ana.crawlId)).slice(crawlBefore)).toMatchObject([
@@ -716,7 +733,7 @@ describe('removing a member', () => {
         record_id: requestId,
         record: { ...asked, status: 'declined' },
       });
-      expect(asked).toMatchObject({ crawlName: null, memberCount: 2, answeredBy: 'admins' });
+      expect(asked).toMatchObject({ crawlName: null, memberCount: 0, answeredBy: 'admins' });
       await expectNothingMore(borut, ana.crawlId, since, MOVED_ON);
 
       const again = await j.asked(borut, ana);
@@ -850,6 +867,121 @@ describe('removing a member', () => {
       expect(res.status).toBe(404);
       expect(res.body).toEqual((await lookUp('ZZZZZZ')).body);
       await expectNothingMore(borut, ana.crawlId, since);
+    });
+
+    const misses = async (device: TestDevice): Promise<number> =>
+      (await ds.query('SELECT invite_misses FROM devices WHERE id = $1', [device.deviceId]))[0]
+        .invite_misses;
+
+    it('the card of their request says what the removal said, not the crawl as it is', async () => {
+      const three = await crawlOfThree();
+      ok(await j.settings(three.ana, three.ana.crawlId, { name: 'As it was' }));
+      await j.removed(three.ana, three.ana.crawlId, three.borut);
+      const { ana, borut } = three;
+      const since = (await j.personFeed(borut)).length;
+      await crawlMovesOn(ana);
+      await j.accepted(await j.push(ana, [{ type: 'set-name', name: 'Zala Renamed' }]));
+
+      const res = await j.ask(borut, ana.code);
+
+      expect(res.status).toBe(200);
+      expect(res.body.request).toEqual({
+        id: expect.any(String),
+        crawlId: ana.crawlId,
+        code: ana.code,
+        crawlName: 'As it was',
+        crawlStartedAt: (await j.personFeed(borut)).at(since - 1)!.record!.crawlStartedAt,
+        startedByName: null,
+        memberCount: 0,
+        answeredBy: 'admins',
+        status: 'waiting',
+        askedAt: iso(clock.now()),
+      });
+      await expectNothingMore(borut, ana.crawlId, since, [
+        ...MOVED_ON,
+        { device: uuidOnly(), name: 'Zala Renamed' },
+      ]);
+      // Someone else who asks with the same code gets the crawl as it is.
+      const dora = await j.ask(await j.person('Dora'), ana.code);
+      expect(dora.body.request).toMatchObject({
+        crawlName: 'Renamed since',
+        startedByName: 'Zala Renamed',
+        memberCount: 3,
+      });
+    });
+
+    it('an ask that leaves a request is no wrong code, however often', async () => {
+      const { ana, borut } = await withBorutRemoved();
+      for (let i = 0; i < 12; i++) {
+        const requestId = await j.asked(borut, ana);
+        // A repeat finds the request that waits.
+        expect((await j.ask(borut, ana.code)).body.request.id).toBe(requestId);
+        expect(await misses(borut)).toBe(0);
+        expect((await j.cancel(borut, requestId)).status).toBe(204);
+      }
+    });
+
+    describe('an ask that leaves no request is a wrong code to them', () => {
+      /** Asks with the crawl's code and with a code no crawl has: the two answers must be one. */
+      async function expectAsWrongCode(borut: SignedIn, ana: Admin, requestId = uuidV7()) {
+        const before = await misses(borut);
+        const crawl = await everything(ana.crawlId, ana);
+        const res = await j.ask(borut, ana.code, requestId);
+        const wrong = await j.ask(borut, 'ZZZZZZ', requestId);
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual(wrong.body);
+        expect(res.body.code).toBe('invite_not_found');
+        expect(await misses(borut)).toBe(before + 2);
+        expect(await everything(ana.crawlId, ana)).toEqual(crawl);
+      }
+
+      it('in another crawl by now', async () => {
+        const { ana, borut, since } = await withBorutRemoved();
+        await j.accepted(await j.push(borut, [{ type: 'start-crawl', crawlId: uuidV7() }]));
+        const own = (await j.personFeed(borut)).length;
+
+        await expectAsWrongCode(borut, ana);
+
+        expect((await j.personFeed(borut)).length).toBe(own);
+        expect((await j.personFeed(borut)).slice(since).map((c) => c.kind)).toEqual(['crawl']);
+        // Someone who was not removed is told why.
+        const dora = await j.person('Dora');
+        await j.accepted(await j.push(dora, [{ type: 'start-crawl', crawlId: uuidV7() }]));
+        expect(code(await j.ask(dora, ana.code))).toEqual([409, 'already_in_crawl']);
+        expect(await misses(dora)).toBe(0);
+      });
+
+      it('waiting to be let into another crawl', async () => {
+        const { ana, borut } = await withBorutRemoved();
+        const eva = await j.adminWithCrawl('Eva');
+        await j.asked(borut, eva);
+
+        await expectAsWrongCode(borut, ana);
+      });
+
+      it('too many people wait already', async () => {
+        const { ana, borut } = await withBorutRemoved();
+        for (let i = 0; i < JOIN_REQUESTS_WAITING_MAX; i++) {
+          await j.asked(await j.person(`Waiting ${i}`), ana);
+        }
+
+        await expectAsWrongCode(borut, ana);
+      });
+
+      it('with the ID of another person’s request', async () => {
+        const { ana, borut } = await withBorutRemoved();
+        const doraRequest = await j.asked(await j.person('Dora'), ana);
+
+        await expectAsWrongCode(borut, ana, doraRequest);
+      });
+
+      it('after ten of them the device waits, as after ten wrong codes', async () => {
+        const { ana, borut } = await withBorutRemoved();
+        await j.accepted(await j.push(borut, [{ type: 'start-crawl', crawlId: uuidV7() }]));
+        for (let i = 0; i < 10; i++) expect((await j.ask(borut, ana.code)).status).toBe(404);
+
+        expect(code(await j.ask(borut, ana.code))).toEqual([429, 'too_many_tries']);
+      });
     });
 
     it('someone removed from one crawl is not "removed earlier" in another', async () => {

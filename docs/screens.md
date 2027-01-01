@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.17)
+# Izi Crawler: Screens (draft v0.18)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -69,7 +69,8 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - A link that was only opened, on a device the server does not know yet, shows the link's code and "Show the crawl" first, with the line "Nothing has been sent yet. This asks the server which crawl has the code." The crawl shows after that press. A device the server knows, and a code sent with "Join", show the crawl at once.
 - A person with no name is asked for one here, above the button (the title is then "Who are you?"); the button waits for it. A person who has a name sees "You'll ask as <name>."
 - Someone who is in a crawl sees "You are in a crawl" and "Back to crawl". Someone who waits to be let in sees "You asked to join this crawl." or, for another crawl, "You asked to join <name>" with "Cancel that request before you ask to join another crawl."; both have "See your request".
-- A code no crawl has, and the code of a crawl that has ended, show "Crawl not found". So does the code of a crawl the person was removed from, so they have no "Ask to join" here ([#111](https://github.com/Stari89/izi-crawler/issues/111)). After ten wrong codes in ten minutes the page says "Too many tries. Wait a few minutes.", for a right code too.
+- A code no crawl has, and the code of a crawl that has ended, show "Crawl not found". So does the code of a crawl the person was removed from: the page cannot tell them apart. After ten wrong codes in ten minutes the page says "Too many tries. Wait a few minutes.", for a right code too.
+- Under "Crawl not found" the page has the line "Were you removed from this crawl? You can still ask to join again. An admin answers." and the button "Ask to join anyway", for every code that was not found. It asks with the name the person has. Someone who was removed then waits on "Waiting to be let in". For any other code the page shows the plain "Crawl not found" again, with no button, and the try counts as one more wrong code. The button needs a connection ("Needs a connection" with none); any other answer shows as a line under it.
 - Looking a code up and asking need a connection. With none the buttons are off with "Needs a connection", and a look-up that got no answer has "Try again".
 - When the page is the only screen (a link opened from outside the app, on a phone), it has "Back to Crawls".
 - In a browser the page has one more line: "Have the app? Open it there".
@@ -81,7 +82,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - There is no sign-in on this screen.
 
 ### Waiting to be let in
-- Opened by "Ask to join". It shows the crawl card again, the line "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". Nothing else of the crawl shows. Someone who was removed always sees the admin line. The line "You will get a notification." comes with notifications.
+- Opened by "Ask to join". It shows the crawl card again, the line "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". Nothing else of the crawl shows. Someone who was removed always sees the admin line, and their card has only the crawl's name as it was when they were removed: not who started it and not the member count. The same goes for their card on Home. The line "You will get a notification." comes with notifications.
 - Only Crawls is beneath it: the screens the person asked from are gone.
 - The app can be closed while waiting: the request stays, and shows as the card on Home.
 - Let in: the screen moves on to Location, with no tap (until Location is built, to the crawl). While the screen is open the app asks the server for the answer every few seconds.

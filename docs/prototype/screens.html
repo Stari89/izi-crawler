@@ -363,7 +363,7 @@ const screens = {
   'join-declined': { name: 'Not let in', notes: [
     'It names nobody.',
     'You can ask again. Nothing blocks you, and the crew can decline again.',
-    'Someone who was removed from the crawl sees "Crawl not found" for its code. Whether they can ask again is open (#111); only an admin could let them back in.',
+    'Someone who was removed from the crawl sees "Crawl not found" for its code, with "Ask to join anyway" under it. Only an admin can let them back in.',
   ], html: `
     <div class="bar"><span data-go="home">&larr;</span><span>Join a crawl</span><span></span></div>
     <div class="title">Friday night</div>
@@ -1115,10 +1115,13 @@ const screens = {
   'not-found': { name: 'Not found', notes: [
     'Shown when a crawl, route or other page does not exist, or the link is wrong.',
     'Observers get no link back.',
+    'On the join page only, for every code that was not found: the line about being removed and "Ask to join anyway". Someone who was removed then waits for an admin; for any other code it stays not found, without the button.',
   ], html: `
     <div class="grow"></div>
     <div class="title">Crawl not found</div>
     <div class="hint">It may have ended, or the link is wrong.</div>
+    <div class="hint">Were you removed from this crawl? You can still ask to join again. An admin answers.</div>
+    <div class="btn" data-go="join-waiting">Ask to join anyway</div>
     <div class="link" data-go="home">Back to Crawls</div>
     <div class="grow"></div>` },
 

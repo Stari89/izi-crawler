@@ -106,6 +106,20 @@ async function asked(name = 'Ana'): Promise<{ app: App; code: string; crawlId: s
   return { app, code, crawlId };
 }
 
+// Ana asked, was let into Bor's crawl and was then removed from it: on Crawls, with the notice.
+async function removedFromBorsCrawl(): Promise<{ code: string; crawlId: string }> {
+  const { app, code, crawlId } = await asked();
+  server.answerRequest(waitingRequestId(), 'let-in');
+  await sync();
+  await waitFor(() => expect(app.getPathname()).toBe(`/crawl/${crawlId}/map`));
+  const me = await appData().database.get<{ person_id: string }>('SELECT person_id FROM identity');
+  server.memberRemoved(crawlId, me!.person_id);
+  await sync();
+  await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
+  await screen.findByText('You were removed from this crawl');
+  return { code, crawlId };
+}
+
 // A person with a name the server has, on Crawls.
 async function named(): Promise<App> {
   const app = await renderApp('/crawls');
@@ -233,6 +247,55 @@ describe('the join page, from a link', () => {
     expect(await screen.findByText('Too many tries. Wait a few minutes.')).toBeTruthy();
     expect(screen.queryByText('Try again')).toBeNull();
     expect(button('Back to Crawls')).toBeTruthy();
+  });
+
+  it('someone who was removed is shown nothing by the code, asks anyway, and waits for an admin', async () => {
+    const { code, crawlId } = await removedFromBorsCrawl();
+    server.settingsChange(crawlId, { name: 'Named since', letsIn: 'members' });
+    const app = await reopenAt(`/join/${code}`);
+    expect(await screen.findByText('Crawl not found')).toBeTruthy();
+    expect(screen.queryByText(/Bor/)).toBeNull();
+    await fireEvent.press(button('Ask to join anyway'));
+    await waitFor(() => expect(app.getPathname()).toBe('/join/waiting'));
+    expect(await screen.findByText('Waiting for an admin to let you in')).toBeTruthy();
+    // The card says what the removal said: not who started the crawl, how many are in it, or
+    // the name it has now.
+    expect(screen.queryByText(/Started by|member|Named since|Bor/)).toBeNull();
+    expect(await myRequest()).toMatchObject({ status: 'waiting', code });
+    expect([...server.requests.values()]).toMatchObject([{ crawlId, status: 'waiting' }]);
+  });
+
+  it('asking anyway with a code no crawl has is not found again, once, and the offer goes', async () => {
+    server.crawlOf('Bor');
+    await named();
+    await reopenAt('/join/ZZZZZ2');
+    expect(await screen.findByText('Crawl not found')).toBeTruthy();
+    await fireEvent.press(button('Ask to join anyway'));
+    await waitFor(() => expect(screen.queryByText('Ask to join anyway')).toBeNull());
+    expect(screen.getByText('Crawl not found')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Crawls' })).toBeTruthy();
+    expect(callsOf('askToJoin')).toBe(1);
+    expect(await myRequest()).toBeNull();
+  });
+
+  it('asking anyway is off with no connection, and says what the server would not do', async () => {
+    server.crawlOf('Bor');
+    await named();
+    await reopenAt('/join/ZZZZZ2');
+    await screen.findByText('Crawl not found');
+    await act(async () => setSystemOnline(false));
+    await waitFor(() => expect(isOff('Ask to join anyway')).toBe(true));
+    expect(screen.getByText(NEEDS_CONNECTION)).toBeTruthy();
+    await act(async () => setSystemOnline(true));
+    await waitFor(() => expect(isOff('Ask to join anyway')).toBe(false));
+    server.failNext('askToJoin', new ApiResponseError(409, 'try_again'));
+    await fireEvent.press(button('Ask to join anyway'));
+    expect(await screen.findByText('Something changed meanwhile. Try again.')).toBeTruthy();
+    server.failNext('askToJoin', new ApiResponseError(429, 'too_many_tries'));
+    await waitFor(() => expect(isOff('Ask to join anyway')).toBe(false));
+    await fireEvent.press(button('Ask to join anyway'));
+    expect(await screen.findByText('Too many tries. Wait a few minutes.')).toBeTruthy();
+    expect(screen.queryByText('Ask to join anyway')).toBeNull();
   });
 
   it('the code of a crawl that ended is not found', async () => {

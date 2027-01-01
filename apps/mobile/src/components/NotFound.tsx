@@ -1,12 +1,22 @@
 import { Link, type Href } from 'expo-router';
 import { Compass } from 'lucide-react-native';
+import type * as React from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Text } from '@/components/ui/text';
 import { colors, fonts } from '@/theme/tokens';
 
 // backHref is where the link goes (it leaves nothing behind); null shows no link (the observer has nowhere to go back to).
-export function NotFound({ what, backHref = '/crawls' }: { what: string; backHref?: Href | null }) {
+// children go between the lines and the link: one more thing the person can do here.
+export function NotFound({
+  what,
+  backHref = '/crawls',
+  children,
+}: {
+  what: string;
+  backHref?: Href | null;
+  children?: React.ReactNode;
+}) {
   return (
     <View
       style={{
@@ -41,6 +51,7 @@ export function NotFound({ what, backHref = '/crawls' }: { what: string; backHre
       <Text variant="muted" style={{ textAlign: 'center' }}>
         It may have ended, or the link is wrong.
       </Text>
+      {children}
       {backHref !== null && (
         <Link href={backHref} dismissTo asChild>
           <Pressable
