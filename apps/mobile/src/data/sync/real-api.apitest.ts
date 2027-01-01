@@ -6,6 +6,7 @@ import { createTestDatabase } from '../db/testing/test-database';
 import type { Database } from '../db/types';
 import { type AppData, createAppData } from '../app/app-data';
 import { deleteOnServer } from '../app/delete-my-data';
+import { answerJoinRequest } from '../crawl-join-requests';
 import { saveCrawlSettings } from '../crawl-settings';
 import { startCrawl } from '../crawls';
 import { readIdentity } from '../identity/identity';
@@ -196,9 +197,9 @@ describe('the app-wide controller against the real API', () => {
     });
   });
 
-  // Two devices: Ana starts a crawl, Bor asks to join it with its code. Ana's answers are sent
-  // as plain requests with her token: her screen for them comes with the Crew tab.
-  it('asks to join by code, cancels, is declined, asks again and is let in', async () => {
+  // Three devices: Ana starts a crawl, Bor and Cita ask to join it with its code. Every answer
+  // is given as the Crew tab gives it: the request from the device's own database, then the call.
+  it('asks to join by code, cancels, is declined, asks again and is let in; then any member lets in', async () => {
     const hostKeys = createMemoryKeyStore();
     app = createAppData({
       open: (fixture) => openAppDatabase(fixture),
@@ -218,30 +219,41 @@ describe('the app-wide controller against the real API', () => {
       )?.invite_code ?? null;
     await until(async () => (await codeOf()) !== null, 'the code came');
     const code = (await codeOf())!;
-    const hostToken = await createSession({
-      database: app.database,
-      api,
-      keyStore: hostKeys,
-    }).withToken(async (token) => token);
-    const answer = async (requestId: string, what: 'let-in' | 'decline') =>
-      (
-        await fetch(`${url}/crawls/${crawlId}/join-requests/${requestId}/answer`, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${hostToken}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ answer: what }),
-        })
-      ).status;
 
-    const guestDatabase = createTestDatabase();
-    await migrate(guestDatabase, migrations);
-    const guest = createAppData({
-      open: async () => ({ database: guestDatabase, fixture: null }),
-      createApi: () => api,
-      deviceKeyStore: createMemoryKeyStore(),
-    });
+    // The requests a device holds of the crawl, by the name of who asks.
+    const waitingOn = async (device: AppData, database: Database) => {
+      expect(await device.syncNow()).toBe(true);
+      const rows = await database.all<{ id: string; name: string }>(
+        'SELECT id, name FROM crawl_join_requests WHERE crawl_id = ? ORDER BY name',
+        [crawlId],
+      );
+      return Object.fromEntries(rows.map((row) => [row.name, row.id]));
+    };
+    const membersOn = async (database: Database) =>
+      (
+        await database.all<{ name: string }>(
+          'SELECT name FROM crawl_members WHERE crawl_id = ? ORDER BY name',
+          [crawlId],
+        )
+      ).map(({ name }) => name);
+
+    const guests: { device: AppData; database: Database }[] = [];
+    async function newGuest() {
+      const database = createTestDatabase();
+      await migrate(database, migrations);
+      const device = createAppData({
+        open: async () => ({ database, fixture: null }),
+        createApi: () => api,
+        deviceKeyStore: createMemoryKeyStore(),
+      });
+      guests.push({ device, database });
+      device.open(null);
+      await until(async () => device.state().kind === 'open', "a guest's database is open");
+      return { device, database };
+    }
+
     try {
-      guest.open(null);
-      await until(async () => guest.state().kind === 'open', "the guest's database is open");
+      const { device: guest, database: guestDatabase } = await newGuest();
       const mine = () =>
         guestDatabase.get<{ id: string; status: string; crawl_id: string; code: string }>(
           'SELECT id, status, crawl_id, code FROM my_join_request',
@@ -267,37 +279,60 @@ describe('the app-wide controller against the real API', () => {
       expect(await mine()).toMatchObject({ status: 'waiting', crawl_id: crawlId, code });
       // Nothing of the crawl itself is on the device.
       expect(await guestDatabase.all('SELECT 1 FROM crawls')).toEqual([]);
+      // The admin's device has the request, with the name.
+      expect(await waitingOn(app, app.database)).toEqual({ Bor: (await mine())!.id });
 
       expect(await cancelJoinRequest(guest, (await mine())!.id)).toBe('gone');
       expect(await mine()).toBeNull();
+      expect(await waitingOn(app, app.database)).toEqual({});
 
       expect(await askToJoin(guest, guestDatabase, code)).toBe('asked');
-      expect(await answer((await mine())!.id, 'decline')).toBe(200);
+      const firstId = (await waitingOn(app, app.database)).Bor!;
+      expect(await answerJoinRequest(app, crawlId, firstId, 'decline')).toBe('done');
+      expect(await app.database.all('SELECT 1 FROM crawl_join_requests')).toEqual([]);
+      // The first answer counted.
+      expect(await answerJoinRequest(app, crawlId, firstId, 'let-in')).toBe('gone');
       expect(await guest.syncNow()).toBe(true);
       expect(await mine()).toMatchObject({ status: 'declined' });
 
       // "Ask again": a new request in place of the declined one.
-      const declinedId = (await mine())!.id;
       expect(await askToJoin(guest, guestDatabase, code)).toBe('asked');
       expect(await mine()).toMatchObject({ status: 'waiting' });
-      expect((await mine())!.id).not.toBe(declinedId);
+      const secondId = (await waitingOn(app, app.database)).Bor!;
+      expect(secondId).not.toBe(firstId);
+      expect(secondId).toBe((await mine())!.id);
 
-      expect(await answer((await mine())!.id, 'let-in')).toBe(200);
+      expect(await answerJoinRequest(app, crawlId, secondId, 'let-in')).toBe('done');
+      expect(await membersOn(app.database)).toEqual(['Ana', 'Bor']);
+      expect(await app.database.all('SELECT 1 FROM crawl_join_requests')).toEqual([]);
       expect(await guest.syncNow()).toBe(true);
       expect(await mine()).toMatchObject({ status: 'let-in' });
       expect(await guestDatabase.all('SELECT id, ended_at FROM crawls')).toEqual([
         { id: crawlId, ended_at: null },
       ]);
-      expect(
-        await guestDatabase.all('SELECT name FROM crawl_members WHERE crawl_id = ? ORDER BY name', [
-          crawlId,
-        ]),
-      ).toEqual([{ name: 'Ana' }, { name: 'Bor' }]);
+      expect(await membersOn(guestDatabase)).toEqual(['Ana', 'Bor']);
       // In a crawl now: asking anywhere is refused.
       expect(await askToJoin(guest, guestDatabase, code)).toBe('in-crawl');
+
+      // Cita asks. Bor, a plain member, holds her request and may not answer it.
+      const { device: third, database: thirdDatabase } = await newGuest();
+      await setName(thirdDatabase, 'Cita');
+      expect(await askToJoin(third, thirdDatabase, code)).toBe('asked');
+      const citaId = (await waitingOn(guest, guestDatabase)).Cita!;
+      expect(await answerJoinRequest(guest, crawlId, citaId, 'let-in')).toBe('not-allowed');
+      // Until the admin says that any member lets people in.
+      expect(await saveCrawlSettings(app, crawlId, { letsIn: 'members' })).toBe('saved');
+      expect(await answerJoinRequest(guest, crawlId, citaId, 'let-in')).toBe('done');
+      expect(await membersOn(guestDatabase)).toEqual(['Ana', 'Bor', 'Cita']);
+      expect(await third.syncNow()).toBe(true);
+      expect(await membersOn(thirdDatabase)).toEqual(['Ana', 'Bor', 'Cita']);
+      expect(await waitingOn(app, app.database)).toEqual({});
+      expect(await membersOn(app.database)).toEqual(['Ana', 'Bor', 'Cita']);
     } finally {
-      await guest.deleteMyData().catch(() => undefined);
-      await guest.close();
+      for (const { device } of guests) {
+        await device.deleteMyData().catch(() => undefined);
+        await device.close();
+      }
     }
-  });
+  }, 60_000);
 });
