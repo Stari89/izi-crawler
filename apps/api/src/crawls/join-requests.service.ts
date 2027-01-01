@@ -57,7 +57,8 @@ export class JoinRequestsService {
    *
    * The crawl is found by its code before any transaction, under the limit on wrong codes that
    * the look-up has too: the two share one count. Then, with the person and the crawl locked, the
-   * crawl must still be on and still have the code (else 404 `invite_not_found`, and no miss).
+   * crawl must still be on and still have the code (else 404 `invite_not_found`, and no miss;
+   * but the try of someone who was removed from the crawl stays counted whatever follows).
    *
    * Safe to send twice: the same `requestId` again, or a second ask while one waits in this
    * crawl, is answered with the request as it stands. A person has one waiting request, and none
