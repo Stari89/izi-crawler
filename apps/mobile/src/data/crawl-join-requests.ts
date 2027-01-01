@@ -62,8 +62,9 @@ export function useRequestsToAnswer(crawlId: string): CrawlJoinRequest[] | undef
 // 'done': the server did it, and the sync that followed has brought it to this device: the
 //   request is gone, and someone who was let in is among the members.
 // 'done-unseen': the server did it, and this device shows it with the next sync.
-// 'gone': the request no longer waits. Someone else answered first, or the person who asked
-//   cancelled, or they are in another crawl by now. The server does not say which.
+// 'gone': the request no longer waits. It was answered already (by someone else, or by this
+//   device in a call whose reply was lost), or the person who asked cancelled, or they are in
+//   another crawl by now. The server does not say which.
 // 'ended': the crawl has ended.
 // 'not-allowed': this person may not answer (any more): who lets people in was changed.
 // 'not-found': the server has no such crawl for this person: they are not in it any more.
