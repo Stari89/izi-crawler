@@ -10,6 +10,7 @@ import { Crawl } from './crawl.entity.js';
 const uuidSchema = z.uuid();
 
 export const crawlNotFound = () => apiError(404, 'crawl_not_found', 'No such crawl');
+export const crawlEnded = () => apiError(409, 'crawl_ended', 'The crawl has ended');
 
 /** Reads, with no lock, the persons whose rows a call on a crawl must hold. */
 export type PersonsNeeded = (tx: EntityManager) => Promise<string[]>;
@@ -70,32 +71,37 @@ export class CrawlLocks {
   }
 
   /**
-   * For the push, after it locked the person: locks every crawl the person is a member of and
-   * that is on, in ascending ID, in one statement. While the person's row is held the crawls they
-   * are in do not change, so every crawl a handler then writes to is either locked here or a row
-   * the transaction inserted itself. A crawl that ended while this waited for its row stays locked
+   * For the push, after it locked the person: locks every crawl that is on and that the person
+   * is a member of or waits to be let into, in ascending ID, in one statement. While the person's
+   * row is held the crawls they are tied to do not change, so every crawl a handler then writes
+   * to is either locked here or a row the transaction inserted itself: a new name is written to
+   * the member record and to the waiting request, and a start drops the waiting request. A crawl that ended while this waited for its row stays locked
    * until the transaction ends, though it is no longer on: harmless, nothing writes to it.
    */
   async lockCrawlsThatAreOn(tx: EntityManager, personId: string): Promise<void> {
     await tx.query(
       `SELECT c.id FROM crawls c
        WHERE c.ended_at IS NULL
-         AND EXISTS (SELECT 1 FROM crawl_members m WHERE m.crawl_id = c.id AND m.person_id = $1)
+         AND (EXISTS (SELECT 1 FROM crawl_members m
+                      WHERE m.crawl_id = c.id AND m.person_id = $1)
+              OR EXISTS (SELECT 1 FROM join_requests r
+                         WHERE r.crawl_id = c.id AND r.person_id = $1 AND r.status = 'waiting'))
        ORDER BY c.id FOR UPDATE OF c`,
       [personId],
     );
   }
 
   /**
-   * For "Delete my data", after it locked the person: locks every crawl the person is a member
-   * of or started, ended ones too, in ascending ID, in one statement, and answers with their IDs
-   * in that order.
+   * For "Delete my data", after it locked the person: locks every crawl the person is tied to
+   * in any way (a member of it, its starter, or with a request in it, waiting or declined), ended
+   * ones too, in ascending ID, in one statement, and answers with their IDs in that order.
    */
   async lockEveryCrawlOf(tx: EntityManager, personId: string): Promise<string[]> {
     const rows: { id: string }[] = await tx.query(
       `SELECT c.id FROM crawls c
        WHERE c.started_by = $1
           OR EXISTS (SELECT 1 FROM crawl_members m WHERE m.crawl_id = c.id AND m.person_id = $1)
+          OR EXISTS (SELECT 1 FROM join_requests r WHERE r.crawl_id = c.id AND r.person_id = $1)
        ORDER BY c.id FOR UPDATE OF c`,
       [personId],
     );

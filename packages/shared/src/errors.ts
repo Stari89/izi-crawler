@@ -18,6 +18,16 @@ export const API_ERROR_CODES = [
   'too_many_tries',
   // 409: the call is only for a crawl that is on.
   'crawl_ended',
+  // 409: asking to join needs a name first.
+  'name_required',
+  // 409: the person is a member of a crawl that is on.
+  'already_in_crawl',
+  // 409: the person waits to be let into another crawl, and cancels that first.
+  'request_open',
+  // 409: the crawl has as many waiting requests as it may have.
+  'requests_full',
+  // 409: the request does not wait any more: it was answered or cancelled. The first answer counted.
+  'request_gone',
   // 409 from a call on one crawl, 503 from the push and from deleting a person's data.
   'try_again',
   // What the API answers when the framework, not our own code, raised the error.

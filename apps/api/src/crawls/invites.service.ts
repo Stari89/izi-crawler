@@ -28,6 +28,9 @@ type InvitedCrawlRow = {
   member_count: number;
 };
 
+export const inviteNotFound = () =>
+  apiError(404, 'invite_not_found', 'No crawl has this code. It may have ended');
+
 /** The postgres driver answers an UPDATE as [rows, affectedCount]. */
 function returned<Row>(result: unknown): Row[] {
   return (Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result) as Row[];
@@ -94,7 +97,7 @@ export class InvitesService {
     }
     const row = rows[0];
     if (!row) {
-      throw apiError(404, 'invite_not_found', 'No crawl has this code. It may have ended');
+      throw inviteNotFound();
     }
     // A give-back that fails leaves the try counted; the right answer is still given.
     await this.giveBack(identity.deviceId, windowAt).catch(() => undefined);

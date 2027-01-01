@@ -116,7 +116,7 @@ describe('DELETE /me', () => {
     });
   });
 
-  it('a crawl with another member stays, loses the membership and gets a member gone change', async () => {
+  it('a crawl with another member stays, loses the membership, gets a member gone change and a new admin', async () => {
     const leaving = await personWithCrawl('Ana');
     const staying = await registeredDevice(app);
     const { crawlId } = leaving;
@@ -152,8 +152,24 @@ describe('DELETE /me', () => {
         'SELECT seq, kind, record_id, record FROM crawl_changes WHERE crawl_id = $1 ORDER BY seq',
         [crawlId],
       );
-    const gone = feed.at(-2)!;
+    const gone = feed.at(-3)!;
     expect(gone).toMatchObject({ kind: 'member', record_id: leaving.personId, record: null });
+    // The person was the only admin: the role passes to the member who remains.
+    const admin = {
+      crawlId,
+      personId: staying.personId,
+      name: null,
+      isAdmin: true,
+      joinedAt: iso(clock.now()),
+    };
+    expect(feed.at(-2)).toMatchObject({
+      kind: 'member',
+      record_id: staying.personId,
+      record: admin,
+    });
+    expect(
+      await ds.query('SELECT is_admin FROM crawl_members WHERE crawl_id = $1', [crawlId]),
+    ).toEqual([{ is_admin: true }]);
     // The crawl is on and the person started it: its details no longer carry their name.
     const details = {
       crawlId,
@@ -176,9 +192,10 @@ describe('DELETE /me', () => {
         status: 'ok',
         changes: [
           { seq, kind: 'member', id: leaving.personId, gone: true },
-          { seq: seq + 1, kind: 'crawl-details', id: crawlId, record: details },
+          { seq: seq + 1, kind: 'member', id: staying.personId, record: admin },
+          { seq: seq + 2, kind: 'crawl-details', id: crawlId, record: details },
         ],
-        position: seq + 1,
+        position: seq + 2,
         more: false,
       },
     ]);
@@ -212,7 +229,7 @@ describe('DELETE /me', () => {
     expect(added).toMatchObject([{ kind: 'crawl-details', record: { startedByName: null } }]);
   });
 
-  it('an ended crawl the person started keeps its feed as it ended', async () => {
+  it('an ended crawl the person started keeps its details as it ended, and still gets an admin', async () => {
     const leaving = await personWithCrawl('Ana');
     const staying = await registeredDevice(app);
     const { crawlId } = leaving;
@@ -230,11 +247,14 @@ describe('DELETE /me', () => {
     expect(await ds.query('SELECT started_by FROM crawls WHERE id = $1', [crawlId])).toEqual([
       { started_by: null },
     ]);
-    const added: { kind: string }[] = await ds.query(
-      'SELECT kind FROM crawl_changes WHERE crawl_id = $1 AND seq > $2 ORDER BY seq',
+    const added: { kind: string; record_id: string; record: unknown }[] = await ds.query(
+      'SELECT kind, record_id, record FROM crawl_changes WHERE crawl_id = $1 AND seq > $2 ORDER BY seq',
       [crawlId, before],
     );
-    expect(added).toEqual([{ kind: 'member' }]);
+    expect(added).toMatchObject([
+      { kind: 'member', record_id: leaving.personId, record: null },
+      { kind: 'member', record_id: staying.personId, record: { isAdmin: true } },
+    ]);
   });
 
   it("the deleted person's token is 401 on the next call", async () => {

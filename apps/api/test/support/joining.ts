@@ -1,0 +1,128 @@
+import type { INestApplication } from '@nestjs/common';
+import request, { type Response } from 'supertest';
+import type { DataSource } from 'typeorm';
+import type { FakeClock } from './app.js';
+import { type TestDevice, registeredDevice, uuidV7 } from './device.js';
+
+export type SignedIn = TestDevice & { token: string };
+export type Admin = SignedIn & { crawlId: string; code: string };
+export type Change = {
+  seq: string;
+  kind: string;
+  record_id: string;
+  record: Record<string, unknown> | null;
+};
+
+/** The calls and the reads that the tests of joining share. All go through the real routes. */
+export function joining(ctx: () => { app: INestApplication; ds: DataSource; clock: FakeClock }) {
+  const http = () => request(ctx().app.getHttpServer());
+  const as = (device: SignedIn, req: request.Test) =>
+    req.set('Authorization', `Bearer ${device.token}`);
+  const now = () => ctx().clock.now().toISOString();
+
+  const push = (device: SignedIn, actions: Record<string, unknown>[]) =>
+    as(device, http().post('/sync/push')).send({
+      sentAt: now(),
+      actions: actions.map((action) => ({ id: uuidV7(), happenedAt: now(), ...action })),
+    });
+
+  async function accepted(res: Response): Promise<void> {
+    if (res.status !== 200) throw new Error(`push: ${res.status} ${JSON.stringify(res.body)}`);
+    for (const one of res.body.results as { status: string }[]) {
+      if (one.status !== 'accepted') throw new Error(`push: ${JSON.stringify(res.body)}`);
+    }
+  }
+
+  /** A registered person; with a name when one is given. */
+  async function person(name?: string): Promise<SignedIn> {
+    const device = await registeredDevice(ctx().app);
+    if (name) await accepted(await push(device, [{ type: 'set-name', name }]));
+    return device;
+  }
+
+  /** A named person who started a crawl, with the crawl's invite code. */
+  async function adminWithCrawl(name = 'Ana'): Promise<Admin> {
+    const device = await person(name);
+    const crawlId = uuidV7();
+    await accepted(await push(device, [{ type: 'start-crawl', crawlId }]));
+    const [row]: { invite_code: string }[] = await ctx().ds.query(
+      'SELECT invite_code FROM crawls WHERE id = $1',
+      [crawlId],
+    );
+    return { ...device, crawlId, code: row!.invite_code };
+  }
+
+  const ask = (device: SignedIn, code: string, requestId: string = uuidV7()) =>
+    as(device, http().post('/join-requests')).send({ requestId, code });
+  const cancel = (device: SignedIn, requestId: string) =>
+    as(device, http().delete(`/join-requests/${requestId}`));
+  const answer = (device: SignedIn, crawlId: string, requestId: string, what: string) =>
+    as(device, http().post(`/crawls/${crawlId}/join-requests/${requestId}/answer`)).send({
+      answer: what,
+    });
+  const settings = (device: SignedIn, crawlId: string, body: object) =>
+    as(device, http().post(`/crawls/${crawlId}/settings`)).send(body);
+  const end = (device: SignedIn, crawlId: string) =>
+    as(device, http().post(`/crawls/${crawlId}/end`));
+  const deleteMe = (device: SignedIn) => as(device, http().delete('/me'));
+
+  /** Asks, and answers with the request's ID. */
+  async function asked(device: SignedIn, admin: Admin): Promise<string> {
+    const requestId = uuidV7();
+    const res = await ask(device, admin.code, requestId);
+    if (res.status !== 200) throw new Error(`ask: ${res.status} ${JSON.stringify(res.body)}`);
+    return requestId;
+  }
+
+  /** Asks and is let in by the admin. */
+  async function letIn(admin: Admin, device: SignedIn): Promise<void> {
+    const requestId = await asked(device, admin);
+    const res = await answer(admin, admin.crawlId, requestId, 'let-in');
+    if (res.status !== 200) throw new Error(`answer: ${res.status} ${JSON.stringify(res.body)}`);
+  }
+
+  const crawlFeed = (crawlId: string): Promise<Change[]> =>
+    ctx().ds.query(
+      'SELECT seq, kind, record_id, record FROM crawl_changes WHERE crawl_id = $1 ORDER BY seq',
+      [crawlId],
+    );
+  const personFeed = (device: TestDevice): Promise<Change[]> =>
+    ctx().ds.query(
+      'SELECT seq, kind, record_id, record FROM person_changes WHERE person_id = $1 ORDER BY seq',
+      [device.personId],
+    );
+  const requestRows = (crawlId: string): Promise<{ id: string; status: string }[]> =>
+    ctx().ds.query(
+      'SELECT id, status FROM join_requests WHERE crawl_id = $1 ORDER BY asked_at, id',
+      [crawlId],
+    );
+  const members = (crawlId: string): Promise<{ person_id: string; is_admin: boolean }[]> =>
+    ctx().ds.query(
+      'SELECT person_id, is_admin FROM crawl_members WHERE crawl_id = $1 ORDER BY joined_at, person_id',
+      [crawlId],
+    );
+
+  return {
+    push,
+    accepted,
+    person,
+    adminWithCrawl,
+    ask,
+    cancel,
+    answer,
+    settings,
+    end,
+    deleteMe,
+    asked,
+    letIn,
+    crawlFeed,
+    personFeed,
+    requestRows,
+    members,
+  };
+}
+
+/** A feed's numbers are 1, 2, 3 with no gaps. */
+export function expectGapless(feed: Change[]): void {
+  expect(feed.map((change) => Number(change.seq))).toEqual(feed.map((_, i) => i + 1));
+}

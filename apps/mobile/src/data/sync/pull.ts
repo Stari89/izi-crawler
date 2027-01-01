@@ -116,6 +116,10 @@ async function writeAnswer(
 
 async function writePersonChange(tx: Queries, change: ReceivedPersonChange): Promise<void> {
   if ('skipped' in change) return;
+  // A `join-request` change (the person's own request to join) is not stored yet, as a record or
+  // as gone: its number counts and nothing is written. The migration that adds its table sets
+  // every feed's position back to 0, so the ones passed over here are read again then.
+  if (change.kind === 'join-request') return;
   if ('gone' in change) {
     if (change.kind === 'crawl') await removeCrawl(tx, change.id);
   } else if (change.kind === 'profile') {
@@ -152,6 +156,8 @@ async function writeCrawlChange(
   change: ReceivedCrawlChange,
 ): Promise<void> {
   if ('skipped' in change) return;
+  // A `join-request` change (someone asks to join) is not stored yet, like `crawl-details` below.
+  if (change.kind === 'join-request') return;
   if ('gone' in change) {
     await tx.run('DELETE FROM crawl_members WHERE crawl_id = ? AND person_id = ?', [
       crawlId,

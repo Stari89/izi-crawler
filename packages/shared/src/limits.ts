@@ -16,3 +16,5 @@ export const INVITE_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 /** The wrong invite codes one device may try within `INVITE_MISS_WINDOW_SECONDS`. */
 export const INVITE_MISSES_MAX = 10;
 export const INVITE_MISS_WINDOW_SECONDS = 600;
+/** The requests to join that may wait in one crawl at once. A person has one waiting request. */
+export const JOIN_REQUESTS_WAITING_MAX = 20;

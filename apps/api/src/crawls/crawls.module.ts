@@ -7,11 +7,14 @@ import { CrawlsService } from './crawls.service.js';
 import { InviteCodes } from './invite-codes.js';
 import { InvitesController } from './invites.controller.js';
 import { InvitesService } from './invites.service.js';
+import { JoinRequestsController } from './join-requests.controller.js';
+import { JoinRequests } from './join-requests.js';
+import { JoinRequestsService } from './join-requests.service.js';
 import { StartCrawlHandler } from './start-crawl.handler.js';
 
 @Module({
   imports: [FeedsModule],
-  controllers: [CrawlsController, InvitesController],
+  controllers: [CrawlsController, InvitesController, JoinRequestsController],
   providers: [
     CrawlLocks,
     CrawlsService,
@@ -19,6 +22,8 @@ import { StartCrawlHandler } from './start-crawl.handler.js';
     CrawlMembersFeed,
     InviteCodes,
     InvitesService,
+    JoinRequests,
+    JoinRequestsService,
   ],
   exports: [CrawlLocks, StartCrawlHandler],
 })
