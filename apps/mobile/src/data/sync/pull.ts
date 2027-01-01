@@ -159,10 +159,13 @@ async function writeCrawlChange(
     ]);
   } else if (change.kind === 'crawl') {
     await writeCrawl(tx, change.record);
-  } else {
+  } else if (change.kind === 'member') {
     await writeMember(tx, change.record);
     await keepWaitingNameOnMyMemberRows(tx);
   }
+  // A `crawl-details` change (the invite code, who lets people in) is not stored yet: its number
+  // counts and nothing is written. The migration that adds its table sets every feed's position
+  // back to 0, so the ones passed over here are read again then.
 }
 
 // The two below replace the whole row, so it is no longer one that waits for the server.

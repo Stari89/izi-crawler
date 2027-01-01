@@ -1,0 +1,137 @@
+import {
+  INVITE_MISSES_MAX,
+  INVITE_MISS_WINDOW_SECONDS,
+  type LookUpInviteResponse,
+} from '@izi-crawler/shared';
+import { Inject, Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import type { DataSource } from 'typeorm';
+import { apiError } from '../common/api-error.js';
+import { Clock } from '../common/clock.js';
+import type { Identity } from '../identity/token.service.js';
+
+/** A crawl that is on, as its invite code finds it. */
+export type InvitedCrawl = {
+  id: string;
+  name: string | null;
+  startedAt: Date;
+  /** The starter's name now; null when they have none or have deleted their data. */
+  startedByName: string | null;
+  memberCount: number;
+};
+
+type InvitedCrawlRow = {
+  id: string;
+  name: string | null;
+  started_at: Date;
+  started_by_name: string | null;
+  member_count: number;
+};
+
+/** The postgres driver answers an UPDATE as [rows, affectedCount]. */
+function returned<Row>(result: unknown): Row[] {
+  return (Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result) as Row[];
+}
+
+/**
+ * Finding a crawl by its invite code, and the limit on wrong codes that goes with it. A code lets
+ * nobody in: a right one shows the crawl's name, its starter's name and its member count.
+ */
+@Injectable()
+export class InvitesService {
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    @Inject(Clock) private readonly clock: Clock,
+  ) {}
+
+  /** What someone with a code sees of the crawl. Its ID is not part of it. */
+  async lookUp(identity: Identity, code: string): Promise<LookUpInviteResponse> {
+    const crawl = await this.findByCode(identity, code);
+    return {
+      crawl: {
+        name: crawl.name,
+        startedAt: crawl.startedAt.toISOString(),
+        startedByName: crawl.startedByName,
+        memberCount: crawl.memberCount,
+      },
+    };
+  }
+
+  /**
+   * The crawl that is on and has this code, under the limit on wrong codes: a device may try
+   * `INVITE_MISSES_MAX` wrong codes in `INVITE_MISS_WINDOW_SECONDS`, and is then answered 429
+   * `too_many_tries`, whatever the code, until the window has passed. The window starts with the
+   * first wrong code and does not move. A wrong code is 404 `invite_not_found`; a right one is not
+   * counted. Every call that takes a code goes through here, so they share the one count.
+   *
+   * Call it outside any transaction. The try is counted first, in a statement of its own that is
+   * committed at once and refuses at the limit, and given back when the code was right. Counting
+   * only after a miss would let any number of requests sent at the same moment pass the check
+   * before one of them was counted; and a count inside a transaction that then answers 404 would
+   * be rolled back with it.
+   */
+  async findByCode(identity: Identity, code: string): Promise<InvitedCrawl> {
+    const windowAt = await this.countTry(identity.deviceId);
+    const rows: InvitedCrawlRow[] = await this.ds.query(
+      `SELECT c.id, c.name, c.started_at, p.name AS started_by_name,
+              (SELECT count(*)::int FROM crawl_members m WHERE m.crawl_id = c.id) AS member_count
+       FROM crawls c LEFT JOIN persons p ON p.id = c.started_by
+       WHERE c.invite_code = $1 AND c.ended_at IS NULL`,
+      [code],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw apiError(404, 'invite_not_found', 'No crawl has this code. It may have ended');
+    }
+    await this.giveBack(identity.deviceId, windowAt);
+    return {
+      id: row.id,
+      name: row.name,
+      startedAt: row.started_at,
+      startedByName: row.started_by_name,
+      memberCount: row.member_count,
+    };
+  }
+
+  /**
+   * Counts one try, unless the device is at the limit in a window that has not passed: then 429.
+   * One statement, so tries at the same moment are counted one after another. Answers with the
+   * start of the window the try was counted in.
+   */
+  private async countTry(deviceId: string): Promise<Date> {
+    const now = this.clock.now();
+    const windowsAfter = new Date(now.getTime() - INVITE_MISS_WINDOW_SECONDS * 1000);
+    const counted = returned<{ invite_miss_window_at: Date }>(
+      await this.ds.query(
+        `UPDATE devices SET
+           invite_misses = CASE
+             WHEN invite_miss_window_at IS NOT NULL AND invite_miss_window_at > $2
+             THEN invite_misses + 1 ELSE 1 END,
+           invite_miss_window_at = CASE
+             WHEN invite_miss_window_at IS NOT NULL AND invite_miss_window_at > $2
+             THEN invite_miss_window_at ELSE $3 END
+         WHERE id = $1
+           AND NOT (invite_miss_window_at IS NOT NULL AND invite_miss_window_at > $2
+                    AND invite_misses >= $4)
+         RETURNING invite_miss_window_at`,
+        [deviceId, windowsAfter, now, INVITE_MISSES_MAX],
+      ),
+    );
+    if (counted[0]) return counted[0].invite_miss_window_at;
+    // No row was written: the device is at the limit, or it was deleted after the guard saw it.
+    const exists: unknown[] = await this.ds.query('SELECT 1 FROM devices WHERE id = $1', [
+      deviceId,
+    ]);
+    if (exists.length === 0) throw apiError(401, 'token_invalid', 'The access token is not valid');
+    throw apiError(429, 'too_many_tries', 'Too many wrong codes. Try again in a few minutes');
+  }
+
+  /** The code was right: the try counted for it is taken off, if its window is still the one. */
+  private async giveBack(deviceId: string, windowAt: Date): Promise<void> {
+    await this.ds.query(
+      `UPDATE devices SET invite_misses = invite_misses - 1
+       WHERE id = $1 AND invite_miss_window_at = $2 AND invite_misses > 0`,
+      [deviceId, windowAt],
+    );
+  }
+}

@@ -125,9 +125,25 @@ describe('DELETE /me', () => {
       [crawlId, staying.personId, clock.now()],
     );
 
+    expect(await ds.query('SELECT started_by FROM crawls WHERE id = $1', [crawlId])).toEqual([
+      { started_by: leaving.personId },
+    ]);
+
     expect((await deleteMe(leaving)).status).toBe(204);
 
     expect(await count('crawls WHERE id = $1', crawlId)).toBe(1);
+    // The crawl no longer says who started it, and keeps its invite code.
+    const [row]: { started_by: string | null; invite_code: string }[] = await ds.query(
+      'SELECT started_by, invite_code FROM crawls WHERE id = $1',
+      [crawlId],
+    );
+    expect(row!.started_by).toBeNull();
+    const looked = await request(app.getHttpServer())
+      .post('/invites/lookup')
+      .set('Authorization', `Bearer ${staying.token}`)
+      .send({ code: row!.invite_code });
+    expect(looked.status).toBe(200);
+    expect(looked.body.crawl).toMatchObject({ startedByName: null, memberCount: 1 });
     expect(
       await ds.query('SELECT person_id FROM crawl_members WHERE crawl_id = $1', [crawlId]),
     ).toEqual([{ person_id: staying.personId }]);

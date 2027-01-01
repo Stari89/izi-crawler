@@ -1,5 +1,11 @@
-import type { EndCrawlResponse } from '@izi-crawler/shared';
-import { Controller, HttpCode, Inject, Param, Post } from '@nestjs/common';
+import {
+  type CrawlSettingsRequest,
+  type CrawlSettingsResponse,
+  type EndCrawlResponse,
+  crawlSettingsRequestSchema,
+} from '@izi-crawler/shared';
+import { Body, Controller, HttpCode, Inject, Param, Post } from '@nestjs/common';
+import { ZodBody } from '../common/zod-body.pipe.js';
 import { CurrentIdentity } from '../identity/current-identity.decorator.js';
 import type { Identity } from '../identity/token.service.js';
 import { CrawlsService } from './crawls.service.js';
@@ -15,5 +21,16 @@ export class CrawlsController {
     @Param('crawlId') crawlId: string,
   ): Promise<EndCrawlResponse> {
     return { crawl: await this.crawls.end(identity, crawlId) };
+  }
+
+  @Post(':crawlId/settings')
+  @HttpCode(200)
+  async settings(
+    @CurrentIdentity() identity: Identity,
+    @Param('crawlId') crawlId: string,
+    @Body(new ZodBody(crawlSettingsRequestSchema)) body: CrawlSettingsRequest,
+  ): Promise<CrawlSettingsResponse> {
+    await this.crawls.changeSettings(identity, crawlId, body);
+    return {};
   }
 }

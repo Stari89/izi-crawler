@@ -178,6 +178,7 @@ describe('a crawl with several members: locks', () => {
     expect(feed.slice(feedAtStart).map((c) => [c.kind, c.record.name ?? null])).toEqual([
       ['member', 'Cene'],
       ['crawl', null],
+      ['crawl-details', null],
     ]);
     expect(deadlocksLogged()).toEqual([]);
   });
@@ -300,9 +301,10 @@ describe('a crawl with several members: locks', () => {
     expect(await endedAt(crawlId)).not.toBeNull();
     const feed = await crawlFeed(crawlId);
     expectGapless(feed);
-    expect(feed.slice(-2).map((c) => [c.kind, c.record_id])).toEqual([
+    expect(feed.slice(-3).map((c) => [c.kind, c.record_id])).toEqual([
       ['member', member.personId],
       ['crawl', crawlId],
+      ['crawl-details', crawlId],
     ]);
     expect(await personFeed(admin.personId)).toHaveLength(adminFeedBefore + 1);
     expect(deadlocksLogged()).toEqual([]);
@@ -418,9 +420,10 @@ describe('a crawl with several members: locks', () => {
       expectGapless(await personFeed(admin.personId));
       const joinerFeed = await personFeed(joiner.personId);
       expectGapless(joinerFeed);
-      // Nothing is written into the crawl after its end.
+      // Nothing is written into the crawl after its end: the end's two changes are the last.
       const endIndex = feed.findIndex((c) => c.kind === 'crawl' && c.record.endedAt !== null);
-      expect(endIndex).toBe(feed.length - 1);
+      expect(endIndex).toBe(feed.length - 2);
+      expect(feed.at(-1)).toMatchObject({ kind: 'crawl-details', record: { inviteCode: null } });
       // Whoever became a member before the end is told of it; whoever came too late is no member.
       const told = joinerFeed.some((c) => c.kind === 'crawl' && c.record.endedAt);
       expect(told).toBe(joined);

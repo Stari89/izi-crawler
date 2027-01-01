@@ -24,6 +24,21 @@ export const memberRecordSchema = z.object({
 });
 export type MemberRecord = z.infer<typeof memberRecordSchema>;
 
+export const letsInSchema = z.enum(['admins', 'members']);
+export type LetsIn = z.infer<typeof letsInSchema>;
+
+/**
+ * What only members may have of a crawl, so a kind of its own: the invite code (null once the
+ * crawl has ended), who lets people in, and the starter's name as it was when this was written.
+ */
+export const crawlDetailsRecordSchema = z.object({
+  crawlId: idSchema,
+  inviteCode: z.string().nullable(),
+  letsIn: letsInSchema,
+  startedByName: z.string().nullable(),
+});
+export type CrawlDetailsRecord = z.infer<typeof crawlDetailsRecordSchema>;
+
 const seqSchema = z.number().int().nonnegative();
 
 export const personChangeSchema = z.union([
@@ -61,6 +76,13 @@ export const crawlChangeSchema = z.union([
     id: idSchema,
     record: memberRecordSchema,
   }),
+  z.object({
+    seq: seqSchema,
+    kind: z.literal('crawl-details'),
+    id: idSchema,
+    record: crawlDetailsRecordSchema,
+  }),
+  // A `crawl-details` record is never gone: ending writes it again with no code.
   z.object({
     seq: seqSchema,
     kind: z.enum(['crawl', 'member']),
