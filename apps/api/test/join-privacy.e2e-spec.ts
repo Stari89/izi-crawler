@@ -760,6 +760,23 @@ describe('joining, and what is kept from whom', () => {
       });
     });
 
+    it('the starter and last member of an ended crawl that someone left: the leaver is told', async () => {
+      const ana = await j.adminWithCrawl();
+      const cene = await j.person('Cene');
+      await j.letIn(ana, cene);
+      ok(await j.leave(cene, ana.crawlId));
+      ok(await j.end(ana, ana.crawlId));
+      const before = (await j.crawlFeed(ana.crawlId)).length;
+
+      expect((await j.deleteMe(ana)).status).toBe(204);
+
+      expect((await j.crawlFeed(ana.crawlId)).slice(before)).toMatchObject([
+        { kind: 'member', record_id: ana.personId, record: null },
+        { kind: 'crawl-details', record: { startedByName: null, inviteCode: null } },
+      ]);
+      expect(JSON.stringify(await page(cene, ana.crawlId, 0))).not.toContain('Ana');
+    });
+
     it('holds the row of a crawl the person only ever asked to join', async () => {
       const ana = await j.adminWithCrawl();
       const borut = await j.person('Borut');

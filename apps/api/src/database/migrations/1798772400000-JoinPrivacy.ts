@@ -8,14 +8,15 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * then took another name showed that name in the crawl. The crawl now keeps the name itself: it
  * follows the starter while they are in the crawl and stays as it was once they have gone.
  * Filled in here: a crawl that is on gets the name its starter has now (for a starter who went
- * before this migration that is the name the crawl showed until today), and an ended crawl the
- * name its last `crawl-details` record has.
+ * before this migration that is the name the crawl showed until today), and an ended crawl that
+ * still has a starter the name its last `crawl-details` record has.
  *
  * **Requests to join are for whoever may answer them.** The pull now sends a request's record
  * only to someone who may answer it. Until now every member's device received every request, so
  * a device may hold requests its person may not answer. Each request that waits is therefore
  * written to its crawl's feed again here: first gone, which every member's device reads, then
- * its record, which only those who may answer get. Like `InvitesAndSettings`, this writes feed
+ * its record, which only those who may answer get. The pull asks for the newest record of a
+ * request at every read, so those records get an index of their own. Like `InvitesAndSettings`, this writes feed
  * changes without `FeedService` and takes a time without `Clock`: a migration has neither.
  *
  * **The names of people who deleted their data.** "Delete my data" now takes the person's name
@@ -23,7 +24,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * done here as far as the rows still say whose a record was: a `member` record of a person who
  * has no row any more loses its name, and so do the `crawl-details` records of a crawl whose
  * starter is gone. (Their requests' records name nobody who can be found; the pull sends an old
- * request's record to no one.)
+ * request's record to no one.) Nothing is appended for it: a device that read such a record
+ * before keeps the name until it reads the feed again.
  *
  * The API of the version before still runs for a moment after this migration. A crawl it starts
  * in that moment keeps no name for its starter, and a name a starter sets then does not reach
@@ -54,6 +56,10 @@ export class JoinPrivacy1798772400000 implements MigrationInterface {
       UPDATE crawl_changes ch SET record = jsonb_set(ch.record, '{startedByName}', 'null'::jsonb)
       WHERE ch.kind = 'crawl-details' AND ch.record IS NOT NULL
         AND EXISTS (SELECT 1 FROM crawls c WHERE c.id = ch.crawl_id AND c.started_by IS NULL)`);
+
+    await queryRunner.query(`
+      CREATE INDEX crawl_changes_join_requests ON crawl_changes (crawl_id, record_id, seq)
+      WHERE kind = 'join-request' AND record IS NOT NULL`);
 
     const now = new Date();
     const waiting: {
@@ -100,6 +106,7 @@ export class JoinPrivacy1798772400000 implements MigrationInterface {
 
   /** The changes written to the feeds stay: a feed's numbers have no gaps. */
   public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query('DROP INDEX IF EXISTS crawl_changes_join_requests');
     await queryRunner.query('ALTER TABLE crawls DROP COLUMN started_by_name');
   }
 }

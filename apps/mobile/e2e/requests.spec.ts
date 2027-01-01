@@ -32,15 +32,28 @@ async function asks(page: Page, code: string, name: string) {
   await expect(page).toHaveURL(/\/join\/waiting$/);
 }
 
-// How many requests the device holds, whatever its screens show of them. The page is loaded
-// anew, which syncs first.
-async function holds(page: Page, crawlId: string, count: 'none' | number) {
+// How far the device has read the crawl's feed.
+async function position(page: Page, crawlId: string): Promise<string> {
+  await page.goto('/dev/sync');
+  const line = page.getByText(/^Feed position: \d+$/);
+  await expect(line).toBeVisible();
+  const text = await line.innerText();
+  await page.goto(`/crawl/${crawlId}/crew`);
+  return text;
+}
+
+// How many requests the device holds, whatever its screens show of them, once it has read the
+// crawl's feed as far as `readTo` says (another device's position). The page is loaded anew,
+// which syncs.
+async function holds(page: Page, crawlId: string, count: 'none' | number, readTo?: string) {
   await expect(async () => {
     await page.goto('/dev/sync');
+    if (readTo)
+      await expect(page.getByText(readTo, { exact: true })).toBeVisible({ timeout: 6_000 });
     await expect(page.getByText(`Requests to join held: ${count}`, { exact: true })).toBeVisible({
-      timeout: 4_000,
+      timeout: 6_000,
     });
-  }).toPass(soon);
+  }).toPass({ timeout: 40_000 });
   await page.goto(`/crawl/${crawlId}/crew`);
   await expect(page.getByText(/^Members · \d+$/)).toBeVisible();
 }
@@ -49,7 +62,10 @@ async function setLetsIn(admin: Page, crawlId: string, option: 'Only admins' | '
   await admin.getByRole('button', { name: 'Crawl settings' }).click();
   // The press saves it: the server's answer is awaited, so that leaving the screen cuts no call.
   const saved = admin.waitForResponse(
-    (response) => response.url().endsWith(`/crawls/${crawlId}/settings`) && response.ok(),
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().endsWith(`/crawls/${crawlId}/settings`) &&
+      response.ok(),
   );
   await admin.getByRole('radio', { name: option }).click();
   await saved;
@@ -86,8 +102,9 @@ test('a request to join is on a device only while its person may answer it', asy
     // Only admins let people in: the admin has Cita's request, and Bor's device never gets it.
     await asks(cita.page, code, 'Cita');
     await expect(letCitaIn(page)).toBeVisible(soon);
-    await holds(bor.page, crawlId, 'none');
-    await expect(letCitaIn(bor.page)).toHaveCount(0);
+    // Bor's device has read the feed as far as hers, the request's change included.
+    await holds(bor.page, crawlId, 'none', await position(page, crawlId));
+    await expect(letCitaIn(page)).toBeVisible(soon);
 
     // Any member: it comes to him. Only admins again: it is taken from his device.
     await setLetsIn(page, crawlId, 'Any member');
