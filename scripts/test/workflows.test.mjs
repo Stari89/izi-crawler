@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { URL } from 'node:url';
 
 const folder = new URL('../../.github/workflows/', import.meta.url);
 const files = readdirSync(folder).filter((name) => /\.ya?ml$/.test(name));
