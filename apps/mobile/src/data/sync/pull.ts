@@ -1,4 +1,5 @@
 import {
+  type CrawlDetailsRecord,
   type CrawlRecord,
   type MemberRecord,
   PULL_MAX_CRAWLS,
@@ -14,7 +15,10 @@ import { keepWaitingNameOnMyMemberRows, writeServerName } from '../me';
 import { ApiResponseError, type SyncApi } from './api';
 import type { Session } from './session';
 
-type Deps = { database: Database; api: SyncApi; session: Session };
+// 'live': only the feeds of crawls that are on, for the poll that runs every few seconds while a
+// crawl's screen is open. A full pull asks every crawl the device holds, ended ones too.
+export type PullScope = 'all' | 'live';
+type Deps = { database: Database; api: SyncApi; session: Session; scope?: PullScope };
 type OkCrawl = Extract<ReceivedCrawlFeedResult, { status: 'ok' }>;
 
 // The row of the person's feed. Every other row is a crawl's, named by its ID.
@@ -26,11 +30,15 @@ const MAX_REQUESTS = 1000;
 // from the last answer written. A change this version of the app cannot read is skipped, and its
 // number still counts.
 // Nothing here guards against two calls at the same time: the caller runs one at a time.
-export async function pullFeeds({ database, api, session }: Deps): Promise<void> {
+export async function pullFeeds({ database, api, session, scope = 'all' }: Deps): Promise<void> {
   // The crawls read to their end in this pull.
   const done = new Set<string>();
+  // The crawls this pull has asked for. A 'live' pull reads each of them to its end, also one
+  // that ended on the way: what is left of its feed would otherwise wait for a full cycle.
+  const begun = new Set<string>();
   for (let count = 0; count < MAX_REQUESTS; count++) {
-    const request = await nextRequest(database, done);
+    const request = await nextRequest(database, done, begun, scope);
+    for (const { crawlId } of request.crawls) begun.add(crawlId);
     const response = await session.withToken((accessToken) => api.pull(accessToken, request));
     checkAnswer(request, response);
     const { read, removed } = await database.transaction((tx) =>
@@ -39,24 +47,38 @@ export async function pullFeeds({ database, api, session }: Deps): Promise<void>
     // First the removed ones: a crawl that was removed and named again has to be read again.
     for (const crawlId of removed) done.delete(crawlId);
     for (const crawlId of read) done.add(crawlId);
-    if (!response.person.more && (await crawlsToAsk(database, done)).length === 0) return;
+    if (!response.person.more && (await crawlsToAsk(database, done, begun, scope)).length === 0)
+      return;
   }
   throw new Error(`The feeds did not end after ${MAX_REQUESTS} requests`);
 }
 
-async function crawlsToAsk(db: Queries, done: ReadonlySet<string>): Promise<PullRequest['crawls']> {
-  const rows = await db.all<{ feed: string; position: number }>(
-    'SELECT feed, position FROM feed_positions WHERE feed <> ? ORDER BY feed',
+async function crawlsToAsk(
+  db: Queries,
+  done: ReadonlySet<string>,
+  begun: ReadonlySet<string>,
+  scope: PullScope,
+): Promise<PullRequest['crawls']> {
+  const rows = await db.all<{ feed: string; position: number; is_on: number }>(
+    `SELECT feed, position,
+            feed IN (SELECT id FROM crawls WHERE ended_at IS NULL) AS is_on
+     FROM feed_positions WHERE feed <> ? ORDER BY feed`,
     [PERSON_FEED],
   );
   return rows
+    .filter(({ feed, is_on }) => scope === 'all' || is_on === 1 || begun.has(feed))
     .filter(({ feed }) => !done.has(feed))
     .map(({ feed, position }) => ({ crawlId: feed, after: position }));
 }
 
-async function nextRequest(db: Queries, done: ReadonlySet<string>): Promise<PullRequest> {
+async function nextRequest(
+  db: Queries,
+  done: ReadonlySet<string>,
+  begun: ReadonlySet<string>,
+  scope: PullScope,
+): Promise<PullRequest> {
   const after = (await positionOf(db, PERSON_FEED)) ?? 0;
-  const crawls = await crawlsToAsk(db, done);
+  const crawls = await crawlsToAsk(db, done, begun, scope);
   return { person: { after }, crawls: crawls.slice(0, PULL_MAX_CRAWLS) };
 }
 
@@ -156,7 +178,9 @@ async function writeCrawlChange(
   change: ReceivedCrawlChange,
 ): Promise<void> {
   if ('skipped' in change) return;
-  // A `join-request` change (someone asks to join) is not stored yet, like `crawl-details` below.
+  // A `join-request` change (someone asks to join) is not stored yet, as a record or as gone: its
+  // number counts and nothing is written. The migration that adds its table sets every feed's
+  // position back to 0, so the ones passed over here are read again then.
   if (change.kind === 'join-request') return;
   if ('gone' in change) {
     await tx.run('DELETE FROM crawl_members WHERE crawl_id = ? AND person_id = ?', [
@@ -168,10 +192,9 @@ async function writeCrawlChange(
   } else if (change.kind === 'member') {
     await writeMember(tx, change.record);
     await keepWaitingNameOnMyMemberRows(tx);
+  } else {
+    await writeDetails(tx, change.record);
   }
-  // A `crawl-details` change (the invite code, who lets people in) is not stored yet: its number
-  // counts and nothing is written. The migration that adds its table sets every feed's position
-  // back to 0, so the ones passed over here are read again then.
 }
 
 // The two below replace the whole row, so it is no longer one that waits for the server.
@@ -196,7 +219,18 @@ async function writeMember(tx: Queries, record: MemberRecord) {
   );
 }
 
+// Never gone by itself: the end writes it again with no code, and it goes with its crawl.
+async function writeDetails(tx: Queries, record: CrawlDetailsRecord) {
+  const { crawlId, inviteCode, letsIn, startedByName } = record;
+  await tx.run(
+    `REPLACE INTO crawl_details (crawl_id, invite_code, lets_in, started_by_name)
+     VALUES (?, ?, ?, ?)`,
+    [crawlId, inviteCode, letsIn, startedByName],
+  );
+}
+
 async function removeCrawl(tx: Queries, crawlId: string): Promise<void> {
+  await tx.run('DELETE FROM crawl_details WHERE crawl_id = ?', [crawlId]);
   await tx.run('DELETE FROM crawl_members WHERE crawl_id = ?', [crawlId]);
   await tx.run('DELETE FROM crawls WHERE id = ?', [crawlId]);
   await tx.run('DELETE FROM feed_positions WHERE feed = ?', [crawlId]);

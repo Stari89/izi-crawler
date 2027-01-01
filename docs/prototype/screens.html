@@ -395,7 +395,8 @@ const screens = {
 
   'invite': { name: 'Invite', notes: [
     'Opened from the Crew tab. Any member can open it, not only an admin.',
-    'An invite lets nobody in by itself: whoever uses it asks to join.',
+    'An invite lets nobody in by itself: whoever uses it asks to join. A line under the code says who lets them in: an admin, or anyone in the crawl.',
+    'A crawl started with no connection has no code until it has reached the server: "The invite appears when you are back online." A crawl that has ended has no invite.',
     'The observer link is here too, with a line on what observers see now.',
   ], html: `
     <div class="bar"><span data-back>&times;</span><span>Invite</span><span></span></div>
@@ -765,7 +766,9 @@ const screens = {
     '"End the crawl" asks first, on the screen ("End the crawl?", "End the crawl", "Cancel"), ends it for everyone and opens the montage. It needs a connection. Until the montage is built, ending leads to Home. A crawl that ends while one of its screens is open closes to Crawls.',
     'A crawl started with no connection that has not reached the server yet has "Discard" in place of "End the crawl".',
     'The observer permissions are one collapsible row, closed at first, with a summary line. A planned crawl has the same row in its settings.',
-    '"Who lets people in" has two values. Someone who was removed can only be let back in by an admin.',
+    'The name is saved when the field is left. It has up to 40 characters; an empty field goes back to the name made from the start time, which shows as the placeholder.',
+    '"Who lets people in" has two values, saved on the press. Someone who was removed can only be let back in by an admin.',
+    'The name and "Who lets people in" need a connection: with none both are off, with the one line "The name and who lets people in need a connection." Saved, but not read back yet: "Saved. It shows here after the next sync." Until the crawl\'s settings have come from the server: "Getting what is set..."',
     'A crawl can have several admins, all equal. "Stop being an admin" is disabled for the only admin, with the line "You are the only admin".',
     'Someone who leaves keeps the crawl in their past crawls and gets the montage when it ends.',
     'When the last admin leaves, the member who has been in the crawl longest becomes an admin, with a chat log line.',
@@ -802,7 +805,7 @@ const screens = {
     <div class="btn" data-go="montage">End the crawl</div>` },
 
   'settings-member': { name: 'Crawl settings (member)', notes: [
-    'The same screen, read-only.',
+    'The same screen, read-only, with the line "Only an admin can change these."',
     'When the last member leaves, the crawl ends.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Crawl</span><span></span></div>

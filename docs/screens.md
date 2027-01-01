@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.10)
+# Izi Crawler: Screens (draft v0.11)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -88,7 +88,8 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 
 ### Invite
 - Opened from the Crew tab of a crawl, and from the title row of a planned crawl. Any member can open it.
-- Join section: the QR code, the short code and "Share join link". An invite lets nobody in by itself: whoever uses it asks to join.
+- Join section: the QR code, the short code and "Share join link". An invite lets nobody in by itself: whoever uses it asks to join, and a line under the code says who lets them in (an admin, or anyone in the crawl).
+- A crawl that has ended has no invite: its code stops working, and the screen leads to the past crawl.
 - Observer section: "Share observer link", with a line on what observers see now.
 
 ## Routes
@@ -216,15 +217,17 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ### Crawl settings
 - **Admin:** the name, "Who lets people in" with the two options "Only admins" and "Any member" (one is always selected; "Only admins" at first), one collapsible "Observer permissions" row, closed at first, with a summary line. Opened, it shows "Can see" (one toggle per kind of data: route, check-ins, photos, chat, members, live locations, SOS events) and "Can do" (the switch "Observers can write in the chat"). Then the "Me" group with "Mute notifications", and a group "The crawl" with the four actions "Save as a route", "Stop being an admin", "Leave the crawl" and "End the crawl". The actions have no colour.
 - "Stop being an admin" makes that admin a plain member. For the only admin it is disabled, with the line "You are the only admin".
+- The name is saved when the field is left. The field is empty while the crawl has no name of its own, over the name made from its start ("Friday night"); emptying it gives that name back. A name has up to 40 characters.
+- "Who lets people in" is saved on the press. Both it and the name are asked of the server and show once its answer has come back through the sync; when they were saved but could not be read back yet, the screen says "Saved. It shows here after the next sync." and shows what the device has until then. A name the server did not take stays in the field and is tried again when the field is left again; it is not sent by itself. Until the crawl's settings have come from the server, both are off with the line "Getting what is set..." When the server refuses (no admin any more, the crawl is gone or has ended) the screen says why.
 - Under "Who lets people in": "Someone who was removed can only be let back in by an admin."
 - Under "Leave the crawl": "You keep this crawl in your past crawls and get the montage when it ends."
-- **Other members:** the same screen read-only, with the "Me" group and "Leave the crawl".
+- **Other members:** the same screen read-only, with the line "Only an admin can change these.", the "Me" group and "Leave the crawl".
 - A toggle takes effect for observers at once.
 - "End the crawl" asks first, on the screen: "End the crawl?", a line that it ends for everyone, moves to the past crawls and cannot be undone, with "End the crawl" and "Cancel". It ends the crawl for everyone and opens the montage. It is for admins and needs a connection: with none the row is disabled with "Needs a connection", and when the server is not reached the screen says so and stays; if the server did end the crawl and only its answer was lost, the crawl closes as soon as the device hears of it. When the server refuses (the person is no admin any more, or the crawl is gone) the screen says why. Until the montage is built (feature 10), ending leads to Home, where the crawl is under "Past".
 - A crawl that ends while one of its screens is open closes there, and the app shows Crawls. What a member sees when another admin ends the crawl is decided with features 2 and 10; until then this holds for everyone.
 - When the last admin leaves and others remain, the member who has been in the crawl longest becomes an admin, with the chat log line "<Name> is now an admin". When the last member leaves, the crawl ends.
 - A crawl started with no connection that has not reached the server yet has "Discard" in place of "End the crawl". It works with no connection and removes the crawl from the device. Once a try to send the crawl has gone out, "Discard" is off, with a line that says so, until the server has answered.
-- With no connection, "Mute notifications" still works. Everything else on the screen is disabled, with the line "Needs a connection".
+- With no connection, "Mute notifications" still works. Everything else on the screen is disabled: the name and the two options with the one line "The name and who lets people in need a connection.", each action with "Needs a connection". For a crawl that has not reached the server yet the name and the two options are off in the same way; its "Discard" works.
 
 ## SOS
 

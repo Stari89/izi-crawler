@@ -82,14 +82,15 @@ export async function writeServerName(tx: Queries, name: string | null): Promise
   );
 }
 
-// My member rows carry the name the device shows for me, in every crawl, ended ones too. So Crew
-// and the chat's lines follow a name before it is sent. The server writes a new name only into
-// crawls that are on (since feature 2, slice 1); this follows it in feature 2, slice 4.
+// My member rows carry the name the device shows for me, in every crawl that is on. So Crew and
+// the chat's lines follow a name before it is sent. An ended crawl keeps the names it ended with,
+// as on the server, which writes a new name only into crawls that are on.
 // The server's member record replaces the row when it comes.
 async function showNameOnMyMemberRows(tx: Queries): Promise<void> {
   await tx.run(
     `UPDATE crawl_members SET name = (SELECT name FROM me WHERE id = 1)
      WHERE person_id = (SELECT person_id FROM identity WHERE id = 1)
+       AND crawl_id IN (SELECT id FROM crawls WHERE ended_at IS NULL)
        AND EXISTS (SELECT 1 FROM me WHERE id = 1)`,
   );
 }

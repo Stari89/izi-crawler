@@ -259,7 +259,18 @@ describe('my name in my member rows', () => {
       (row) => row.name,
     );
 
-  async function addMember(crawlId: string, personId: string, name: string) {
+  // In a crawl that is on, unless it is given an end.
+  async function addMember(
+    crawlId: string,
+    personId: string,
+    name: string,
+    endedAt: string | null = null,
+  ) {
+    await db.run('INSERT OR IGNORE INTO crawls (id, started_at, ended_at) VALUES (?, ?, ?)', [
+      crawlId,
+      PINNED_TIME,
+      endedAt,
+    ]);
     await db.run(
       `INSERT INTO crawl_members (crawl_id, person_id, name, is_admin, joined_at)
        VALUES (?, ?, ?, 0, ?)`,
@@ -267,7 +278,26 @@ describe('my name in my member rows', () => {
     );
   }
 
-  it('a new name shows on my rows at once, in every crawl, and on nobody else', async () => {
+  it('an ended crawl keeps the name it ended with: a new name, a discard and a refusal leave it', async () => {
+    await setServerName('Ana');
+    await addMember('ended', identity.personId, 'Ana', PINNED_TIME);
+    await addMember('on', identity.personId, 'Ana');
+    await setName(db, 'Bo');
+    expect(await memberNames()).toEqual(['Ana', 'Bo']);
+
+    await db.run("UPDATE crawl_members SET name = 'Then' WHERE crawl_id = 'ended'");
+    const [action] = await nameActions();
+    await discard(db, action!.id);
+    expect(await memberNames()).toEqual(['Then', 'Ana']);
+
+    await setName(db, 'Cy');
+    const [next] = await nameActions();
+    await refuseEntry(db, next!.id, 'name_length', 'A name is 1 to 40 characters');
+    await db.transaction((tx) => ACTION_KINDS['set-name'].refused(tx, next!));
+    expect(await memberNames()).toEqual(['Then', 'Ana']);
+  });
+
+  it('a new name shows on my rows at once, in every crawl that is on, and on nobody else', async () => {
     await setServerName('Ana');
     await addMember('crawl-1', identity.personId, 'Ana');
     await addMember('crawl-1', 'someone-else', 'Luka');

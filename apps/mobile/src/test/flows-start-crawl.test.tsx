@@ -162,7 +162,8 @@ describe('starting a crawl', () => {
     expect(screen.getByText('Members · 1')).toBeTruthy();
     expect(screen.getByText('Ana')).toBeTruthy();
     expect(screen.getByText('Admin')).toBeTruthy();
-    for (const gone of ['Invite', "I'm heading home", 'Share my location', 'Directions']) {
+    expect(screen.getByRole('link', { name: 'Invite' })).toBeTruthy();
+    for (const gone of ["I'm heading home", 'Share my location', 'Directions']) {
       expect(screen.queryByText(gone)).toBeNull();
     }
 
@@ -172,8 +173,8 @@ describe('starting a crawl', () => {
     await fireEvent.press(button('Crawl settings'));
     expect(app.getPathname()).toBe(`/crawl/${crawlId}/settings`);
     const name = screen.getByLabelText('Name');
-    expect(name.props.value).toBe(await titleOf(crawlId));
-    expect(name.props.editable).toBe(false);
+    // No name of its own yet: the field is empty over the made one, for the admin to fill.
+    expect(name.props).toMatchObject({ value: '', placeholder: await titleOf(crawlId) });
     // Sent: nothing to discard. Ending the crawl is the next slice.
     for (const gone of ['Discard', 'Leave the crawl', 'Save as a route', 'Mute notifications']) {
       expect(screen.queryByText(gone)).toBeNull();
@@ -270,7 +271,7 @@ describe('while in a crawl', () => {
     expect(testRouter.canGoBack()).toBe(false);
   });
 
-  it('a new name shows on Crew and in the chat at once', async () => {
+  it('a new name shows on Crew at once; the chat keeps the name the crawl started with', async () => {
     const app = await renderApp('/crawls');
     const crawlId = await startFromHome(app);
     await waitFor(() => expect(server.crawls.size).toBe(1));
@@ -286,7 +287,8 @@ describe('while in a crawl', () => {
     expect(app.getPathname()).toBe(`/crawl/${crawlId}/crew`);
     expect(screen.getByText('Bo')).toBeTruthy();
     await fireEvent.press(tab('Chat'));
-    expect(screen.getByText('Bo started the crawl')).toBeTruthy();
+    // The line is from the crawl's details, which have the name as it was at the start.
+    expect(screen.getByText('Ana started the crawl')).toBeTruthy();
   });
 });
 
@@ -440,7 +442,9 @@ describe('the fixtures of the dev list', () => {
     expect(screen.getByText(FIXTURE_TITLE)).toBeTruthy();
 
     await reopenAt(at('settings', 'in-a-crawl'));
-    expect((await screen.findByLabelText('Name')).props.value).toBe(FIXTURE_TITLE);
+    // No name of its own: the field is empty over the name made from the start.
+    const name = await screen.findByLabelText('Name');
+    expect(name.props).toMatchObject({ value: '', placeholder: FIXTURE_TITLE });
     expect(screen.queryByText('Discard')).toBeNull();
   });
 

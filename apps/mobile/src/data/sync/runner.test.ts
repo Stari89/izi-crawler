@@ -687,3 +687,272 @@ describe('stop', () => {
     await expect(started.stop()).resolves.toBeUndefined();
   });
 });
+
+describe('syncNow', () => {
+  // What a promise has settled to by now, or 'open'.
+  function watch(promise: Promise<boolean>): () => boolean | 'open' {
+    let settled: boolean | 'open' = 'open';
+    void promise.then((value) => (settled = value));
+    return () => settled;
+  }
+
+  it('while idle runs one cycle and is true when it has pulled', async () => {
+    const { syncNow, status } = await startAndSettle();
+    const answer = watch(syncNow());
+    expect(status()).toEqual({ kind: 'syncing' });
+    expect(answer()).toBe('open');
+    await settle();
+    expect(answer()).toBe(true);
+    expect(count('pull')).toBe(2);
+  });
+
+  it('during a cycle is answered by the cycle after it, not by the one in flight', async () => {
+    const { syncNow, requestSync } = await startAndSettle();
+    server.slow(100);
+    requestSync();
+    await advance(50);
+    const answer = watch(syncNow());
+    await advance(30);
+    expect(count('pull')).toBe(2);
+    expect(answer()).toBe('open');
+    // The cycle in flight has ended: its pull may have asked before the change was made.
+    await advance(40);
+    expect(count('pull')).toBe(3);
+    expect(answer()).toBe('open');
+    await advance(1000);
+    expect(answer()).toBe(true);
+    expect(count('pull')).toBe(3);
+  });
+
+  it('each is answered by a cycle that began after it was asked', async () => {
+    const { syncNow } = await startAndSettle();
+    const first = watch(syncNow());
+    // The first one's cycle has begun: the second waits for one more.
+    const second = watch(syncNow());
+    const third = watch(syncNow());
+    await settle();
+    expect([first(), second(), third()]).toEqual([true, true, true]);
+    expect(count('pull')).toBe(3);
+  });
+
+  it('is false when its cycle fails, and does not wait for the retry', async () => {
+    const { syncNow, status } = await startAndSettle();
+    server.offline(true);
+    const answer = watch(syncNow());
+    await settle();
+    expect(answer()).toBe(false);
+    expect(status()).toEqual({ kind: 'waiting-to-retry' });
+  });
+
+  it('is false when the cycle in flight fails: none follows a failure', async () => {
+    const { syncNow, requestSync } = await startAndSettle();
+    server.slow(100);
+    server.failNext('pull', new ApiResponseError(500, null));
+    requestSync();
+    await advance(50);
+    const answer = watch(syncNow());
+    await advance(1000);
+    expect(answer()).toBe(false);
+    expect(count('pull')).toBe(2);
+  });
+
+  it('while the runner waits to retry it runs a cycle at once', async () => {
+    server.offline(true);
+    const { syncNow, status } = await startAndSettle();
+    expect(status()).toEqual({ kind: 'waiting-to-retry' });
+    server.offline(false);
+    const answer = watch(syncNow());
+    await settle();
+    expect(answer()).toBe(true);
+    expect(status()).toEqual({ kind: 'idle' });
+  });
+
+  it('is false at once with no connection, and asks the server nothing', async () => {
+    const { syncNow } = await startAndSettle();
+    setSystemOnline(false);
+    const made = server.calls.length;
+    await expect(syncNow()).resolves.toBe(false);
+    expect(server.calls).toHaveLength(made);
+  });
+
+  it('is false when the connection goes before the cycle after the one in flight', async () => {
+    const { syncNow, requestSync } = await startAndSettle();
+    server.slow(100);
+    requestSync();
+    await advance(50);
+    const answer = watch(syncNow());
+    jest.mocked(getNetworkStateAsync).mockResolvedValue({ isConnected: false });
+    setSystemOnline(false);
+    server.slow(0);
+    await advance(1000);
+    expect(answer()).toBe(false);
+  });
+
+  it('is false at once on a runner that has stopped trying', async () => {
+    server.failNext('registerDevice', new ApiResponseError(409, 'device_exists'));
+    const { syncNow, status } = await startAndSettle();
+    expect(status().kind).toBe('stopped');
+    const made = server.calls.length;
+    await expect(syncNow()).resolves.toBe(false);
+    expect(server.calls).toHaveLength(made);
+  });
+
+  it('is false at once after stop, and a stop answers whoever waits', async () => {
+    const { syncNow, stop } = await startAndSettle();
+    server.slow(100);
+    const answer = watch(syncNow());
+    await settle();
+    expect(answer()).toBe('open');
+    void stop();
+    await settle();
+    expect(answer()).toBe(false);
+    await expect(syncNow()).resolves.toBe(false);
+    await advance(1000);
+  });
+});
+
+describe('poll', () => {
+  const lastPull = () =>
+    server.calls.filter(({ call }) => call === 'pull').at(-1)!.body as {
+      crawls: { crawlId: string }[];
+    };
+
+  // A crawl that has ended and one that is on, both on the device.
+  async function endedAndOn(): Promise<{ ended: string; on: string }> {
+    const started = await startAndSettle();
+    await setName(db, 'Ana');
+    const { startCrawl } = jest.requireActual<typeof import('../crawls')>('../crawls');
+    const ended = await startCrawl(db);
+    await settle();
+    server.crawlEnds(ended);
+    started.requestSync();
+    await settle();
+    const on = await startCrawl(db);
+    await settle();
+    return { ended, on };
+  }
+
+  it('while idle runs one cycle, whose pull asks only for the crawls that are on', async () => {
+    const { ended, on } = await endedAndOn();
+    const pulls = count('pull');
+    runner!.poll();
+    expect(runner!.status()).toEqual({ kind: 'syncing' });
+    await settle();
+    expect(count('pull')).toBe(pulls + 1);
+    expect(lastPull().crawls.map(({ crawlId }) => crawlId)).toEqual([on]);
+    expect(runner!.status()).toEqual({ kind: 'idle' });
+
+    // Any other trigger asks for all of them.
+    runner!.requestSync();
+    await settle();
+    expect(
+      lastPull()
+        .crawls.map(({ crawlId }) => crawlId)
+        .sort(),
+    ).toEqual([ended, on].sort());
+  });
+
+  it('does nothing while a retry waits: the retry sends what waits', async () => {
+    const { poll } = await startAndSettle();
+    server.offline(true);
+    await setName(db, 'Ana');
+    await settle();
+    server.offline(false);
+    // Waiting to retry: the poll does nothing, and the pause stands.
+    poll();
+    await settle();
+    expect(await waiting()).toHaveLength(1);
+    await advance(2000);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it('does nothing during a cycle: no second one runs after it', async () => {
+    const { poll, requestSync } = await startAndSettle();
+    server.slow(100);
+    requestSync();
+    await advance(50);
+    poll();
+    poll();
+    await advance(120_000);
+    expect(count('pull')).toBe(2);
+  });
+
+  it('never shortens a retry pause', async () => {
+    server.offline(true);
+    const { poll, status } = await startAndSettle();
+    expect(status()).toEqual({ kind: 'waiting-to-retry' });
+    poll();
+    await advance(1999);
+    poll();
+    expect(server.calls).toHaveLength(1);
+    await advance(1);
+    expect(server.calls).toHaveLength(2);
+  });
+
+  it('a poll that fails is a failed cycle: the pause keeps the next polls away', async () => {
+    const { poll, status } = await startAndSettle();
+    server.offline(true);
+    poll();
+    await settle();
+    expect(status()).toEqual({ kind: 'waiting-to-retry' });
+    expect(isOffline()).toBe(true);
+    const made = server.calls.length;
+    poll();
+    await advance(1999);
+    expect(server.calls).toHaveLength(made);
+    server.offline(false);
+    await advance(1);
+    expect(status()).toEqual({ kind: 'idle' });
+    expect(isOffline()).toBe(false);
+  });
+
+  it('does nothing with no connection, on a runner that stopped trying, or after stop', async () => {
+    server.failNext('registerDevice', new ApiResponseError(409, 'device_exists'));
+    const { poll, stop, requestSync } = await startAndSettle();
+    poll();
+    await settle();
+    expect(server.calls).toHaveLength(1);
+
+    requestSync();
+    await settle();
+    const made = server.calls.length;
+    setSystemOnline(false);
+    poll();
+    await settle();
+    expect(server.calls).toHaveLength(made);
+
+    setSystemOnline(true);
+    await settle();
+    const online = server.calls.length;
+    void stop();
+    poll();
+    await settle();
+    expect(server.calls).toHaveLength(online);
+  });
+
+  it('a trigger during a poll is not lost: what waits is sent by one more cycle', async () => {
+    const { poll } = await startAndSettle();
+    server.slow(100);
+    poll();
+    await advance(50);
+    await setName(db, 'Ana');
+    await advance(120_000);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it('syncNow during a poll is answered by a full cycle after it', async () => {
+    const { ended, on } = await endedAndOn();
+    server.slow(100);
+    runner!.poll();
+    await advance(50);
+    let answered: boolean | null = null;
+    void runner!.syncNow().then((value) => (answered = value));
+    await advance(120_000);
+    expect(answered).toBe(true);
+    expect(
+      lastPull()
+        .crawls.map(({ crawlId }) => crawlId)
+        .sort(),
+    ).toEqual([ended, on].sort());
+  });
+});

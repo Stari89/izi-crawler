@@ -1,3 +1,5 @@
+import type { ApiErrorCode } from '@izi-crawler/shared';
+
 import type { Database } from '../db/types';
 import { ensureIdentity, IdentityKeyMissingError, readIdentity } from '../identity/identity';
 import { createMemoryKeyStore, type KeyStore } from '../identity/key-store';
@@ -52,10 +54,25 @@ export type DeleteOutcome = 'deleted' | 'not-deleted' | 'pending';
 // 'ended': the server ended the crawl, and this device's copy says so already.
 // 'unreached': no answer came. The server may have ended it all the same: the next sync tells.
 // 'not-admin', 'not-found': the server's refusals. 'not-found' also for a crawl it no longer has.
+// 'try-again': the crawl changed under the call three times over (409 `try_again`); nothing ended.
 // 'failed': any other answer of the server.
 // 'off': this database has no server to ask (a fixture, no API address, a lost key, a deletion
 // that has not finished).
-export type EndCrawlOutcome = 'ended' | 'unreached' | 'not-admin' | 'not-found' | 'failed' | 'off';
+export type EndCrawlOutcome =
+  'ended' | 'unreached' | 'not-admin' | 'not-found' | 'try-again' | 'failed' | 'off';
+
+// What a call that needs a connection came to (see `call`).
+// 'ok': the server did it. `synced` says whether a sync that began after the answer has pulled:
+// when false, the change is made all the same and shows on this device with the next sync.
+// 'off': this database has no server to ask (a fixture, no API address, a lost key, a deletion
+// that has not finished).
+// 'unreached': no answer came. The server may have done it all the same: the next sync tells.
+// 'refused': the server's answer, with its code when it gave one.
+export type CallOutcome<T> =
+  | { kind: 'ok'; value: T; synced: boolean }
+  | { kind: 'off' }
+  | { kind: 'unreached' }
+  | { kind: 'refused'; status: number; code: ApiErrorCode | null };
 
 export type AppData = {
   // The one database of the run, for the screens' hooks and actions. See switching-database.ts.
@@ -74,10 +91,20 @@ export type AppData = {
   // "End the crawl": asks the server, which needs a connection. Rejects only for a fault of the
   // app itself.
   endCrawl(crawlId: string): Promise<EndCrawlOutcome>;
+  // The one way to ask the server for something that needs a connection and is no outbox
+  // action (crawl settings; asking to join and the rest of feature 2). `make` gets the API and
+  // a token of the sync's own session, and is run in the app's queue, so the database cannot
+  // close or be cleared under it. A device that never registered registers first. Nothing is
+  // written from the answer: after it, one sync runs and is waited for, outside the queue, and
+  // the feeds bring what changed. Rejects only for a fault of the app itself.
+  call<T>(make: (api: SyncApi, accessToken: string) => Promise<T>): Promise<CallOutcome<T>>;
   // Dev → Sync. Starting also ends the quiet state: the device registers.
   pauseSync(): Promise<void>;
   startSyncNow(): Promise<void>;
   requestSync(): void;
+  // One cycle with the smaller pull, if the sync is idle (the runner's poll). For a screen that
+  // waits for others' changes; does nothing without a running sync.
+  poll(): void;
   // Stops the sync, waits for it and closes the database.
   close(): Promise<void>;
 };
@@ -514,6 +541,7 @@ export function createAppData(deps: AppDataDeps): AppData {
       // A crawl the server no longer has leaves the device by the pull.
       s.runner?.requestSync({ always: true });
       if (error.code === 'not_admin') return 'not-admin';
+      if (error.code === 'try_again') return 'try-again';
       return error.code === 'crawl_not_found' ? 'not-found' : 'failed';
     }
     // The feed brings the whole record. Until then the copy has the one thing that changed, so
@@ -528,6 +556,51 @@ export function createAppData(deps: AppDataDeps): AppData {
     // one that asks after it brings the end's own record and moves the feeds past it.
     s.runner?.requestSync({ always: true });
     return endedAt === null ? 'failed' : 'ended';
+  }
+
+  type Answered<T> = { kind: 'answered'; value: T; s: Session };
+
+  // Inside the queue. The answer is not the end of it: see `call`.
+  async function askServer<T>(
+    make: (api: SyncApi, accessToken: string) => Promise<T>,
+  ): Promise<Answered<T> | Exclude<CallOutcome<T>, { kind: 'ok' }>> {
+    const s = session;
+    if (!s) throw new Error('No database is open');
+    // A device that only looked around so far has something to ask now: it registers.
+    if (s.syncOff === 'quiet') {
+      s.isForced = true;
+      await arrangeSync(s);
+      publish();
+    }
+    const { api, apiSession } = s;
+    if (!api || !apiSession) return { kind: 'off' };
+    try {
+      const value = await apiSession.withToken((token) => make(api, token));
+      return { kind: 'answered', value, s };
+    } catch (error) {
+      const isAnswer = error instanceof ApiResponseError;
+      if (!isAnswer && !(error instanceof ApiUnreachableError)) throw error;
+      // No answer: the call may have reached the server, and the sync shows "Offline" and keeps
+      // trying. A refusal: what the device holds may be out of date (a crawl the server no
+      // longer has, a role that was taken away), and the pull puts it right.
+      s.runner?.requestSync({ always: true });
+      return isAnswer
+        ? { kind: 'refused', status: error.status, code: error.code }
+        : { kind: 'unreached' };
+    }
+  }
+
+  async function call<T>(
+    make: (api: SyncApi, accessToken: string) => Promise<T>,
+  ): Promise<CallOutcome<T>> {
+    const asked = await enqueue(() => askServer(make));
+    if (asked.kind !== 'answered') return asked;
+    // Outside the queue: a sync can take long, and an open, a close or "Delete my data" must
+    // not wait for it. A runner that was stopped meanwhile answers false.
+    const { s, value } = asked;
+    const runner = session === s ? s.runner : null;
+    const synced = runner ? await runner.syncNow() : false;
+    return { kind: 'ok', value, synced };
   }
 
   async function setSync(change: (s: Session) => void): Promise<void> {
@@ -565,6 +638,7 @@ export function createAppData(deps: AppDataDeps): AppData {
     useHere,
     deleteMyData: () => enqueue(deleteNow),
     endCrawl: (crawlId) => enqueue(() => endCrawlNow(crawlId)),
+    call,
     pauseSync: () =>
       setSync((s) => {
         s.isPaused = true;
@@ -577,6 +651,9 @@ export function createAppData(deps: AppDataDeps): AppData {
       }),
     requestSync() {
       session?.runner?.requestSync();
+    },
+    poll() {
+      session?.runner?.poll();
     },
     close: () =>
       enqueue(async () => {

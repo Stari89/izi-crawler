@@ -16,6 +16,9 @@ export async function forgottenByServer(tx: Queries): Promise<void> {
   await tx.run(
     `DELETE FROM crawl_members WHERE crawl_id IN (SELECT id FROM crawls WHERE ${UNSEEN})`,
   );
+  await tx.run(
+    `DELETE FROM crawl_details WHERE crawl_id IN (SELECT id FROM crawls WHERE ${UNSEEN})`,
+  );
   await tx.run(`DELETE FROM crawls WHERE ${UNSEEN}`);
   // Or the new person's profile, which has no name, would take it away.
   await sendNameAgain(tx);

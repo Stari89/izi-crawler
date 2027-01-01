@@ -149,8 +149,10 @@ it('a crawl started after the server forgot the device is read', async () => {
     { id: crawlId, pending_action_id: null },
   ]);
   expect(await db.all("SELECT * FROM feed_positions WHERE feed <> 'person'")).toEqual([
-    { feed: crawlId, position: 2 },
+    { feed: crawlId, position: 3 },
   ]);
+  // The old crawl's details went with it.
+  expect(await db.all('SELECT crawl_id FROM crawl_details')).toEqual([{ crawl_id: crawlId }]);
   const { result } = await renderDataHook(db, useCrawls);
   await waitFor(() => expect(result.current).toMatchObject([{ id: crawlId, sendState: 'sent' }]));
 });

@@ -31,6 +31,36 @@ async function insertCrawl(
   );
 }
 
+// What the server tells the members of a crawl besides its record. A crawl that has ended has
+// no code.
+async function insertDetails(
+  db: Queries,
+  details: { inviteCode: string | null; letsIn?: 'admins' | 'members'; startedByName?: string },
+): Promise<void> {
+  const { inviteCode, letsIn = 'admins', startedByName = 'Ana' } = details;
+  await db.run(
+    'INSERT INTO crawl_details (crawl_id, invite_code, lets_in, started_by_name) VALUES (?, ?, ?, ?)',
+    [FIXTURE_CRAWL_ID, inviteCode, letsIn, startedByName],
+  );
+}
+
+// Not a code of any crawl: the server makes them.
+const INVITE_CODE = 'K7P2QX';
+
+async function insertMember(
+  db: Queries,
+  member: { personId: string; name: string; isAdmin: boolean; joinedAt: string },
+): Promise<void> {
+  await db.run(
+    `INSERT INTO crawl_members (crawl_id, person_id, name, is_admin, joined_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    [FIXTURE_CRAWL_ID, member.personId, member.name, member.isAdmin ? 1 : 0, member.joinedAt],
+  );
+}
+
+const BOR_ID = '00000000-0000-7000-8000-0000000b0002';
+const CITA_ID = '00000000-0000-7000-8000-0000000b0003';
+
 const enqueueStart = (db: Queries) =>
   enqueue(db, {
     id: START_ACTION_ID,
@@ -47,8 +77,61 @@ export const inACrawl: Fixture = {
     await insertFixtureIdentity(db, true);
     await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
     await insertCrawl(db, { startedAt: STARTED_AT });
+    await insertDetails(db, { inviteCode: INVITE_CODE });
     await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 3)");
-    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 2)', [FIXTURE_CRAWL_ID]);
+    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 3)', [FIXTURE_CRAWL_ID]);
+  },
+};
+
+// Ana's crawl with a name and two more members; she is its only admin, and only admins let
+// people in.
+export const crewAdmin: Fixture = {
+  name: 'crew-admin',
+  clock: CLOCK,
+  async load(db) {
+    await insertFixtureIdentity(db, true);
+    await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
+    await insertCrawl(db, { startedAt: STARTED_AT });
+    await db.run("UPDATE crawls SET name = 'Stag night' WHERE id = ?", [FIXTURE_CRAWL_ID]);
+    await insertMember(db, {
+      personId: BOR_ID,
+      name: 'Bor',
+      isAdmin: false,
+      joinedAt: '2026-12-18T19:25:00.000Z',
+    });
+    await insertMember(db, {
+      personId: CITA_ID,
+      name: 'Cita',
+      isAdmin: false,
+      joinedAt: '2026-12-18T19:40:00.000Z',
+    });
+    await insertDetails(db, { inviteCode: INVITE_CODE });
+    await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 3)");
+    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 6)', [FIXTURE_CRAWL_ID]);
+  },
+};
+
+// Ana is a plain member of a crawl Bor started, where any member lets people in.
+export const crewMember: Fixture = {
+  name: 'crew-member',
+  clock: CLOCK,
+  async load(db) {
+    await insertFixtureIdentity(db, true);
+    await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
+    await db.run('INSERT INTO crawls (id, started_at) VALUES (?, ?)', [
+      FIXTURE_CRAWL_ID,
+      STARTED_AT,
+    ]);
+    await insertMember(db, { personId: BOR_ID, name: 'Bor', isAdmin: true, joinedAt: STARTED_AT });
+    await insertMember(db, {
+      personId: PERSON_ID,
+      name: 'Ana',
+      isAdmin: false,
+      joinedAt: '2026-12-18T19:25:00.000Z',
+    });
+    await insertDetails(db, { inviteCode: INVITE_CODE, letsIn: 'members', startedByName: 'Bor' });
+    await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 3)");
+    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 4)', [FIXTURE_CRAWL_ID]);
   },
 };
 
@@ -99,7 +182,8 @@ export const endedCrawl: Fixture = {
       startedAt: '2026-12-11T19:10:00.000Z',
       endedAt: '2026-12-12T00:30:00.000Z',
     });
+    await insertDetails(db, { inviteCode: null });
     await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 4)");
-    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 3)', [FIXTURE_CRAWL_ID]);
+    await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 5)', [FIXTURE_CRAWL_ID]);
   },
 };

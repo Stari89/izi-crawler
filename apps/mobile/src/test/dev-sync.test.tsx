@@ -145,3 +145,28 @@ test('a fixture never syncs, whatever is pressed', async () => {
   expect(await screen.findByText('Name: Tester (waiting)')).toBeTruthy();
   expect(server.calls).toEqual([]);
 });
+
+test("a crawl shows its details and its feed's position as the device stores them", async () => {
+  await renderApp('/dev/sync');
+  await screen.findByText('Name: None');
+  await press('Set the name');
+  await screen.findByText('Name: Tester (sent)');
+  await press('Start a crawl');
+  const [crawlId] = await waitFor(() => {
+    const ids = [...server.crawls.keys()];
+    expect(ids).toHaveLength(1);
+    return ids;
+  });
+  const code = server.details.get(crawlId!)!.inviteCode;
+  expect(
+    await screen.findByText(`Details: code ${code}, admins let in, started by Tester`),
+  ).toBeTruthy();
+  expect(screen.getByText('Feed position: 3')).toBeTruthy();
+
+  server.crawlEnds(crawlId!);
+  await press('Sync now');
+  expect(
+    await screen.findByText('Details: code none, admins let in, started by Tester'),
+  ).toBeTruthy();
+  expect(screen.getByText('Feed position: 5')).toBeTruthy();
+});

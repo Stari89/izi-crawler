@@ -34,6 +34,15 @@ export async function registerNameStartPull(deps: {
   ).toEqual([
     { crawl_id: crawlId, person_id: personId, name: 'Ana', is_admin: 1, pending_action_id: null },
   ]);
+  // The crawl's details came with it: the code the server made, and who started it.
+  expect(await database.all('SELECT * FROM crawl_details')).toEqual([
+    {
+      crawl_id: crawlId,
+      invite_code: expect.stringMatching(/^[2-9A-HJ-NP-Z]{6}$/),
+      lets_in: 'admins',
+      started_by_name: 'Ana',
+    },
+  ]);
   for (const feed of ['person', crawlId]) {
     const row = await database.get<{ position: number }>(
       'SELECT position FROM feed_positions WHERE feed = ?',

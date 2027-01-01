@@ -1,0 +1,85 @@
+import { Redirect, Stack } from 'expo-router';
+import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { NotFound } from '@/components/NotFound';
+import { Card } from '@/components/ui/card';
+import { Text } from '@/components/ui/text';
+import { useCrawl } from '@/data/crawls';
+import { useOffline } from '@/data/online';
+import { useLivePull } from '@/data/sync/use-live-pull';
+import { colors, fonts } from '@/theme/tokens';
+
+import { useCrawlHref, useEndedExit } from './use-ended-exit';
+
+// Invite of a crawl from the device's database: the code whoever wants to join types. The link
+// to share and the QR come with their slices. A crawl that has ended has no invite.
+export function RealInvite({ crawlId }: { crawlId: string }) {
+  const insets = useSafeAreaInsets();
+  const data = useCrawl(crawlId);
+  const offline = useOffline();
+  const endedExit = useEndedExit(data?.crawl);
+  const pastHref = useCrawlHref(crawlId, 'past');
+  const isLive = data != null && data.crawl.endedAt === null && data.crawl.sendState !== 'refused';
+  useLivePull(isLive);
+
+  const blank = <View style={{ flex: 1, backgroundColor: colors.background }} />;
+  if (data === undefined) return blank;
+  if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
+  // Ended just now: the screen is leaving for Crawls. Opened when it had ended: its Past crawl.
+  if (endedExit === 'blank') return blank;
+  if (endedExit === 'past') return <Redirect href={pastHref} />;
+
+  const { crawl, details } = data;
+  const code = details?.inviteCode ?? null;
+  // The code is made by the server. A start that is still in the outbox has not reached it.
+  const isUnsent = crawl.sendState === 'waiting' && crawl.startActionId !== null;
+
+  return (
+    <ScrollView
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={{
+        paddingHorizontal: 18,
+        paddingTop: 12,
+        paddingBottom: 22 + insets.bottom,
+        gap: 12,
+      }}
+    >
+      <Stack.Screen options={{ title: 'Invite' }} />
+      <Text variant="label">Join the crawl</Text>
+      {code === null ? (
+        <Card>
+          <Text variant="muted" style={{ textAlign: 'center', paddingVertical: 10 }}>
+            {isUnsent || offline
+              ? 'The invite appears when you are back online.'
+              : 'Getting the invite...'}
+          </Text>
+        </Card>
+      ) : (
+        <>
+          <Card>
+            <Text
+              selectable
+              accessibilityLabel={`Invite code ${code.split('').join(' ')}`}
+              style={{
+                fontFamily: fonts.label,
+                fontSize: 26,
+                letterSpacing: 6,
+                textAlign: 'center',
+                paddingLeft: 6,
+                marginVertical: 14,
+              }}
+            >
+              {code}
+            </Text>
+          </Card>
+          <Text variant="muted" style={{ fontSize: 12.5 }}>
+            {details?.letsIn === 'members'
+              ? 'Whoever uses this code asks to join, and anyone in the crawl can let them in.'
+              : 'Whoever uses this code asks to join, and an admin lets them in.'}
+          </Text>
+        </>
+      )}
+    </ScrollView>
+  );
+}

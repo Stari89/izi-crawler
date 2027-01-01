@@ -2,8 +2,8 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { NotFound } from '@/components/NotFound';
 import { QrPlaceholder } from '@/components/QrPlaceholder';
+import { RealInvite } from '@/components/real-crawl/RealInvite';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
@@ -14,7 +14,8 @@ export default function InviteScreen() {
   const { crawlId } = useLocalSearchParams<{ crawlId: string }>();
   const insets = useSafeAreaInsets();
   const crawl = findCrawl(crawlId);
-  if (!crawl) return <NotFound what="Crawl" />;
+  // Any ID that is not a sample's is a crawl from the device's database (see the tabs layout).
+  if (!crawl) return <RealInvite crawlId={crawlId} />;
   return (
     <ScrollView
       style={{ backgroundColor: colors.background }}

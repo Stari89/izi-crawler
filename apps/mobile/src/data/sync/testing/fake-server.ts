@@ -14,9 +14,16 @@ import {
   type CrawlChange,
   crawlChangeSchema,
   type CrawlRecord,
+  type CrawlSettingsRequest,
+  crawlSettingsRequestSchema,
+  type CrawlSettingsResponse,
+  crawlSettingsResponseSchema,
   type EndCrawlResponse,
   endCrawlResponseSchema,
   FEED_PAGE_SIZE,
+  INVITE_CODE_ALPHABET,
+  INVITE_CODE_LENGTH,
+  type LetsIn,
   type MemberRecord,
   memberRecordSchema,
   type PersonChange,
@@ -66,7 +73,7 @@ export type FakeServer = SyncApi & {
   failNext(call: keyof SyncApi, error: Error): void;
   /** The push is applied and its answers are stored, and then it rejects: a lost answer. */
   failNext(
-    call: 'push' | 'deleteMe' | 'endCrawl',
+    call: 'push' | 'deleteMe' | 'endCrawl' | 'changeCrawlSettings',
     error: Error,
     opts: { afterApplying: true },
   ): void;
@@ -89,6 +96,8 @@ export type FakeServer = SyncApi & {
   deliverRaw(feedId: string, change: object): void;
   /** The crawl ends, as when an admin ends it. Once: an ended crawl stays as it is. */
   crawlEnds(crawlId: string): void;
+  /** The name or who lets people in changes, as when another admin changes it. */
+  settingsChange(crawlId: string, change: CrawlSettingsRequest): void;
   dropFromCrawl(personId: string, crawlId: string): void;
   /** Changes the next pull's answer, once, after the schema check: it can break any rule. */
   corruptNextPull(change: (response: ReceivedPullResponse) => ReceivedPullResponse): void;
@@ -99,7 +108,11 @@ export type FakeServer = SyncApi & {
   readonly calls: { call: keyof SyncApi; body: unknown }[];
   readonly persons: ReadonlyMap<string, { name: string | null }>;
   readonly crawls: ReadonlyMap<string, CrawlRecord>;
+  /** What only members get of a crawl. The code is null once the crawl has ended. */
+  readonly details: ReadonlyMap<string, CrawlDetails>;
 };
+
+type CrawlDetails = { inviteCode: string | null; letsIn: LetsIn; startedBy: string | null };
 
 type Identity = { personId: string; deviceId: string };
 type Refused = { status: 'refused'; code: string; reason?: string };
@@ -165,6 +178,7 @@ export function createFakeServer(): FakeServer {
   const tokens = new Map<string, { deviceId: string; endsAtSeconds: number }>();
   const processed = new Map<string, { personId: string; outcome: Outcome }>();
   const crawls = new Map<string, CrawlRecord>();
+  const details = new Map<string, CrawlDetails>();
   const members = new Map<string, Map<string, Pick<MemberRecord, 'isAdmin' | 'joinedAt'>>>();
   const personFeeds = new Map<string, PersonChange[]>();
   const crawlFeeds = new Map<string, CrawlChange[]>();
@@ -213,6 +227,24 @@ export function createFakeServer(): FakeServer {
     const { name } = persons.get(personId)!;
     const record = { crawlId, personId, name, ...member };
     appendToCrawl(crawlId, { kind: 'member', id: personId, record });
+  }
+
+  // With the starter's name as it is now, as the real API writes it.
+  function appendDetails(crawlId: string) {
+    const { inviteCode, letsIn, startedBy } = details.get(crawlId)!;
+    const startedByName = (startedBy && persons.get(startedBy)?.name) ?? null;
+    const record = { crawlId, inviteCode, letsIn, startedByName };
+    appendToCrawl(crawlId, { kind: 'crawl-details', id: crawlId, record });
+  }
+
+  // A code no crawl that is on has.
+  function newInviteCode(): string {
+    for (;;) {
+      const code = [...randomBytes(INVITE_CODE_LENGTH)]
+        .map((byte) => INVITE_CODE_ALPHABET[byte % INVITE_CODE_ALPHABET.length])
+        .join('');
+      if (![...details.values()].some(({ inviteCode }) => inviteCode === code)) return code;
+    }
   }
 
   function removeMember(crawlId: string, personId: string) {
@@ -316,9 +348,10 @@ export function createFakeServer(): FakeServer {
     persons.set(personId, { name });
     nameChangedAt.set(personId, happenedAt);
     appendToPerson(personId, { kind: 'profile', id: personId, record: { personId, name } });
-    // The real API writes only into crawls that are on (since feature 2, slice 1); this follows
-    // it in feature 2, slice 4, together with the device's own rows.
-    for (const crawlId of crawlIdsOf(personId)) appendMember(crawlId, personId);
+    // Only into crawls that are on: an ended crawl keeps the names it ended with.
+    for (const crawlId of crawlIdsOf(personId)) {
+      if (crawls.get(crawlId)!.endedAt === null) appendMember(crawlId, personId);
+    }
     return ACCEPTED;
   }
 
@@ -331,9 +364,11 @@ export function createFakeServer(): FakeServer {
     const record: CrawlRecord = { id: crawlId, name: null, startedAt, endedAt: null };
     crawls.set(crawlId, record);
     members.set(crawlId, new Map([[personId, { isAdmin: true, joinedAt: startedAt }]]));
+    details.set(crawlId, { inviteCode: newInviteCode(), letsIn: 'admins', startedBy: personId });
     crawlFeeds.set(crawlId, []);
     appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
     appendMember(crawlId, personId);
+    appendDetails(crawlId);
     appendToPerson(personId, { kind: 'crawl', id: crawlId, record });
     return ACCEPTED;
   }
@@ -398,7 +433,10 @@ export function createFakeServer(): FakeServer {
     if (crawl.endedAt !== null) return crawl;
     const record = { ...crawl, endedAt: toIso(serverNow()) };
     crawls.set(crawlId, record);
+    // The code goes with the end.
+    details.set(crawlId, { ...details.get(crawlId)!, inviteCode: null });
     appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
+    appendDetails(crawlId);
     for (const personId of members.get(crawlId)!.keys()) {
       appendToPerson(personId, { kind: 'crawl', id: crawlId, record });
     }
@@ -413,6 +451,36 @@ export function createFakeServer(): FakeServer {
     return { crawl: endCrawl(crawlId) };
   }
 
+  // A key that is left out, or that says what the crawl has, changes nothing and writes nothing.
+  // The name goes to the crawl's feed only.
+  function changeSettings(crawlId: string, { name, letsIn }: CrawlSettingsRequest): void {
+    const crawl = crawls.get(crawlId)!;
+    if (name !== undefined && name !== crawl.name) {
+      const record = { ...crawl, name };
+      crawls.set(crawlId, record);
+      appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
+    }
+    const had = details.get(crawlId)!;
+    if (letsIn !== undefined && letsIn !== had.letsIn) {
+      details.set(crawlId, { ...had, letsIn });
+      appendDetails(crawlId);
+    }
+  }
+
+  // What POST /crawls/:crawlId/settings does: the checks in the real API's order.
+  function changeSettingsFor(
+    { personId }: Identity,
+    crawlId: string,
+    request: CrawlSettingsRequest,
+  ): CrawlSettingsResponse {
+    const member = members.get(crawlId)?.get(personId);
+    if (!member) throw apiError(404, 'crawl_not_found');
+    if (!member.isAdmin) throw apiError(403, 'not_admin');
+    if (crawls.get(crawlId)!.endedAt !== null) throw apiError(409, 'crawl_ended');
+    changeSettings(crawlId, request);
+    return {};
+  }
+
   // What DELETE /me does: the device's person goes, with everything of theirs.
   function deletePersonOf(deviceId: string): void {
     const device = devices.get(deviceId);
@@ -420,8 +488,15 @@ export function createFakeServer(): FakeServer {
     const { personId } = device;
     for (const crawlId of crawlIdsOf(personId)) {
       removeMember(crawlId, personId);
-      if (members.get(crawlId)!.size > 0) continue;
-      for (const table of [crawls, members, crawlFeeds]) table.delete(crawlId);
+      if (members.get(crawlId)!.size === 0) {
+        for (const table of [crawls, members, crawlFeeds, details]) table.delete(crawlId);
+      }
+    }
+    // Who started a crawl is then unknown, and a crawl that is on tells its members so.
+    for (const [crawlId, had] of details) {
+      if (had.startedBy !== personId) continue;
+      details.set(crawlId, { ...had, startedBy: null });
+      if (crawls.get(crawlId)!.endedAt === null) appendDetails(crawlId);
     }
     for (const [id, { personId: owner }] of devices) if (owner === personId) devices.delete(id);
     for (const [id, { deviceId: owner }] of challenges) {
@@ -442,6 +517,12 @@ export function createFakeServer(): FakeServer {
       answer('endCrawl', { crawlId }, endCrawlResponseSchema, () =>
         endCrawlFor(identify(accessToken), crawlId),
       ),
+    // The token is checked before the body.
+    changeCrawlSettings: (accessToken, crawlId, body) =>
+      answer('changeCrawlSettings', { crawlId, ...body }, crawlSettingsResponseSchema, () => {
+        const identity = identify(accessToken);
+        return changeSettingsFor(identity, crawlId, read(crawlSettingsRequestSchema, body));
+      }),
     registerDevice: (body) =>
       answer('registerDevice', body, registerDeviceResponseSchema, (sent) =>
         register(read(registerDeviceRequestSchema, sent)),
@@ -518,6 +599,10 @@ export function createFakeServer(): FakeServer {
       if (!crawls.has(crawlId)) throw scriptError(`no crawl ${crawlId}`);
       endCrawl(crawlId);
     },
+    settingsChange(crawlId, change) {
+      if (!crawls.has(crawlId)) throw scriptError(`no crawl ${crawlId}`);
+      changeSettings(crawlId, crawlSettingsRequestSchema.parse(change));
+    },
     dropFromCrawl(personId, crawlId) {
       if (!members.get(crawlId)?.has(personId)) {
         throw scriptError(`no person ${personId} in a crawl ${crawlId}`);
@@ -537,5 +622,6 @@ export function createFakeServer(): FakeServer {
     calls,
     persons,
     crawls,
+    details,
   };
 }

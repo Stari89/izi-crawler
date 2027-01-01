@@ -21,6 +21,40 @@ export function useIdentity(): { deviceId: string; registered: boolean } | null 
   }, [rows]);
 }
 
+// A crawl's details as the device stores them, one line per crawl that has any, by crawl ID,
+// and each feed's position. The rows as they are: a screen of the app reads the details
+// through `useCrawl`, which shows no code for an ended crawl.
+export function useStoredSyncState():
+  { details: Map<string, string>; positions: Map<string, number> } | undefined {
+  const details = useRows<{
+    crawl_id: string;
+    invite_code: string | null;
+    lets_in: string;
+    started_by_name: string | null;
+  }>(
+    'SELECT crawl_id, invite_code, lets_in, started_by_name FROM crawl_details',
+    [],
+    ['crawl_details'],
+  );
+  const positions = useRows<{ feed: string; position: number }>(
+    'SELECT feed, position FROM feed_positions',
+    [],
+    ['feed_positions'],
+  );
+  return useMemo(() => {
+    if (!details || !positions) return undefined;
+    return {
+      details: new Map(
+        details.map((row) => [
+          row.crawl_id,
+          `code ${row.invite_code ?? 'none'}, ${row.lets_in} let in, started by ${row.started_by_name ?? 'nobody known'}`,
+        ]),
+      ),
+      positions: new Map(positions.map((row) => [row.feed, row.position])),
+    };
+  }, [details, positions]);
+}
+
 // The identity exists from the first open: the app's root makes it.
 export async function setTesterName(database: Database): Promise<void> {
   await setName(database, 'Tester');

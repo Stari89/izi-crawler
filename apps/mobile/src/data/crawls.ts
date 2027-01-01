@@ -32,6 +32,17 @@ export type CrawlMember = {
   joinedAt: string;
 };
 
+// What the members of a crawl know about it besides its record. The device has none for a crawl
+// whose start has not come back from the server yet, and may have none right after the update
+// that brought the table.
+export type CrawlDetails = {
+  // The code whoever wants to join types. Null for a crawl that has ended: it has no code.
+  inviteCode: string | null;
+  letsIn: 'admins' | 'members';
+  // Null when whoever started it is gone or never gave a name.
+  startedByName: string | null;
+};
+
 type CrawlRow = {
   id: string;
   name: string | null;
@@ -82,6 +93,10 @@ export function useCrawls(): Crawl[] | undefined {
 }
 
 type CrawlWithMemberRow = CrawlRow & {
+  details_crawl_id: string | null;
+  invite_code: string | null;
+  lets_in: string | null;
+  started_by_name: string | null;
   person_id: string | null;
   member_name: string | null;
   is_admin: number | null;
@@ -89,16 +104,20 @@ type CrawlWithMemberRow = CrawlRow & {
 };
 
 // Null when the device has no such crawl. One query, so the crawl and its members always match.
-export function useCrawl(id: string): { crawl: Crawl; members: CrawlMember[] } | null | undefined {
+export function useCrawl(
+  id: string,
+): { crawl: Crawl; members: CrawlMember[]; details: CrawlDetails | null } | null | undefined {
   const rows = useRows<CrawlWithMemberRow>(
-    `SELECT ${CRAWL_COLUMNS}, m.person_id, m.name AS member_name, m.is_admin, m.joined_at
+    `SELECT ${CRAWL_COLUMNS}, m.person_id, m.name AS member_name, m.is_admin, m.joined_at,
+            d.crawl_id AS details_crawl_id, d.invite_code, d.lets_in, d.started_by_name
      FROM crawls c
      LEFT JOIN outbox o ON o.id = c.pending_action_id
      LEFT JOIN crawl_members m ON m.crawl_id = c.id
+     LEFT JOIN crawl_details d ON d.crawl_id = c.id
      WHERE c.id = ?
      ORDER BY m.joined_at`,
     [id],
-    ['crawls', 'crawl_members', 'outbox'],
+    ['crawls', 'crawl_members', 'crawl_details', 'outbox'],
   );
   return useMemo(() => {
     if (!rows) return undefined;
@@ -115,8 +134,20 @@ export function useCrawl(id: string): { crawl: Crawl; members: CrawlMember[] } |
             joinedAt: row.joined_at,
           },
     );
-    return { crawl: toCrawl(first), members };
+    return { crawl: toCrawl(first), members, details: toDetails(first) };
   }, [rows]);
+}
+
+function toDetails(row: CrawlWithMemberRow): CrawlDetails | null {
+  if (row.details_crawl_id === null) return null;
+  return {
+    // An ended crawl shows no code, whatever the row says: the end may have been written on
+    // this device before the feed took the code away.
+    inviteCode: row.ended_at === null ? row.invite_code : null,
+    // A value a later server may add counts as the stricter one.
+    letsIn: row.lets_in === 'members' ? 'members' : 'admins',
+    startedByName: row.started_by_name,
+  };
 }
 
 export class AlreadyInCrawlError extends Error {
@@ -160,6 +191,7 @@ export const startCrawlKind: ActionKind = {
   async discard(tx, action) {
     if (action.type !== 'start-crawl') return;
     await tx.run('DELETE FROM crawl_members WHERE crawl_id = ?', [action.crawlId]);
+    await tx.run('DELETE FROM crawl_details WHERE crawl_id = ?', [action.crawlId]);
     await tx.run('DELETE FROM crawls WHERE id = ?', [action.crawlId]);
   },
   // The feed brings the accepted crawl's rows. A refused crawl stays, for the screen to show it.
