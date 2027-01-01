@@ -415,6 +415,26 @@ describe('join requests', () => {
       ).toHaveLength(1);
     });
 
+    it('a full crawl does not stop an ask in another crawl', async () => {
+      const full = await adminWithCrawl();
+      const other = await adminWithCrawl('Dora');
+      for (let i = 0; i < JOIN_REQUESTS_WAITING_MAX; i++) await asked(await person(`P${i}`), full);
+
+      expect((await ask(await person('Borut'), other.code)).status).toBe(200);
+    });
+
+    it('the ID of the person’s own waiting request, sent with another crawl’s code, is that request as it stands', async () => {
+      const admin = await adminWithCrawl();
+      const other = await adminWithCrawl('Dora');
+      const borut = await person('Borut');
+      const requestId = await asked(borut, admin);
+
+      const res = await ask(borut, other.code, requestId);
+      expect(res.status).toBe(200);
+      expect(res.body.request).toMatchObject({ id: requestId, crawlId: admin.crawlId });
+      expect(await requestRows(other.crawlId)).toEqual([]);
+    });
+
     it('a person waits in one crawl at a time: a second crawl is 409 request_open', async () => {
       const admin = await adminWithCrawl();
       const other = await adminWithCrawl('Cene');
@@ -700,6 +720,54 @@ describe('join requests', () => {
       expect(await memberIds(admin.crawlId)).toHaveLength(2);
     });
 
+    it('a request that does not wait is 409 request_gone for a plain member too, before not_admin', async () => {
+      const admin = await adminWithCrawl();
+      const cene = await person('Cene');
+      await letIn(admin, cene);
+      const declinedId = await asked(await person('Borut'), admin);
+      expect((await answer(admin, admin.crawlId, declinedId, 'decline')).status).toBe(200);
+
+      for (const id of [declinedId, uuidV7()]) {
+        const res = await answer(cene, admin.crawlId, id, 'let-in');
+        expect(res.status).toBe(409);
+        expect(res.body).toMatchObject({ code: 'request_gone' });
+      }
+    });
+
+    it('someone who was in a crawl that has ended is let in', async () => {
+      const admin = await adminWithCrawl();
+      const borut = await adminWithCrawl('Borut');
+      expect((await end(borut, borut.crawlId)).status).toBe(200);
+
+      await letIn(admin, borut);
+      expect(await memberIds(admin.crawlId)).toEqual([admin.personId, borut.personId]);
+      expect(await requestRows(admin.crawlId)).toEqual([]);
+    });
+
+    it('the last record of a declined or ended request has the crawl as it is then', async () => {
+      const admin = await adminWithCrawl();
+      const borut = await person('Borut');
+      const cene = await person('Cene');
+      const declinedId = await asked(borut, admin);
+      const endedId = await asked(cene, admin);
+      await letIn(admin, await person('Dora'));
+      expect((await settings(admin, admin.crawlId, { name: 'Friday' })).status).toBe(200);
+
+      expect((await answer(admin, admin.crawlId, declinedId, 'decline')).status).toBe(200);
+      expect((await personFeed(borut)).at(-1)!.record).toMatchObject({
+        status: 'declined',
+        crawlName: 'Friday',
+        memberCount: 2,
+      });
+      expect((await end(admin, admin.crawlId)).status).toBe(200);
+      expect((await personFeed(cene)).at(-1)!.record).toMatchObject({
+        id: endedId,
+        status: 'ended',
+        crawlName: 'Friday',
+        memberCount: 2,
+      });
+    });
+
     it('a plain member may answer only when the crawl lets any member in', async () => {
       const admin = await adminWithCrawl();
       const cene = await person('Cene');
@@ -846,6 +914,26 @@ describe('join requests', () => {
         { kind: 'crawl', record_id: own },
       ]);
       expect((await answer(admin, admin.crawlId, requestId, 'let-in')).status).toBe(409);
+    });
+
+    it('a start leaves a declined request as it is; asking with its ID again is 409 already_in_crawl', async () => {
+      const admin = await adminWithCrawl();
+      const borut = await person('Borut');
+      const requestId = await asked(borut, admin);
+      expect((await answer(admin, admin.crawlId, requestId, 'decline')).status).toBe(200);
+      const borutBefore = await personFeed(borut);
+
+      await accepted(await push(borut, [{ type: 'start-crawl', crawlId: uuidV7() }]));
+      expect(await requestRows(admin.crawlId)).toMatchObject([
+        { id: requestId, status: 'declined' },
+      ]);
+      expect(
+        (await personFeed(borut)).slice(borutBefore.length).map((change) => change.kind),
+      ).not.toContain('join-request');
+
+      const again = await ask(borut, admin.code, requestId);
+      expect(again.status).toBe(409);
+      expect(again.body).toMatchObject({ code: 'already_in_crawl' });
     });
 
     it('the end: a waiting person is told it ended, a declined one is told nothing, and no request stays', async () => {

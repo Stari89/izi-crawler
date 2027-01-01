@@ -20,6 +20,17 @@ import { JoinRequests } from './join-requests.js';
 
 const uuidSchema = z.uuid();
 
+const requestIdTaken = () => apiError(400, 'invalid_request', 'This request ID cannot be used');
+
+/** The primary key of `join_requests` refused the row: the request ID is another request's. */
+function isRequestIdTaken(error: unknown): boolean {
+  type Coded = { code?: unknown; constraint?: unknown };
+  const outer = ((error as Coded | null) ?? {}) as Coded & { driverError?: Coded | null };
+  return [outer, outer.driverError ?? {}].some(
+    (one) => one.code === '23505' && one.constraint === 'join_requests_pkey',
+  );
+}
+
 const requestGone = () =>
   apiError(409, 'request_gone', 'This request was answered or cancelled already');
 
@@ -52,17 +63,42 @@ export class JoinRequestsService {
    * while they are in a crawl that is on. A declined request of theirs is replaced by the new one.
    */
   async ask(identity: Identity, body: AskToJoinRequest): Promise<MyJoinRequestRecord> {
-    const { personId } = identity;
     const found = await this.invites.findByCode(identity, body.code);
+    return this.inCrawlWithCode(identity, found.id, body);
+  }
+
+  private async inCrawlWithCode(
+    identity: Identity,
+    crawlId: string,
+    body: AskToJoinRequest,
+  ): Promise<MyJoinRequestRecord> {
+    const { personId } = identity;
+    try {
+      return await this.askLocked(identity, crawlId, body, personId);
+    } catch (error) {
+      // The crawl was deleted after its code found it: to the asker that is a code no crawl has.
+      if (isCrawlNotFound(error)) throw inviteNotFound();
+      // Another person asked with the same request ID at the same moment, and was first.
+      if (isRequestIdTaken(error)) throw requestIdTaken();
+      throw error;
+    }
+  }
+
+  private askLocked(
+    identity: Identity,
+    crawlId: string,
+    body: AskToJoinRequest,
+    personId: string,
+  ): Promise<MyJoinRequestRecord> {
     return this.locks.inCrawl(
       identity,
-      found.id,
+      crawlId,
       () => Promise.resolve([]),
       async (tx, crawl) => {
         if (crawl.endedAt || crawl.inviteCode !== body.code) throw inviteNotFound();
         const same = await tx.findOneBy(JoinRequest, { id: body.requestId });
         if (same && same.personId !== personId) {
-          throw apiError(400, 'invalid_request', 'This request ID cannot be used');
+          throw requestIdTaken();
         }
         const person = await tx.findOneOrFail(Person, {
           where: { id: personId },
@@ -133,7 +169,7 @@ export class JoinRequestsService {
         identity,
         seen.crawlId,
         () => Promise.resolve([]),
-        (tx) => this.dropLocked(tx, requestId, personId),
+        (tx, crawl) => this.dropLocked(tx, requestId, personId, crawl.id),
       );
     } catch (error) {
       // The crawl was deleted meanwhile, and the request with it.
@@ -192,9 +228,22 @@ export class JoinRequestsService {
     if (outcome === 'gone') throw requestGone();
   }
 
-  private async dropLocked(tx: EntityManager, requestId: string, personId: string): Promise<void> {
+  /**
+   * Drops the caller's request if it is still there. A waiting one is dropped only under the lock
+   * of its own crawl: `lockedCrawlId` is the crawl the caller holds, if any. (The same ID could
+   * have been cancelled and asked again in another crawl since it was read with no lock; that
+   * one is left alone, and the device's next cancel finds it.)
+   */
+  private async dropLocked(
+    tx: EntityManager,
+    requestId: string,
+    personId: string,
+    lockedCrawlId?: string,
+  ): Promise<void> {
     const request = await tx.findOneBy(JoinRequest, { id: requestId, personId });
-    if (request) await this.requests.drop(tx, request);
+    if (!request) return;
+    if (request.status === 'waiting' && request.crawlId !== lockedCrawlId) return;
+    await this.requests.drop(tx, request);
   }
 }
 

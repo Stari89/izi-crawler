@@ -460,6 +460,180 @@ describe('join requests, at the same moment as something else', () => {
     });
   });
 
+  describe('the crawl goes while a call is on its way to it', () => {
+    it('an ask finds the crawl deleted: 404 invite_not_found, and no miss', async () => {
+      const admin = await j.adminWithCrawl();
+      const borut = await j.person('Borut');
+
+      const crawlRow = await hold();
+      await crawlRow.lockCrawl(admin.crawlId);
+      const asking = sent(j.ask(borut, admin.code));
+      await waitForWaiting(ds, CRAWLS);
+      await crawlRow.query('DELETE FROM crawls WHERE id = $1', [admin.crawlId]);
+      await crawlRow.release();
+
+      const res = await asking;
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject({ code: 'invite_not_found' });
+      expect(
+        await ds.query('SELECT invite_misses FROM devices WHERE id = $1', [borut.deviceId]),
+      ).toEqual([{ invite_misses: 0 }]);
+      expectQuiet();
+    });
+
+    it('a cancel finds the crawl deleted, and its request with it: 204', async () => {
+      const admin = await j.adminWithCrawl();
+      const borut = await j.person('Borut');
+      const requestId = await j.asked(borut, admin);
+
+      const crawlRow = await hold();
+      await crawlRow.lockCrawl(admin.crawlId);
+      const cancelling = sent(j.cancel(borut, requestId));
+      await waitForWaiting(ds, CRAWLS);
+      await crawlRow.query('DELETE FROM crawls WHERE id = $1', [admin.crawlId]);
+      await crawlRow.release();
+
+      expect((await cancelling).status).toBe(204);
+      expectQuiet();
+    });
+  });
+
+  describe('a request changes between a cancel’s first look and its locks', () => {
+    it('it was declined meanwhile: the cancel closes it, with nothing more in the crawl’s feed', async () => {
+      const admin = await j.adminWithCrawl();
+      const borut = await j.person('Borut');
+      const requestId = await j.asked(borut, admin);
+
+      const crawlRow = await hold();
+      await crawlRow.lockCrawl(admin.crawlId);
+      const cancelling = sent(j.cancel(borut, requestId));
+      await waitForWaiting(ds, CRAWLS);
+      await crawlRow.query(
+        `UPDATE join_requests SET status = 'declined', answered_at = $2 WHERE id = $1`,
+        [requestId, clock.now()],
+      );
+      const crawlBefore = await j.crawlFeed(admin.crawlId);
+      await crawlRow.release();
+
+      expect((await cancelling).status).toBe(204);
+      expect(await j.requestRows(admin.crawlId)).toEqual([]);
+      expect(await j.crawlFeed(admin.crawlId)).toEqual(crawlBefore);
+      expect(await myRequestStatuses(borut)).toEqual(['waiting', 'gone']);
+      expectQuiet();
+    });
+
+    it('the same ID waits in another crawl by then: the cancel leaves it alone', async () => {
+      const admin = await j.adminWithCrawl();
+      const other = await j.adminWithCrawl('Dora');
+      const borut = await j.person('Borut');
+      const requestId = await j.asked(borut, admin);
+
+      const crawlRow = await hold();
+      await crawlRow.lockCrawl(admin.crawlId);
+      const cancelling = sent(j.cancel(borut, requestId));
+      await waitForWaiting(ds, CRAWLS);
+      // What a second cancel and a new ask with the same ID would leave.
+      await crawlRow.query('UPDATE join_requests SET crawl_id = $2 WHERE id = $1', [
+        requestId,
+        other.crawlId,
+      ]);
+      await crawlRow.release();
+
+      expect((await cancelling).status).toBe(204);
+      expect(await j.requestRows(other.crawlId)).toEqual([{ id: requestId, status: 'waiting' }]);
+      expect((await j.crawlFeed(other.crawlId)).filter((c) => c.kind === 'join-request')).toEqual(
+        [],
+      );
+      expectQuiet();
+    });
+
+    it('a declined one waits again by then: the cancel, with the person’s lock only, leaves it alone', async () => {
+      const admin = await j.adminWithCrawl();
+      const borut = await j.person('Borut');
+      const requestId = await j.asked(borut, admin);
+      expect((await j.answer(admin, admin.crawlId, requestId, 'decline')).status).toBe(200);
+
+      const personRow = await hold();
+      await personRow.lockPerson(borut.personId);
+      const cancelling = sent(j.cancel(borut, requestId));
+      await waitForWaiting(ds, PERSONS);
+      await personRow.query(
+        `UPDATE join_requests SET status = 'waiting', answered_at = NULL WHERE id = $1`,
+        [requestId],
+      );
+      await personRow.release();
+
+      expect((await cancelling).status).toBe(204);
+      expect(await j.requestRows(admin.crawlId)).toEqual([{ id: requestId, status: 'waiting' }]);
+      expectQuiet();
+    });
+  });
+
+  describe('those who were declined are held too', () => {
+    async function declined(admin: Admin, name: string): Promise<SignedIn> {
+      const device = await j.person(name);
+      const requestId = await j.asked(device, admin);
+      expect((await j.answer(admin, admin.crawlId, requestId, 'decline')).status).toBe(200);
+      return device;
+    }
+
+    /** The call waits for the declined person's row, and holds no crawl while it does. */
+    async function waitsForTheDeclined(
+      admin: Admin,
+      call: () => PromiseLike<Response>,
+      status: number,
+    ): Promise<void> {
+      const borut = await declined(admin, 'Borut');
+      const row = await hold();
+      await row.lockPerson(borut.personId);
+      const calling = sent(call());
+      await waitForWaiting(ds, PERSONS);
+      expect(
+        await ds.query('SELECT id FROM crawls WHERE id = $1 FOR UPDATE SKIP LOCKED', [
+          admin.crawlId,
+        ]),
+      ).toHaveLength(1);
+      await row.release();
+      expect((await calling).status).toBe(status);
+      expect(await myRequestStatuses(borut)).toEqual(['waiting', 'declined', 'gone']);
+      expectQuiet();
+    }
+
+    it('End takes a declined person’s row before the crawl’s', async () => {
+      const admin = await j.adminWithCrawl();
+      await waitsForTheDeclined(admin, () => j.end(admin, admin.crawlId), 200);
+    });
+
+    it('"Delete my data" of the only member takes a declined person’s row before the crawl’s', async () => {
+      const admin = await j.adminWithCrawl();
+      await waitsForTheDeclined(admin, () => j.deleteMe(admin), 204);
+    });
+  });
+
+  it('two persons ask with one request ID at the same moment: one asks, the other is 400', async () => {
+    const admin = await j.adminWithCrawl();
+    const other = await j.adminWithCrawl('Dora');
+    const borut = await j.person('Borut');
+    const cene = await j.person('Cene');
+    const requestId = uuidV7();
+
+    // Borut's insert is made and not committed; Cene's waits on the primary key.
+    const first = await hold();
+    await first.query(
+      `INSERT INTO join_requests (id, crawl_id, person_id, status, asked_at)
+       VALUES ($1, $2, $3, 'waiting', $4)`,
+      [requestId, admin.crawlId, borut.personId, clock.now()],
+    );
+    const asking = sent(j.ask(cene, other.code, requestId));
+    await waitForWaiting(ds, /join_requests/);
+    await first.release();
+
+    const res = await asking;
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'invalid_request' });
+    expect(await j.requestRows(other.crawlId)).toEqual([]);
+  });
+
   describe('who a call may make wait', () => {
     it('a stranger’s calls lock no requester: each is 404 while the requester’s row is held', async () => {
       const admin = await j.adminWithCrawl();

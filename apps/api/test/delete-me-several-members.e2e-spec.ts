@@ -66,13 +66,16 @@ describe('DELETE /me, in a crawl with other people', () => {
       const borut = await j.person('Borut');
       const cene = await j.person('Cene');
       clock.advance(60);
-      await j.letIn(admin, borut);
-      await j.letIn(admin, cene);
-      const [lowest] = [borut.personId, cene.personId].sort();
+      // The one with the higher ID is let in first: the order of the rows must not decide.
+      const [lowest, highest] = [borut, cene].sort((a, b) =>
+        a.personId < b.personId ? -1 : 1,
+      ) as [typeof borut, typeof borut];
+      await j.letIn(admin, highest);
+      await j.letIn(admin, lowest);
 
       expect((await j.deleteMe(admin)).status).toBe(204);
       expect((await j.members(admin.crawlId)).filter((m) => m.is_admin)).toEqual([
-        { person_id: lowest, is_admin: true },
+        { person_id: lowest.personId, is_admin: true },
       ]);
     });
 
