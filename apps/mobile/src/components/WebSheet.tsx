@@ -48,7 +48,8 @@ export function WebSheet({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        close.current();
+        // A key held down closes once.
+        if (!event.repeat) close.current();
         return;
       }
       if (event.key !== 'Tab' || !element) return;

@@ -1,5 +1,6 @@
 import type { Browser, Page } from '@playwright/test';
 
+import { FIXTURE_CRAWL_ID, FIXTURE_MEMBER_ID } from '../src/dev/fixture-ids';
 import { expect, test, watchProblems } from './problems';
 
 // What an admin does to the crew, against the real API, with three browser profiles: Ana starts a
@@ -88,6 +89,25 @@ test('the plus sheet is a dialog: the focus goes in, stays in, and comes back', 
   await expect(plus).toBeFocused();
 });
 
+test("a member's sheet loaded by its address closes to the Crew tab", async ({ page }) => {
+  // The crawl's first tab is beneath a sheet that was loaded directly, and Crew is where it
+  // belongs. The fixture is still named in the address it closes to.
+  await page.goto(`/crawl/${FIXTURE_CRAWL_ID}/member/${FIXTURE_MEMBER_ID}?fixture=crew-admin`);
+  const sheet = await sheetIsOpen(page, 'Bor');
+  await expect(sheet.getByRole('button', { name: 'Make admin' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/crawl/${FIXTURE_CRAWL_ID}/crew\\?fixture=crew-admin$`));
+  await expect(page.getByText('Members · 3', { exact: true })).toBeVisible();
+  // A click beside the sheet closes it too, and the focus is back on the row.
+  const row = page.getByRole('button', { name: 'Cita', exact: true });
+  await row.click();
+  await sheetIsOpen(page, 'Cita');
+  await page.mouse.click(10, 10);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(row).toBeFocused();
+});
+
 test('an admin makes a member an admin, who removes another; then stops being one', async ({
   page,
   browser,
@@ -157,6 +177,7 @@ test('an admin makes a member an admin, who removes another; then stops being on
     await expect(bor.page.getByText('Remove Cita from the crawl?', { exact: true })).toBeVisible();
     await bor.page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await bor.page.getByRole('button', { name: 'Remove from the crawl' }).click();
+    await expect(bor.page.getByText('Remove Cita from the crawl?', { exact: true })).toBeVisible();
     await bor.page.getByRole('button', { name: 'Remove from the crawl' }).click();
     await expect(bor.page.getByRole('dialog')).toHaveCount(0, soon);
     await members(bor.page, 2);

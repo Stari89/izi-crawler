@@ -1,6 +1,6 @@
-import { type Href, Redirect, router, useGlobalSearchParams } from 'expo-router';
+import { type Href, Redirect, router, useGlobalSearchParams, useIsFocused } from 'expo-router';
 import { ShieldCheck, UserMinus } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { NEEDS_CONNECTION, NO_SERVER } from '@/components/join-lines';
@@ -131,6 +131,19 @@ export function RealMemberSheet({ crawlId, personId }: { crawlId: string; person
   // The member's name as the sheet last had it: someone who has gone is still named.
   const [known, setKnown] = useState<string | null>(null);
 
+  // Whether the sheet is still what the person has open. They can put it away while an answer is
+  // on its way (a swipe, the system's back, Escape), and the crawl can close under it: the answer
+  // then finds nothing to close, and must not close the screen that is on top by then.
+  const isFocused = useIsFocused();
+  const isOpen = useRef(true);
+  const stays = isFocused && endedExit === 'none';
+  useEffect(() => {
+    isOpen.current = stays;
+    return () => {
+      isOpen.current = false;
+    };
+  }, [stays]);
+
   const member = data?.members.find((one) => one.personId === personId);
   const memberName = member ? (member.name ?? NO_NAME) : null;
   if (memberName !== null && known !== memberName) setKnown(memberName);
@@ -166,6 +179,10 @@ export function RealMemberSheet({ crawlId, personId }: { crawlId: string; person
         what === 'remove'
           ? removeLine(await removeMember(appData, crawlId, personId), name)
           : makeAdminLine(await makeAdmin(appData, crawlId, personId), name);
+      if (!isOpen.current) {
+        sending.current = false;
+        return;
+      }
       if (line === null) {
         // Done, and the Crew tab beneath shows it.
         setIsClosing(true);

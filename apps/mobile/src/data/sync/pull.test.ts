@@ -1464,6 +1464,82 @@ describe('leaving and being removed', () => {
       expect(await readCrawls()).toEqual([]);
       expect(await readNotices()).toEqual(notices);
       expect(Object.keys(await positions())).toEqual(['person']);
+      // It was a read over several pages.
+      expect(requests().at(-1)!.person.after).toBeGreaterThan(0);
+    });
+
+    it('no crawl is asked for while pages are kept aside, and its feed is read after them', async () => {
+      const { crawlId } = await inCitasCrawl();
+      server.memberLeaves(crawlId, me.personId);
+      await pull();
+      const end = await positions();
+      expect(end[crawlId]).toBeGreaterThan(2);
+
+      await fromTheStart();
+      // The crawl's own feed has more than one page left too.
+      await db.run('UPDATE feed_positions SET position = 0 WHERE feed = ?', [crawlId]);
+      const before = requests().length;
+      await pull();
+      const made = requests().slice(before);
+      const aside = made.filter(({ person }) => person.after > 0 && person.after < end.person!);
+      expect(made[0]!.crawls).toEqual([{ crawlId, after: 0 }]);
+      expect(aside.length).toBeGreaterThan(0);
+      for (const request of aside) expect(request.crawls).toEqual([]);
+      expect(await positions()).toEqual(end);
+    });
+
+    it('a feed that started again is read whole too, wherever the device was in it', async () => {
+      const { crawlId } = await inCitasCrawl();
+      server.memberLeaves(crawlId, me.personId);
+      await pull();
+      const left = [{ id: crawlId, name: null, ended_at: null, left_at: PINNED_TIME }];
+      const end = await positions();
+      server.setPageSize(2);
+      // The device is at the feed's end, and the server answers from 1: its feed is another,
+      // with the same changes. The first page of it has the crawl as on, and more follows.
+      let isAsked = false;
+      const api: SyncApi = {
+        ...server,
+        pull: async (token, request) => {
+          if (isAsked || request.person.after !== end.person) return server.pull(token, request);
+          isAsked = true;
+          return server.pull(token, { ...request, person: { after: 0 } });
+        },
+      };
+      const seen = watchCrawls();
+      await pull(api);
+      for (const state of await seen()) expect(state).toEqual(left);
+      expect(await readLeft()).toEqual(left);
+      expect(await positions()).toEqual(end);
+      expect(requests().at(-1)!.person.after).toBeGreaterThan(0);
+    });
+
+    it('a feed that started again with nothing on it drops the pages kept aside', async () => {
+      const { crawlId } = await inCitasCrawl();
+      server.memberRemoved(crawlId, me.personId);
+      await pull();
+      expect(await readCrawls()).toEqual([]);
+      await fromTheStart();
+      let kept: string[] = [];
+      const api: SyncApi = {
+        ...server,
+        pull: async (token, request) => {
+          if (request.person.after >= 4) {
+            return { person: { changes: [], position: 0, more: false }, crawls: [] };
+          }
+          const answer = await server.pull(token, request);
+          kept = [
+            ...kept,
+            ...answer.person.changes.map((change) => ('kind' in change ? change.kind : 'skipped')),
+          ];
+          return answer;
+        },
+      };
+      await pull(api);
+      expect(await positions()).toEqual({ person: 0 });
+      // Nothing of the pages kept aside was written: they had her in the crawl.
+      expect(kept).toContain('crawl');
+      expect(await readCrawls()).toEqual([]);
     });
 
     it('removed: a pull that fails between two answers does not bring the crawl back', async () => {

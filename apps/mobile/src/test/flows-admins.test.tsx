@@ -1,5 +1,5 @@
 import { act, waitFor } from '@testing-library/react-native';
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import { fireEvent, screen } from 'expo-router/testing-library';
 
 import { closeSharedAppData, sharedAppData } from '@/data/app/shared-app-data';
@@ -433,6 +433,61 @@ describe('what changes while the sheet is open', () => {
     await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
     expect(await screen.findByText('You were removed from this crawl')).toBeTruthy();
   });
+});
+
+describe('a sheet that is put away while its answer is on the way', () => {
+  // The system's swipe and back, Escape in the browser: the sheet goes, the call does not.
+  const putAway = () =>
+    act(async () => {
+      router.back();
+    });
+
+  it('the answer closes nothing: the Crew tab stays', async () => {
+    const { app, crawlId, bor } = await onBorsSheet();
+    await fireEvent.press(button('Make admin'));
+    server.slow(50);
+    await fireEvent.press(button('Make admin'));
+    await putAway();
+    expect(app.getPathname()).toBe(crewPath(crawlId));
+    await waitFor(() => expect(screen.getAllByText('Admin')).toHaveLength(2), { timeout: 9000 });
+    await quietMoment();
+    expect(app.getPathname()).toBe(crewPath(crawlId));
+    expect(memberOnServer(crawlId, bor)).toMatchObject({ isAdmin: true });
+  }, 30_000);
+});
+
+describe('a sheet of a crawl the device does not have', () => {
+  it('says so, and closes to Crawls', async () => {
+    const app = await renderApp('/crawls');
+    await act(async () => {
+      router.push(sheetPath(FIXTURE_CRAWL_ID, FIXTURE_MEMBER_ID) as Href);
+    });
+    expect(await screen.findByText('Crawl not found.')).toBeTruthy();
+    expect(noButton('Make admin')).toBe(true);
+    await fireEvent.press(button('Close'));
+    await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
+  });
+});
+
+describe('the other questions of Crawl settings', () => {
+  it('"Leave the crawl": two presses before the button is off are one call', async () => {
+    const { app } = await onCrew();
+    await fireEvent.press(button('Crawl settings'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Leave the crawl' }));
+    server.slow(50);
+    await pressTwice(button('Leave the crawl'));
+    await waitFor(() => expect(app.getPathname()).toBe('/crawls'), { timeout: 9000 });
+    expect(callsOf('leaveCrawl')).toHaveLength(1);
+  }, 30_000);
+
+  it('"End the crawl": two presses before the button is off are one call', async () => {
+    const { app } = await onCrew();
+    await fireEvent.press(button('Crawl settings'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'End the crawl' }));
+    await pressTwice(button('End the crawl'));
+    await waitFor(() => expect(app.getPathname()).toBe('/crawls'), { timeout: 9000 });
+    expect(callsOf('endCrawl')).toHaveLength(1);
+  }, 30_000);
 });
 
 describe('a plain member', () => {

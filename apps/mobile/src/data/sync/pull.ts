@@ -63,7 +63,11 @@ export async function pullFeeds({ database, api, session, scope = 'all' }: Deps)
     const page = response.person;
     // The server started its feed again while pages were kept aside: they are of a feed that is
     // no more, and the read starts over with this page.
-    const isRestart = request.person.after > 0 && page.changes[0]?.seq === 1;
+    // A page of a feed that started again begins at 1, or, with nothing on it, ends below the
+    // position asked from.
+    const isRestart =
+      request.person.after > 0 &&
+      (page.changes[0]?.seq === 1 || page.position < request.person.after);
     const earlier = held !== null && !isRestart ? held.changes : [];
     const whole: PersonPage = { ...page, changes: [...earlier, ...page.changes] };
     const isFromStart: boolean = held !== null || isRestart || request.person.after === 0;
