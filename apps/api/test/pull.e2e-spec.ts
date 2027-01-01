@@ -129,7 +129,12 @@ describe('POST /sync/pull', () => {
             id: a.personId,
             record: { personId: a.personId, name: 'Ana' },
           },
-          { seq: 3, kind: 'crawl', id: a.crawlId, record: crawlRecord(a) },
+          {
+            seq: 3,
+            kind: 'crawl',
+            id: a.crawlId,
+            record: { ...crawlRecord(a), leftAt: null },
+          },
         ],
         position: 3,
         more: false,
@@ -186,7 +191,7 @@ describe('POST /sync/pull', () => {
     });
     expect(second).toEqual({
       person: {
-        changes: [{ seq: 4, kind: 'crawl', id: a.crawlId, record }],
+        changes: [{ seq: 4, kind: 'crawl', id: a.crawlId, record: { ...record, leftAt: null } }],
         position: 4,
         more: false,
       },

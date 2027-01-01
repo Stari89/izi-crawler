@@ -1,3 +1,4 @@
+import { type CrawlFeedResult, type PullResponse, pullResponseSchema } from '@izi-crawler/shared';
 import type { INestApplication } from '@nestjs/common';
 import request, { type Response } from 'supertest';
 import type { DataSource } from 'typeorm';
@@ -6,6 +7,7 @@ import { type TestDevice, registeredDevice, uuidV7 } from './device.js';
 
 export type SignedIn = TestDevice & { token: string };
 export type Admin = SignedIn & { crawlId: string; code: string };
+type PersonPage = PullResponse['person'];
 export type Change = {
   seq: string;
   kind: string;
@@ -65,6 +67,24 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
   const end = (device: SignedIn, crawlId: string) =>
     as(device, http().post(`/crawls/${crawlId}/end`));
   const deleteMe = (device: SignedIn) => as(device, http().delete('/me'));
+  const leave = (device: SignedIn, crawlId: string) =>
+    as(device, http().post(`/crawls/${crawlId}/leave`));
+
+  /** One pull, checked against the wire schema: the person's feed and one crawl's. */
+  async function pull(
+    device: SignedIn,
+    crawlId: string,
+    after = 0,
+    personAfter = 0,
+  ): Promise<{ person: PersonPage; crawl: CrawlFeedResult; text: string }> {
+    const res = await as(device, http().post('/sync/pull')).send({
+      person: { after: personAfter },
+      crawls: [{ crawlId, after }],
+    });
+    if (res.status !== 200) throw new Error(`pull: ${res.status} ${JSON.stringify(res.body)}`);
+    const body = pullResponseSchema.parse(res.body);
+    return { person: body.person, crawl: body.crawls[0]!, text: JSON.stringify(res.body) };
+  }
 
   /** Asks, and answers with the request's ID. */
   async function asked(device: SignedIn, admin: Admin): Promise<string> {
@@ -113,6 +133,8 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
     settings,
     end,
     deleteMe,
+    leave,
+    pull,
     asked,
     letIn,
     crawlFeed,

@@ -9,8 +9,9 @@ import { Clock } from '../common/clock.js';
 import { PersonEvents } from '../common/person-events.js';
 import { FeedService } from '../feeds/feed.service.js';
 import { Person } from '../identity/person.entity.js';
-import { toCrawlRecord, toMemberRecord } from './crawl-record.js';
+import { toMemberRecord, toMyCrawlRecord } from './crawl-record.js';
 import { CrawlMember } from './crawl-member.entity.js';
+import { CrawlPastMember } from './crawl-past-member.entity.js';
 import type { Crawl } from './crawl.entity.js';
 import { JoinRequest } from './join-request.entity.js';
 
@@ -143,6 +144,9 @@ export class JoinRequests implements OnModuleInit {
   /**
    * Lets the requester in: a plain member from now. Their feed gets the crawl's record first and
    * then the request's last record, so a device that reads `'let-in'` already has the crawl.
+   * Someone who left and comes back is a member like any other, with a new `joinedAt`: their
+   * record says they have not left, and they read the crawl's whole feed again, from where their
+   * device stopped.
    *
    * When the requester is in another crawl that is on by now, nobody is let in: the request goes,
    * with gone in both feeds, and the answer is `'gone'`.
@@ -163,6 +167,8 @@ export class JoinRequests implements OnModuleInit {
       return 'gone';
     }
     await tx.delete(JoinRequest, { id: request.id });
+    // Someone who left, or was removed, and comes back: a person is in one of the two tables.
+    await tx.delete(CrawlPastMember, { crawlId: crawl.id, personId });
     const member = tx.create(CrawlMember, {
       crawlId: crawl.id,
       personId,
@@ -183,7 +189,7 @@ export class JoinRequests implements OnModuleInit {
     await this.feeds.appendToPerson(tx, personId, {
       kind: 'crawl',
       id: crawl.id,
-      record: toCrawlRecord(crawl),
+      record: toMyCrawlRecord(crawl, null),
     });
     await this.feeds.appendToPerson(tx, personId, {
       kind: KIND,

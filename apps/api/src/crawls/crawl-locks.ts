@@ -93,8 +93,9 @@ export class CrawlLocks {
 
   /**
    * For "Delete my data", after it locked the person: locks every crawl the person is tied to
-   * in any way (a member of it, its starter, or with a request in it, waiting or declined), ended
-   * ones too, in ascending ID, in one statement, and answers with their IDs in that order.
+   * in any way (a member of it, its starter, with a request in it, waiting or declined, or
+   * someone who left it or was removed from it), ended ones too, in ascending ID, in one
+   * statement, and answers with their IDs in that order.
    */
   async lockEveryCrawlOf(tx: EntityManager, personId: string): Promise<string[]> {
     const rows: { id: string }[] = await tx.query(
@@ -102,6 +103,8 @@ export class CrawlLocks {
        WHERE c.started_by = $1
           OR EXISTS (SELECT 1 FROM crawl_members m WHERE m.crawl_id = c.id AND m.person_id = $1)
           OR EXISTS (SELECT 1 FROM join_requests r WHERE r.crawl_id = c.id AND r.person_id = $1)
+          OR EXISTS (SELECT 1 FROM crawl_past_members p
+                     WHERE p.crawl_id = c.id AND p.person_id = $1)
        ORDER BY c.id FOR UPDATE OF c`,
       [personId],
     );

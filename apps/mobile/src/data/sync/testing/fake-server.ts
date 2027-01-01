@@ -483,7 +483,11 @@ export function createFakeServer(): FakeServer {
     members.get(crawlId)!.set(personId, { isAdmin: false, joinedAt: toIso(serverNow()) });
     appendMember(crawlId, personId);
     appendToCrawl(crawlId, { kind: 'join-request', id: requestId, gone: true });
-    appendToPerson(personId, { kind: 'crawl', id: crawlId, record: crawls.get(crawlId)! });
+    appendToPerson(personId, {
+      kind: 'crawl',
+      id: crawlId,
+      record: { ...crawls.get(crawlId)!, leftAt: null },
+    });
     tellPerson(request, 'let-in');
     return true;
   }
@@ -659,7 +663,7 @@ export function createFakeServer(): FakeServer {
     appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
     appendMember(crawlId, personId);
     appendDetails(crawlId);
-    appendToPerson(personId, { kind: 'crawl', id: crawlId, record });
+    appendToPerson(personId, { kind: 'crawl', id: crawlId, record: { ...record, leftAt: null } });
     return ACCEPTED;
   }
 
@@ -730,7 +734,7 @@ export function createFakeServer(): FakeServer {
     appendToCrawl(crawlId, { kind: 'crawl', id: crawlId, record });
     appendDetails(crawlId);
     for (const personId of members.get(crawlId)!.keys()) {
-      appendToPerson(personId, { kind: 'crawl', id: crawlId, record });
+      appendToPerson(personId, { kind: 'crawl', id: crawlId, record: { ...record, leftAt: null } });
     }
     return record;
   }
@@ -942,7 +946,8 @@ export function createFakeServer(): FakeServer {
     },
     answerRequest,
     someoneAsks(crawlId, name, opts = {}) {
-      if (crawls.get(crawlId)?.endedAt !== null) throw scriptError(`no crawl ${crawlId} that is on`);
+      if (crawls.get(crawlId)?.endedAt !== null)
+        throw scriptError(`no crawl ${crawlId} that is on`);
       const personId = newId();
       persons.set(personId, { name });
       personFeeds.set(personId, []);

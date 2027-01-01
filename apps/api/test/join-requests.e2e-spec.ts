@@ -196,6 +196,7 @@ describe('join requests', () => {
         await end(outsider, crawlId),
         await settings(outsider, crawlId, { letsIn: 'members' }),
         await answer(outsider, crawlId, uuidV7(), 'let-in'),
+        await as(outsider, http().post(`/crawls/${crawlId}/leave`)),
       ]) {
         expect(res.status).toBe(404);
         expect(res.body).toEqual(notFound);
@@ -639,7 +640,13 @@ describe('join requests', () => {
         {
           kind: 'crawl',
           record_id: admin.crawlId,
-          record: { id: admin.crawlId, name: null, startedAt: admin.startedAt, endedAt: null },
+          record: {
+            id: admin.crawlId,
+            name: null,
+            startedAt: admin.startedAt,
+            endedAt: null,
+            leftAt: null,
+          },
         },
         {
           kind: 'join-request',

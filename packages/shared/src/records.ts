@@ -15,6 +15,16 @@ export const crawlRecordSchema = z.object({
 });
 export type CrawlRecord = z.infer<typeof crawlRecordSchema>;
 
+/**
+ * A crawl as its person's own feed has it: the crawl's record, and when this person left it
+ * (null for a member, and again for someone who was let back in). The records written before
+ * leaving existed have no `leftAt`, so it has a default: a feed is read from its start for ever.
+ */
+export const myCrawlRecordSchema = crawlRecordSchema.extend({
+  leftAt: timeSchema.nullable().default(null),
+});
+export type MyCrawlRecord = z.infer<typeof myCrawlRecordSchema>;
+
 export const memberRecordSchema = z.object({
   crawlId: idSchema,
   personId: idSchema,
@@ -89,7 +99,7 @@ export const personChangeSchema = z.union([
     seq: seqSchema,
     kind: z.literal('crawl'),
     id: idSchema,
-    record: crawlRecordSchema,
+    record: myCrawlRecordSchema,
   }),
   z.object({
     seq: seqSchema,

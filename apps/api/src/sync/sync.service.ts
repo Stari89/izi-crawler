@@ -18,7 +18,7 @@ import { apiError } from '../common/api-error.js';
 import { Clock } from '../common/clock.js';
 import { retryTransaction } from '../common/retry-transaction.js';
 import { CrawlLocks } from '../crawls/crawl-locks.js';
-import { CrawlMember } from '../crawls/crawl-member.entity.js';
+import { readableCrawls } from '../crawls/crawl-readers.js';
 import { FeedService } from '../feeds/feed.service.js';
 import type { Identity } from '../identity/token.service.js';
 import { ACTION_HANDLERS, type ActionHandler, type ActionOutcome } from './action-handler.js';
@@ -32,7 +32,7 @@ type StoredChange = { seq: number; kind: string; recordId: string; record: unkno
 
 /**
  * Takes a device's outbox actions and answers each one: accepted or refused. Gives a device the
- * changes after the positions it has, in its person's feed and in the crawls it is a member of.
+ * changes after the positions it has, in its person's feed and in the crawls it may read.
  */
 @Injectable()
 export class SyncService {
@@ -84,9 +84,10 @@ export class SyncService {
   }
 
   /**
-   * One read-only transaction with one snapshot for the whole pull. Membership is checked against
-   * the person from the token; a crawl the person is not in looks exactly like one that does not
-   * exist, and nothing of it is read.
+   * One read-only transaction with one snapshot for the whole pull. What the person may read is
+   * decided for the person from the token (`readableCrawls`): a member reads a crawl's whole feed,
+   * someone who left reads it up to the moment they left until the crawl ends, and a crawl that is
+   * neither looks exactly like one that does not exist, and nothing of it is read.
    */
   pull(identity: Identity, request: PullRequest): Promise<PullResponse> {
     const { personId } = identity;
@@ -95,23 +96,17 @@ export class SyncService {
       const found: unknown[] = await tx.query('SELECT id FROM persons WHERE id = $1', [personId]);
       if (found.length === 0) throw personGone();
       const requested = [...new Set(request.crawls.map((c) => c.crawlId))];
-      const memberships =
-        requested.length === 0
-          ? []
-          : await tx.find(CrawlMember, {
-              where: { personId, crawlId: In(requested) },
-              select: { crawlId: true },
-            });
-      const member = new Set(memberships.map((m) => m.crawlId));
+      const readable = await readableCrawls(tx, personId, requested);
 
       const person = await this.feeds.readPerson(tx, personId, request.person.after);
       const crawls: CrawlFeedResult[] = [];
       for (const { crawlId, after } of request.crawls) {
-        if (!member.has(crawlId)) {
+        const access = readable.get(crawlId);
+        if (!access) {
           crawls.push({ crawlId, status: 'unavailable' });
           continue;
         }
-        const page = await this.feeds.readCrawl(tx, crawlId, after);
+        const page = await this.feeds.readCrawl(tx, crawlId, after, access.upTo);
         crawls.push({
           crawlId,
           status: 'ok',
