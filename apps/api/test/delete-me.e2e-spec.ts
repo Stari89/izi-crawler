@@ -229,7 +229,7 @@ describe('DELETE /me', () => {
     expect(added).toMatchObject([{ kind: 'crawl-details', record: { startedByName: null } }]);
   });
 
-  it('an ended crawl the person started keeps its details as it ended, and still gets an admin', async () => {
+  it('an ended crawl the person started loses the starter’s name too, and still gets an admin', async () => {
     const leaving = await personWithCrawl('Ana');
     const staying = await registeredDevice(app);
     const { crawlId } = leaving;
@@ -254,6 +254,7 @@ describe('DELETE /me', () => {
     expect(added).toMatchObject([
       { kind: 'member', record_id: leaving.personId, record: null },
       { kind: 'member', record_id: staying.personId, record: { isAdmin: true } },
+      { kind: 'crawl-details', record_id: crawlId, record: { startedByName: null } },
     ]);
   });
 

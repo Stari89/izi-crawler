@@ -252,7 +252,7 @@ describe('join requests', () => {
       expect(await memberIds(admin.crawlId)).toEqual([admin.personId]);
     });
 
-    it('a waiting person gets their one record and nothing of the crawl; a member gets the request', async () => {
+    it('a waiting person gets their one record and nothing of the crawl; an admin gets the request', async () => {
       const admin = await adminWithCrawl();
       const cene = await person('Cene');
       await letIn(admin, cene);
@@ -265,14 +265,18 @@ describe('join requests', () => {
         { id: requestId, record: { status: 'waiting', memberCount: 2 } },
       ]);
 
-      // Every member reads the request in the crawl's feed, whether or not they may answer.
+      // Only a member who may answer is sent the request in the crawl's feed.
       for (const member of [admin, cene]) {
         const [crawl] = (await pull(member, [admin.crawlId])).crawls;
         expect(crawl).toMatchObject({ status: 'ok' });
         const changes = crawl!.status === 'ok' ? crawl!.changes : [];
         expect(
-          changes.filter((c) => c.kind === 'join-request' && c.id === requestId),
-        ).toMatchObject([{ id: requestId, record: { name: 'Borut', removedEarlier: false } }]);
+          changes.filter((c) => 'kind' in c && c.kind === 'join-request' && c.id === requestId),
+        ).toMatchObject(
+          member === admin
+            ? [{ id: requestId, record: { name: 'Borut', removedEarlier: false } }]
+            : [],
+        );
       }
     });
 
@@ -758,7 +762,7 @@ describe('join requests', () => {
       expect(await requestRows(admin.crawlId)).toEqual([]);
     });
 
-    it('the last record of a declined or ended request has the crawl as it is then', async () => {
+    it('the last record of a declined or ended request has the crawl as it was when they asked', async () => {
       const admin = await adminWithCrawl();
       const borut = await person('Borut');
       const cene = await person('Cene');
@@ -770,15 +774,15 @@ describe('join requests', () => {
       expect((await answer(admin, admin.crawlId, declinedId, 'decline')).status).toBe(200);
       expect((await personFeed(borut)).at(-1)!.record).toMatchObject({
         status: 'declined',
-        crawlName: 'Friday',
-        memberCount: 2,
+        crawlName: null,
+        memberCount: 1,
       });
       expect((await end(admin, admin.crawlId)).status).toBe(200);
       expect((await personFeed(cene)).at(-1)!.record).toMatchObject({
         id: endedId,
         status: 'ended',
-        crawlName: 'Friday',
-        memberCount: 2,
+        crawlName: null,
+        memberCount: 1,
       });
     });
 

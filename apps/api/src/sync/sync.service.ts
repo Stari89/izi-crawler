@@ -2,7 +2,8 @@ import {
   type ActionEnvelope,
   type ActionResult,
   type CrawlFeedResult,
-  type CrawlChange as CrawlChangeOnWire,
+  type CrawlChange,
+  type CrawlChangeOnWire,
   type PersonChange as PersonChangeOnWire,
   type PullRequest,
   type PullResponse,
@@ -18,7 +19,7 @@ import { apiError } from '../common/api-error.js';
 import { Clock } from '../common/clock.js';
 import { retryTransaction } from '../common/retry-transaction.js';
 import { CrawlLocks } from '../crawls/crawl-locks.js';
-import { readableCrawls } from '../crawls/crawl-readers.js';
+import { isForReader, readableCrawls } from '../crawls/crawl-readers.js';
 import { FeedService } from '../feeds/feed.service.js';
 import type { Identity } from '../identity/token.service.js';
 import { ACTION_HANDLERS, type ActionHandler, type ActionOutcome } from './action-handler.js';
@@ -87,7 +88,8 @@ export class SyncService {
    * One read-only transaction with one snapshot for the whole pull. What the person may read is
    * decided for the person from the token (`readableCrawls`): a member reads a crawl's whole feed,
    * someone who left reads it up to the moment they left until the crawl ends, and a crawl that is
-   * neither looks exactly like one that does not exist, and nothing of it is read.
+   * neither looks exactly like one that does not exist, and nothing of it is read. Of what is read,
+   * a request to join is sent only to someone who may answer it now (`isForReader`).
    */
   pull(identity: Identity, request: PullRequest): Promise<PullResponse> {
     const { personId } = identity;
@@ -110,7 +112,10 @@ export class SyncService {
         crawls.push({
           crawlId,
           status: 'ok',
-          changes: page.changes.map(onWire<CrawlChangeOnWire>),
+          // A change that is not this reader's to have keeps its number and nothing else.
+          changes: page.changes.map((change): CrawlChangeOnWire =>
+            isForReader(change, access) ? onWire<CrawlChange>(change) : { seq: change.seq },
+          ),
           position: page.position,
           more: page.more,
         });
@@ -181,7 +186,7 @@ export class SyncService {
 }
 
 /** A stored change as the device gets it: a null record is sent as gone. */
-function onWire<C extends PersonChangeOnWire | CrawlChangeOnWire>(change: StoredChange): C {
+function onWire<C extends PersonChangeOnWire | CrawlChange>(change: StoredChange): C {
   const { seq, kind, recordId: id, record } = change;
   return (record === null ? { seq, kind, id, gone: true } : { seq, kind, id, record }) as C;
 }

@@ -4,7 +4,13 @@ import request from 'supertest';
 import type { DataSource } from 'typeorm';
 import { type FakeClock, bootTestApp, restoreDbName } from './support/app.js';
 import { uuidV7 } from './support/device.js';
-import { type Admin, type SignedIn, expectGapless, joining } from './support/joining.js';
+import {
+  type Admin,
+  type SignedIn,
+  expectGapless,
+  joining,
+  withoutNameOf,
+} from './support/joining.js';
 
 describe('leaving a crawl', () => {
   let app: INestApplication;
@@ -397,7 +403,8 @@ describe('leaving a crawl', () => {
       expect((await j.personFeed(waiting)).at(-1)).toMatchObject({
         kind: 'join-request',
         record_id: waitingId,
-        record: { status: 'ended', memberCount: 0 },
+        // The card they hold, not the crawl at its end: that nobody was left is not theirs to know.
+        record: { status: 'ended', memberCount: 1 },
       });
       expect((await j.personFeed(declined)).at(-1)).toMatchObject({
         kind: 'join-request',
@@ -794,10 +801,12 @@ describe('leaving a crawl', () => {
       expect(await exists('crawls', ana.crawlId)).toBe(true);
       expect((await j.crawlFeed(ana.crawlId)).slice(before)).toMatchObject([
         { kind: 'member', record_id: ana.personId, record: null },
+        // She started it: the crawl no longer says who did.
+        { kind: 'crawl-details', record_id: ana.crawlId, record: { startedByName: null } },
       ]);
       // It had ended already: nobody's own feed is written a second time.
       expect(await j.personFeed(borut)).toEqual(borutBefore);
-      expect((await page(borut, ana.crawlId)).position).toBe(before + 1);
+      expect((await page(borut, ana.crawlId)).position).toBe(before + 2);
     });
 
     it('someone who left deletes their data: the row goes, and a crawl that is on is not told', async () => {
@@ -808,7 +817,10 @@ describe('leaving a crawl', () => {
       expect((await j.deleteMe(borut)).status).toBe(204);
 
       expect(await past(ana.crawlId)).toEqual([]);
-      expect(await j.crawlFeed(ana.crawlId)).toEqual(before);
+      // Nothing is appended; what the feed held loses their name.
+      expect(await j.crawlFeed(ana.crawlId)).toEqual(
+        withoutNameOf(before, borut.personId, 'Borut'),
+      );
       expect(await j.members(ana.crawlId)).toHaveLength(2);
       expect((await crawlRow(ana.crawlId))!.ended_at).toBeNull();
     });
@@ -905,7 +917,9 @@ describe('leaving a crawl', () => {
       expect((await past(ana.crawlId)).map((row) => row.person_id).sort()).toEqual(
         [ana.personId, cene.personId].sort(),
       );
-      expect(await j.crawlFeed(ana.crawlId)).toEqual(before);
+      expect(await j.crawlFeed(ana.crawlId)).toEqual(
+        withoutNameOf(before, borut.personId, 'Borut'),
+      );
     });
 
     it('a member with a row of an earlier leaving beside their own reads everything, and can leave', async () => {

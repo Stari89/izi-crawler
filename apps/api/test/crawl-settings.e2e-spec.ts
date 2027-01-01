@@ -374,12 +374,12 @@ describe('POST /crawls/:crawlId/settings', () => {
     for (const reader of [admin, member]) {
       const entry = (await pull(reader, crawlId)).crawls[0]!;
       if (entry.status !== 'ok') throw new Error('a member must get the crawl’s feed');
-      const details = entry.changes.filter((c) => c.kind === 'crawl-details');
+      const details = entry.changes.filter((c) => 'kind' in c && c.kind === 'crawl-details');
       expect(details.at(-1)).toMatchObject({
         id: crawlId,
         record: { crawlId, inviteCode, letsIn: 'members', startedByName: 'Ana' },
       });
-      const crawl = entry.changes.filter((c) => c.kind === 'crawl').at(-1);
+      const crawl = entry.changes.filter((c) => 'kind' in c && c.kind === 'crawl').at(-1);
       expect(crawl).toMatchObject({ record: { name: 'Stag night' } });
     }
 

@@ -172,6 +172,19 @@ export const crawlChangeSchema = z.union([
 ]);
 export type CrawlChange = z.infer<typeof crawlChangeSchema>;
 
+/**
+ * A change of a crawl's feed that is not this reader's to have: a request to join that they may
+ * not answer. Only its number is sent, so the numbers a reader gets still have no gap. A device
+ * moves past it like a change it cannot read (`skippedChangeSchema`), so every version of the
+ * app takes it.
+ */
+export const hiddenChangeSchema = z.strictObject({ seq: seqSchema });
+export type HiddenChange = z.infer<typeof hiddenChangeSchema>;
+
+/** A crawl's feed as one reader gets it. */
+export const crawlChangeOnWireSchema = z.union([crawlChangeSchema, hiddenChangeSchema]);
+export type CrawlChangeOnWire = z.infer<typeof crawlChangeOnWireSchema>;
+
 // What a device accepts from a server that may be newer than its app: a change it cannot read
 // keeps only its number, so the feed can move past it. The API checks nothing with these.
 const skippedChangeSchema = z

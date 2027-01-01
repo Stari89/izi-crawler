@@ -160,6 +160,24 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
   };
 }
 
+/**
+ * A crawl's feed as "Delete my data" leaves what it held before: the same changes with the same
+ * numbers, and the person's name gone from their `member` records and from the records of their
+ * requests (told here by the name: the tests give every person a name of their own).
+ */
+export function withoutNameOf(feed: Change[], personId: string, name: string): Change[] {
+  return feed.map((change) => {
+    if (change.record === null) return change;
+    if (change.kind === 'member' && change.record_id === personId) {
+      return { ...change, record: { ...change.record, name: null } };
+    }
+    if (change.kind === 'join-request' && change.record.name === name) {
+      return { ...change, record: { ...change.record, name: '' } };
+    }
+    return change;
+  });
+}
+
 /** A feed's numbers are 1, 2, 3 with no gaps. */
 export function expectGapless(feed: Change[]): void {
   expect(feed.map((change) => Number(change.seq))).toEqual(feed.map((_, i) => i + 1));
