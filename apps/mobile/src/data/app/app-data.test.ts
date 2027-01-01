@@ -914,6 +914,18 @@ describe('a call that needs a connection', () => {
     ).rejects.toThrow('a bug');
   });
 
+  it('with thenSync off, an answer is not followed by a sync: the call changed nothing', async () => {
+    await named();
+    const { code } = server.crawlOf('Cita');
+    const pulls = pullsMade();
+    const outcome = await app.call((api, token) => api.lookUpInvite(token, { code }), {
+      thenSync: false,
+    });
+    expect(outcome).toMatchObject({ kind: 'ok', synced: false, value: { crawl: {} } });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(pullsMade()).toBe(pulls);
+  });
+
   it('a delete asked for during the call runs after it, and both end well', async () => {
     const crawlId = await inACrawl();
     server.slow(30);
@@ -922,6 +934,43 @@ describe('a call that needs a connection', () => {
     expect(await calling).toMatchObject({ kind: 'ok' });
     expect(await deleting).toBe('deleted');
     expect(server.crawls.get(crawlId)).toBeUndefined();
+  });
+});
+
+describe('syncNow', () => {
+  const nameOnServer = () => [...server.persons.values()].map(({ name }) => name);
+
+  it('sends what waits and says that it did', async () => {
+    await named();
+    await app.pauseSync();
+    await app.startSyncNow();
+    await idle();
+    server.offline(true);
+    await setName(app.database, 'Anja');
+    await until(() => openState().runner?.status().kind === 'waiting-to-retry', 'the push failed');
+    server.offline(false);
+    expect(await app.syncNow()).toBe(true);
+    expect(nameOnServer()).toEqual(['Anja']);
+  });
+
+  it('a device that never registered registers for it', async () => {
+    await opened();
+    expect(server.calls).toEqual([]);
+    expect(await app.syncNow()).toBe(true);
+    expect(callsOf()).toContain('registerDevice');
+  });
+
+  it('is false when the cycle fails, in a fixture, while paused and with nothing open', async () => {
+    await named();
+    server.offline(true);
+    expect(await app.syncNow()).toBe(false);
+    server.offline(false);
+    await app.pauseSync();
+    expect(await app.syncNow()).toBe(false);
+    await opened('named');
+    expect(await app.syncNow()).toBe(false);
+    await app.close();
+    expect(await app.syncNow()).toBe(false);
   });
 });
 

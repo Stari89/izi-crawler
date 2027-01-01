@@ -2,6 +2,7 @@ import {
   type CrawlDetailsRecord,
   type CrawlRecord,
   type MemberRecord,
+  type MyJoinRequestRecord,
   PULL_MAX_CRAWLS,
   type PullRequest,
   type ReceivedCrawlChange,
@@ -138,12 +139,13 @@ async function writeAnswer(
 
 async function writePersonChange(tx: Queries, change: ReceivedPersonChange): Promise<void> {
   if ('skipped' in change) return;
-  // A `join-request` change (the person's own request to join) is not stored yet, as a record or
-  // as gone: its number counts and nothing is written. The migration that adds its table sets
-  // every feed's position back to 0, so the ones passed over here are read again then.
-  if (change.kind === 'join-request') return;
   if ('gone' in change) {
     if (change.kind === 'crawl') await removeCrawl(tx, change.id);
+    else if (change.kind === 'join-request') {
+      await tx.run('DELETE FROM my_join_request WHERE id = ?', [change.id]);
+    }
+  } else if (change.kind === 'join-request') {
+    await writeMyJoinRequest(tx, change.record);
   } else if (change.kind === 'profile') {
     await writeServerName(tx, change.record.name);
   } else {
@@ -178,9 +180,9 @@ async function writeCrawlChange(
   change: ReceivedCrawlChange,
 ): Promise<void> {
   if ('skipped' in change) return;
-  // A `join-request` change (someone asks to join) is not stored yet, as a record or as gone: its
-  // number counts and nothing is written. The migration that adds its table sets every feed's
-  // position back to 0, so the ones passed over here are read again then.
+  // A `join-request` change (someone asks to join this crawl) is not stored yet, as a record or
+  // as gone: its number counts and nothing is written. The migration that adds its table sets
+  // every feed's position back to 0, so the ones passed over here are read again then.
   if (change.kind === 'join-request') return;
   if ('gone' in change) {
     await tx.run('DELETE FROM crawl_members WHERE crawl_id = ? AND person_id = ?', [
@@ -226,6 +228,31 @@ async function writeDetails(tx: Queries, record: CrawlDetailsRecord) {
     `REPLACE INTO crawl_details (crawl_id, invite_code, lets_in, started_by_name)
      VALUES (?, ?, ?, ?)`,
     [crawlId, inviteCode, letsIn, startedByName],
+  );
+}
+
+// The person's own request to join. There is one row at most: a person waits in one crawl at a
+// time, and a newer request's record replaces whatever an older one left (its last record,
+// `let-in` or `ended`, is never followed by a gone).
+async function writeMyJoinRequest(tx: Queries, record: MyJoinRequestRecord) {
+  await tx.run('DELETE FROM my_join_request WHERE id <> ?', [record.id]);
+  await tx.run(
+    `REPLACE INTO my_join_request
+       (id, crawl_id, code, crawl_name, crawl_started_at, started_by_name, member_count,
+        answered_by, status, asked_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      record.id,
+      record.crawlId,
+      record.code,
+      record.crawlName,
+      record.crawlStartedAt,
+      record.startedByName,
+      record.memberCount,
+      record.answeredBy,
+      record.status,
+      record.askedAt,
+    ],
   );
 }
 

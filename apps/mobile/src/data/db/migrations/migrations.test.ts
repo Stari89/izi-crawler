@@ -3,6 +3,7 @@ import { createTestDatabase } from '../testing/test-database';
 import type { Database } from '../types';
 import { meta } from './0001-meta';
 import { sync } from './0002-sync';
+import { crawlDetails } from './0003-crawl-details';
 import { migrations } from './index';
 
 async function migrated(): Promise<Database> {
@@ -163,6 +164,57 @@ describe('the real migrations', () => {
         "INSERT INTO crawl_details (crawl_id, invite_code, lets_in, started_by_name) VALUES (?, NULL, 'admins', NULL)";
       await db.run(insert, [CRAWL]);
       await expect(db.run(insert, [CRAWL])).rejects.toThrow(/UNIQUE/);
+    });
+  });
+
+  describe('migration 4, on a database that synced before it', () => {
+    const CRAWL = '00000000-0000-7000-8000-0000000c0001';
+    const TIME = '2026-12-31T12:00:00.000Z';
+
+    async function syncedBefore(): Promise<Database> {
+      const db = createTestDatabase();
+      await migrate(db, [meta, sync, crawlDetails]);
+      await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
+      await db.run('INSERT INTO crawls (id, name, started_at) VALUES (?, ?, ?)', [
+        CRAWL,
+        'Stag',
+        TIME,
+      ]);
+      await db.run(
+        "INSERT INTO crawl_details (crawl_id, invite_code, lets_in, started_by_name) VALUES (?, 'K7P2QX', 'members', 'Ana')",
+        [CRAWL],
+      );
+      await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 9)");
+      await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 5)', [CRAWL]);
+      return db;
+    }
+
+    it('sets every feed back to its start and keeps what the device has', async () => {
+      const db = await syncedBefore();
+      const read = async () => ({
+        me: await db.all('SELECT * FROM me'),
+        crawls: await db.all('SELECT * FROM crawls'),
+        details: await db.all('SELECT * FROM crawl_details'),
+      });
+      const before = await read();
+      await migrate(db, migrations);
+      expect(await read()).toEqual(before);
+      expect(before.details).toHaveLength(1);
+      expect(await db.all('SELECT feed, position FROM feed_positions ORDER BY feed')).toEqual([
+        { feed: CRAWL, position: 0 },
+        { feed: 'person', position: 0 },
+      ]);
+    });
+
+    it('makes my_join_request, empty, keyed by the request', async () => {
+      const db = await syncedBefore();
+      await migrate(db, migrations);
+      expect(await db.all('SELECT * FROM my_join_request')).toEqual([]);
+      const insert = `INSERT INTO my_join_request
+        (id, crawl_id, code, crawl_started_at, member_count, answered_by, status, asked_at)
+        VALUES ('r', ?, 'K7P2QX', ?, 1, 'admins', 'waiting', ?)`;
+      await db.run(insert, [CRAWL, TIME, TIME]);
+      await expect(db.run(insert, [CRAWL, TIME, TIME])).rejects.toThrow(/UNIQUE/);
     });
   });
 });

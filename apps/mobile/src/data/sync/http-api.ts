@@ -1,8 +1,10 @@
 import {
   apiErrorSchema,
+  askToJoinResponseSchema,
   challengeResponseSchema,
   crawlSettingsResponseSchema,
   endCrawlResponseSchema,
+  lookUpInviteResponseSchema,
   receivedPullResponseSchema,
   receivedPushResponseSchema,
   registerDeviceResponseSchema,
@@ -117,6 +119,18 @@ export function createHttpApi(
         `/crawls/${encodeURIComponent(crawlId)}/settings`,
         body,
         crawlSettingsResponseSchema,
+        accessToken,
+      ),
+    lookUpInvite: (accessToken, body) =>
+      post('/invites/lookup', body, lookUpInviteResponseSchema, accessToken),
+    askToJoin: (accessToken, body) =>
+      post('/join-requests', body, askToJoinResponseSchema, accessToken),
+    cancelJoinRequest: (accessToken, requestId) =>
+      send<void>(
+        'DELETE',
+        `/join-requests/${encodeURIComponent(requestId)}`,
+        undefined,
+        null,
         accessToken,
       ),
     registerDevice: (body) => post('/devices', body, registerDeviceResponseSchema),

@@ -20,6 +20,8 @@ export async function forgottenByServer(tx: Queries): Promise<void> {
     `DELETE FROM crawl_details WHERE crawl_id IN (SELECT id FROM crawls WHERE ${UNSEEN})`,
   );
   await tx.run(`DELETE FROM crawls WHERE ${UNSEEN}`);
+  // The request was the old person's: the new one has none, and no feed would say it is gone.
+  await tx.run('DELETE FROM my_join_request');
   // Or the new person's profile, which has no name, would take it away.
   await sendNameAgain(tx);
 }

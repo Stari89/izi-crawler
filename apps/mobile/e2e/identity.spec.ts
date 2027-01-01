@@ -127,21 +127,3 @@ test('with no connection a name waits and Delete my data needs a connection', as
   await expect(page.getByText('Needs a connection', { exact: true })).toHaveCount(0);
   await deleteMyData(page);
 });
-
-test('joining asks for the name with the crawl, and not again', async ({ page }) => {
-  await page.goto('/join');
-  await page.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(page).toHaveURL(/\/who$/);
-  const who = page.url();
-  const join = page.getByRole('button', { name: 'Join', exact: true });
-  await expect(join).toBeDisabled();
-  await nameField(page).fill('Cy');
-  await join.click();
-  await expect(page).toHaveURL(/\/location$/);
-  // Location took the screen's place; opened again, it has the name and asks nothing.
-  await page.goto(who);
-  await expect(page.getByText("You'll join as Cy.", { exact: true })).toBeVisible();
-  await expect(nameField(page)).toHaveCount(0);
-  await nameIsSent(page);
-  await deleteMyData(page);
-});

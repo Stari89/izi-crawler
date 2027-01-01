@@ -4,8 +4,10 @@ import {
   crewMember,
   endedCrawl,
   inACrawl,
+  joinDeclined,
   startedOffline,
   startRefused,
+  waitingToJoin,
 } from './crawl-fixtures';
 import { empty } from './empty';
 import { nameRefused } from './name-refused';
@@ -32,5 +34,7 @@ export const fixtureLibrary: {
     'started-offline': startedOffline,
     'start-refused': startRefused,
     'ended-crawl': endedCrawl,
+    'waiting-to-join': waitingToJoin,
+    'join-declined': joinDeclined,
   },
 };

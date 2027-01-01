@@ -75,11 +75,12 @@ test('a started crawl opens on its own screens, is sent, and Home leads back to 
   await expect(page.getByText('Members · 1', { exact: true })).toBeVisible();
   await expect(page.getByText('Admin', { exact: true })).toBeVisible();
 
-  // Invite: the code the server made, and nothing of what is not built.
+  // Invite: the code the server made and the link to share, and nothing of what is not built.
   await page.getByRole('link', { name: 'Invite', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/invite$`));
   await expect(page.getByText(INVITE_CODE)).toBeVisible();
-  await expect(page.getByText(/Share|QR|[Oo]bserver/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share join link' })).toBeVisible();
+  await expect(page.getByText(/QR|[Oo]bserver/)).toHaveCount(0);
   // Invite's own back: the tabs beneath keep theirs in the page, hidden.
   await back(page).filter({ visible: true }).click();
   await expect(page).toHaveURL(new RegExp(`/crawl/${crawlId}/crew$`));

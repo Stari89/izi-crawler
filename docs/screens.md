@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.11)
+# Izi Crawler: Screens (draft v0.12)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -9,7 +9,7 @@ The screens were agreed flow by flow on 11 Dec 2026, from wireframes. On 21 Dec 
 ```
 Home (Crawls tab │ "Crawl!" button │ Routes tab, profile in the corner)
    │
-   ├── Join a crawl ── Who are you? ── Waiting to be let in ── Location ──┐
+   ├── Join a crawl ── Join page ── Waiting to be let in ── Location ─────┐
    │                   (first time only)          ▼
    ├── Start a crawl ─────────────────────── Active crawl
    │                                          ├─ Map tab
@@ -25,7 +25,7 @@ Observer link ── Observer view ── Montage
 
 ## Entry
 
-There is no Welcome screen. The app opens on Home and asks nothing first. An invite link on a new install opens "Who are you?".
+There is no Welcome screen. The app opens on Home and asks nothing first. An invite link on a new install opens the join page.
 
 ### Sign in / Create account
 - Opened from Profile only. Nothing in the app needs it.
@@ -44,14 +44,14 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
   - otherwise: "Start a crawl", in one tap.
 - The card's text in each state:
   - active: the label "Live now" with a live dot, the crawl name, the crawl's crew line (for example "Crew is at Lajbah"), and "Back to crawl". Before the first check-in the line is "No stops yet", and while the crawl's start has not reached the server it is "Waiting to send";
-  - waiting: the label "Waiting", the crawl name, "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". A tap opens "Waiting to be let in". Someone who was removed always sees the admin line. When the request was declined while the app was closed, the card says "You were not let in", with "Ask again" and a close button. When the crawl ends first, the card disappears;
+  - waiting: the label "You asked to join", the crawl name, who started it and the member count, "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer), then "Open", which opens "Waiting to be let in", and "Cancel". Someone who was removed always sees the admin line. When the request was declined, the card's label is "You were not let in", with "Ask again" and a close button. When the crawl ends first, the card disappears. "Cancel", "Ask again" and the close button need a connection: with none they are off and the card says "Needs a connection". While a request waits, Home asks the server for the answer every few seconds, and the card becomes the crawl when the person is let in;
   - today: the label "Today · <time>", the crawl name, a line with the stops and the crew, then "Start the crawl" and "Open" for an admin, or "Open" alone for a member;
   - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
 - A crawl whose start the server refused is not a crawl the user is in. It shows as a row above "Planned", with its name, "Not sent: <reason>" and "Discard". It does not block a new start, and the app does not open to it.
 - A past crawl's row has its name and the day it ended ("Ended Sat 12 Dec"), and opens "Past crawl".
 - On the phones, pulling the Crawls tab down asks the server for anything new. The web has no such gesture and needs none: the app asks when the page comes to the front.
 - A group of crawls with no rows loses its heading: "Planned" and "Past" show only when they hold a crawl. With neither, one line says "Planned and past crawls will show up here."
-- **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl". While the user is in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl".
+- **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl". While the user is in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl". While a request to join waits they are disabled too, with "You asked to join a crawl": the request is cancelled first, on the card.
 - **Routes tab:** see Routes.
 - While the user is in an active crawl, the app opens straight to it.
 - A crawl the user was removed from disappears from Home. One plain line says so, once: "You were removed from this crawl". Anything of theirs that was not sent yet goes with it.
@@ -61,23 +61,33 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 ## Joining and inviting
 
 ### Join a crawl
-- Scan the QR code or type the short code.
+- Scan the QR code or type the short code. **Built so far:** the code only. The field takes the 6 characters in any case, with spaces or dashes, and a pasted join link gives its code. "Join" is on once the text is a code, and opens the join page. Scanning comes with the QR code.
 - An invite link skips this screen.
+
+### Join page
+- Where an invite leads: its link, or its code sent with "Join". It shows the crawl first, so the person knows it is the right one: the label "Live now", its name, who started it and the member count. Then "Ask to join": nobody joins without being let in.
+- A link that was only opened, on a device the server does not know yet, shows the link's code and "Show the crawl" first, with the line "Nothing has been sent yet. This asks the server which crawl has the code." The crawl shows after that press. A device the server knows, and a code sent with "Join", show the crawl at once.
+- A person with no name is asked for one here, above the button (the title is then "Who are you?"); the button waits for it. A person who has a name sees "You'll ask as <name>."
+- Someone who is in a crawl sees "You are in a crawl" and "Back to crawl". Someone who waits to be let in sees "You asked to join this crawl." or, for another crawl, "You asked to join <name>" with "Cancel that request before you ask to join another crawl."; both have "See your request".
+- A code no crawl has, and the code of a crawl that has ended, show "Crawl not found". After ten wrong codes in ten minutes the page says "Too many tries. Wait a few minutes.", for a right code too.
+- Looking a code up and asking need a connection. With none the buttons are off with "Needs a connection", and a look-up that got no answer has "Try again".
+- When the page is the only screen (a link opened from outside the app, on a phone), it has "Back to Crawls".
+- In a browser the page has one more line: "Have the app? Open it there".
 
 ### Who are you?
 - Asks for a name and an optional photo, once: the first time the user starts or joins a crawl, or makes a route public. The name is required, 1 to 40 characters; the button stays disabled without one. The photo is a round button with a camera icon; skipping it is fine.
-- When joining, it shows the crawl first: its name, who started it and the member count. The status is the label on the crawl card ("Live now", or "Planned" with the date). The button is "Ask to join": nobody joins without being let in.
-- When starting, there is no crawl to show. The button is "Continue".
-- A user who already has a name sees only the crawl and "Ask to join" when joining, and skips this screen when starting.
+- When joining, the name is asked on the join page, under the crawl.
+- When starting, there is no crawl to show. The button is "Continue". A user who already has a name skips this screen.
 - There is no sign-in on this screen.
 
 ### Waiting to be let in
-- Opened by "Ask to join". It shows the crawl card again, the line "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". Under it: "You will get a notification." Nothing else of the crawl shows. Someone who was removed always sees the admin line.
+- Opened by "Ask to join". It shows the crawl card again, the line "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer) and "Cancel". Nothing else of the crawl shows. Someone who was removed always sees the admin line. The line "You will get a notification." comes with notifications.
+- Only Crawls is beneath it: the screens the person asked from are gone.
 - The app can be closed while waiting: the request stays, and shows as the card on Home.
-- Let in: the screen moves on to Location, with no tap.
-- Declined: the line becomes "You were not let in", with "Ask again" and "Back to Crawls". It names nobody.
+- Let in: the screen moves on to Location, with no tap (until Location is built, to the crawl). While the screen is open the app asks the server for the answer every few seconds.
+- Declined: the line becomes "You were not let in", with "Ask again" and "Back to Crawls". It names nobody, and the card no longer says "Live now": a declined person is told nothing more of the crawl.
 - "Cancel" withdraws the request and goes back to Home.
-- When the crawl ends while the request is open, the line becomes "This crawl has ended", with "Back to Crawls".
+- When the crawl ends while the request is open, the line becomes "This crawl has ended", with "Back to Crawls". When it ends after a decline, there is nothing left to show: the open screen goes to Crawls.
 - Asking, cancelling and the answer all need a connection.
 
 ### Location
@@ -88,7 +98,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 
 ### Invite
 - Opened from the Crew tab of a crawl, and from the title row of a planned crawl. Any member can open it.
-- Join section: the QR code, the short code and "Share join link". An invite lets nobody in by itself: whoever uses it asks to join, and a line under the code says who lets them in (an admin, or anyone in the crawl).
+- Join section: the QR code, the short code and "Share join link", which hands the link to the phone's share sheet (a browser without one copies it and says "Link copied"). The QR code comes with its slice. An invite lets nobody in by itself: whoever uses it asks to join, and a line under the code says who lets them in (an admin, or anyone in the crawl).
 - A crawl that has ended has no invite: its code stops working, and the screen leads to the past crawl.
 - Observer section: "Share observer link", with a line on what observers see now.
 

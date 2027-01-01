@@ -5,6 +5,10 @@ import {
   ACCESS_TOKEN_TTL_SECONDS,
   type ActionEnvelope,
   type ApiErrorCode,
+  type AskToJoinRequest,
+  askToJoinRequestSchema,
+  type AskToJoinResponse,
+  askToJoinResponseSchema,
   CHALLENGE_TTL_SECONDS,
   type ChallengeRequest,
   challengeRequestSchema,
@@ -23,9 +27,18 @@ import {
   FEED_PAGE_SIZE,
   INVITE_CODE_ALPHABET,
   INVITE_CODE_LENGTH,
+  INVITE_MISS_WINDOW_SECONDS,
+  INVITE_MISSES_MAX,
+  JOIN_REQUESTS_WAITING_MAX,
+  type JoinAnswer,
   type LetsIn,
+  type LookUpInviteRequest,
+  lookUpInviteRequestSchema,
+  type LookUpInviteResponse,
+  lookUpInviteResponseSchema,
   type MemberRecord,
   memberRecordSchema,
+  type MyJoinRequestRecord,
   type PersonChange,
   personChangeSchema,
   type PullRequest,
@@ -73,7 +86,8 @@ export type FakeServer = SyncApi & {
   failNext(call: keyof SyncApi, error: Error): void;
   /** The push is applied and its answers are stored, and then it rejects: a lost answer. */
   failNext(
-    call: 'push' | 'deleteMe' | 'endCrawl' | 'changeCrawlSettings',
+    call:
+      'push' | 'deleteMe' | 'endCrawl' | 'changeCrawlSettings' | 'askToJoin' | 'cancelJoinRequest',
     error: Error,
     opts: { afterApplying: true },
   ): void;
@@ -99,6 +113,13 @@ export type FakeServer = SyncApi & {
   /** The name or who lets people in changes, as when another admin changes it. */
   settingsChange(crawlId: string, change: CrawlSettingsRequest): void;
   dropFromCrawl(personId: string, crawlId: string): void;
+  /**
+   * A crawl another person started: they are registered with this name and have no device. For
+   * the tests of someone who asks to join it.
+   */
+  crawlOf(name: string): { crawlId: string; personId: string; code: string };
+  /** Someone who may answer lets the person in or declines, as the answer call does. */
+  answerRequest(requestId: string, answer: JoinAnswer): void;
   /** Changes the next pull's answer, once, after the schema check: it can break any rule. */
   corruptNextPull(change: (response: ReceivedPullResponse) => ReceivedPullResponse): void;
   setPageSize(n: number): void;
@@ -110,6 +131,18 @@ export type FakeServer = SyncApi & {
   readonly crawls: ReadonlyMap<string, CrawlRecord>;
   /** What only members get of a crawl. The code is null once the crawl has ended. */
   readonly details: ReadonlyMap<string, CrawlDetails>;
+  /** The requests to join that wait or were declined. Any other has no row, as on the server. */
+  readonly requests: ReadonlyMap<string, JoinRequest>;
+};
+
+type JoinRequest = {
+  id: string;
+  crawlId: string;
+  personId: string;
+  // The code the person asked with: the crawl has none once it has ended.
+  code: string;
+  status: 'waiting' | 'declined';
+  askedAt: string;
 };
 
 type CrawlDetails = { inviteCode: string | null; letsIn: LetsIn; startedBy: string | null };
@@ -180,6 +213,9 @@ export function createFakeServer(): FakeServer {
   const crawls = new Map<string, CrawlRecord>();
   const details = new Map<string, CrawlDetails>();
   const members = new Map<string, Map<string, Pick<MemberRecord, 'isAdmin' | 'joinedAt'>>>();
+  const requests = new Map<string, JoinRequest>();
+  // The wrong invite codes of a device, in the window that started with its first.
+  const misses = new Map<string, { count: number; windowAt: number }>();
   const personFeeds = new Map<string, PersonChange[]>();
   const crawlFeeds = new Map<string, CrawlChange[]>();
 
@@ -245,6 +281,187 @@ export function createFakeServer(): FakeServer {
         .join('');
       if (![...details.values()].some(({ inviteCode }) => inviteCode === code)) return code;
     }
+  }
+
+  // Requests to join. A request is in its crawl's feed while it waits, and in its person's feed
+  // until that feed says it is gone; its last record there (`let-in`, `ended`) is never gone.
+
+  // What a person who is not a member gets of the crawl, as it is now.
+  function myRecord(
+    request: JoinRequest,
+    status: MyJoinRequestRecord['status'],
+  ): MyJoinRequestRecord {
+    const { id, crawlId, code, askedAt } = request;
+    const crawl = crawls.get(crawlId);
+    const had = details.get(crawlId);
+    return {
+      id,
+      crawlId,
+      code,
+      crawlName: crawl?.name ?? null,
+      crawlStartedAt: crawl?.startedAt ?? askedAt,
+      startedByName: (had?.startedBy && persons.get(had.startedBy)?.name) ?? null,
+      memberCount: members.get(crawlId)?.size ?? 0,
+      answeredBy: had?.letsIn ?? 'admins',
+      status,
+      askedAt,
+    };
+  }
+
+  function tellPerson(request: JoinRequest, status: MyJoinRequestRecord['status']) {
+    const record = myRecord(request, status);
+    appendToPerson(request.personId, { kind: 'join-request', id: request.id, record });
+    return record;
+  }
+
+  // The request as the crawl's members get it, with the person's name as it is now.
+  function tellCrawl(request: JoinRequest) {
+    const { id, crawlId, personId, askedAt } = request;
+    const name = persons.get(personId)!.name ?? '';
+    const record = { id, crawlId, name, askedAt, removedEarlier: false };
+    appendToCrawl(crawlId, { kind: 'join-request', id, record });
+  }
+
+  // The request has no row any more. A waiting one was in the crawl's feed, which says so.
+  function dropRequest(request: JoinRequest, opts: { tellPerson: boolean }) {
+    requests.delete(request.id);
+    if (request.status === 'waiting' && crawlFeeds.has(request.crawlId)) {
+      appendToCrawl(request.crawlId, { kind: 'join-request', id: request.id, gone: true });
+    }
+    if (opts.tellPerson && personFeeds.has(request.personId)) {
+      appendToPerson(request.personId, { kind: 'join-request', id: request.id, gone: true });
+    }
+  }
+
+  const requestsOf = (personId: string) =>
+    [...requests.values()].filter((request) => request.personId === personId);
+  const requestsIn = (crawlId: string) =>
+    [...requests.values()].filter((request) => request.crawlId === crawlId);
+
+  // What the end of a crawl does to its requests: a waiting person is told that it ended, a
+  // declined one is told nothing more and their request just goes.
+  function endRequests(crawlId: string) {
+    for (const request of requestsIn(crawlId)) {
+      const waited = request.status === 'waiting';
+      dropRequest(request, { tellPerson: !waited });
+      if (waited) tellPerson(request, 'ended');
+    }
+  }
+
+  // The crawl that is on and has this code, under the limit on wrong codes: the try is counted
+  // first and given back when the code was right, as the real API does.
+  function findByCode(deviceId: string, code: string): string {
+    const nowMs = serverNow();
+    const had = misses.get(deviceId);
+    const window =
+      had && had.windowAt > nowMs - INVITE_MISS_WINDOW_SECONDS * 1000 ? had : undefined;
+    if (window && window.count >= INVITE_MISSES_MAX) throw apiError(429, 'too_many_tries');
+    const counted = { count: (window?.count ?? 0) + 1, windowAt: window?.windowAt ?? nowMs };
+    misses.set(deviceId, counted);
+    const found = [...details].find(
+      ([crawlId, { inviteCode }]) => inviteCode === code && crawls.get(crawlId)!.endedAt === null,
+    );
+    if (!found) throw apiError(404, 'invite_not_found');
+    if (counted.count > 1) misses.set(deviceId, { ...counted, count: counted.count - 1 });
+    else misses.delete(deviceId);
+    return found[0];
+  }
+
+  // What POST /invites/lookup does. The crawl's ID is not part of the answer.
+  function lookUp({ deviceId }: Identity, { code }: LookUpInviteRequest): LookUpInviteResponse {
+    const crawlId = findByCode(deviceId, code);
+    const { name, startedAt } = crawls.get(crawlId)!;
+    const startedBy = details.get(crawlId)!.startedBy;
+    return {
+      crawl: {
+        name,
+        startedAt,
+        startedByName: (startedBy && persons.get(startedBy)?.name) ?? null,
+        memberCount: members.get(crawlId)!.size,
+      },
+    };
+  }
+
+  // A request as it stands: the last record the person's feed has of it.
+  function asItStands(request: JoinRequest): MyJoinRequestRecord {
+    const last = personFeeds
+      .get(request.personId)!
+      .findLast((change) => change.kind === 'join-request' && change.id === request.id);
+    if (!last || !('record' in last) || last.kind !== 'join-request') {
+      throw scriptError(`the request ${request.id} is in no feed`);
+    }
+    return last.record;
+  }
+
+  // What POST /join-requests does: the checks in the real API's order.
+  function ask(
+    { personId, deviceId }: Identity,
+    { requestId, code }: AskToJoinRequest,
+  ): AskToJoinResponse {
+    const crawlId = findByCode(deviceId, code);
+    const same = requests.get(requestId);
+    if (same && same.personId !== personId) throw apiError(400, 'invalid_request');
+    if (persons.get(personId)!.name === null) throw apiError(409, 'name_required');
+    if (crawlIdsOf(personId).some((id) => crawls.get(id)!.endedAt === null)) {
+      throw apiError(409, 'already_in_crawl');
+    }
+    if (same) return { request: asItStands(same) };
+    const mine = requestsOf(personId);
+    const waiting = mine.find((request) => request.status === 'waiting');
+    if (waiting) {
+      if (waiting.crawlId === crawlId) return { request: asItStands(waiting) };
+      throw apiError(409, 'request_open');
+    }
+    const inCrawl = requestsIn(crawlId).filter((request) => request.status === 'waiting');
+    if (inCrawl.length >= JOIN_REQUESTS_WAITING_MAX) throw apiError(409, 'requests_full');
+    // Asking again: a declined request goes.
+    for (const declined of mine) dropRequest(declined, { tellPerson: true });
+    const request: JoinRequest = {
+      id: requestId,
+      crawlId,
+      personId,
+      code,
+      status: 'waiting',
+      askedAt: toIso(serverNow()),
+    };
+    requests.set(requestId, request);
+    tellCrawl(request);
+    return { request: tellPerson(request, 'waiting') };
+  }
+
+  // What DELETE /join-requests/:requestId does. A request that is not the caller's, or not
+  // there, is done.
+  function cancel({ personId }: Identity, requestId: string): void {
+    const request = requests.get(requestId);
+    if (request?.personId === personId) dropRequest(request, { tellPerson: true });
+  }
+
+  // What the answer call does, for whoever may answer: the first answer counts.
+  function answerRequest(requestId: string, answer: JoinAnswer): void {
+    const request = requests.get(requestId);
+    if (request?.status !== 'waiting') throw scriptError(`no waiting request ${requestId}`);
+    const { crawlId, personId } = request;
+    if (answer === 'decline') {
+      appendToCrawl(crawlId, { kind: 'join-request', id: requestId, gone: true });
+      requests.set(requestId, { ...request, status: 'declined' });
+      tellPerson(request, 'declined');
+      return;
+    }
+    // In another crawl by now (a start drops a waiting request, so this is a crawl they were
+    // let into elsewhere): the request just goes, as on the server.
+    const isElsewhere = [...members].some(
+      ([id, crew]) => id !== crawlId && crew.has(personId) && crawls.get(id)?.endedAt === null,
+    );
+    if (isElsewhere) {
+      dropRequest(request, { tellPerson: true });
+      return;
+    }
+    requests.delete(requestId);
+    members.get(crawlId)!.set(personId, { isAdmin: false, joinedAt: toIso(serverNow()) });
+    appendMember(crawlId, personId);
+    appendToCrawl(crawlId, { kind: 'join-request', id: requestId, gone: true });
+    appendToPerson(personId, { kind: 'crawl', id: crawlId, record: crawls.get(crawlId)! });
+    tellPerson(request, 'let-in');
   }
 
   function removeMember(crawlId: string, personId: string) {
@@ -352,6 +569,10 @@ export function createFakeServer(): FakeServer {
     for (const crawlId of crawlIdsOf(personId)) {
       if (crawls.get(crawlId)!.endedAt === null) appendMember(crawlId, personId);
     }
+    // And onto the request the crawl's members see, while it waits.
+    for (const request of requestsOf(personId)) {
+      if (request.status === 'waiting') tellCrawl(request);
+    }
     return ACCEPTED;
   }
 
@@ -359,6 +580,10 @@ export function createFakeServer(): FakeServer {
     if (crawls.has(crawlId)) return refusal('invalid_action');
     if (crawlIdsOf(personId).some((id) => crawls.get(id)!.endedAt === null)) {
       return refusal('already_in_crawl');
+    }
+    // Whoever starts a crawl of their own no longer waits to be let into another.
+    for (const request of requestsOf(personId)) {
+      if (request.status === 'waiting') dropRequest(request, { tellPerson: true });
     }
     const startedAt = toIso(happenedAt);
     const record: CrawlRecord = { id: crawlId, name: null, startedAt, endedAt: null };
@@ -432,6 +657,8 @@ export function createFakeServer(): FakeServer {
     const crawl = crawls.get(crawlId)!;
     if (crawl.endedAt !== null) return crawl;
     const record = { ...crawl, endedAt: toIso(serverNow()) };
+    // First the requests, with the crawl as it was: each waiting one is gone in the crawl's feed.
+    endRequests(crawlId);
     crawls.set(crawlId, record);
     // The code goes with the end.
     details.set(crawlId, { ...details.get(crawlId)!, inviteCode: null });
@@ -464,6 +691,10 @@ export function createFakeServer(): FakeServer {
     if (letsIn !== undefined && letsIn !== had.letsIn) {
       details.set(crawlId, { ...had, letsIn });
       appendDetails(crawlId);
+      // Every waiting person is told again who answers.
+      for (const request of requestsIn(crawlId)) {
+        if (request.status === 'waiting') tellPerson(request, 'waiting');
+      }
     }
   }
 
@@ -486,9 +717,14 @@ export function createFakeServer(): FakeServer {
     const device = devices.get(deviceId);
     if (!device) throw scriptError(`no device ${deviceId}`);
     const { personId } = device;
+    // Their own requests go, and nobody is left to tell.
+    for (const request of requestsOf(personId)) dropRequest(request, { tellPerson: false });
     for (const crawlId of crawlIdsOf(personId)) {
       removeMember(crawlId, personId);
       if (members.get(crawlId)!.size === 0) {
+        // Nobody waits for ever for a crawl that is gone. Its starter is gone by then.
+        details.set(crawlId, { ...details.get(crawlId)!, startedBy: null });
+        endRequests(crawlId);
         for (const table of [crawls, members, crawlFeeds, details]) table.delete(crawlId);
       }
     }
@@ -523,6 +759,18 @@ export function createFakeServer(): FakeServer {
         const identity = identify(accessToken);
         return changeSettingsFor(identity, crawlId, read(crawlSettingsRequestSchema, body));
       }),
+    lookUpInvite: (accessToken, body) =>
+      answer('lookUpInvite', body, lookUpInviteResponseSchema, (sent) =>
+        lookUp(identify(accessToken), read(lookUpInviteRequestSchema, sent)),
+      ),
+    askToJoin: (accessToken, body) =>
+      answer('askToJoin', body, askToJoinResponseSchema, (sent) =>
+        ask(identify(accessToken), read(askToJoinRequestSchema, sent)),
+      ),
+    cancelJoinRequest: (accessToken, requestId) =>
+      answer('cancelJoinRequest', { requestId }, noBody, () =>
+        cancel(identify(accessToken), requestId),
+      ),
     registerDevice: (body) =>
       answer('registerDevice', body, registerDeviceResponseSchema, (sent) =>
         register(read(registerDeviceRequestSchema, sent)),
@@ -609,6 +857,16 @@ export function createFakeServer(): FakeServer {
       }
       removeMember(crawlId, personId);
     },
+    crawlOf(name) {
+      const personId = newId();
+      const crawlId = newId();
+      persons.set(personId, { name });
+      personFeeds.set(personId, []);
+      appendToPerson(personId, { kind: 'profile', id: personId, record: { personId, name } });
+      startCrawl(personId, crawlId, serverNow());
+      return { crawlId, personId, code: details.get(crawlId)!.inviteCode! };
+    },
+    answerRequest,
     corruptNextPull(change) {
       corruptPull = change;
     },
@@ -623,5 +881,6 @@ export function createFakeServer(): FakeServer {
     persons,
     crawls,
     details,
+    requests,
   };
 }

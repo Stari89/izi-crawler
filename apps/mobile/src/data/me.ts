@@ -67,7 +67,8 @@ async function writeMe(tx: Queries, values: MeValues): Promise<void> {
   );
 }
 
-async function isNameWaiting(tx: Queries): Promise<boolean> {
+// A name is in the outbox, not sent yet or not answered yet.
+export async function isNameWaiting(tx: Queries): Promise<boolean> {
   const row = await tx.get(
     "SELECT 1 FROM outbox WHERE type = 'set-name' AND status = 'waiting' LIMIT 1",
   );

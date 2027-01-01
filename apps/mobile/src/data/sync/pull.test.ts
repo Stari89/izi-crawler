@@ -21,6 +21,7 @@ import { setName } from '../me';
 import { generateKeyPair, sign } from '../signing';
 import { pinClockAndIds, PINNED_TIME, renderDataHook } from '../testing/device-database';
 import type { SyncApi } from './api';
+import { forgottenByServer } from './forgotten-device';
 import { createHttpApi } from './http-api';
 import { pullFeeds } from './pull';
 import { pushOutbox } from './push';
@@ -68,6 +69,7 @@ const readMe = () => db.get('SELECT name, server_name, name_action_id FROM me');
 const readCrawls = () => db.all('SELECT * FROM crawls');
 const readMembers = () => db.all('SELECT * FROM crawl_members ORDER BY rowid');
 const readDetails = () => db.all('SELECT * FROM crawl_details ORDER BY crawl_id');
+const readMyRequest = () => db.all('SELECT * FROM my_join_request');
 const memberNames = async () => (await readMembers()).map(({ name }) => name);
 
 async function positions(): Promise<Record<string, number>> {
@@ -287,38 +289,13 @@ describe('a change the app cannot read', () => {
     expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 5 }] });
   });
 
-  // The server sends this kind since feature 2's slice 3; the app stores it from slices 5 and 6.
-  it('requests to join are passed over in both feeds: the numbers count and nothing is written', async () => {
+  // The server sends this kind since feature 2's slice 3; the app stores it from slice 6.
+  it("requests to join the crawl are passed over in its feed: the numbers count and nothing is written", async () => {
     const crawlId = await pushCrawl();
     const bea = await addBea(crawlId);
     await pull();
-    const before = {
-      crawls: await readCrawls(),
-      members: await readMembers(),
-      me: await readMe(),
-      details: await readDetails(),
-    };
+    const before = await readTables();
     const at = '2027-01-01T20:00:00.000Z';
-    const requestId = newId();
-    const otherCrawl = newId();
-    // The person's own request, for another crawl: it must not become a crawl on the device.
-    server.deliverRaw(me.personId, {
-      kind: 'join-request',
-      id: requestId,
-      record: {
-        id: requestId,
-        crawlId: otherCrawl,
-        code: 'K7P2QX',
-        crawlName: 'Stag night',
-        crawlStartedAt: at,
-        startedByName: 'Cene',
-        memberCount: 3,
-        answeredBy: 'admins',
-        status: 'waiting',
-        askedAt: at,
-      },
-    });
-    server.deliverRaw(me.personId, { kind: 'join-request', id: requestId, gone: true });
     // Someone asks to join this crawl. A gone request is not a gone member, whatever its ID.
     server.deliverRaw(crawlId, {
       kind: 'join-request',
@@ -328,14 +305,8 @@ describe('a change the app cannot read', () => {
     server.deliverRaw(crawlId, { kind: 'join-request', id: bea, gone: true });
 
     await pull();
-    expect(await readCrawls()).toEqual(before.crawls);
-    expect(await readMembers()).toEqual(before.members);
-    expect(await readMe()).toEqual(before.me);
-    expect(await readDetails()).toEqual(before.details);
-    expect(await positions()).toEqual({ person: 5, [crawlId]: 6 });
-
-    await pull();
-    expect(requests().at(-1)).toEqual({ person: { after: 5 }, crawls: [{ crawlId, after: 6 }] });
+    expect(await readTables()).toEqual({ ...before, positions: { person: 3, [crawlId]: 6 } });
+    expect(await readMyRequest()).toEqual([]);
   });
 
   it('is skipped when it is all a page has', async () => {
@@ -420,6 +391,132 @@ describe("a crawl's details", () => {
 });
 
 // What migration 3 asks for: every position is 0 again, and the rows are still there.
+describe('my own request to join', () => {
+  // Ana has a name on the server and is in no crawl; Cita's crawl is on the server.
+  async function named() {
+    await setName(db, 'Ana');
+    await push();
+    await pull();
+    return server.crawlOf('Cita');
+  }
+  const ask = async (code: string) =>
+    (await session.withToken((token) => server.askToJoin(token, { requestId: newId(), code })))
+      .request;
+
+  it('is stored as the feed has it, and never becomes a crawl on the device', async () => {
+    const { crawlId, code } = await named();
+    const request = await ask(code);
+    await pull();
+    expect(await readMyRequest()).toEqual([
+      {
+        id: request.id,
+        crawl_id: crawlId,
+        code,
+        crawl_name: null,
+        crawl_started_at: PINNED_TIME,
+        started_by_name: 'Cita',
+        member_count: 1,
+        answered_by: 'admins',
+        status: 'waiting',
+        asked_at: PINNED_TIME,
+      },
+    ]);
+    expect(await readCrawls()).toEqual([]);
+    expect(Object.keys(await positions())).toEqual(['person']);
+  });
+
+  it('follows the record: who answers and the name, declined, and gone when it is cancelled', async () => {
+    const { crawlId, code } = await named();
+    const request = await ask(code);
+    server.settingsChange(crawlId, { letsIn: 'members', name: 'Stag' });
+    await pull();
+    expect(await readMyRequest()).toMatchObject([
+      { status: 'waiting', answered_by: 'members', crawl_name: 'Stag' },
+    ]);
+    server.answerRequest(request.id, 'decline');
+    await pull();
+    expect(await readMyRequest()).toMatchObject([{ id: request.id, status: 'declined' }]);
+    await session.withToken((token) => server.cancelJoinRequest(token, request.id));
+    await pull();
+    expect(await readMyRequest()).toEqual([]);
+  });
+
+  it('let in: the crawl comes with its members, and the row keeps the last record', async () => {
+    const { crawlId, code } = await named();
+    const request = await ask(code);
+    await pull();
+    server.answerRequest(request.id, 'let-in');
+    await pull();
+    expect(await readMyRequest()).toMatchObject([{ id: request.id, status: 'let-in' }]);
+    expect(await readCrawls()).toMatchObject([{ id: crawlId, ended_at: null }]);
+    expect(await memberNames()).toEqual(['Cita', 'Ana']);
+    expect(await readDetails()).toMatchObject([{ crawl_id: crawlId, invite_code: code }]);
+  });
+
+  it('the crawl ends while it waits: the row says so and stays', async () => {
+    const { crawlId, code } = await named();
+    await ask(code);
+    await pull();
+    server.crawlEnds(crawlId);
+    await pull();
+    expect(await readMyRequest()).toMatchObject([{ status: 'ended', code }]);
+    expect(await readCrawls()).toEqual([]);
+  });
+
+  it('gone for another request leaves the one the device holds', async () => {
+    const { code } = await named();
+    const request = await ask(code);
+    await pull();
+    server.deliverRaw(me.personId, { kind: 'join-request', id: newId(), gone: true });
+    await pull();
+    expect(await readMyRequest()).toMatchObject([{ id: request.id, status: 'waiting' }]);
+  });
+
+  it('a newer request replaces the row an older one left', async () => {
+    const first = await named();
+    await ask(first.code);
+    server.crawlEnds(first.crawlId);
+    await pull();
+    const second = server.crawlOf('Dan');
+    const request = await ask(second.code);
+    await pull();
+    expect(await readMyRequest()).toMatchObject([
+      { id: request.id, crawl_id: second.crawlId, status: 'waiting' },
+    ]);
+  });
+
+  it('read again from the start of the feed, it ends as it was', async () => {
+    const first = await named();
+    const declined = await ask(first.code);
+    server.answerRequest(declined.id, 'decline');
+    const again = await ask(first.code);
+    server.answerRequest(again.id, 'let-in');
+    await pull();
+    server.crawlEnds(first.crawlId);
+    const second = server.crawlOf('Dan');
+    const cancelled = await ask(second.code);
+    await session.withToken((token) => server.cancelJoinRequest(token, cancelled.id));
+    const waiting = await ask(second.code);
+    await pull();
+    const before = { ...(await readTables()), request: await readMyRequest() };
+    expect(before.request).toMatchObject([{ id: waiting.id, status: 'waiting' }]);
+
+    await db.run('DELETE FROM my_join_request');
+    await db.run('UPDATE feed_positions SET position = 0');
+    await pull();
+    expect({ ...(await readTables()), request: await readMyRequest() }).toEqual(before);
+  });
+
+  it('a device the server forgot has no request any more', async () => {
+    const { code } = await named();
+    await ask(code);
+    await pull();
+    expect(await readMyRequest()).toHaveLength(1);
+    await db.transaction((tx) => forgottenByServer(tx));
+    expect(await readMyRequest()).toEqual([]);
+  });
+});
+
 describe('the feeds read again from their start, over the rows that are there', () => {
   const readAgain = () => db.run('UPDATE feed_positions SET position = 0');
 

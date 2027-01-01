@@ -1,6 +1,6 @@
 import { REFUSALS } from '@izi-crawler/shared';
 
-import { FIXTURE_CRAWL_ID } from '@/dev/fixture-ids';
+import { FIXTURE_CRAWL_ID, FIXTURE_INVITE_CODE } from '@/dev/fixture-ids';
 
 import type { Queries } from '../db/types';
 import { enqueue } from '../outbox/entries';
@@ -44,8 +44,7 @@ async function insertDetails(
   );
 }
 
-// Not a code of any crawl: the server makes them.
-const INVITE_CODE = 'K7P2QX';
+const INVITE_CODE = FIXTURE_INVITE_CODE;
 
 async function insertMember(
   db: Queries,
@@ -186,4 +185,34 @@ export const endedCrawl: Fixture = {
     await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 4)");
     await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 5)', [FIXTURE_CRAWL_ID]);
   },
+};
+
+const REQUEST_ID = '00000000-0000-7000-8000-0000000e0001';
+
+async function insertMyRequest(db: Queries, status: 'waiting' | 'declined'): Promise<void> {
+  await insertFixtureIdentity(db, true);
+  await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
+  await db.run(
+    `INSERT INTO my_join_request
+       (id, crawl_id, code, crawl_name, crawl_started_at, started_by_name, member_count,
+        answered_by, status, asked_at)
+     VALUES (?, ?, ?, 'Stag night', ?, 'Bor', 3, 'admins', ?, ?)`,
+    [REQUEST_ID, FIXTURE_CRAWL_ID, INVITE_CODE, STARTED_AT, status, '2026-12-18T21:35:00.000Z'],
+  );
+  await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 2)");
+}
+
+// Ana asked to join Bor's crawl, and nobody has answered yet. She holds nothing of the crawl but
+// what her request says of it.
+export const waitingToJoin: Fixture = {
+  name: 'waiting-to-join',
+  clock: CLOCK,
+  load: (db) => insertMyRequest(db, 'waiting'),
+};
+
+// Ana asked to join Bor's crawl and was not let in.
+export const joinDeclined: Fixture = {
+  name: 'join-declined',
+  clock: CLOCK,
+  load: (db) => insertMyRequest(db, 'declined'),
 };
