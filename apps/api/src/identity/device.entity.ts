@@ -14,4 +14,11 @@ export class Device {
 
   @Column({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
+
+  /** The wrong invite codes tried in the window that began at `inviteMissWindowAt`. */
+  @Column({ name: 'invite_misses', type: 'integer', default: 0 })
+  inviteMisses!: number;
+
+  @Column({ name: 'invite_miss_window_at', type: 'timestamptz', nullable: true })
+  inviteMissWindowAt!: Date | null;
 }

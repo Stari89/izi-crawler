@@ -40,7 +40,8 @@ export class IdentityService {
    * gone (a second delete racing the first) is done. A delete that lost a deadlock is run again;
    * when the tries run out the answer is 503, which a device takes as "not reached".
    * A crawl that keeps other members keeps the person's older `member` records (with the name) in
-   * its feed and only gains a gone change; what to do with those is an open decision for feature 2.
+   * its feed and only gains a gone change, and a crawl they started keeps its older `crawl-details`
+   * records with their name; what to do with those is an open decision for feature 2.
    */
   deleteMe(identity: Identity): Promise<void> {
     const { personId } = identity;

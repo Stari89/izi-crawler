@@ -18,6 +18,11 @@ describe('apiErrorSchema', () => {
       expect(apiErrorSchema.parse(error)).toEqual(error);
     }
   });
+  it('has the codes of invites and crawl settings', () => {
+    expect(API_ERROR_CODES).toEqual(
+      expect.arrayContaining(['invite_not_found', 'too_many_tries', 'crawl_ended']),
+    );
+  });
   it('has the codes for errors the framework raises', () => {
     expect(API_ERROR_CODES).toEqual(
       expect.arrayContaining([

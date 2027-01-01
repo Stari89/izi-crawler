@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.26)
+# Izi Crawler: Product Spec (draft v0.27)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -48,10 +48,12 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ### Joining a crawl
 - Nobody joins a crawl straight from an invite. Joining by link, QR code or short code sends a request, for an active and for a planned crawl, and someone in the crawl lets the person in or declines.
 - The request carries the person's name and photo, so the app asks for the name first when it has none.
-- The crawl has a setting, "Who lets people in", with two values: "Only admins" (the default) and "Any member". An admin can change it at any time. Someone who was removed from the crawl can only be let back in by an admin, whatever the setting says.
+- The crawl has a setting, "Who lets people in", with two values: "Only admins" (the default) and "Any member". An admin can change it while the crawl is on. Someone who was removed from the crawl can only be let back in by an admin, whatever the setting says.
 - Whoever may answer gets a push notification. The first answer counts.
 - While waiting, the person sees only the crawl's name, who started it and the member count. They can cancel the request. A request stays until it is answered or cancelled, or the crawl ends.
 - A declined person can ask again. Nothing blocks them, and the chat gets no log line for a declined request.
+- The short code is 6 letters and digits, without `0`, `1`, `I` and `O`, which read alike. The server makes it when the crawl's start reaches it. A crawl keeps the one code for as long as it is on; when the crawl ends the code stops working, and a later crawl may get the same one. The link and the QR code carry the same code.
+- A device gets 10 wrong codes in a window of 10 minutes, which starts with the first wrong one. After the tenth it is refused, right codes too, until that window has passed.
 - This is why an invite in the wrong hands lets nobody in, and why there are no block lists and no replacing of invite codes.
 
 ### Ending, leaving and being removed
@@ -201,6 +203,7 @@ The crew does not see each other with no connection. Each device shows its own a
 ### 1. Start a crawl (native)
 - The creator becomes the crawl's first admin, and can make other members admins.
 - **Ad-hoc:** one tap starts it. The name is optional and there is no plan.
+- An admin can name a crawl that is on, and take the name away again. A name is 1 to 40 characters, as a person's.
 - A crawl with no name is shown by when it started: the weekday and the part of the day, such as "Friday night". Morning is from 05:00, afternoon from 12:00, and night from 17:00 to 04:59; the hours after midnight belong to the day before, so 01:30 on Saturday is "Friday night". The time is read on the clock of the device that shows the name, so members in different time zones can see different names.
 - **One active crawl at a time:** a person is in at most one active crawl. While in one, starting or joining another is not offered. A start made on another device with no connection is refused when it arrives, with the reason "You are already in a crawl".
 - **Planned:** set a date and time, choose a saved route or build one on the spot, invite members. An admin starts a planned crawl by hand; nothing starts at the planned time on its own.

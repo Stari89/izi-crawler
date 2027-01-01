@@ -7,7 +7,12 @@ import { type FakeClock, bootTestApp, restoreDbName } from './support/app.js';
 import { type TestDevice, registeredDevice, uuidV7 } from './support/device.js';
 
 type SignedIn = TestDevice & { token: string };
-type Person = SignedIn & { name: string; crawlId: string; startedAt: string };
+type Person = SignedIn & {
+  name: string;
+  crawlId: string;
+  startedAt: string;
+  inviteCode: string;
+};
 type PullBody = { person: { after: number }; crawls: { crawlId: string; after: number }[] };
 
 describe('POST /sync/pull', () => {
@@ -66,7 +71,11 @@ describe('POST /sync/pull', () => {
     const crawlId = uuidV7();
     const startedAt = iso(clock.now());
     await push(device, { type: 'start-crawl', crawlId });
-    return { ...device, name, crawlId, startedAt };
+    const [row]: { invite_code: string }[] = await ds.query(
+      'SELECT invite_code FROM crawls WHERE id = $1',
+      [crawlId],
+    );
+    return { ...device, name, crawlId, startedAt, inviteCode: row!.invite_code };
   }
 
   /** Runs FeedService's append in a transaction, with the app's own FeedService. */
@@ -87,6 +96,14 @@ describe('POST /sync/pull', () => {
     name: null,
     startedAt: p.startedAt,
     endedAt,
+  });
+
+  /** The crawl's details as the start wrote them; `inviteCode` null for a crawl that has ended. */
+  const detailsRecord = (p: Person, inviteCode: string | null = p.inviteCode) => ({
+    crawlId: p.crawlId,
+    inviteCode,
+    letsIn: 'admins',
+    startedByName: p.name,
   });
 
   /** None of B's person ID, crawl ID or name anywhere in the answer. */
@@ -135,8 +152,9 @@ describe('POST /sync/pull', () => {
                 joinedAt: a.startedAt,
               },
             },
+            { seq: 3, kind: 'crawl-details', id: a.crawlId, record: detailsRecord(a) },
           ],
-          position: 2,
+          position: 3,
           more: false,
         },
       ],
@@ -176,8 +194,11 @@ describe('POST /sync/pull', () => {
         {
           crawlId: a.crawlId,
           status: 'ok',
-          changes: [{ seq: 3, kind: 'crawl', id: a.crawlId, record }],
-          position: 3,
+          changes: [
+            { seq: 4, kind: 'crawl', id: a.crawlId, record },
+            { seq: 5, kind: 'crawl-details', id: a.crawlId, record: detailsRecord(a, null) },
+          ],
+          position: 5,
           more: false,
         },
       ],
@@ -190,7 +211,7 @@ describe('POST /sync/pull', () => {
     });
     expect(third).toEqual({
       person: { changes: [], position: 4, more: false },
-      crawls: [{ crawlId: a.crawlId, status: 'ok', changes: [], position: 3, more: false }],
+      crawls: [{ crawlId: a.crawlId, status: 'ok', changes: [], position: 5, more: false }],
     });
   });
 
@@ -228,7 +249,7 @@ describe('POST /sync/pull', () => {
       [a.crawlId, 'ok'],
     ]);
     const seqs = answer.crawls.map((c) => (c.status === 'ok' ? c.changes.map((x) => x.seq) : []));
-    expect(seqs).toEqual([[], [2], [1, 2]]);
+    expect(seqs).toEqual([[], [2, 3], [1, 2, 3]]);
   });
 
   it('a position past the end returns the feed from the start', async () => {
@@ -239,7 +260,7 @@ describe('POST /sync/pull', () => {
     expect(answer.person.changes.map((c) => c.seq)).toEqual([1, 2, 3]);
     expect(answer.person.position).toBe(3);
     const entry = answer.crawls[0]!;
-    expect(entry.status === 'ok' && entry.changes.map((c) => c.seq)).toEqual([1, 2]);
+    expect(entry.status === 'ok' && entry.changes.map((c) => c.seq)).toEqual([1, 2, 3]);
   });
 
   it('more than 200 changes come in pages', async () => {

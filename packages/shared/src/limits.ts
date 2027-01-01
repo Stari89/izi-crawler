@@ -9,3 +9,10 @@ export const CHALLENGE_TTL_SECONDS = 60;
 export const LIVE_CHALLENGES_MAX = 5;
 export const ACCESS_TOKEN_TTL_SECONDS = 900;
 export const CLOCK_TOLERANCE_SECONDS = 30;
+/** An invite code: this many characters of `INVITE_CODE_ALPHABET`. */
+export const INVITE_CODE_LENGTH = 6;
+/** 32 characters, without `0`, `1`, `I` and `O`: a code is read aloud and typed in a bar. */
+export const INVITE_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+/** The wrong invite codes one device may try within `INVITE_MISS_WINDOW_SECONDS`. */
+export const INVITE_MISSES_MAX = 10;
+export const INVITE_MISS_WINDOW_SECONDS = 600;

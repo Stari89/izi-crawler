@@ -73,6 +73,17 @@ describe('starting and ending a crawl', () => {
     );
   }
 
+  /** The crawl's row: its invite code, who lets people in and who started it. */
+  async function crawlSettings(
+    crawlId: string,
+  ): Promise<{ invite_code: string | null; lets_in: string; started_by: string | null }> {
+    const rows: { invite_code: string | null; lets_in: string; started_by: string | null }[] =
+      await ds.query('SELECT invite_code, lets_in, started_by FROM crawls WHERE id = $1', [
+        crawlId,
+      ]);
+    return rows[0]!;
+  }
+
   async function crawlRows(): Promise<
     { id: string; name: string | null; started_at: Date; ended_at: Date | null }[]
   > {
@@ -136,6 +147,16 @@ describe('starting and ending a crawl', () => {
             name: null,
             isAdmin: true,
             joinedAt: iso(clock.now()),
+          },
+        },
+        {
+          kind: 'crawl-details',
+          record_id: action.crawlId,
+          record: {
+            crawlId: action.crawlId,
+            inviteCode: (await crawlSettings(action.crawlId)).invite_code,
+            letsIn: 'admins',
+            startedByName: null,
           },
         },
       ]);
@@ -216,7 +237,7 @@ describe('starting and ending a crawl', () => {
       expect(again.body).toEqual({ results: [accepted(action)] });
       expect(await crawlRows()).toHaveLength(1);
       expect(await memberRows(action.crawlId)).toHaveLength(1);
-      expect(await crawlFeed(action.crawlId)).toHaveLength(2);
+      expect(await crawlFeed(action.crawlId)).toHaveLength(3);
     });
 
     it('a start made 3 hours "ahead" is stored at the corrected time', async () => {
@@ -248,7 +269,15 @@ describe('starting and ending a crawl', () => {
       expect((await crawlRows())[0]!.ended_at).toEqual(clock.now());
 
       const change = { kind: 'crawl', record_id: crawlId, record };
-      expect((await crawlFeed(crawlId)).at(-1)).toEqual(change);
+      expect((await crawlFeed(crawlId)).slice(-2)).toEqual([
+        change,
+        {
+          kind: 'crawl-details',
+          record_id: crawlId,
+          record: { crawlId, inviteCode: null, letsIn: 'admins', startedByName: null },
+        },
+      ]);
+      expect((await crawlSettings(crawlId)).invite_code).toBeNull();
       expect((await personFeed(admin.personId)).at(-1)).toEqual(change);
       expect(await personFeed(member.personId)).toEqual([change]);
     });

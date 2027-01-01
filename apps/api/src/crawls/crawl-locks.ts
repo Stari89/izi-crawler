@@ -88,13 +88,14 @@ export class CrawlLocks {
 
   /**
    * For "Delete my data", after it locked the person: locks every crawl the person is a member
-   * of, ended ones too, in ascending ID, in one statement, and answers with their IDs in that
-   * order.
+   * of or started, ended ones too, in ascending ID, in one statement, and answers with their IDs
+   * in that order.
    */
   async lockEveryCrawlOf(tx: EntityManager, personId: string): Promise<string[]> {
     const rows: { id: string }[] = await tx.query(
       `SELECT c.id FROM crawls c
-       WHERE EXISTS (SELECT 1 FROM crawl_members m WHERE m.crawl_id = c.id AND m.person_id = $1)
+       WHERE c.started_by = $1
+          OR EXISTS (SELECT 1 FROM crawl_members m WHERE m.crawl_id = c.id AND m.person_id = $1)
        ORDER BY c.id FOR UPDATE OF c`,
       [personId],
     );

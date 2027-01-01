@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { crawlChangeSchema } from '@izi-crawler/shared';
 import { DataSource, type MigrationInterface, type QueryRunner } from 'typeorm';
 import { EnablePostgis1796428800000 } from '../src/database/migrations/1796428800000-EnablePostgis.js';
 import { migrations } from '../src/database/migrations/index.js';
+import { uuidV7 } from './support/device.js';
 import { emptySchema, openTestDataSource, testDataSourceOptions } from './support/test-database.js';
 
 const baseOptions = testDataSourceOptions();
@@ -130,6 +132,267 @@ describe('migrations', () => {
       'public.devices USING btree (person_id)',
       'public.processed_actions USING btree (person_id)',
     ]);
+  });
+
+  describe('InvitesAndSettings, on a database that has crawls', () => {
+    const CODE = /^[2-9A-HJ-NP-Z]{6}$/;
+    const at = (minute: number) => new Date(Date.UTC(2026, 11, 31, 20, minute));
+    // The migrations before this one, and those up to and with it: later ones are left out.
+    const index = migrations.findIndex((one) => one.name === 'InvitesAndSettings1798761600000');
+    const before = migrations.slice(0, index);
+    const upTo = migrations.slice(0, index + 1);
+
+    async function person(d: DataSource, name: string | null): Promise<string> {
+      const id = randomUUID();
+      await d.query('INSERT INTO persons (id, name, created_at) VALUES ($1, $2, $3)', [
+        id,
+        name,
+        at(0),
+      ]);
+      return id;
+    }
+
+    /** A crawl as feature 1 left it: its members, and the two changes of its start in its feed. */
+    async function crawl(
+      d: DataSource,
+      members: { personId: string; isAdmin: boolean; joinedAt: Date }[],
+      endedAt: Date | null = null,
+    ): Promise<string> {
+      const id = uuidV7();
+      await d.query(
+        'INSERT INTO crawls (id, started_at, ended_at, feed_seq, created_at) VALUES ($1, $2, $3, 2, $2)',
+        [id, at(0), endedAt],
+      );
+      for (const member of members) {
+        await d.query(
+          'INSERT INTO crawl_members (crawl_id, person_id, is_admin, joined_at) VALUES ($1, $2, $3, $4)',
+          [id, member.personId, member.isAdmin, member.joinedAt],
+        );
+      }
+      for (const [seq, kind] of [
+        [1, 'crawl'],
+        [2, 'member'],
+      ] as const) {
+        await d.query(
+          `INSERT INTO crawl_changes (crawl_id, seq, kind, record_id, record, created_at)
+           VALUES ($1, $2, $3, $1, '{}', $4)`,
+          [id, seq, kind, at(0)],
+        );
+      }
+      return id;
+    }
+
+    type CrawlRow = {
+      invite_code: string | null;
+      lets_in: string;
+      started_by: string | null;
+      feed_seq: string;
+    };
+    const row = async (d: DataSource, id: string): Promise<CrawlRow> =>
+      (
+        await d.query(
+          'SELECT invite_code, lets_in, started_by, feed_seq FROM crawls WHERE id = $1',
+          [id],
+        )
+      )[0];
+    const feed = (
+      d: DataSource,
+      id: string,
+    ): Promise<{ seq: string; kind: string; record_id: string; record: unknown }[]> =>
+      d.query(
+        'SELECT seq, kind, record_id, record FROM crawl_changes WHERE crawl_id = $1 ORDER BY seq',
+        [id],
+      );
+
+    it('gives every crawl that is on a code and a crawl-details change, and every crawl its starter', async () => {
+      await fresh({ ...baseOptions, migrations: before });
+      await ds!.runMigrations();
+      const ana = await person(ds!, 'Ana');
+      const bea = await person(ds!, null);
+      const cene = await person(ds!, 'Cene');
+      // Two admins: the earlier one started it. A plain member who joined first did not.
+      const shared = await crawl(ds!, [
+        { personId: cene, isAdmin: false, joinedAt: at(0) },
+        { personId: bea, isAdmin: true, joinedAt: at(5) },
+        { personId: ana, isAdmin: true, joinedAt: at(1) },
+      ]);
+      const unnamedStarter = await crawl(ds!, [{ personId: bea, isAdmin: true, joinedAt: at(0) }]);
+      const ended = await crawl(ds!, [{ personId: ana, isAdmin: true, joinedAt: at(0) }], at(30));
+      // No admin (it cannot happen, and must not stop the migration), and two admins at one time.
+      const noAdmin = await crawl(ds!, [{ personId: cene, isAdmin: false, joinedAt: at(0) }]);
+      const tie = await crawl(ds!, [
+        { personId: ana, isAdmin: true, joinedAt: at(2) },
+        { personId: bea, isAdmin: true, joinedAt: at(2) },
+      ]);
+      const many: string[] = [];
+      for (let n = 0; n < 40; n++) {
+        many.push(await crawl(ds!, [{ personId: cene, isAdmin: true, joinedAt: at(0) }]));
+      }
+      await ds!.destroy();
+
+      ds = new DataSource({ ...baseOptions, migrations: upTo });
+      await ds.initialize();
+      await ds.runMigrations();
+
+      const sharedRow = await row(ds, shared);
+      expect(sharedRow).toMatchObject({ lets_in: 'admins', started_by: ana, feed_seq: '3' });
+      expect(sharedRow.invite_code).toMatch(CODE);
+      expect(await feed(ds, shared)).toEqual([
+        { seq: '1', kind: 'crawl', record_id: shared, record: {} },
+        { seq: '2', kind: 'member', record_id: shared, record: {} },
+        {
+          seq: '3',
+          kind: 'crawl-details',
+          record_id: shared,
+          record: {
+            crawlId: shared,
+            inviteCode: sharedRow.invite_code,
+            letsIn: 'admins',
+            startedByName: 'Ana',
+          },
+        },
+      ]);
+      expect((await feed(ds, unnamedStarter)).at(-1)!.record).toMatchObject({
+        startedByName: null,
+      });
+      expect(await row(ds, noAdmin)).toMatchObject({ started_by: null, feed_seq: '3' });
+      expect((await feed(ds, noAdmin)).at(-1)!.record).toMatchObject({ startedByName: null });
+      expect((await row(ds, tie)).started_by).toBe([ana, bea].sort()[0]);
+      // What the migration wrote is a change a device can read.
+      for (const id of [shared, unnamedStarter, noAdmin, tie, ...many]) {
+        const last = (await feed(ds, id)).at(-1)!;
+        const onWire = {
+          seq: Number(last.seq),
+          kind: last.kind,
+          id: last.record_id,
+          record: last.record,
+        };
+        expect(last.record_id).toBe(id);
+        expect(crawlChangeSchema.safeParse(onWire).success, JSON.stringify(onWire)).toBe(true);
+      }
+
+      // An ended crawl gets its starter, and no code and no change.
+      expect(await row(ds, ended)).toEqual({
+        invite_code: null,
+        lets_in: 'admins',
+        started_by: ana,
+        feed_seq: '2',
+      });
+      expect(await feed(ds, ended)).toHaveLength(2);
+
+      const codes = [sharedRow.invite_code];
+      for (const id of [unnamedStarter, noAdmin, tie, ...many])
+        codes.push((await row(ds, id)).invite_code);
+      for (const code of codes) expect(code).toMatch(CODE);
+      expect(new Set(codes).size).toBe(codes.length);
+      // One time for the whole migration.
+      const times: unknown[] = await ds.query(
+        `SELECT DISTINCT created_at FROM crawl_changes WHERE kind = 'crawl-details'`,
+      );
+      expect(times).toHaveLength(1);
+    });
+
+    it('its down takes the columns away and leaves the feeds as they are, and it runs again', async () => {
+      await fresh({ ...baseOptions, migrations: before });
+      await ds!.runMigrations();
+      const ana = await person(ds!, 'Ana');
+      const on = await crawl(ds!, [{ personId: ana, isAdmin: true, joinedAt: at(0) }]);
+      await ds!.destroy();
+      ds = new DataSource({ ...baseOptions, migrations: upTo });
+      await ds.initialize();
+      await ds.runMigrations();
+      await ds!.undoLastMigration();
+      expect((await feed(ds, on)).map((c) => [c.seq, c.kind])).toEqual([
+        ['1', 'crawl'],
+        ['2', 'member'],
+        ['3', 'crawl-details'],
+      ]);
+      const columns: { column_name: string }[] = await ds!.query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name IN ('crawls', 'devices')
+           AND column_name IN ('invite_code', 'lets_in', 'started_by', 'invite_misses', 'invite_miss_window_at')`,
+      );
+      expect(columns).toEqual([]);
+      await ds!.runMigrations();
+      expect(await existingTables(ds!)).toEqual(TABLES);
+      // The second run gives the crawl a code again, in the feed's next number.
+      expect((await row(ds, on)).feed_seq).toBe('4');
+      expect((await feed(ds, on)).map((c) => c.seq)).toEqual(['1', '2', '3', '4']);
+      expect((await row(ds, on)).invite_code).toMatch(CODE);
+    });
+
+    it('the database keeps a code’s shape, one crawl per code, the two answers and a name’s length', async () => {
+      await fresh();
+      await ds!.runMigrations();
+      const d = ds!;
+      const add = (values: Record<string, unknown>) => {
+        const all = { id: randomUUID(), started_at: at(0), created_at: at(0), ...values };
+        const keys = Object.keys(all);
+        return d.query(
+          `INSERT INTO crawls (${keys.join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})`,
+          Object.values(all),
+        );
+      };
+      await expect(add({ invite_code: 'K7P2QX' })).resolves.toBeDefined();
+      await expect(add({ invite_code: 'K7P2QX' })).rejects.toMatchObject({
+        driverError: { code: '23505', constraint: 'crawls_invite_code' },
+      });
+      for (const bad of ['K7P2Q', 'K7P2QXZ', 'k7p2qx', 'K7P2Q0', 'K7P2Q1', 'K7P2QI', 'K7P2QO']) {
+        await expect(add({ invite_code: bad }), bad).rejects.toMatchObject({
+          driverError: { constraint: 'crawls_invite_code_shape' },
+        });
+      }
+      // An ended crawl with a code is allowed: the API of the version before ends one that way.
+      await expect(add({ invite_code: 'K7P2QY', ended_at: at(5) })).resolves.toBeDefined();
+      // Any number of crawls have no code.
+      await expect(add({ ended_at: at(5) })).resolves.toBeDefined();
+      await expect(add({ ended_at: at(5) })).resolves.toBeDefined();
+      await expect(add({ lets_in: 'members' })).resolves.toBeDefined();
+      await expect(add({ lets_in: 'everyone' })).rejects.toMatchObject({
+        driverError: { constraint: 'crawls_lets_in' },
+      });
+      await expect(add({ name: 'x'.repeat(40) })).resolves.toBeDefined();
+      for (const name of ['x'.repeat(41), '']) {
+        await expect(add({ name })).rejects.toMatchObject({
+          driverError: { constraint: 'crawls_name_length' },
+        });
+      }
+      const [fresh_]: { lets_in: string; started_by: null }[] = await d.query(
+        `SELECT lets_in, started_by FROM crawls WHERE invite_code = 'K7P2QX'`,
+      );
+      expect(fresh_).toEqual({ lets_in: 'admins', started_by: null });
+    });
+
+    // A foreign key there makes the database lock the starter's row after the crawl's.
+    it('the starter is a plain ID: no foreign key points from a crawl at a person', async () => {
+      await fresh();
+      await ds!.runMigrations();
+      const ana = await person(ds!, 'Ana');
+      const id = randomUUID();
+      await ds!.query(
+        'INSERT INTO crawls (id, started_at, created_at, started_by) VALUES ($1, $2, $2, $3)',
+        [id, at(0), ana],
+      );
+      const keys: unknown[] = await ds!.query(
+        `SELECT conname FROM pg_constraint
+         WHERE contype = 'f' AND conrelid = 'crawls'::regclass`,
+      );
+      expect(keys).toEqual([]);
+      await expect(ds!.query('DELETE FROM persons WHERE id = $1', [ana])).resolves.toBeDefined();
+    });
+
+    it('a new device has no misses', async () => {
+      await fresh();
+      await ds!.runMigrations();
+      const ana = await person(ds!, 'Ana');
+      await ds!.query(
+        'INSERT INTO devices (id, person_id, public_key, created_at) VALUES ($1, $2, $3, $4)',
+        [randomUUID(), ana, randomBytes(32), at(0)],
+      );
+      expect(await ds!.query('SELECT invite_misses, invite_miss_window_at FROM devices')).toEqual([
+        { invite_misses: 0, invite_miss_window_at: null },
+      ]);
+    });
   });
 
   describe('constraints and cascades', () => {

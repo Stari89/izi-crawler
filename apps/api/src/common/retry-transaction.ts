@@ -6,6 +6,14 @@ import { describeError } from './api-exception.filter.js';
 export const TRANSACTION_TRIES = 3;
 
 const DEADLOCK_DETECTED = '40P01';
+const UNIQUE_VIOLATION = '23505';
+
+/**
+ * The unique indexes on a value the server picks at random: a violation means two transactions
+ * picked the same one at the same moment, and the loser picks another on its next try. Named one
+ * by one: any other unique violation is an error of its own.
+ */
+const PICKED_AT_RANDOM = ['crawls_invite_code'];
 
 const logger = new Logger('retryTransaction');
 
@@ -26,9 +34,23 @@ export function isDeadlock(error: unknown): boolean {
   return code.code === DEADLOCK_DETECTED || code.driverError?.code === DEADLOCK_DETECTED;
 }
 
+/** Two transactions picked one random value (an invite code): the unique index refused this one. */
+export function isRandomClash(error: unknown): boolean {
+  type Coded = { code?: unknown; constraint?: unknown };
+  const outer = ((error as Coded | null) ?? {}) as Coded & { driverError?: Coded | null };
+  return [outer, outer.driverError ?? {}].some(
+    (one) =>
+      one.code === UNIQUE_VIOLATION &&
+      typeof one.constraint === 'string' &&
+      PICKED_AT_RANDOM.includes(one.constraint),
+  );
+}
+
 /**
- * Runs `work` in a transaction, and again in a new one when the database reported a deadlock or
- * the work threw `TryAgain`: at most `TRANSACTION_TRIES` times, then it throws what `exhausted`
+ * Runs `work` in a transaction, and again in a new one when the database reported a deadlock,
+ * when two transactions picked one invite code (`isRandomClash`: a failed statement ends its
+ * transaction, so nothing can be picked again inside it), or when the work threw `TryAgain`: at
+ * most `TRANSACTION_TRIES` times, then it throws what `exhausted`
  * makes from the last try's error (its cause, for the log). Any other error is thrown as it is, at
  * once. A try that failed was rolled back whole, so the work must keep everything it does inside
  * `tx`. The tries follow one another with no pause: a deadlock has cost a second already.
@@ -47,7 +69,7 @@ export async function retryTransaction<T>(
       return await ds.transaction(work);
     } catch (error) {
       const deadlock = isDeadlock(error);
-      if (!(error instanceof TryAgain) && !deadlock) throw error;
+      if (!(error instanceof TryAgain) && !deadlock && !isRandomClash(error)) throw error;
       if (deadlock) {
         logger.warn(
           `A transaction lost a deadlock (try ${attempt} of ${TRANSACTION_TRIES}): ${describeError(error)}`,

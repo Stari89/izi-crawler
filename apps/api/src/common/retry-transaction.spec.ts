@@ -1,6 +1,12 @@
 import { Logger } from '@nestjs/common';
 import type { DataSource, EntityManager } from 'typeorm';
-import { TRANSACTION_TRIES, TryAgain, isDeadlock, retryTransaction } from './retry-transaction.js';
+import {
+  TRANSACTION_TRIES,
+  TryAgain,
+  isDeadlock,
+  isRandomClash,
+  retryTransaction,
+} from './retry-transaction.js';
 
 /** A data source whose transactions run the work with no database. */
 function fakeDataSource() {
@@ -13,6 +19,13 @@ function fakeDataSource() {
 const deadlock = () => Object.assign(new Error('deadlock detected'), { code: '40P01' });
 const wrappedDeadlock = () =>
   Object.assign(new Error('deadlock detected'), { driverError: { code: '40P01' } });
+const uniqueViolation = (constraint?: string) =>
+  Object.assign(new Error('duplicate key'), { code: '23505', constraint });
+const codeClash = () => uniqueViolation('crawls_invite_code');
+const wrappedCodeClash = () =>
+  Object.assign(new Error('duplicate key'), {
+    driverError: { code: '23505', constraint: 'crawls_invite_code' },
+  });
 const exhausted = () => new Error('out of tries');
 
 describe('retryTransaction', () => {
@@ -32,6 +45,8 @@ describe('retryTransaction', () => {
     ['a deadlock', deadlock],
     ['a deadlock the driver reported', wrappedDeadlock],
     ['TryAgain', () => new TryAgain()],
+    ['two transactions picking one invite code', codeClash],
+    ['an invite code clash the driver reported', wrappedCodeClash],
   ])('runs the work again after %s, in a new transaction', async (_name, make) => {
     const { ds, transaction } = fakeDataSource();
     const work = vi
@@ -67,19 +82,36 @@ describe('retryTransaction', () => {
     expect(work).toHaveBeenCalledTimes(3);
   });
 
-  it('throws any other error at once, as it is', async () => {
+  it.each([
+    ['a unique violation with no index named', () => uniqueViolation()],
+    ['a unique violation of another index', () => uniqueViolation('devices_public_key_key')],
+    [
+      'another error on the invite code index',
+      () => Object.assign(new Error('check'), { code: '23514', constraint: 'crawls_invite_code' }),
+    ],
+    ['an error with no code', () => new Error('broken')],
+  ])('throws %s at once, as it is', async (_name, make) => {
     const { ds } = fakeDataSource();
-    const other = Object.assign(new Error('duplicate key'), { code: '23505' });
+    const other = make();
     const work = vi.fn<() => Promise<string>>().mockRejectedValue(other);
     await expect(retryTransaction(ds, work, exhausted)).rejects.toBe(other);
     expect(work).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up after the third invite code clash too', async () => {
+    const { ds } = fakeDataSource();
+    const work = vi
+      .fn<() => Promise<string>>()
+      .mockImplementation(() => Promise.reject(codeClash()));
+    await expect(retryTransaction(ds, work, exhausted)).rejects.toThrow('out of tries');
+    expect(work).toHaveBeenCalledTimes(3);
   });
 });
 
 describe('what retryTransaction logs', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('logs every deadlock as a warning with its code, and never a TryAgain', async () => {
+  it('logs every deadlock as a warning with its code, and never a TryAgain or a code clash', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const { ds } = fakeDataSource();
     const work = vi
@@ -91,6 +123,23 @@ describe('what retryTransaction logs', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]![0]).toContain('try 2 of 3');
     expect(warn.mock.calls[0]![0]).toContain('code 40P01');
+    warn.mockClear();
+    const clashing = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(codeClash())
+      .mockResolvedValue('done');
+    await retryTransaction(ds, clashing, exhausted);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('isRandomClash', () => {
+  it('knows a clash by the unique violation and the index’s name together', () => {
+    expect(isRandomClash(codeClash())).toBe(true);
+    expect(isRandomClash(wrappedCodeClash())).toBe(true);
+    expect(isRandomClash(uniqueViolation('crawl_members_pkey'))).toBe(false);
+    expect(isRandomClash(deadlock())).toBe(false);
+    expect(isRandomClash(null)).toBe(false);
   });
 });
 

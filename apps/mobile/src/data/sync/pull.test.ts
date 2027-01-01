@@ -285,6 +285,30 @@ describe('a change the app cannot read', () => {
     expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 4 }] });
   });
 
+  // The server sends this kind since feature 2's slice 2; the app stores it from slice 4.
+  it("a crawl's details are passed over: the number counts and nothing is written", async () => {
+    const crawlId = await pushCrawl();
+    await pull();
+    const before = { crawls: await readCrawls(), members: await readMembers(), me: await readMe() };
+    const details = (inviteCode: string | null) => ({
+      kind: 'crawl-details',
+      id: crawlId,
+      record: { crawlId, inviteCode, letsIn: 'admins', startedByName: 'Ana' },
+    });
+    server.deliverRaw(crawlId, details('K7P2QX'));
+    await addBea(crawlId);
+    server.deliverRaw(crawlId, details(null));
+
+    await pull();
+    expect(await readCrawls()).toEqual(before.crawls);
+    expect(await readMe()).toEqual(before.me);
+    expect(await memberNames()).toEqual(['Ana', 'Bea']);
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 5 });
+
+    await pull();
+    expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 5 }] });
+  });
+
   it('is skipped when it is all a page has', async () => {
     await pushCrawl();
     server.deliverRaw(me.personId, { kind: 'photo', id: newId(), gone: true });

@@ -2,6 +2,7 @@ import { EnablePostgis1796428800000 } from './1796428800000-EnablePostgis.js';
 import { Identity1797811200000 } from './1797811200000-Identity.js';
 import { Crawls1797811260000 } from './1797811260000-Crawls.js';
 import { FeedsAndSync1797811320000 } from './1797811320000-FeedsAndSync.js';
+import { InvitesAndSettings1798761600000 } from './1798761600000-InvitesAndSettings.js';
 
 // Explicit list instead of a glob: globs differ between src (.ts, Vitest) and dist (.js + .d.ts).
 // Every new migration file MUST be added here, in order.
@@ -10,4 +11,5 @@ export const migrations = [
   Identity1797811200000,
   Crawls1797811260000,
   FeedsAndSync1797811320000,
+  InvitesAndSettings1798761600000,
 ];
