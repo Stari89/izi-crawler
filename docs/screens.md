@@ -87,7 +87,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - Let in: the screen moves on to Location, with no tap (until Location is built, to the crawl). While the screen is open the app asks the server for the answer every few seconds.
 - Declined: the line becomes "You were not let in", with "Ask again" and "Back to Crawls". It names nobody, and the card no longer says "Live now": a declined person is told nothing more of the crawl.
 - "Cancel" withdraws the request and goes back to Home.
-- When the crawl ends while the request is open, the line becomes "This crawl has ended", with "Back to Crawls".
+- When the crawl ends while the request is open, the line becomes "This crawl has ended", with "Back to Crawls". When it ends after a decline, there is nothing left to show: the open screen goes to Crawls.
 - Asking, cancelling and the answer all need a connection.
 
 ### Location

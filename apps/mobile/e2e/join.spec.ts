@@ -55,6 +55,8 @@ test('a shared link shows the crawl only when asked, and asking waits until canc
     await guest.goto(link);
     await expect(guest.getByRole('button', { name: 'Show the crawl' })).toBeVisible();
     await expect(guest.getByLabel(`Invite code ${code.split('').join(' ')}`)).toBeVisible();
+    // Long enough for a sync or a look-up to have left, were one started.
+    await guest.waitForTimeout(1500);
     expect(api).toEqual([]);
 
     await guest.getByRole('button', { name: 'Show the crawl' }).click();

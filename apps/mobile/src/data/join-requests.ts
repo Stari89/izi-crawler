@@ -107,8 +107,10 @@ export async function lookUpInvite(
 
 // 'asked': the request waits, and the sync that followed has brought it to this device.
 // 'asked-unseen': the request waits on the server, and this device shows it with the next sync.
-// 'name-not-sent': the person's name is not on the server, and a request carries it. Nothing
-//   was asked.
+// 'name-not-sent': the person's name waits to be sent and could not be, and a request carries
+//   it. Nothing was asked.
+// 'name-missing': the server has no name for the person (it refused the one the device holds,
+//   or there is none). Nothing was asked.
 // 'not-found', 'too-many-tries': as for a look-up.
 // 'in-crawl': the person is in a crawl that is on.
 // 'waiting-elsewhere': the person waits to be let into another crawl, and cancels that first.
@@ -120,6 +122,7 @@ export type AskToJoinOutcome =
   | 'asked'
   | 'asked-unseen'
   | 'name-not-sent'
+  | 'name-missing'
   | 'not-found'
   | 'too-many-tries'
   | 'in-crawl'
@@ -133,7 +136,7 @@ export type AskToJoinOutcome =
 const ASK_REFUSALS: Partial<Record<string, AskToJoinOutcome>> = {
   invite_not_found: 'not-found',
   too_many_tries: 'too-many-tries',
-  name_required: 'name-not-sent',
+  name_required: 'name-missing',
   already_in_crawl: 'in-crawl',
   request_open: 'waiting-elsewhere',
   requests_full: 'full',

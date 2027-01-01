@@ -321,7 +321,7 @@ const screens = {
     <div class="box grow">Camera<br>scan the QR code</div>
     <div class="hint">or type the code</div>
     <div class="code">K7QM2P</div>
-    <div class="btn primary" data-go="who">Continue</div>` },
+    <div class="btn primary" data-go="who">Join</div>` },
 
   'who': { name: 'Join page', notes: [
     'Where an invite leads: its link, or its code sent with "Join". Shows the crawl first, so you know it is the right one.',
@@ -332,9 +332,9 @@ const screens = {
     'Nobody joins without being let in: the button sends a request.',
     'No sign-in here.',
   ], html: `
-    <div class="bar"><span data-back>&larr;</span><span>Join</span><span></span></div>
+    <div class="bar"><span data-back>&larr;</span><span>Who are you?</span><span></span></div>
     <div class="title">Friday night</div>
-    <div class="hint">Started by Damjan &middot; 3 members &middot; active</div>
+    <div class="hint">Started by Damjan &middot; 3 members</div>
     <div class="grow"></div>
     <div class="box" style="width: 84px; height: 84px; border-radius: 50%; align-self: center;">photo<br>optional</div>
     <div class="lbl">Your name</div>
@@ -344,15 +344,15 @@ const screens = {
 
   'join-waiting': { name: 'Waiting to be let in', notes: [
     'An admin lets you in or declines. With "Any member" set, anyone in the crawl can, and the line says "Waiting for the crew to let you in".',
-    'You see nothing of the crawl while you wait.',
+    'Only the crawl\'s card shows while you wait. The line about a notification comes with notifications.',
     'You can close the app: the request stays and shows as the card on Home.',
     'When you are let in, the screen moves on to Location by itself. Here, tap the line to see that.',
     'Declined: "You were not let in", "Ask again". The crawl ended first: "This crawl has ended".',
     'Needs a connection.',
   ], html: `
-    <div class="bar"><span data-go="home-waiting">&larr;</span><span>Join</span><span></span></div>
+    <div class="bar"><span data-go="home-waiting">&larr;</span><span>Waiting to be let in</span><span></span></div>
     <div class="title">Friday night</div>
-    <div class="hint">Started by Damjan &middot; 3 members &middot; active</div>
+    <div class="hint">Started by Damjan &middot; 3 members</div>
     <div class="grow"></div>
     <div class="item" data-go="location"><span>Waiting for an admin to let you in<small>You will get a notification.</small></span></div>
     <div class="link" data-go="join-declined">See it declined</div>
@@ -364,9 +364,9 @@ const screens = {
     'You can ask again. Nothing blocks you, and the crew can decline again.',
     'Someone who was removed from the crawl asks the same way; only an admin can let them back in.',
   ], html: `
-    <div class="bar"><span data-go="home">&larr;</span><span>Join</span><span></span></div>
+    <div class="bar"><span data-go="home">&larr;</span><span>Join a crawl</span><span></span></div>
     <div class="title">Friday night</div>
-    <div class="hint">Started by Damjan &middot; 3 members &middot; active</div>
+    <div class="hint">Started by Damjan &middot; 3 members</div>
     <div class="grow"></div>
     <div class="item"><span>You were not let in</span></div>
     <div class="grow"></div>

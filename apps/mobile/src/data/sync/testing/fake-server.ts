@@ -87,12 +87,7 @@ export type FakeServer = SyncApi & {
   /** The push is applied and its answers are stored, and then it rejects: a lost answer. */
   failNext(
     call:
-      | 'push'
-      | 'deleteMe'
-      | 'endCrawl'
-      | 'changeCrawlSettings'
-      | 'askToJoin'
-      | 'cancelJoinRequest',
+      'push' | 'deleteMe' | 'endCrawl' | 'changeCrawlSettings' | 'askToJoin' | 'cancelJoinRequest',
     error: Error,
     opts: { afterApplying: true },
   ): void;
@@ -450,6 +445,15 @@ export function createFakeServer(): FakeServer {
       appendToCrawl(crawlId, { kind: 'join-request', id: requestId, gone: true });
       requests.set(requestId, { ...request, status: 'declined' });
       tellPerson(request, 'declined');
+      return;
+    }
+    // In another crawl by now (a start drops a waiting request, so this is a crawl they were
+    // let into elsewhere): the request just goes, as on the server.
+    const isElsewhere = [...members].some(
+      ([id, crew]) => id !== crawlId && crew.has(personId) && crawls.get(id)?.endedAt === null,
+    );
+    if (isElsewhere) {
+      dropRequest(request, { tellPerson: true });
       return;
     }
     requests.delete(requestId);

@@ -28,9 +28,14 @@ export default function WaitingScreen() {
   const request = useMyJoinRequest();
   const offline = useOffline();
   const [isBusy, setIsBusy] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
   const status = request?.status;
   useLivePull(status === 'waiting');
+  // What was said is said of the request as it was at the press: it goes when the request
+  // changes ("It shows here after the next sync", once it shows).
+  const shown = request ? `${request.id} ${request.status}` : null;
+  const [saying, setSaying] = useState<{ text: string; about: string | null } | null>(null);
+  const setSaid = (text: string | null) => setSaying(text === null ? null : { text, about: shown });
+  const said = saying?.about === shown ? saying.text : null;
 
   // No request (never asked, or cancelled), or one that was answered long ago: Crawls. Let in
   // just now: the crawl, over Crawls.

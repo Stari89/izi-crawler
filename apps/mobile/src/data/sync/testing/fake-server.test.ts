@@ -807,6 +807,29 @@ describe('invites and requests to join', () => {
     expect(() => server.answerRequest(request.id, 'decline')).toThrow(/no waiting request/);
   });
 
+  it('let in while in another crawl by now: the request goes, and nobody joins', async () => {
+    const { ana, bor, code, crawlId } = await anaAndBor();
+    const { request } = await ask(bor, code);
+    const other = await withCrawl();
+    server.deliver(other.crawlId, {
+      crawlId: other.crawlId,
+      personId: bor.personId,
+      name: 'Bor',
+      isAdmin: false,
+      joinedAt: at(0),
+    });
+    server.answerRequest(request.id, 'let-in');
+    expect(server.requests.size).toBe(0);
+    expect((await crawlFeed(ana, crawlId, 4)).changes).toMatchObject([
+      { seq: 5, kind: 'join-request', id: request.id, gone: true },
+    ]);
+    expect((await myChanges(bor, 3)).at(-1)).toMatchObject({
+      kind: 'join-request',
+      id: request.id,
+      gone: true,
+    });
+  });
+
   it('declined: gone for the crew, declined for the person until they ask again or close it', async () => {
     const { ana, bor, code, crawlId } = await anaAndBor();
     const first = (await ask(bor, code)).request;

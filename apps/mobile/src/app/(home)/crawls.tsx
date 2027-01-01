@@ -5,7 +5,13 @@ import { RefreshControl, ScrollView } from 'react-native';
 import { CrawlLists } from '@/components/CrawlLists';
 import { HomeCard } from '@/components/HomeCard';
 import { inviteCardLine } from '@/components/InviteCard';
-import { askLine, cancelLine, NEEDS_CONNECTION, waitingLine } from '@/components/join-lines';
+import {
+  askLine,
+  cancelLine,
+  isAboutNextSync,
+  NEEDS_CONNECTION,
+  waitingLine,
+} from '@/components/join-lines';
 import { Text } from '@/components/ui/text';
 import { useAppData } from '@/data/app/AppDataProvider';
 import { activeCrawl, crawlTitle, useCrawls } from '@/data/crawls';
@@ -37,8 +43,15 @@ export default function CrawlsScreen() {
   const offline = useOffline();
   // While a request waits, the answer is asked for every few seconds.
   useLivePull(request?.status === 'waiting');
+  // "It shows here after the next sync" is said of the request as it was at the press: it goes
+  // when the request changes. Every other line stays until the next press.
+  const shownRequest = request ? `${request.id} ${request.status}` : null;
+  const [saying, setSaying] = useState<{ text: string; about: string | null } | null>(null);
+  const setSaid = (text: string | null) =>
+    setSaying(text === null ? null : { text, about: shownRequest });
+  const isOver = saying && isAboutNextSync(saying.text) && saying.about !== shownRequest;
+  const said = saying && !isOver ? saying.text : null;
   const [isAnswering, setIsAnswering] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

@@ -113,11 +113,11 @@ describe('parseInviteCode', () => {
   it('reads the web link and the app link', () => {
     for (const link of [
       'https://staging.example.org/join/K7P2QX',
-      'http://192.168.1.5:8081/join/k7p2qx',
+      'http://192.0.2.5:8081/join/k7p2qx',
       'https://example.org/join/K7P2QX/',
       'https://example.org/join/K7P2QX?fixture=named#top',
       'izicrawler://join/K7P2QX',
-      'exp://192.168.1.5:8081/--/join/K7P2QX',
+      'exp://192.0.2.5:8081/--/join/K7P2QX',
       '  https://example.org/join/K7P2QX  ',
     ]) {
       expect(parseInviteCode(link), link).toBe('K7P2QX');
@@ -138,6 +138,36 @@ describe('parseInviteCode', () => {
     ]) {
       expect(parseInviteCode(bad), bad).toBeNull();
     }
+  });
+
+  it('takes a link as people paste it', () => {
+    for (const text of [
+      'web.example.org/join/ABC234',
+      'www.web.example.org/join/abc234',
+      'https://web.example.org/join/ABC234.',
+      'Join: https://web.example.org/join/ABC234',
+      'Come along! https://web.example.org/join/ABC234 :)',
+      '(https://web.example.org/join/ABC234)',
+    ]) {
+      expect(parseInviteCode(text)).toBe('ABC234');
+    }
+  });
+
+  it('still refuses text that only looks like one', () => {
+    for (const text of [
+      'web.example.org/rejoin/ABC234',
+      'web.example.org/#/join/ABC234',
+      'web.example.org/?u=/join/ABC234',
+      'join/ABC23',
+      'two words ABC234',
+    ]) {
+      expect(parseInviteCode(text)).toBeNull();
+    }
+  });
+
+  it('takes a whole link whose code has a space or a line break in it', () => {
+    expect(parseInviteCode('https://web.example.org/join/k7p 2qx')).toBe('K7P2QX');
+    expect(parseInviteCode('https://web.example.org/join/\nK7P2QX')).toBe('K7P2QX');
   });
 });
 

@@ -101,7 +101,7 @@ describe('askToJoin', () => {
   it.each([
     [refusedWith(404, 'invite_not_found'), 'not-found'],
     [refusedWith(429, 'too_many_tries'), 'too-many-tries'],
-    [refusedWith(409, 'name_required'), 'name-not-sent'],
+    [refusedWith(409, 'name_required'), 'name-missing'],
     [refusedWith(409, 'already_in_crawl'), 'in-crawl'],
     [refusedWith(409, 'request_open'), 'waiting-elsewhere'],
     [refusedWith(409, 'requests_full'), 'full'],

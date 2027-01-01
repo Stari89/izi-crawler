@@ -36,11 +36,26 @@ const JOIN_LINK = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#]*\/)*?join\/([^/?#]+)\/?(?:[?
 
 /**
  * The invite code in what was typed, pasted or scanned: a bare code, however it was typed, or a
- * join link. Null when there is no code in it. It says nothing about whether a crawl has the code.
+ * join link. A link may come as people paste it: without its `https://`, with words before it,
+ * or with the full stop of the sentence it ended. Null when there is no code in it. It says
+ * nothing about whether a crawl has the code.
  */
 export function parseInviteCode(text: string): InviteCode | null {
   const trimmed = text.trim();
-  const link = JOIN_LINK.exec(trimmed);
+  const whole = JOIN_LINK.exec(trimmed);
+  if (whole) {
+    const code = tidyInviteCode(whole[1]!);
+    if (inviteCodeSchema.safeParse(code).success) return code;
+  }
+  // The last word that could be a link, without the punctuation after it.
+  const word = trimmed
+    .split(/\s+/)
+    .reverse()
+    .find((part) => /join\//i.test(part))
+    ?.replace(/[.,;:!?)\]>'"]+$/, '');
+  const link = word
+    ? JOIN_LINK.exec(/^[a-z][a-z0-9+.-]*:\/\//i.test(word) ? word : `https://${word}`)
+    : null;
   const code = tidyInviteCode(link ? link[1]! : trimmed);
   return inviteCodeSchema.safeParse(code).success ? code : null;
 }

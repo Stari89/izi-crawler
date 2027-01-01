@@ -1,10 +1,11 @@
 import { act, cleanup, waitFor } from '@testing-library/react-native';
 import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
-import { Share } from 'react-native';
+import { AppState, Share } from 'react-native';
 
 import { closeSharedAppData, sharedAppData } from '@/data/app/shared-app-data';
 import { setName } from '@/data/me';
 import { resetOnline, setSystemOnline } from '@/data/online';
+import { ApiResponseError } from '@/data/sync/api';
 import { createHttpApi } from '@/data/sync/http-api';
 import { createFakeServer, type FakeServer } from '@/data/sync/testing/fake-server';
 import { FIXTURE_CRAWL_ID, FIXTURE_INVITE_CODE } from '@/dev/fixture-ids';
@@ -18,6 +19,7 @@ import { renderApp } from './render-app';
 jest.mock('@/data/sync/http-api', () => ({ createHttpApi: jest.fn() }));
 
 const envUrl = process.env.EXPO_PUBLIC_API_URL;
+const realAppState = Object.getOwnPropertyDescriptor(AppState, 'currentState');
 let server: FakeServer;
 
 beforeEach(() => {
@@ -30,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   if (envUrl === undefined) delete process.env.EXPO_PUBLIC_API_URL;
   else process.env.EXPO_PUBLIC_API_URL = envUrl;
+  if (realAppState) Object.defineProperty(AppState, 'currentState', realAppState);
   resetOnline();
   forgetInvitePresses();
   jest.restoreAllMocks();
@@ -225,9 +228,11 @@ describe('the join page, from a link', () => {
       await reopenAt(`/join/${code}`);
       expect(await screen.findByText('Crawl not found')).toBeTruthy();
     }
+    expect(callsOf('lookUpInvite')).toBe(10);
     await reopenAt('/join/ZZZZZC');
     expect(await screen.findByText('Too many tries. Wait a few minutes.')).toBeTruthy();
     expect(screen.queryByText('Try again')).toBeNull();
+    expect(button('Back to Crawls')).toBeTruthy();
   });
 
   it('the code of a crawl that ended is not found', async () => {
@@ -254,6 +259,52 @@ describe('the join page, from a link', () => {
     await fireEvent.press(button('Ask to join'));
     expect(await screen.findByText('Crawl not found')).toBeTruthy();
     expect(await myRequest()).toBeNull();
+  });
+
+  it('a full crawl and a missing name have a line, and too many tries found out on asking takes the page', async () => {
+    const { code } = server.crawlOf('Bor');
+    await named();
+    await reopenAt(`/join/${code}`);
+    await screen.findByText("You'll ask as Ana. Someone in the crawl lets you in.");
+    server.failNext('askToJoin', new ApiResponseError(409, 'requests_full'));
+    await fireEvent.press(button('Ask to join'));
+    expect(
+      await screen.findByText('Too many people are waiting to join this crawl. Try again later.'),
+    ).toBeTruthy();
+    server.failNext('askToJoin', new ApiResponseError(409, 'name_required'));
+    await waitFor(() => expect(isOff('Ask to join')).toBe(false));
+    await fireEvent.press(button('Ask to join'));
+    expect(
+      await screen.findByText(
+        'The server does not have your name. Check it on Profile, then ask again.',
+      ),
+    ).toBeTruthy();
+    server.failNext('askToJoin', new ApiResponseError(429, 'too_many_tries'));
+    await waitFor(() => expect(isOff('Ask to join')).toBe(false));
+    await fireEvent.press(button('Ask to join'));
+    expect(await screen.findByText('Too many tries. Wait a few minutes.')).toBeTruthy();
+    expect(screen.queryByText('Ask to join')).toBeNull();
+    expect(await myRequest()).toBeNull();
+  });
+
+  it('a press is the person\'s who made it: after "Delete my data" the link waits again', async () => {
+    const { code } = server.crawlOf('Bor');
+    const app = await renderApp('/join');
+    await fireEvent.changeText(await screen.findByLabelText('Join code'), code);
+    await fireEvent.press(button('Join'));
+    await screen.findByText('Started by Bor · 1 member');
+    expect(server.persons.size).toBe(2);
+    await act(async () => {
+      await appData().deleteMyData();
+    });
+    expect(server.persons.size).toBe(1);
+    const calls = server.calls.length;
+    await reopenAt(`/join/${code}`);
+    expect(await screen.findByText('Show the crawl')).toBeTruthy();
+    await quietMoment();
+    expect(server.calls.length).toBe(calls);
+    expect(server.persons.size).toBe(1);
+    void app;
   });
 
   it('someone in a crawl is told so, and nothing is asked', async () => {
@@ -284,7 +335,7 @@ describe('the join page, from a link', () => {
     ).toBeTruthy();
     expect(callsOf('lookUpInvite')).toBe(looks);
     await fireEvent.press(button('See your request'));
-    await waitFor(() => expect(app.getPathname()).not.toBe(`/join/${code}`));
+    await waitFor(() => expect(app.getPathname()).toBe('/join/waiting'));
     expect(await screen.findByText('Waiting for an admin to let you in')).toBeTruthy();
   });
 });
@@ -310,8 +361,32 @@ describe('the join page, with no connection', () => {
       await screen.findByText('Could not reach the server. Try again when you are back online.'),
     ).toBeTruthy();
     server.offline(false);
-    await fireEvent.press(button('Try again'));
+    const looks = callsOf('lookUpInvite');
+    await connectionReturns();
     expect(await screen.findByText('Started by Bor · 1 member')).toBeTruthy();
+    expect(callsOf('lookUpInvite')).toBe(looks + 1);
+    expect(isOff('Ask to join')).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText('Your name'), 'Ana');
+    expect(isOff('Ask to join')).toBe(false);
+  });
+
+  it('"Try again" asks at once, shows the skeleton meanwhile, and its answer turns asking on', async () => {
+    const { code } = server.crawlOf('Bor');
+    await named();
+    server.offline(true);
+    await reopenAt(`/join/${code}`);
+    await screen.findByText('Could not reach the server. Try again when you are back online.');
+    server.offline(false);
+    server.slow(30);
+    await fireEvent.press(button('Try again'));
+    // Not the old answer while the new one is on its way.
+    expect(screen.getByTestId('invite-skeleton')).toBeTruthy();
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(await screen.findByText('Started by Bor · 1 member')).toBeTruthy();
+    server.slow(0);
+    // No sync followed the look-up, and still the device knows the server answers.
+    expect(screen.queryByText(NEEDS_CONNECTION)).toBeNull();
+    expect(isOff('Ask to join')).toBe(false);
   });
 
   it('asking is off while offline, and on again after', async () => {
@@ -384,7 +459,10 @@ describe('Join a crawl', () => {
 
   it('says what a code looks like when the text cannot be one', async () => {
     await renderApp('/join');
-    await fireEvent.changeText(await screen.findByLabelText('Join code'), 'K7P2Q0');
+    await fireEvent.changeText(await screen.findByLabelText('Join code'), 'K7P2Q');
+    expect(screen.queryByText(/A code has 6 letters and digits/)).toBeNull();
+    expect(isOff('Join')).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText('Join code'), 'K7P2Q0');
     expect(screen.getByText(/A code has 6 letters and digits/)).toBeTruthy();
     expect(isOff('Join')).toBe(true);
   });
@@ -440,7 +518,38 @@ describe('Waiting to be let in', () => {
     expect(screen.getByText(NEEDS_CONNECTION)).toBeTruthy();
     await act(async () => setSystemOnline(true));
     expect(isOff('Cancel')).toBe(false);
+
+    server.answerRequest(waitingRequestId(), 'decline');
+    await sync();
+    await screen.findByText('You were not let in');
+    await act(async () => setSystemOnline(false));
+    expect(isOff('Ask again')).toBe(true);
+    expect(isOff('Back to Crawls')).toBe(false);
+    expect(screen.getByText(NEEDS_CONNECTION)).toBeTruthy();
+    await act(async () => setSystemOnline(true));
+    expect(isOff('Ask again')).toBe(false);
   });
+
+  it('says what a refused Cancel came to, and forgets it when the request changes', async () => {
+    await asked();
+    server.failNext('cancelJoinRequest', new ApiResponseError(409, 'try_again'));
+    await fireEvent.press(button('Cancel'));
+    expect(await screen.findByText('Something changed meanwhile. Try again.')).toBeTruthy();
+    expect(await myRequest()).toMatchObject({ status: 'waiting' });
+    server.answerRequest(waitingRequestId(), 'decline');
+    await sync();
+    await screen.findByText('You were not let in');
+    expect(screen.queryByText('Something changed meanwhile. Try again.')).toBeNull();
+  });
+
+  it('asks for the answer by itself while it waits, and opens the crawl', async () => {
+    Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => 'active' });
+    const { app, crawlId } = await asked();
+    server.answerRequest(waitingRequestId(), 'let-in');
+    await waitFor(() => expect(app.getPathname()).toBe(`/crawl/${crawlId}/map`), {
+      timeout: 9000,
+    });
+  }, 20_000);
 
   it('a Cancel that gets no answer says so and keeps the request', async () => {
     await asked();
@@ -474,6 +583,10 @@ describe('Waiting to be let in', () => {
     );
     const again = await reopenAt('/join/waiting');
     await waitFor(() => expect(again.getPathname()).toBe('/crawls'));
+    // And Home has no card for it: the request was answered.
+    expect(await screen.findByText('Start a crawl')).toBeTruthy();
+    expect(screen.queryByText('You were not let in')).toBeNull();
+    expect(screen.queryByText('You asked to join')).toBeNull();
   });
 });
 
@@ -519,6 +632,48 @@ describe('Home while a request is open', () => {
     expect(server.requests.size).toBe(0);
     expect(await myRequest()).toBeNull();
   });
+
+  it('"Ask again" for a crawl that ended meanwhile says so, and the line stays when the card goes', async () => {
+    const { crawlId } = await asked();
+    await testRouter.back('/crawls');
+    server.answerRequest(waitingRequestId(), 'decline');
+    await sync();
+    await screen.findByText('You were not let in');
+    server.crawlEnds(crawlId);
+    await fireEvent.press(button('Ask again'));
+    expect(await screen.findByText('Crawl not found. It may have ended.')).toBeTruthy();
+    await eventually(async () => expect(await myRequest()).toBeNull());
+    await quietMoment();
+    expect(screen.queryByText('You were not let in')).toBeNull();
+    expect(screen.getByText('Crawl not found. It may have ended.')).toBeTruthy();
+  });
+
+  it('a declined request turns nothing off on the plus sheet, and its card is off with no connection', async () => {
+    await asked();
+    await testRouter.back('/crawls');
+    server.answerRequest(waitingRequestId(), 'decline');
+    await sync();
+    await screen.findByText('You were not let in');
+    await act(async () => setSystemOnline(false));
+    expect(screen.getByText(NEEDS_CONNECTION)).toBeTruthy();
+    expect(isOff('Ask again')).toBe(true);
+    expect(isOff('Close')).toBe(true);
+    await act(async () => setSystemOnline(true));
+    expect(isOff('Close')).toBe(false);
+    await fireEvent.press(button('Crawl!'));
+    expect(screen.queryByText('You asked to join a crawl')).toBeNull();
+    expect(screen.getByRole('button', { name: /Start a crawl/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Join a crawl/ })).toBeEnabled();
+  });
+
+  it('asks for the answer by itself while a request waits on Home', async () => {
+    Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => 'active' });
+    await asked();
+    await testRouter.back('/crawls');
+    await screen.findByText('You asked to join');
+    server.answerRequest(waitingRequestId(), 'let-in');
+    expect(await screen.findByText('Back to crawl', {}, { timeout: 9000 })).toBeTruthy();
+  }, 20_000);
 
   it('opens the crawl from Home when the person is let in', async () => {
     const { crawlId } = await asked();
@@ -577,6 +732,20 @@ describe('Invite', () => {
       expect(JSON.stringify(share.mock.calls[0]![0])).toContain(
         `https://web.example.org/join/${FIXTURE_INVITE_CODE}`,
       );
+    } finally {
+      if (envWeb === undefined) delete process.env.EXPO_PUBLIC_WEB_URL;
+      else process.env.EXPO_PUBLIC_WEB_URL = envWeb;
+    }
+  });
+
+  it('says when the link could not be shared', async () => {
+    jest.spyOn(Share, 'share').mockRejectedValue(new Error('no sheet'));
+    const envWeb = process.env.EXPO_PUBLIC_WEB_URL;
+    process.env.EXPO_PUBLIC_WEB_URL = 'https://web.example.org';
+    try {
+      await renderApp(`/crawl/${FIXTURE_CRAWL_ID}/invite?fixture=in-a-crawl`);
+      await fireEvent.press(await screen.findByText('Share join link'));
+      expect(await screen.findByText('Could not share the link.')).toBeTruthy();
     } finally {
       if (envWeb === undefined) delete process.env.EXPO_PUBLIC_WEB_URL;
       else process.env.EXPO_PUBLIC_WEB_URL = envWeb;

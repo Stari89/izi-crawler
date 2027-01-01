@@ -1,5 +1,5 @@
 import { parseInviteCode } from '@izi-crawler/shared';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useCanGoBack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
@@ -47,7 +47,8 @@ function Title({ children }: { children: string }) {
 // in its title row: this is then the way out for someone who only looked. The browser's title
 // row always has a Back (see goBack).
 function WayOut() {
-  if (isWeb || router.canGoBack()) return null;
+  const canGoBack = useCanGoBack();
+  if (isWeb || canGoBack) return null;
   return <Button variant="outline" label="Back to Crawls" onPress={resetToHome} />;
 }
 
@@ -64,8 +65,10 @@ export default function JoinCodeScreen() {
   const crawls = useCrawls();
   const request = useMyJoinRequest();
   const offline = useOffline();
-  // "Show the crawl" was pressed here, or "Join" on the screen before.
-  const [isPressed, setIsPressed] = useState(() => code !== null && wasInvitePressed(code));
+  // "Show the crawl" was pressed here, or "Join" on the screen before, by this person.
+  const [pressedHere, setPressedHere] = useState(false);
+  const isPressed =
+    pressedHere || (code !== null && me != null && wasInvitePressed(me.personId, code));
   // Null until the person types. Once they have, the field stays while the name is saved.
   const [typed, setTyped] = useState<string | null>(null);
   const [isAsking, setIsAsking] = useState(false);
@@ -158,8 +161,8 @@ export default function JoinCodeScreen() {
           label="Show the crawl"
           disabled={offline}
           onPress={() => {
-            noteInvitePress(code);
-            setIsPressed(true);
+            if (me) noteInvitePress(me.personId, code);
+            setPressedHere(true);
           }}
         />
         <Text variant="muted" style={{ fontSize: 12.5 }}>

@@ -25,6 +25,8 @@ export function askLine(outcome: AskToJoinOutcome): string | null {
       return 'You asked to join. It shows here after the next sync.';
     case 'name-not-sent':
       return 'Could not send your name. Try again when you are back online.';
+    case 'name-missing':
+      return 'The server does not have your name. Check it on Profile, then ask again.';
     case 'not-found':
       return 'Crawl not found. It may have ended.';
     case 'too-many-tries':
@@ -63,3 +65,6 @@ export function cancelLine(outcome: CancelJoinRequestOutcome, what: 'cancel' | '
       return what === 'cancel' ? 'Could not cancel the request.' : 'Could not close it.';
   }
 }
+
+// A line that promises what the next sync shows: it is over once the request has changed.
+export const isAboutNextSync = (line: string) => line.endsWith('after the next sync.');

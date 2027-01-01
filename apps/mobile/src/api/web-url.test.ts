@@ -1,6 +1,6 @@
 import { resolveWebUrl } from './web-url';
 
-const DEV = 'http://192.168.1.5:3000';
+const DEV = 'http://192.0.2.5:3000';
 
 it("is the page's own origin in a browser, whatever else is set", () => {
   expect(resolveWebUrl('https://set.example', DEV, 'https://staging.example.org')).toBe(
@@ -22,7 +22,7 @@ it("is the API's address without its leading api.", () => {
 });
 
 it("is the dev server on the API's host when that is a developer's machine", () => {
-  expect(resolveWebUrl(undefined, DEV)).toBe('http://192.168.1.5:8081');
+  expect(resolveWebUrl(undefined, DEV)).toBe('http://192.0.2.5:8081');
   expect(resolveWebUrl(undefined, 'http://devbox:3000')).toBe('http://devbox:8081');
   expect(resolveWebUrl(undefined, 'http://[::1]:3000')).toBe('http://[::1]:8081');
 });

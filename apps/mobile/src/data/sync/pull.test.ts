@@ -463,6 +463,15 @@ describe('my own request to join', () => {
     expect(await readCrawls()).toEqual([]);
   });
 
+  it('gone for another request leaves the one the device holds', async () => {
+    const { code } = await named();
+    const request = await ask(code);
+    await pull();
+    server.deliverRaw(me.personId, { kind: 'join-request', id: newId(), gone: true });
+    await pull();
+    expect(await readMyRequest()).toMatchObject([{ id: request.id, status: 'waiting' }]);
+  });
+
   it('a newer request replaces the row an older one left', async () => {
     const first = await named();
     await ask(first.code);

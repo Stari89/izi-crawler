@@ -585,6 +585,9 @@ export function createAppData(deps: AppDataDeps): AppData {
     if (!api || !apiSession) return { kind: 'off' };
     try {
       const value = await apiSession.withToken((token) => make(api, token));
+      // An answer: the API is reached, whatever the last sync found. Not every call is followed
+      // by a sync that would say so (`thenSync: false`).
+      setApiReachable(true);
       return { kind: 'answered', value, s };
     } catch (error) {
       const isAnswer = error instanceof ApiResponseError;
