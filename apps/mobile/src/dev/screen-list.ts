@@ -8,7 +8,7 @@ import {
   PLANNED_CRAWL_ID,
 } from '@/sample';
 
-import { FIXTURE_CRAWL_ID, FIXTURE_INVITE_CODE } from './fixture-ids';
+import { FIXTURE_CRAWL_ID, FIXTURE_INVITE_CODE, FIXTURE_MEMBER_ID } from './fixture-ids';
 
 export type ScreenEntry = {
   group: string;
@@ -35,6 +35,19 @@ const fixtureCrawl = (
   href: { pathname: `/crawl/[crawlId]/${screen}`, params: { crawlId: FIXTURE_CRAWL_ID, fixture } },
   path: `/crawl/[crawlId]/${screen}`,
   variant,
+  needsFixture: true,
+});
+
+// A member's sheet, of Bor in the fixtures' crawl.
+const memberSheet = (title: string, fixture: string, variant?: string): ScreenEntry => ({
+  group: 'Crawl',
+  title,
+  href: {
+    pathname: '/crawl/[crawlId]/member/[personId]',
+    params: { crawlId: FIXTURE_CRAWL_ID, personId: FIXTURE_MEMBER_ID, fixture },
+  },
+  path: '/crawl/[crawlId]/member/[personId]',
+  ...(variant ? { variant } : {}),
   needsFixture: true,
 });
 
@@ -268,6 +281,8 @@ export const screenList: ScreenEntry[] = [
     'crew-member',
     'real crawl, a member, any member lets in',
   ),
+  memberSheet("A member's sheet (an admin, on a member)", 'crew-admin'),
+  memberSheet("A member's sheet (a member, on an admin)", 'crew-member', 'a member, on an admin'),
   fixtureCrawl('Chat (real crawl, a member)', 'chat', 'crew-member', 'real crawl, a member'),
   fixtureCrawl(
     'Crawl settings (real crawl, a member)',

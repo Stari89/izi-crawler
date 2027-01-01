@@ -508,6 +508,77 @@ describe('createHttpApi', () => {
   });
 
   it.each([
+    ['removes a member', 'members/PERSON/remove', 'removeMember'],
+    ['makes a member an admin', 'members/PERSON/make-admin', 'makeAdmin'],
+  ] as const)(
+    '%s with a POST under the crawl that has the token and no body',
+    async (_name, path, call) => {
+      const fetchImpl = stub(200, { later: 'field' });
+      const api = apiWith(fetchImpl, 'http://api.test');
+      const [crawlId, memberId] = [newId(), newId()];
+      await expect(api[call]('t1', crawlId, memberId)).resolves.toEqual({});
+      const [url, init] = fetchImpl.mock.calls[0]!;
+      expect(url).toBe(`http://api.test/crawls/${crawlId}/${path.replace('PERSON', memberId)}`);
+      expect(init.method).toBe('POST');
+      expect(init.body).toBeUndefined();
+      expect(init.headers).toEqual({ authorization: 'Bearer t1' });
+
+      await api[call]('t1', 'a/b', '../me?x=1');
+      expect(fetchImpl.mock.calls[1]![0]).toBe(
+        `http://api.test/crawls/a%2Fb/${path.replace('PERSON', '..%2Fme%3Fx%3D1')}`,
+      );
+
+      for (const [status, code] of [
+        [403, 'target_is_admin'],
+        [403, 'not_admin'],
+        [409, 'member_gone'],
+        [409, 'crawl_ended'],
+        [404, 'crawl_not_found'],
+      ] as const) {
+        const refused = apiWith(stub(status, { statusCode: status, code, message: 'no' }));
+        await expect(refused[call]('t1', crawlId, memberId)).rejects.toMatchObject({
+          name: 'ApiResponseError',
+          status,
+          code,
+        });
+      }
+      const unreadable = apiWith(stub(200, 'done'));
+      await expect(unreadable[call]('t1', crawlId, memberId)).rejects.toMatchObject({
+        status: 200,
+        code: null,
+      });
+    },
+  );
+
+  it('steps down with a POST under the crawl that has the token and no body', async () => {
+    const fetchImpl = stub(200, {});
+    const api = apiWith(fetchImpl, 'http://api.test');
+    const crawlId = newId();
+    await expect(api.stepDown('t1', crawlId)).resolves.toEqual({});
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`http://api.test/crawls/${crawlId}/step-down`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+    expect(init.headers).toEqual({ authorization: 'Bearer t1' });
+
+    await api.stepDown('t1', '../me?x=1');
+    expect(fetchImpl.mock.calls[1]![0]).toBe('http://api.test/crawls/..%2Fme%3Fx%3D1/step-down');
+
+    for (const [status, code] of [
+      [409, 'only_admin'],
+      [409, 'crawl_ended'],
+      [404, 'crawl_not_found'],
+    ] as const) {
+      const refused = apiWith(stub(status, { statusCode: status, code, message: 'no' }));
+      await expect(refused.stepDown('t1', crawlId)).rejects.toMatchObject({
+        name: 'ApiResponseError',
+        status,
+        code,
+      });
+    }
+  });
+
+  it.each([
     [404, 'invite_not_found'],
     [429, 'too_many_tries'],
     [409, 'name_required'],

@@ -12,12 +12,15 @@ import type {
   LeaveCrawlResponse,
   LookUpInviteRequest,
   LookUpInviteResponse,
+  MakeAdminResponse,
   PullRequest,
   PushRequest,
   ReceivedPullResponse,
   ReceivedPushResponse,
   RegisterDeviceRequest,
   RegisterDeviceResponse,
+  RemoveMemberResponse,
+  StepDownResponse,
   TokenRequest,
   TokenResponse,
 } from '@izi-crawler/shared';
@@ -77,6 +80,33 @@ export interface SyncApi {
     requestId: string,
     body: AnswerJoinRequest,
   ): Promise<AnswerJoinResponse>;
+  /**
+   * Removes a member who is no admin from a crawl that is on. For an admin: anyone else gets 403
+   * `not_admin`, and nobody removes an admin, themselves included (403 `target_is_admin`, which
+   * comes first). Someone who is not in the crawl, or no longer, is done. Not part of a sync
+   * cycle; the crawl's feed takes the member away. Never sent again by itself: sent again later
+   * it acts on the crawl as it is then, and would remove someone who was let back in meanwhile.
+   */
+  removeMember(
+    accessToken: string,
+    crawlId: string,
+    personId: string,
+  ): Promise<RemoveMemberResponse>;
+  /**
+   * Makes a member of a crawl that is on an admin, one among equals. For an admin (403
+   * `not_admin`). Someone who is not in the crawl any more is 409 `member_gone`, which comes
+   * first; someone who is an admin already is done. Not part of a sync cycle; the crawl's feed
+   * brings the member's new role. Never sent again by itself: sent again later it acts on the
+   * crawl as it is then, and would give the role back to someone who stepped down meanwhile.
+   */
+  makeAdmin(accessToken: string, crawlId: string, personId: string): Promise<MakeAdminResponse>;
+  /**
+   * The caller stops being an admin of a crawl that is on, and stays a member. The only admin
+   * cannot: 409 `only_admin`. A member who is no admin is done. Not part of a sync cycle; the
+   * crawl's feed brings the caller's new role. Never sent again by itself: sent again later it
+   * acts on the crawl as it is then, and would take away a role given back meanwhile.
+   */
+  stepDown(accessToken: string, crawlId: string): Promise<StepDownResponse>;
   /** Deletes the caller's person, their devices and what hangs off them. Not part of a sync cycle. */
   deleteMe(accessToken: string): Promise<void>;
   /**

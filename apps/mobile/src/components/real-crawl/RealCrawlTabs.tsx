@@ -1,5 +1,5 @@
-import { router, useIsFocused } from 'expo-router';
-import { Settings } from 'lucide-react-native';
+import { router, useGlobalSearchParams, useIsFocused } from 'expo-router';
+import { ChevronRight, Settings } from 'lucide-react-native';
 import { useState, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -17,6 +17,7 @@ import {
   type AnswerJoinRequestOutcome,
   type CrawlJoinRequest,
 } from '@/data/crawl-join-requests';
+import { useMe } from '@/data/me';
 import { useOffline } from '@/data/online';
 import { webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
@@ -215,8 +216,22 @@ function WantsToJoin({ crawlId }: { crawlId: string }) {
 
 export function RealCrewTab() {
   const { crawl, members } = useRealCrawl();
+  const me = useMe();
+  const iAmAdmin = members.some((member) => member.personId === me?.personId && member.isAdmin);
   const invite = () =>
     router.push({ pathname: '/crawl/[crawlId]/invite', params: { crawlId: crawl.id } });
+  // A fixture is chosen by the address alone: the sheet's address has to name it again, or the
+  // sheet and the tabs beneath it would read the device's own database.
+  const { fixture } = useGlobalSearchParams<{ fixture?: string }>();
+  const openMember = (personId: string) =>
+    router.push({
+      pathname: '/crawl/[crawlId]/member/[personId]',
+      params: {
+        crawlId: crawl.id,
+        personId,
+        ...(typeof fixture === 'string' ? { fixture } : {}),
+      },
+    });
   return (
     <ScrollView contentContainerStyle={styles.crew}>
       <WantsToJoin crawlId={crawl.id} />
@@ -237,16 +252,36 @@ export function RealCrewTab() {
       <Card className="py-1">
         {members.map((member, index) => {
           const name = member.name ?? NO_NAME;
+          const row = (
+            <View style={styles.memberRow}>
+              <Avatar name={name} />
+              <Text numberOfLines={1} style={styles.name}>
+                {name}
+              </Text>
+              {member.isAdmin && <Pill label="Admin" />}
+            </View>
+          );
+          // A row is a button only where its sheet has something to offer: for an admin, on a
+          // member who is no admin. Nothing touches another admin, and nothing here is for
+          // oneself.
+          const opens = iAmAdmin && !member.isAdmin;
           return (
             <View key={member.personId}>
               {index > 0 && <View style={styles.separator} />}
-              <View style={styles.memberRow}>
-                <Avatar name={name} />
-                <Text numberOfLines={1} style={styles.name}>
-                  {name}
-                </Text>
-                {member.isAdmin && <Pill label="Admin" />}
-              </View>
+              {opens ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={name}
+                  accessibilityHint="Make admin, or remove from the crawl"
+                  onPress={() => openMember(member.personId)}
+                  style={styles.memberButton}
+                >
+                  {row}
+                  <ChevronRight size={18} color={colors.mutedForeground} />
+                </Pressable>
+              ) : (
+                row
+              )}
             </View>
           );
         })}
@@ -282,7 +317,20 @@ const styles = StyleSheet.create({
   crew: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 16, gap: 10 },
   membersHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   link: { fontFamily: fonts.bodySemibold, fontSize: 14 },
-  memberRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 9,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  memberButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   name: { flexShrink: 1, minWidth: 0, fontFamily: fonts.bodySemibold, fontSize: 14.5 },
   requests: { gap: 10, marginBottom: 6 },
   requestRow: { paddingVertical: 9 },

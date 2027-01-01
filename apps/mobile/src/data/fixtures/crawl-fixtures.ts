@@ -1,6 +1,6 @@
 import { REFUSALS } from '@izi-crawler/shared';
 
-import { FIXTURE_CRAWL_ID, FIXTURE_INVITE_CODE } from '@/dev/fixture-ids';
+import { FIXTURE_CRAWL_ID, FIXTURE_INVITE_CODE, FIXTURE_MEMBER_ID } from '@/dev/fixture-ids';
 
 import type { Queries } from '../db/types';
 import { enqueue } from '../outbox/entries';
@@ -57,7 +57,7 @@ async function insertMember(
   );
 }
 
-const BOR_ID = '00000000-0000-7000-8000-0000000b0002';
+const BOR_ID = FIXTURE_MEMBER_ID;
 const CITA_ID = '00000000-0000-7000-8000-0000000b0003';
 
 // Two people wait to be let into the crawl: Dora, and Edo, who was removed from it earlier and

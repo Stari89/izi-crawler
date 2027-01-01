@@ -338,9 +338,9 @@ describe('the app-wide controller against the real API', () => {
   }, 60_000);
 
   // Three devices again: Ana starts a crawl, Bor and Cita are let in. Leaving is the app's own
-  // call. Nothing in the app removes a member yet, so Ana's device asks the API for that itself,
-  // with her token.
-  it('leaves and is let back in, is removed and keeps only the notice; the role passes on, and the last leave ends the crawl', async () => {
+  // call. Removing a member, making one an admin and stepping down go through `SyncApi`, with
+  // the token of the device that asks.
+  it('leaves and is let back in; admins are made and step down; is removed and keeps only the notice; the role passes on, and the last leave ends the crawl', async () => {
     app = createAppData({
       open: (fixture) => openAppDatabase(fixture),
       createApi: () => api,
@@ -434,16 +434,53 @@ describe('the app-wide controller against the real API', () => {
       expect(await crawlOn(bor.database)).toEqual({ name: 'Later', ended: 0, left: 0 });
       expect(await membersOn(bor.database)).toEqual(['Ana (admin)', 'Bor', 'Cita']);
 
-      // Ana removes him. Nothing of the crawl stays on his device but the notice.
-      const removal = await app.call(async (_api, token) => {
-        const response = await fetch(`${url}/crawls/${crawlId}/members/${bor.personId}/remove`, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${token}` },
-        });
-        return response.status;
+      // Ana makes Cita an admin: both devices have it from the crawl's feed.
+      const ana = (await readIdentity(app.database))!.personId;
+      expect(
+        await app.call((server, token) => server.makeAdmin(token, crawlId, cita.personId)),
+      ).toMatchObject({ kind: 'ok', value: {}, synced: true });
+      await synced(cita.device);
+      for (const database of [app.database, cita.database]) {
+        expect(await membersOn(database)).toEqual(['Ana (admin)', 'Bor', 'Cita (admin)']);
+      }
+      // A plain member makes nobody an admin.
+      expect(
+        await bor.device.call((server, token) => server.makeAdmin(token, crawlId, bor.personId)),
+      ).toMatchObject({ kind: 'refused', status: 403, code: 'not_admin' });
+      // Ana steps down, and stays a member. Cita is the last admin, and cannot.
+      expect(await app.call((server, token) => server.stepDown(token, crawlId))).toMatchObject({
+        kind: 'ok',
+        value: {},
       });
-      expect(removal).toMatchObject({ kind: 'ok' });
-      expect((removal as { value: number }).value).toBeLessThan(300);
+      await synced(cita.device);
+      for (const database of [app.database, cita.database]) {
+        expect(await membersOn(database)).toEqual(['Ana', 'Bor', 'Cita (admin)']);
+      }
+      expect(
+        await cita.device.call((server, token) => server.stepDown(token, crawlId)),
+      ).toMatchObject({ kind: 'refused', status: 409, code: 'only_admin' });
+      // Cita gives the role back and steps down herself: Ana is the only admin again.
+      expect(
+        await cita.device.call((server, token) => server.makeAdmin(token, crawlId, ana)),
+      ).toMatchObject({ kind: 'ok' });
+      expect(
+        await cita.device.call((server, token) => server.stepDown(token, crawlId)),
+      ).toMatchObject({ kind: 'ok' });
+      await synced(app);
+      for (const database of [app.database, cita.database]) {
+        expect(await membersOn(database)).toEqual(['Ana (admin)', 'Bor', 'Cita']);
+      }
+
+      // Ana removes him. Nothing of the crawl stays on his device but the notice. Nobody
+      // removes an admin, and sent a second time the removal is done.
+      expect(
+        await app.call((server, token) => server.removeMember(token, crawlId, ana)),
+      ).toMatchObject({ kind: 'refused', status: 403, code: 'target_is_admin' });
+      for (let i = 0; i < 2; i++) {
+        expect(
+          await app.call((server, token) => server.removeMember(token, crawlId, bor.personId)),
+        ).toMatchObject({ kind: 'ok', value: {} });
+      }
       await synced(bor.device);
       expect(await crawlOn(bor.database)).toBeNull();
       for (const table of ['crawl_members', 'crawl_details', 'crawl_join_requests']) {

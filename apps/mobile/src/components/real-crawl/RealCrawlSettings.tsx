@@ -1,5 +1,5 @@
 import { Redirect, Stack } from 'expo-router';
-import { Flag, LogOut, Trash2 } from 'lucide-react-native';
+import { Flag, LogOut, ShieldOff, Trash2 } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
+import { stepDown, type StepDownOutcome } from '@/data/admins';
 import type { EndCrawlOutcome } from '@/data/app/app-data';
 import { useAppData } from '@/data/app/AppDataProvider';
 import { saveCrawlSettings, type SaveCrawlSettingsOutcome } from '@/data/crawl-settings';
@@ -62,13 +63,27 @@ const NOT_LEFT: Record<Exclude<LeaveCrawlOutcome, 'left'>, string> = {
   off: 'The crawl cannot be left here: this device is not syncing.',
 };
 
+// What the screen says when the person is still an admin here after "Stop being an admin".
+const NOT_STEPPED_DOWN: Record<Exclude<StepDownOutcome, 'stepped-down'>, string> = {
+  'stepped-down-unseen': 'You are no longer an admin. It shows here after the next sync.',
+  unreached:
+    'Could not reach the server. If it got through all the same, it shows here when you are back online.',
+  'only-admin': 'You are the only admin now. Make someone else an admin first.',
+  ended: 'The crawl has ended.',
+  'not-found': 'You are no longer in this crawl.',
+  'try-again': 'The crawl changed at the same moment. Try again.',
+  failed: 'The server could not do it. Try again.',
+  off: 'It cannot be changed here: this device is not syncing.',
+};
+
 const LETS_IN_OPTIONS = [
   { value: 'admins', title: 'Only admins' },
   { value: 'members', title: 'Any member' },
 ] as const;
 
-// The question that is open, "Leave the crawl?" or "End the crawl?", if one is.
-type Asking = null | 'leave' | 'end';
+// The question that is open, "Leave the crawl?", "Stop being an admin?" or "End the crawl?", if
+// one is.
+type Asking = null | 'leave' | 'step-down' | 'end';
 
 // Why the name and "Who lets people in" cannot be changed here, if they cannot.
 type Locked = null | 'not-admin' | 'needs-connection' | 'no-details';
@@ -225,8 +240,8 @@ function SharedSettings({
 // Crawl settings of a crawl from the device's database: the name and "Who lets people in", for
 // an admin to change and for the others to read, and the actions in "The crawl". A crawl whose
 // start has not been sent has "Discard" alone, which needs no connection. One the server has
-// gets "Leave the crawl", for everyone in it, and "End the crawl", for an admin; both need a
-// connection and ask first, on the screen.
+// gets "Leave the crawl", for everyone in it, and "Stop being an admin" and "End the crawl", for
+// an admin; all three need a connection and ask first, on the screen.
 export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
   const database = useDatabase();
   const appData = useAppData();
@@ -238,6 +253,8 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
   const [asking, setAsking] = useState<Asking>(null);
   // The answer to the open question is on its way to the server.
   const [isAnswering, setIsAnswering] = useState(false);
+  // The same, known at once: two presses can come before the render that turns the button off.
+  const answering = useRef(false);
   const [said, setSaid] = useState<string | null>(null);
   const endedExit = useEndedExit(data === null ? null : data?.crawl);
   const pastHref = useCrawlHref(crawlId, 'past');
@@ -275,7 +292,8 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
 
   // The end shows by itself: the crawl's row gets its end time, and this screen leaves.
   const onEnd = async () => {
-    if (isAnswering) return;
+    if (answering.current) return;
+    answering.current = true;
     setIsAnswering(true);
     setSaid(null);
     try {
@@ -285,13 +303,15 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
     } catch (error) {
       setSaid(`Could not end the crawl: ${messageOf(error)}`);
     }
+    answering.current = false;
     setIsAnswering(false);
     setAsking(null);
   };
 
   // Leaving shows by itself too: the sync brings when the person left, and this screen leaves.
   const onLeave = async () => {
-    if (isAnswering) return;
+    if (answering.current) return;
+    answering.current = true;
     setIsAnswering(true);
     setSaid(null);
     try {
@@ -301,6 +321,25 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
     } catch (error) {
       setSaid(`Could not leave the crawl: ${messageOf(error)}`);
     }
+    answering.current = false;
+    setIsAnswering(false);
+    setAsking(null);
+  };
+
+  // Stepping down shows by itself as well: the sync brings the person's new role, and with it
+  // this screen is a plain member's. The call is never made again by itself.
+  const onStepDown = async () => {
+    if (answering.current) return;
+    answering.current = true;
+    setIsAnswering(true);
+    setSaid(null);
+    try {
+      const outcome = await stepDown(appData, crawlId);
+      if (outcome !== 'stepped-down') setSaid(NOT_STEPPED_DOWN[outcome]);
+    } catch (error) {
+      setSaid(`Could not do it: ${messageOf(error)}`);
+    }
+    answering.current = false;
     setIsAnswering(false);
     setAsking(null);
   };
@@ -318,8 +357,9 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
     setSaid(null);
     setAsking(next);
   };
-  // "End the crawl?" is for an admin: it closes under someone who stopped being one.
-  const question: Asking = asking === 'end' && !canEnd ? null : asking;
+  // "End the crawl?" and "Stop being an admin?" are for an admin: they close under someone who
+  // stopped being one.
+  const question: Asking = (asking === 'end' || asking === 'step-down') && !canEnd ? null : asking;
   // A crawl the server does not have yet cannot be changed there, and nothing is asked of a
   // server that is not reached. Without its details the device does not know what is set.
   const locked: Locked = !isAdmin
@@ -366,6 +406,18 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
           {canEnd && (
             <ActionRow
               plain
+              title="Stop being an admin"
+              note={
+                offline ? 'Needs a connection' : isOnlyAdmin ? 'You are the only admin' : undefined
+              }
+              icon={<ShieldOff size={18} color={colors.mutedForeground} />}
+              disabled={offline || isOnlyAdmin}
+              onPress={() => open('step-down')}
+            />
+          )}
+          {canEnd && (
+            <ActionRow
+              plain
               title="End the crawl"
               note={offline ? 'Needs a connection' : undefined}
               icon={<Flag size={18} color={colors.mutedForeground} />}
@@ -401,6 +453,36 @@ export function RealCrawlSettings({ crawlId }: { crawlId: string }) {
               label={isAnswering ? 'Leaving...' : 'Leave the crawl'}
               disabled={isAnswering || offline}
               onPress={() => void onLeave()}
+            />
+            <Button
+              variant="ghost"
+              label="Cancel"
+              disabled={isAnswering}
+              onPress={() => setAsking(null)}
+            />
+          </View>
+        </Card>
+      )}
+      {canEnd && question === 'step-down' && (
+        <Card>
+          <View style={{ gap: 12 }}>
+            <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}>
+              Stop being an admin?
+            </Text>
+            <Text variant="muted">
+              You stay in the crawl as a member. Only an admin can make you an admin again.
+            </Text>
+            {isOnlyAdmin && <Text variant="muted">You are the only admin.</Text>}
+            {offline && (
+              <Text variant="muted" style={{ fontSize: 12.5 }}>
+                Needs a connection
+              </Text>
+            )}
+            <Button
+              variant="outline"
+              label={isAnswering ? 'Stepping down...' : 'Stop being an admin'}
+              disabled={isAnswering || offline || isOnlyAdmin}
+              onPress={() => void onStepDown()}
             />
             <Button
               variant="ghost"
