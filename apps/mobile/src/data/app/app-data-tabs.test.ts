@@ -33,6 +33,8 @@ const mockEvents: string[] = [];
 let mockBrowser: FakeBrowser;
 let mockFilesHeldBy: object | null = null;
 let mockOpenFailure: Error | null = null;
+// When set, an open waits for it after it has begun: for a test that acts in the middle.
+let mockOpenGate: Promise<void> | null = null;
 jest.mock('../db/expo-engine', () => {
   const { FILES_LOCK } = jest.requireActual('./tab-hold') as typeof import('./tab-hold');
   const askingTab = () => mockBrowser.holderOf(FILES_LOCK);
@@ -46,6 +48,7 @@ jest.mock('../db/expo-engine', () => {
       }
       mockFilesHeldBy = tab;
       mockEvents.push(`open ${name}`);
+      await mockOpenGate;
       let engine = mockFiles.get(name);
       if (!engine)
         mockFiles.set(
@@ -93,6 +96,8 @@ function newTab(
     // A phone's or a tablet's browser: the tab lets go of the data while its page is hidden.
     page?: FakePage;
     shownWaitMs?: number;
+    // In place of letting go of the files: for a tab that is frozen in the middle of it.
+    releaseFiles?: () => Promise<unknown>;
   } = {},
 ): {
   app: AppData;
@@ -109,8 +114,9 @@ function newTab(
     createApi: options.api ?? (() => server),
     deviceKeyStore: keyStore,
     tabHold: (options.hold ?? ((hold) => hold))(createLocksTabHold(tab)),
-    releaseFiles:
-      options.freesFiles === 'no'
+    releaseFiles: options.releaseFiles
+      ? options.releaseFiles
+      : options.freesFiles === 'no'
         ? undefined
         : options.freesFiles === 'fails'
           ? async () => false
@@ -123,7 +129,9 @@ function newTab(
     // Short, so that a test does not wait a second for a tab to take the data back.
     takeBackDelayMs: options.takeBackDelayMs ?? 20,
     pageVisibility: options.page?.visibility,
-    shownWaitMs: options.shownWaitMs ?? 150,
+    // Long, so that a slow machine never turns a wait into "open in another tab": the tests
+    // that want that message set a short one.
+    shownWaitMs: options.shownWaitMs ?? 1500,
   });
   apps.push(app);
   tabs.push(tab);
@@ -208,6 +216,7 @@ beforeEach(() => {
   apps = [];
   tabs = [];
   mockOpenFailure = null;
+  mockOpenGate = null;
   mockEvents.length = 0;
 });
 
@@ -741,6 +750,21 @@ describe('the newest tab wins', () => {
 describe('on a touch device a hidden tab lets go of the data', () => {
   const holdsNothing = (tab: FakeTab) =>
     browser.holderOf(TAB_LOCK) !== tab && browser.holderOf(FILES_LOCK) !== tab;
+  // A freeing of the files that does not end until the test says so: a tab that is slow, or
+  // frozen, in the middle of its letting go.
+  const gatedFiles = () => {
+    let thaw!: () => void;
+    const gate = new Promise<void>((resolve) => (thaw = resolve));
+    return {
+      thaw,
+      releaseFiles: async () => {
+        await gate;
+        mockFilesHeldBy = null;
+        mockEvents.push('files let go');
+        return true;
+      },
+    };
+  };
   const statesOf = (app: AppData): string[] => {
     const seen: string[] = [];
     app.onState(() => seen.push(kindOf(app)));
@@ -750,6 +774,12 @@ describe('on a touch device a hidden tab lets go of the data', () => {
   it('a tab that is hidden closes its database and lets go of both locks, with no other tab asking', async () => {
     const a = touchTab();
     await opened(a.app);
+    // A page that is shown and is told so again does nothing.
+    a.page.show();
+    await pause();
+    expect(mockEvents).toEqual(['open izi.db']);
+    // The browser says it twice (the page is hidden, then left).
+    a.page.hide();
     a.page.hide();
     await until(() => browser.holderOf(TAB_LOCK) === null, 'nobody has the data');
     expect(browser.holderOf(FILES_LOCK)).toBeNull();
@@ -764,6 +794,8 @@ describe('on a touch device a hidden tab lets go of the data', () => {
   it('a second tab gets the data from a hidden tab that runs nothing any more, and the first gets it back when it is shown', async () => {
     const a = touchTab();
     const b = touchTab();
+    const everSeenByA = statesOf(a.app);
+    const everSeenByB = statesOf(b.app);
     await opened(a.app);
     // The person opens a new tab: the first goes to the background, and is frozen.
     a.page.hide();
@@ -783,7 +815,8 @@ describe('on a touch device a hidden tab lets go of the data', () => {
     await until(() => holdsNothing(b.tab), 'the second tab let go');
     expect(b.app.state()).toEqual({ kind: 'opening', isFirst: false });
     // Neither ever said "open in another tab".
-    expect(seenByA).not.toContain('elsewhere');
+    expect(everSeenByA).not.toContain('elsewhere');
+    expect(everSeenByB).not.toContain('elsewhere');
     expect(mockEvents).toEqual([
       'open izi.db',
       'close izi.db',
@@ -924,8 +957,9 @@ describe('on a touch device a hidden tab lets go of the data', () => {
 
     // In the middle of a call that the server takes very long to answer.
     server.slow(1500);
+    const callsBefore = server.calls.length;
     const ending = a.app.endCrawl(crawlId);
-    await pause(5);
+    await until(() => server.calls.length > callsBefore, 'the call is with the server');
     const started = Date.now();
     a.page.hide();
     await until(() => holdsNothing(a.tab), 'the tab let go');
@@ -960,7 +994,7 @@ describe('on a touch device a hidden tab lets go of the data', () => {
     await pause(60);
     expect(browser.holderOf(FILES_LOCK)).toBeNull();
     expect(isOpen(b.app)).toBe(false);
-    expect(kindOf(b.app)).not.toBe('elsewhere');
+    expect(kindOf(b.app)).toBe('opening');
 
     b.page.show();
     await until(() => isOpen(b.app), 'the new tab has the data');
@@ -1041,9 +1075,255 @@ describe('on a touch device a hidden tab lets go of the data', () => {
     expect(browser.holderOf(TAB_LOCK)).toBeNull();
   });
 
+  it('a tab that lost, was hidden and is shown while the other still has the data keeps its message all the while', async () => {
+    const a = touchTab({ shownWaitMs: 40 });
+    const b = touchTab();
+    await opened(a.app);
+    await opened(b.app);
+    await until(() => kindOf(a.app) === 'elsewhere', 'the first tab lost');
+    a.page.hide();
+    const seenByA = statesOf(a.app);
+    a.page.show();
+    await pause(150);
+    expect(kindOf(a.app)).toBe('elsewhere');
+    // Never the cover in between.
+    expect(seenByA.filter((kind) => kind !== 'elsewhere')).toEqual([]);
+    expect(isOpen(b.app)).toBe(true);
+    // And it waits again for the data to be free.
+    b.page.hide();
+    await until(() => isOpen(a.app), 'the first tab has the data');
+  });
+
+  it('"Use it here" pressed while a shown tab still waits for the data takes it at once', async () => {
+    const a = touchTab({ shownWaitMs: 1500 });
+    const b = touchTab();
+    await opened(a.app);
+    await opened(b.app);
+    await until(() => kindOf(a.app) === 'elsewhere', 'the first tab lost');
+    a.page.hide();
+    a.page.show();
+    await pause(40);
+    expect(kindOf(a.app)).toBe('elsewhere');
+
+    const started = Date.now();
+    a.app.useHere();
+    a.app.useHere();
+    await until(() => isOpen(a.app), 'the first tab has the data');
+    expect(Date.now() - started).toBeLessThan(1000);
+    await until(() => kindOf(b.app) === 'elsewhere', 'the second tab lost');
+    await pause(60);
+    expect(isOpen(a.app)).toBe(true);
+    expect(mockEvents.filter((event) => event.startsWith('open'))).toHaveLength(3);
+  });
+
+  it('a hidden tab stops waiting for the data to be free, at once', async () => {
+    const waits: AbortSignal[] = [];
+    const a = touchTab({
+      hold: (hold) => ({
+        ...hold,
+        whenFree(signal) {
+          waits.push(signal);
+          return hold.whenFree(signal);
+        },
+      }),
+    });
+    const b = touchTab();
+    await opened(a.app);
+    await opened(b.app);
+    await until(() => kindOf(a.app) === 'elsewhere', 'the first tab lost');
+    await until(() => waits.length === 1, 'the first tab waits for the data to be free');
+    a.page.hide();
+    // In the event itself: a frozen tab whose request is granted would hold the lock for good.
+    expect(waits[0]!.aborted).toBe(true);
+  });
+
+  it('a tab that is hidden while it gives the data up to a newer tab does not wait for the data to be free', async () => {
+    const waits: AbortSignal[] = [];
+    const files = gatedFiles();
+    const a = touchTab({
+      releaseFiles: files.releaseFiles,
+      hold: (hold) => ({
+        ...hold,
+        whenFree(signal) {
+          waits.push(signal);
+          return hold.whenFree(signal);
+        },
+      }),
+    });
+    const b = touchTab();
+    await opened(a.app);
+    // The newer tab takes, and the first is hidden before it has freed its files.
+    b.app.open(null);
+    await until(() => mockEvents.includes('close izi.db'), 'the first tab closed its database');
+    a.page.hide();
+    files.thaw();
+    await until(() => isOpen(b.app), 'the second tab has the data');
+    await until(() => kindOf(a.app) === 'elsewhere', 'the first tab lost');
+    await pause(60);
+    expect(waits).toHaveLength(0);
+
+    b.page.hide();
+    a.page.show();
+    await until(() => isOpen(a.app), 'the first tab has the data again');
+  });
+
+  it('a tab that is hidden while it waits, shown again, for the data to be free gives the wait up and holds nothing', async () => {
+    const a = touchTab({ shownWaitMs: 1500 });
+    const b = touchTab();
+    await opened(a.app);
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the first tab let go');
+    await opened(b.app);
+    mockEvents.length = 0;
+
+    a.page.show();
+    await pause(40);
+    a.page.hide();
+    await pause(40);
+    // The other lets go now: the hidden tab must not take.
+    b.page.hide();
+    await until(() => browser.holderOf(TAB_LOCK) === null, 'the second tab let go');
+    await pause(100);
+    expect(browser.holderOf(TAB_LOCK)).toBeNull();
+    expect(browser.holderOf(FILES_LOCK)).toBeNull();
+    expect(mockEvents).toEqual(['close izi.db', 'files let go']);
+    expect(kindOf(a.app)).toBe('opening');
+
+    a.page.show();
+    await until(() => isOpen(a.app), 'the first tab has the data again');
+  });
+
+  it('a tab that is hidden and shown at once while it waits for a busy tab never says "open in another tab"', async () => {
+    const older = (await createLocksTabHold(browser.tab()).take())!;
+    const b = touchTab();
+    const seenByB = statesOf(b.app);
+    b.app.open(null);
+    await older.lost;
+    await until(() => browser.holderOf(TAB_LOCK) === b.tab, 'the new tab took the data');
+
+    b.page.hide();
+    b.page.show();
+    await pause(100);
+    expect(seenByB).not.toContain('elsewhere');
+    older.release();
+    await until(() => isOpen(b.app), 'the new tab has the data');
+    expect(seenByB).not.toContain('elsewhere');
+  });
+
+  it('a tab that is hidden while its database opens makes no session, and gives everything back', async () => {
+    const made: { isClosed: boolean }[] = [];
+    const a = touchTab({ api: closingApiInto(made) });
+    const seenByA = statesOf(a.app);
+    let carryOn!: () => void;
+    mockOpenGate = new Promise<void>((resolve) => (carryOn = resolve));
+    a.app.open(null);
+    await until(() => mockEvents.includes('open izi.db'), 'the tab is opening its database');
+    a.page.hide();
+    mockOpenGate = null;
+    carryOn();
+    await until(() => holdsNothing(a.tab), 'the tab let go');
+    await pause(60);
+    expect(seenByA).not.toContain('open');
+    // No connection to the server was made for a session that never was.
+    expect(made).toEqual([]);
+    expect(mockEvents).toEqual(['open izi.db', 'close izi.db', 'files let go']);
+
+    a.page.show();
+    await until(() => isOpen(a.app), 'the tab has the data');
+  });
+
+  it('a tab that is frozen before it has let go keeps the next tab waiting; it finishes when it is shown, and is covered meanwhile', async () => {
+    // What cannot be ruled out on a real phone: the browser freezes the tab in the middle of
+    // its letting go. Here the freeing of the files never ends until the test says so.
+    const files = gatedFiles();
+    const a = touchTab({ releaseFiles: files.releaseFiles });
+    const b = touchTab({ tabWaitMs: 20 });
+    await opened(a.app);
+    a.page.hide();
+    await until(() => mockEvents.includes('close izi.db'), 'the first tab closed its database');
+    // Covered from the start of the letting go: its screens could not write anything now.
+    expect(a.app.state()).toEqual({ kind: 'opening', isFirst: false });
+    expect(browser.holderOf(FILES_LOCK)).toBe(a.tab);
+
+    // The new tab waits, and says so.
+    b.app.open(null);
+    await until(
+      () => (b.app.state() as { waitsForTab?: true }).waitsForTab === true,
+      'the second tab says it waits for the other tab',
+    );
+    // Back to the first tab: the second gives its taking up, the first thaws and carries on.
+    b.page.hide();
+    a.page.show();
+    files.thaw();
+    await until(() => isOpen(a.app), 'the first tab has the data again');
+    expect(holdsNothing(b.tab)).toBe(true);
+  });
+
+  it('what is asked of the server while the tab has let go gets no answer, and is no fault of the app', async () => {
+    const a = touchTab();
+    await opened(a.app);
+    await setName(a.app.database, 'Ana');
+    await until(() => server.persons.size === 1, 'the tab registered');
+    const crawlId = await startCrawl(a.app.database);
+    await until(() => server.crawls.size === 1, 'the crawl arrived');
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the tab let go');
+    const before = server.calls.length;
+
+    expect(await a.app.call(async () => 'asked')).toEqual({ kind: 'unreached' });
+    expect(await a.app.endCrawl(crawlId)).toBe('unreached');
+    expect(await a.app.deleteMyData()).toBe('not-deleted');
+    expect(await a.app.syncNow()).toBe(false);
+    expect(server.calls.length).toBe(before);
+
+    a.page.show();
+    await until(() => isOpen(a.app), 'the tab has the data again');
+    expect(await a.app.endCrawl(crawlId)).toBe('ended');
+  });
+
+  it('"Delete my data" that is with the server when the tab is hidden stays pending, and is finished when the tab is shown', async () => {
+    const a = touchTab({ api: closingApiInto([]) });
+    await opened(a.app);
+    await setName(a.app.database, 'Ana');
+    await until(() => server.persons.size === 1, 'the tab registered');
+    await until(() => {
+      const state = a.app.state();
+      return state.kind === 'open' && state.runner?.status().kind === 'idle';
+    }, "the tab's sync is idle");
+
+    // Slow enough for the deletion itself to be with the server when the page is hidden.
+    server.slow(400);
+    const callsBefore = server.calls.length;
+    const deleting = a.app.deleteMyData();
+    await until(
+      () => server.calls.slice(callsBefore).some(({ call }) => call === 'deleteMe'),
+      'the deletion is with the server',
+    );
+    a.page.hide();
+    expect(await deleting).toBe('pending');
+    await until(() => holdsNothing(a.tab), 'the tab let go');
+    server.slow(0);
+
+    a.page.show();
+    await until(() => {
+      const state = a.app.state();
+      return state.kind === 'open' && !state.deletePending;
+    }, 'the tab is open with nothing pending');
+    expect(server.persons.size).toBe(0);
+    expect(await a.app.database.get('SELECT COUNT(*) AS n FROM me')).toEqual({ n: 0 });
+  });
+
+  it('a touch tab that cannot free its files still lets go of the locks when hidden', async () => {
+    const a = touchTab({ freesFiles: 'fails' });
+    await opened(a.app);
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the tab let go');
+    expect(a.app.state()).toEqual({ kind: 'opening', isFirst: false });
+  });
+
   it('a desktop tab (no word on its page) keeps the data whatever happens to its page, and a touch tab still takes it as the newest', async () => {
     const a = newTab().app;
-    const b = touchTab();
+    const b = touchTab({ shownWaitMs: 40 });
     await opened(a);
     await opened(b.app);
     await until(() => kindOf(a) === 'elsewhere', 'the desktop tab lost to the newest tab');

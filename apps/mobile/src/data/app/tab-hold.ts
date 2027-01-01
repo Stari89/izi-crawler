@@ -66,6 +66,8 @@ function isAbort(error: unknown): boolean {
 export function createLocksTabHold(locks: Locks): TabHold {
   return {
     async take(opts) {
+      // Given up before it began: nothing is asked of the browser, so no tab loses anything.
+      if (opts?.signal?.aborted) return null;
       const lost = deferred<void>();
       const tabGranted = deferred<boolean>();
       const stopWaitingForFiles = new AbortController();
@@ -76,7 +78,7 @@ export function createLocksTabHold(locks: Locks): TabHold {
       // The caller gave the taking up (its signal). The browser takes no signal with `steal`
       // or `ifAvailable`, so the lock for the tab is let go by hand.
       const signal = opts?.signal;
-      let isGivenUp = signal?.aborted === true;
+      let isGivenUp = false;
       const giveUp = () => {
         isGivenUp = true;
         stopWaitingForFiles.abort();

@@ -15,12 +15,9 @@ export type PageVisibility = {
 };
 
 // The parts of the page that are used here.
-type EventSource = {
-  addEventListener(type: string, listener: () => void): void;
-  removeEventListener(type: string, listener: () => void): void;
-};
-export type PageDocument = EventSource & { readonly visibilityState: string };
-export type PageWindow = EventSource;
+type EventSource = { addEventListener(type: string, listener: () => void): void };
+type PageDocument = EventSource & { readonly visibilityState: string };
+type PageWindow = EventSource;
 
 // Hidden: the document says so, or the page is on its way out (`pagehide`: it is being left,
 // or kept aside by the browser to come back to) and has not come back (`pageshow`).
@@ -30,7 +27,11 @@ export function createPageVisibility(doc: PageDocument, win: PageWindow): PageVi
   const tell = () => {
     for (const listener of [...listeners]) listener();
   };
-  doc.addEventListener('visibilitychange', tell);
+  doc.addEventListener('visibilitychange', () => {
+    // A page that says it is visible is there, whether or not the browser said it came back.
+    if (doc.visibilityState === 'visible') isLeft = false;
+    tell();
+  });
   win.addEventListener('pagehide', () => {
     isLeft = true;
     tell();

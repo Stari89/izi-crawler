@@ -8,9 +8,6 @@ function fakeDom() {
       if (!listeners.has(type)) listeners.set(type, new Set());
       listeners.get(type)!.add(listener);
     },
-    removeEventListener(type: string, listener: () => void) {
-      listeners.get(type)?.delete(listener);
-    },
   };
   const doc = { ...source, visibilityState: 'visible' };
   const fire = (type: string) => {
@@ -48,6 +45,17 @@ describe('createPageVisibility', () => {
     fire('pageshow');
     expect(seen).toEqual([true, false]);
     expect(page.isHidden()).toBe(false);
+  });
+
+  it('a page that was left and then says it is visible is shown, with no word that it came back', () => {
+    const { doc, win, fire } = fakeDom();
+    const page = createPageVisibility(doc, win);
+    fire('pagehide');
+    expect(page.isHidden()).toBe(true);
+    const seen: boolean[] = [];
+    page.onChange(() => seen.push(page.isHidden()));
+    fire('visibilitychange');
+    expect(seen).toEqual([false]);
   });
 
   it('a page hidden from its start says so', () => {

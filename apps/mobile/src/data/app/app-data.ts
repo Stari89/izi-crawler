@@ -83,6 +83,7 @@ export type AppData = {
   onState(listener: () => void): () => void;
   // Makes this the open database: null for the app's own, or a fixture's name as
   // resolveFixtureName gives it. One at a time: the one that is open is closed first.
+  // (The web on a touch device: a tab whose page is hidden opens it when the page is shown.)
   open(fixture: string | null): void;
   // After a failed open.
   retry(): void;
@@ -200,8 +201,11 @@ export function createAppData(deps: AppDataDeps): AppData {
   let isAway = visibility?.isHidden() ?? false;
   // open() was called, and close() not since.
   let isStarted = false;
-  // Stops the taking that is in progress, when the page is hidden meanwhile.
+  // Stops the taking that is in progress: the page is hidden meanwhile, or "Use it here" is
+  // pressed while the tab tries by itself.
   let stopTaking: AbortController | null = null;
+  // A taking that is no steal is in progress, under the message "open in another tab".
+  let isTakingByItself = false;
 
   function setState(next: AppDataState): void {
     state = next;
@@ -297,7 +301,18 @@ export function createAppData(deps: AppDataDeps): AppData {
   }
 
   function useHere(): void {
-    takeBack(false);
+    if (isElsewhere) {
+      takeBack(false);
+      return;
+    }
+    // The tab is trying to take the data by itself right now (it was shown again, or the data
+    // came free), with the message still up: the press ends that try, and takes.
+    if (isTakingByItself && !isAway) {
+      isTakingByItself = false;
+      stopTaking?.abort();
+      takeMode = 'steal';
+      void enqueue(openWanted);
+    }
   }
 
   // `onlyIfFree`: this tab takes the data back by itself, and so only when no tab has it.
@@ -337,6 +352,8 @@ export function createAppData(deps: AppDataDeps): AppData {
   // when the page was hidden, so the session is of no use any more.
   async function letGo(): Promise<void> {
     if (!session && !held) return;
+    // The cover, before the database goes: the tab may be shown again while this runs.
+    if (state.kind === 'open') setState({ kind: 'opening', isFirst: !hasOpened });
     // Again here: a session that was made after the page was hidden has its own calls.
     session?.api?.close?.();
     await closeSession();
@@ -348,6 +365,7 @@ export function createAppData(deps: AppDataDeps): AppData {
       held?.release();
       held = null;
     }
+    // Again: something that ran before this in the queue may have said `open` since.
     if (state.kind === 'open') setState({ kind: 'opening', isFirst: !hasOpened });
   }
 
@@ -360,6 +378,8 @@ export function createAppData(deps: AppDataDeps): AppData {
       // Hidden again meanwhile, or the app was closed here.
       if (isAway || !isStarted) return;
       isElsewhere = false;
+      stopWaitingForFree?.abort();
+      stopWaitingForFree = null;
       takeMode = 'when-free-soon';
       await openWanted();
     }).catch(() => undefined);
@@ -417,9 +437,10 @@ export function createAppData(deps: AppDataDeps): AppData {
   }
 
   // Takes the data for this tab and waits for the tab that had it to close its database.
-  // False when a still newer tab took it meanwhile.
-  async function takeForThisTab(): Promise<boolean> {
-    if (!tabHold || held) return true;
+  // 'elsewhere': another tab has it (a still newer one took it meanwhile, or it was not free).
+  // 'given-up': the taking was stopped from here, and no tab took anything from this one.
+  async function takeForThisTab(): Promise<'taken' | 'elsewhere' | 'given-up'> {
+    if (!tabHold || held) return 'taken';
     const slow = setTimeout(
       () => setState({ kind: 'opening', isFirst: !hasOpened, waitsForTab: true }),
       deps.tabWaitMs ?? 3000,
@@ -452,7 +473,7 @@ export function createAppData(deps: AppDataDeps): AppData {
       clearTimeout(slow);
       if (stopTaking === taking) stopTaking = null;
     }
-    if (!taken) return false;
+    if (!taken) return signal.aborted ? 'given-up' : 'elsewhere';
     held = taken;
     void taken.lost.then(() => {
       // At once, not in the queue: the newer tab waits for this one, and this one must not
@@ -461,7 +482,7 @@ export function createAppData(deps: AppDataDeps): AppData {
       if (held === taken) session?.api?.close?.();
       return enqueue(() => lose(taken)).catch(() => undefined);
     });
-    return true;
+    return 'taken';
   }
 
   async function openWanted(): Promise<void> {
@@ -490,9 +511,18 @@ export function createAppData(deps: AppDataDeps): AppData {
     if (!byItself) setState({ kind: 'opening', isFirst: !hasOpened });
     let opened: Opened | null = null;
     try {
-      if (!(await takeForThisTab())) {
-        // Hidden while it took: no tab took the data from this one, it gave the taking up.
-        if (!isAway) goElsewhere();
+      isTakingByItself = byItself;
+      const took = await takeForThisTab().finally(() => (isTakingByItself = false));
+      // Given up (the page was hidden, or "Use it here" was pressed): what comes next in the
+      // queue says what this tab shows.
+      if (took === 'given-up') return;
+      if (took === 'elsewhere') {
+        goElsewhere();
+        return;
+      }
+      // Hidden in the moment it got the data: a hidden tab holds nothing.
+      if (isAway) {
+        await letGo();
         return;
       }
     } catch (error) {
@@ -511,6 +541,12 @@ export function createAppData(deps: AppDataDeps): AppData {
       // open has nothing else to show.
       if (state.kind !== 'opening') setState({ kind: 'opening', isFirst: !hasOpened });
       opened = await deps.open(asked);
+      // Hidden while it opened: no session is made, and everything goes back at once.
+      if (isAway) {
+        await opened.database.close().catch(() => undefined);
+        await letGo();
+        return;
+      }
       stopWatching ??= watchSystemConnection();
       const { database, fixture } = opened;
       // A fixture never gets the device's key store: saving there would replace the real key.
@@ -544,6 +580,13 @@ export function createAppData(deps: AppDataDeps): AppData {
       // Another database was asked for meanwhile: this one answers nobody, and the queue's next
       // turn replaces it.
       await attachIfWanted(database, asked);
+      // Hidden by now: as above, before there is a session or a sync.
+      if (isAway) {
+        switching.detach();
+        await database.close().catch(() => undefined);
+        await letGo();
+        return;
+      }
       session = s;
       hasOpened = true;
       await arrangeSync(s);
@@ -563,6 +606,7 @@ export function createAppData(deps: AppDataDeps): AppData {
 
   async function deleteNow(): Promise<DeleteOutcome> {
     const s = session;
+    if (!s && hasLetGo()) return 'not-deleted';
     if (!s) throw new Error('No database is open');
     // First the sync stops, and its cycle in flight ends: a first cycle may be registering the
     // device right now, and what it did decides whether the server has anything to delete.
@@ -615,8 +659,15 @@ export function createAppData(deps: AppDataDeps): AppData {
     return 'deleted';
   }
 
+  // The web: this tab has no database because it let go of the data (it is hidden, another
+  // tab has it, or it is on its way back). What is asked of the server then gets no answer;
+  // it is no fault of the app.
+  const hasLetGo = () =>
+    tabHold !== null && (isAway || isElsewhere || (hasOpened && state.kind !== 'failed'));
+
   async function endCrawlNow(crawlId: string): Promise<EndCrawlOutcome> {
     const s = session;
+    if (!s && hasLetGo()) return 'unreached';
     if (!s) throw new Error('No database is open');
     const { api, apiSession } = s;
     const row = await s.database.get<{ ended_at: string | null; is_unsent: number }>(
@@ -668,6 +719,7 @@ export function createAppData(deps: AppDataDeps): AppData {
     make: (api: SyncApi, accessToken: string) => Promise<T>,
   ): Promise<Answered<T> | Exclude<CallOutcome<T>, { kind: 'ok' }>> {
     const s = session;
+    if (!s && hasLetGo()) return { kind: 'unreached' };
     if (!s) throw new Error('No database is open');
     // A device that only looked around so far has something to ask now: it registers.
     if (s.syncOff === 'quiet') {

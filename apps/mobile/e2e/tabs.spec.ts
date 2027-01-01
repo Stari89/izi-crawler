@@ -377,13 +377,13 @@ test.describe('with the database', () => {
   }) => {
     await page.goto('/dev/database');
     await expect(openLine(page)).toBeVisible();
+    const before = Number((await counter(page).textContent())!.replace('Counter: ', ''));
     await setHidden(page, true);
-    await page.waitForTimeout(1000);
+    // It still has its database: a write goes through, with no cover over the screen.
+    await page.getByRole('button', { name: 'Add one' }).click();
+    await expect(page.getByText(`Counter: ${before + 1}`, { exact: true })).toBeVisible();
     expect(await heldLocks(page)).toEqual(['izi-data-files', 'izi-data-tab']);
     await expect(page.getByTestId('data-cover')).toHaveCount(0);
-    await setHidden(page, false);
-    await page.getByRole('button', { name: 'Add one' }).click();
-    await expect(openLine(page)).toBeVisible();
   });
 
   // A phone's or a tablet's browser freezes a tab soon after it is hidden, so there a tab
@@ -472,7 +472,7 @@ test.describe('with the database', () => {
       expect(await heldLocks(page)).toEqual(['izi-data-files', 'izi-data-tab']);
     });
 
-    test('a new tab gets the app while the hidden tab is frozen', async ({
+    test('a new tab gets the app from a hidden tab that runs nothing any more', async ({
       page,
       context,
       browserName,
@@ -484,20 +484,20 @@ test.describe('with the database', () => {
       await expect(openLine(page)).toBeVisible();
       await setHidden(page, true);
       await expect.poll(() => heldLocks(page)).toEqual([]);
-      // Frozen, as a phone does to a tab in the background: it runs nothing for a while.
-      const frozen = page.evaluate(() => {
+      // From here the first tab runs nothing for a while, as a tab in the background of a
+      // phone: the second needs nothing more of it. This shows only that: a tab that is
+      // frozen before it has let go cannot be made here, and is checked by hand on a phone.
+      const stuck = page.evaluate(() => {
         const end = Date.now() + 8000;
         while (Date.now() < end);
       });
 
       const second = await newTab(context);
-      const started = Date.now();
       await second.goto('/dev/database');
+      // Within the time the first tab is stuck for.
       await expect(openLine(second)).toBeVisible();
       await expect(second.getByText('Waiting for another tab')).toHaveCount(0);
-      // Well before the first tab could run anything again.
-      expect(Date.now() - started).toBeLessThan(6000);
-      await frozen;
+      await stuck;
       await noProblems(second);
     });
   });

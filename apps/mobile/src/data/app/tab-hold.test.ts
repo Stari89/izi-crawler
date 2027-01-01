@@ -186,3 +186,73 @@ test('when the files cannot be asked for, the tab does not keep the data', async
   await tick();
   expect(browser.holderOf(TAB_LOCK)).toBeNull();
 });
+
+// Giving a taking up: for a tab whose page is hidden while it takes (touch devices).
+describe('a taking that is given up', () => {
+  test('given up before it began, it asks the browser nothing: the tab that has the data keeps it', async () => {
+    const { browser, tabA, a, b } = twoTabs();
+    const heldA = (await a.take())!;
+    const stop = new AbortController();
+    stop.abort();
+    expect(await b.take({ signal: stop.signal })).toBeNull();
+    expect(await settled(heldA.lost)).toBe(false);
+    expect(browser.holderOf(TAB_LOCK)).toBe(tabA);
+  });
+
+  test('given up while it waits for the files, it answers null and keeps neither lock, then or later', async () => {
+    const { browser, tabA, a, b } = twoTabs();
+    const heldA = (await a.take())!;
+    const stop = new AbortController();
+    const taking = b.take({ signal: stop.signal });
+    await heldA.lost;
+    await tick();
+    stop.abort();
+    expect(await taking).toBeNull();
+    expect(browser.holderOf(TAB_LOCK)).toBeNull();
+    // The older tab lets go at last: the files go to nobody.
+    heldA.release();
+    await tick();
+    expect(browser.holderOf(FILES_LOCK)).toBeNull();
+    expect(browser.holderOf(TAB_LOCK)).toBeNull();
+    // And the data can be taken again.
+    expect(await a.take()).not.toBeNull();
+    expect(browser.holderOf(FILES_LOCK)).toBe(tabA);
+  });
+
+  test('given up in the moment the browser gives the tab its lock, it keeps nothing', async () => {
+    const { browser, b } = twoTabs();
+    const stop = new AbortController();
+    const taking = b.take({ signal: stop.signal });
+    // Before the browser has called back.
+    stop.abort();
+    expect(await taking).toBeNull();
+    await tick();
+    expect(browser.holderOf(TAB_LOCK)).toBeNull();
+    expect(browser.holderOf(FILES_LOCK)).toBeNull();
+  });
+
+  test('given up when it would only take free data, the same', async () => {
+    const { browser, a, b } = twoTabs();
+    const heldA = (await a.take())!;
+    heldA.release();
+    await tick();
+    const stop = new AbortController();
+    const taking = b.take({ onlyIfFree: true, signal: stop.signal });
+    stop.abort();
+    expect(await taking).toBeNull();
+    await tick();
+    expect(browser.holderOf(TAB_LOCK)).toBeNull();
+    expect(browser.holderOf(FILES_LOCK)).toBeNull();
+  });
+
+  test('a signal that is aborted after the answer changes nothing', async () => {
+    const { browser, tabB, b } = twoTabs();
+    const stop = new AbortController();
+    const held = (await b.take({ signal: stop.signal }))!;
+    stop.abort();
+    await tick();
+    expect(browser.holderOf(TAB_LOCK)).toBe(tabB);
+    expect(browser.holderOf(FILES_LOCK)).toBe(tabB);
+    expect(await settled(held.lost)).toBe(false);
+  });
+});
