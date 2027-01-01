@@ -15,7 +15,7 @@ import {
 import { RemovalNotice } from '@/components/RemovalNotice';
 import { Text } from '@/components/ui/text';
 import { useAppData } from '@/data/app/AppDataProvider';
-import { activeCrawl, crawlTitle, isOver, useCrawls } from '@/data/crawls';
+import { activeCrawl, crawlTitle, isIn, isOver, useCrawls } from '@/data/crawls';
 import { useDatabase } from '@/data/DatabaseProvider';
 import { askToJoin, cancelJoinRequest, useMyJoinRequest } from '@/data/join-requests';
 import { useMe } from '@/data/me';
@@ -45,8 +45,10 @@ export default function CrawlsScreen() {
   const request = useMyJoinRequest();
   const removals = useRemovalNotices();
   const offline = useOffline();
-  // While a request waits, the answer is asked for every few seconds.
-  useLivePull(request?.status === 'waiting');
+  // While a request waits, the answer is asked for every few seconds. So is news of the crawl
+  // the person is in, which can end, or close for them, while its card is here.
+  const isInSentCrawl = crawls?.some((crawl) => isIn(crawl) && crawl.sendState === 'sent');
+  useLivePull(request?.status === 'waiting' || isInSentCrawl === true);
   // "It shows here after the next sync" is said of the request as it was at the press: it goes
   // when the request changes. Every other line stays until the next press.
   const shownRequest = request ? `${request.id} ${request.status}` : null;

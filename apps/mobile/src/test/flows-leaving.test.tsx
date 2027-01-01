@@ -1,5 +1,6 @@
 import { act, cleanup, waitFor } from '@testing-library/react-native';
 import { fireEvent, screen, testRouter } from 'expo-router/testing-library';
+import { AppState } from 'react-native';
 
 import { closeSharedAppData, sharedAppData } from '@/data/app/shared-app-data';
 import { crawlTitle } from '@/data/crawls';
@@ -20,6 +21,7 @@ import { renderApp } from './render-app';
 jest.mock('@/data/sync/http-api', () => ({ createHttpApi: jest.fn() }));
 
 const envUrl = process.env.EXPO_PUBLIC_API_URL;
+const realAppState = Object.getOwnPropertyDescriptor(AppState, 'currentState');
 let server: FakeServer;
 
 beforeEach(() => {
@@ -32,6 +34,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (envUrl === undefined) delete process.env.EXPO_PUBLIC_API_URL;
   else process.env.EXPO_PUBLIC_API_URL = envUrl;
+  if (realAppState) Object.defineProperty(AppState, 'currentState', realAppState);
   resetOnline();
   await closeSharedAppData();
 });
@@ -585,6 +588,23 @@ describe('being removed from a crawl', () => {
     expect(app.getPathname()).toBe('/crawls');
     await nothingLeft(crawlId);
   });
+
+  it('with Crawls open, it shows by itself: Crawls asks every few seconds while a crawl is on', async () => {
+    Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => 'active' });
+    const { crawlId, me } = await asMember();
+    await testRouter.back('/crawls');
+    expect(await screen.findByText('Live now')).toBeTruthy();
+    const pulls = callsOf('pull');
+    server.memberRemoved(crawlId, me);
+    expect(await screen.findByText(REMOVED, {}, { timeout: 9000 })).toBeTruthy();
+    expect(screen.queryByText('Live now')).toBeNull();
+    // In no crawl any more: nothing is asked by itself from here on.
+    const after = callsOf('pull');
+    expect(after).toBeGreaterThan(pulls);
+    const since = Date.now();
+    await waitFor(() => expect(Date.now() - since).toBeGreaterThan(4500), { timeout: 9000 });
+    expect(callsOf('pull')).toBe(after);
+  }, 30_000);
 
   it('while the app was closed: it opens on Crawls, with the notice', async () => {
     const { crawlId, me } = await asMember();
