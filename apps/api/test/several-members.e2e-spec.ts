@@ -15,7 +15,7 @@ type Change = { seq: string; kind: string; record_id: string; record: Record<str
 
 /**
  * Requests that race on one crawl with several members. Joining is a later slice, so a second
- * member is a row the test inserts. A race is held in place with a transaction the test owns: it
+ * member is a row the test inserts, under the locks a join will take. A race is held in place with a transaction the test owns: it
  * holds a row's lock until the requests are seen waiting where the test wants them.
  */
 describe('a crawl with several members: locks', () => {
@@ -23,9 +23,17 @@ describe('a crawl with several members: locks', () => {
   let ds: DataSource;
   let clock: FakeClock;
   let held: HeldTransaction[] = [];
+  /** What the API logged as a warning during the test. */
+  let warnings: string[] = [];
 
   beforeAll(async () => {
     ({ app, ds, clock } = await bootTestApp());
+    const quiet = () => undefined;
+    app.useLogger({
+      log: quiet,
+      error: quiet,
+      warn: (message: unknown) => void warnings.push(String(message)),
+    });
   });
   afterAll(async () => {
     await app.close();
@@ -33,6 +41,7 @@ describe('a crawl with several members: locks', () => {
   });
   beforeEach(async () => {
     await ds.query('TRUNCATE persons, crawls CASCADE');
+    warnings = [];
   });
   afterEach(async () => {
     // A failed test must not leave a lock for the next one.
@@ -81,12 +90,27 @@ describe('a crawl with several members: locks', () => {
     return crawlId;
   }
 
-  async function addMember(crawlId: string, device: SignedIn): Promise<void> {
-    await ds.query(
-      'INSERT INTO crawl_members (crawl_id, person_id, is_admin, joined_at) VALUES ($1, $2, false, $3)',
-      [crawlId, device.personId, clock.now()],
-    );
+  /**
+   * Makes the device's person a member, the way a join will: with the person's row and then the
+   * crawl's locked, and only while the crawl is on. Answers whether it did.
+   */
+  function addMember(crawlId: string, device: SignedIn): Promise<boolean> {
+    return ds.transaction(async (tx) => {
+      await tx.query('SELECT id FROM persons WHERE id = $1 FOR UPDATE', [device.personId]);
+      const on: unknown[] = await tx.query(
+        'SELECT id FROM crawls WHERE id = $1 AND ended_at IS NULL FOR UPDATE',
+        [crawlId],
+      );
+      if (on.length === 0) return false;
+      await tx.query(
+        'INSERT INTO crawl_members (crawl_id, person_id, is_admin, joined_at) VALUES ($1, $2, false, $3)',
+        [crawlId, device.personId, clock.now()],
+      );
+      return true;
+    });
   }
+
+  const deadlocksLogged = () => warnings.filter((one) => one.includes('deadlock'));
 
   const crawlFeed = (crawlId: string): Promise<Change[]> =>
     ds.query(
@@ -115,6 +139,7 @@ describe('a crawl with several members: locks', () => {
     const admin = await registeredDevice(app);
     const joiner = await registeredDevice(app);
     const crawlId = await started(admin);
+    const feedAtStart = (await crawlFeed(crawlId)).length;
 
     // End has read the members (the admin alone) and waits for the admin's row.
     const adminRow = await hold();
@@ -146,7 +171,15 @@ describe('a crawl with several members: locks', () => {
     expect(joinerFeed.at(-1)!.record.endedAt).toEqual(expect.any(String));
     expectGapless(joinerFeed);
     expectGapless(await personFeed(admin.personId));
-    expectGapless(await crawlFeed(crawlId));
+    // End saw it needed one more person and stood back: the push went first, so the name is in
+    // the crawl, and the end is the crawl's last change. Nobody lost a deadlock on the way.
+    const feed = await crawlFeed(crawlId);
+    expectGapless(feed);
+    expect(feed.slice(feedAtStart).map((c) => [c.kind, c.record.name ?? null])).toEqual([
+      ['member', 'Cene'],
+      ['crawl', null],
+    ]);
+    expect(deadlocksLogged()).toEqual([]);
   });
 
   it('a push that loses a deadlock is run again and answered 200', async () => {
@@ -178,6 +211,14 @@ describe('a crawl with several members: locks', () => {
     });
     expectGapless(await crawlFeed(crawlId));
     expectGapless(await personFeed(member.personId));
+    // The try that lost left nothing behind, and the deadlock is in the log.
+    expect(
+      await ds.query('SELECT status FROM processed_actions WHERE person_id = $1', [
+        member.personId,
+      ]),
+    ).toEqual([{ status: 'accepted' }]);
+    expect(deadlocksLogged()).toHaveLength(1);
+    expect(deadlocksLogged()[0]).toContain('try 1 of 3');
   });
 
   it('"Delete my data" that loses a deadlock is run again and answered 204', async () => {
@@ -200,6 +241,59 @@ describe('a crawl with several members: locks', () => {
       record_id: member.personId,
       record: null,
     });
+    expect(deadlocksLogged()).toHaveLength(1);
+  });
+
+  it('End, while another member deletes their data: both are answered, and only who is left is told', async () => {
+    const admin = await registeredDevice(app);
+    const member = await registeredDevice(app);
+    const crawlId = await started(admin);
+    await addMember(crawlId, member);
+    const adminFeedBefore = (await personFeed(admin.personId)).length;
+
+    // The delete holds the member's row and waits for the crawl; End needs the member's row.
+    const crawlRow = await hold();
+    await crawlRow.lockCrawl(crawlId);
+    const deleting = sent(deleteMe(member));
+    await waitForWaiting(ds, /crawls/);
+    const ending = sent(end(admin, crawlId));
+    await waitForWaiting(ds, /persons/);
+    await crawlRow.release();
+
+    const [deleted, ended] = await Promise.all([deleting, ending]);
+    expect(deleted.status).toBe(204);
+    expect(ended.status).toBe(200);
+    expect(await endedAt(crawlId)).not.toBeNull();
+    const feed = await crawlFeed(crawlId);
+    expectGapless(feed);
+    expect(feed.slice(-2).map((c) => [c.kind, c.record_id])).toEqual([
+      ['member', member.personId],
+      ['crawl', crawlId],
+    ]);
+    expect(await personFeed(admin.personId)).toHaveLength(adminFeedBefore + 1);
+    expect(deadlocksLogged()).toEqual([]);
+  });
+
+  it('two admins end the crawl at the same moment: one end, the same answer for both', async () => {
+    const first = await registeredDevice(app);
+    const second = await registeredDevice(app);
+    const crawlId = await started(first);
+    await addMember(crawlId, second);
+    await ds.query('UPDATE crawl_members SET is_admin = true WHERE crawl_id = $1', [crawlId]);
+
+    const [a, b] = await Promise.all([sent(end(first, crawlId)), sent(end(second, crawlId))]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(a.body).toEqual(b.body);
+    const ends = (await crawlFeed(crawlId)).filter((c) => c.kind === 'crawl' && c.record.endedAt);
+    expect(ends).toHaveLength(1);
+    for (const device of [first, second]) {
+      const told = (await personFeed(device.personId)).filter(
+        (c) => c.kind === 'crawl' && c.record.endedAt,
+      );
+      expect(told).toHaveLength(1);
+    }
+    expect(deadlocksLogged()).toEqual([]);
   });
 
   it("a push takes the lock of the person's crawl that is on before its first action", async () => {
@@ -261,13 +355,13 @@ describe('a crawl with several members: locks', () => {
     expect(await endedAt(crawlId)).toBeNull();
   });
 
-  it('End, a new member and their push at the same moment, ten times: all answered, no gaps', async () => {
+  it('End, a join and the joiner’s push at the same moment, ten times: all answered, whoever got in is told of the end, no deadlock', async () => {
     for (let round = 0; round < 10; round++) {
       const admin = await registeredDevice(app);
       const joiner = await registeredDevice(app);
       const crawlId = await started(admin);
 
-      const [ended, , pushed] = await Promise.all([
+      const [ended, joined, pushed] = await Promise.all([
         sent(end(admin, crawlId)),
         addMember(crawlId, joiner),
         sent(push(joiner, [setName(`Cene ${round}`)])),
@@ -284,6 +378,15 @@ describe('a crawl with several members: locks', () => {
       // Nothing is written into the crawl after its end.
       const endIndex = feed.findIndex((c) => c.kind === 'crawl' && c.record.endedAt !== null);
       expect(endIndex).toBe(feed.length - 1);
+      // Whoever became a member before the end is told of it; whoever came too late is no member.
+      const told = joinerFeed.some((c) => c.kind === 'crawl' && c.record.endedAt);
+      expect(told).toBe(joined);
+      const rows: unknown[] = await ds.query(
+        'SELECT 1 FROM crawl_members WHERE crawl_id = $1 AND person_id = $2',
+        [crawlId, joiner.personId],
+      );
+      expect(rows).toHaveLength(joined ? 1 : 0);
     }
-  });
+    expect(deadlocksLogged()).toEqual([]);
+  }, 30_000);
 });

@@ -4,7 +4,7 @@ import type { DataSource } from 'typeorm';
 import type { CrawlLocks } from '../src/crawls/crawl-locks.js';
 import { type FakeClock, bootTestApp, restoreDbName } from './support/app.js';
 import { type TestDevice, registeredDevice, uuidV7 } from './support/device.js';
-import { holdTransaction, settlesWithin } from './support/locks.js';
+import { holdTransaction, waitForWaiting } from './support/locks.js';
 
 type SignedIn = TestDevice & { token: string };
 
@@ -95,7 +95,8 @@ describe('CrawlLocks.inCrawl', () => {
       await held.lockPerson(caller.personId);
       const work = vi.fn(async () => 'done');
       const call = locks.inCrawl(identityOf(caller), crawlId, async () => [], work);
-      expect(await settlesWithin(call, 300)).toBe(false);
+      await waitForWaiting(ds, /persons/);
+      expect(work).not.toHaveBeenCalled();
       // It waits for the person and holds nothing of the crawl yet.
       expect(await isLocked('crawls', crawlId)).toBe(false);
       await held.release();

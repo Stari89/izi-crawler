@@ -129,23 +129,18 @@ export class CrawlsService implements OnModuleInit {
 
   /**
    * Runs in the transaction that deletes the person, which holds the lock on the person's row.
-   * Takes the person out of every crawl, in ascending crawl ID: a crawl left with no member is
-   * deleted with its feed, the others get a member gone change.
+   * Locks every crawl the person is in, in ascending ID, before it writes, then takes the person
+   * out of each: a crawl left with no member is deleted with its feed, the others get a member
+   * gone change.
    */
   async personLeaving(tx: EntityManager, personId: string): Promise<void> {
-    const memberships = await tx.find(CrawlMember, {
-      where: { personId },
-      order: { crawlId: 'ASC' },
-      select: { crawlId: true },
-    });
-    for (const { crawlId } of memberships) {
-      await tx.query('SELECT id FROM crawls WHERE id = $1 FOR UPDATE', [crawlId]);
+    for (const crawlId of await this.locks.lockEveryCrawlOf(tx, personId)) {
       await tx.delete(CrawlMember, { crawlId, personId });
       if ((await tx.countBy(CrawlMember, { crawlId })) === 0) {
         await tx.delete(Crawl, { id: crawlId });
         continue;
       }
-      // Passing the admin role on when the last admin leaves belongs to a later feature.
+      // Passing the admin role on when the last admin leaves belongs to a later slice.
       await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
     }
   }

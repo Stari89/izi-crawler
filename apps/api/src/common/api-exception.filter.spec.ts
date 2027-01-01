@@ -95,13 +95,10 @@ describe('toApiError', () => {
   });
 
   it('has a 5xx of ours logged, and leaves it as it is', () => {
-    // No code of ours is for a 5xx today; the rule holds for the day one is.
-    const ours = new HttpException(
-      { statusCode: 503, code: 'internal_error', message: 'Later' },
-      503,
-    );
+    // `try_again` from the push and from deleting a person's data is a 503 of ours.
+    const ours = new HttpException({ statusCode: 503, code: 'try_again', message: 'Later' }, 503);
     expect(toApiError(ours)).toEqual({
-      body: { statusCode: 503, code: 'internal_error', message: 'Later' },
+      body: { statusCode: 503, code: 'try_again', message: 'Later' },
       unexpected: true,
     });
   });

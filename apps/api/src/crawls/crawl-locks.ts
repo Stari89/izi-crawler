@@ -65,7 +65,7 @@ export class CrawlLocks {
         if (again.some((personId) => !needed.has(personId))) throw new TryAgain();
         return work(tx, crawl);
       },
-      () => apiError(409, 'try_again', 'The crawl changed meanwhile. Try again'),
+      (cause) => apiError(409, 'try_again', 'The crawl changed meanwhile. Try again', cause),
     );
   }
 
@@ -73,7 +73,8 @@ export class CrawlLocks {
    * For the push, after it locked the person: locks every crawl the person is a member of and
    * that is on, in ascending ID, in one statement. While the person's row is held the crawls they
    * are in do not change, so every crawl a handler then writes to is either locked here or a row
-   * the transaction inserted itself.
+   * the transaction inserted itself. A crawl that ended while this waited for its row stays locked
+   * until the transaction ends, though it is no longer on: harmless, nothing writes to it.
    */
   async lockCrawlsThatAreOn(tx: EntityManager, personId: string): Promise<void> {
     await tx.query(
@@ -83,5 +84,20 @@ export class CrawlLocks {
        ORDER BY c.id FOR UPDATE OF c`,
       [personId],
     );
+  }
+
+  /**
+   * For "Delete my data", after it locked the person: locks every crawl the person is a member
+   * of, ended ones too, in ascending ID, in one statement, and answers with their IDs in that
+   * order.
+   */
+  async lockEveryCrawlOf(tx: EntityManager, personId: string): Promise<string[]> {
+    const rows: { id: string }[] = await tx.query(
+      `SELECT c.id FROM crawls c
+       WHERE EXISTS (SELECT 1 FROM crawl_members m WHERE m.crawl_id = c.id AND m.person_id = $1)
+       ORDER BY c.id FOR UPDATE OF c`,
+      [personId],
+    );
+    return rows.map((row) => row.id);
   }
 }

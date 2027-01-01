@@ -79,7 +79,7 @@ export class SyncService {
         for (const action of request.actions) results.push(await this.process(batch, action));
         return { results };
       },
-      () => apiError(503, 'try_again', 'The server is busy. Try again'),
+      (cause) => apiError(503, 'try_again', 'The server is busy. Try again', cause),
     );
   }
 

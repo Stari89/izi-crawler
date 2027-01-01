@@ -56,7 +56,7 @@ export class IdentityService {
         // Devices, their challenges, processed actions and the person's feed go with it.
         await tx.delete(Person, { id: personId });
       },
-      () => apiError(503, 'try_again', 'The server is busy. Try again'),
+      (cause) => apiError(503, 'try_again', 'The server is busy. Try again', cause),
     );
   }
 

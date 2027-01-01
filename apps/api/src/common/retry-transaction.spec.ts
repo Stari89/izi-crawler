@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { DataSource, EntityManager } from 'typeorm';
 import { TRANSACTION_TRIES, TryAgain, isDeadlock, retryTransaction } from './retry-transaction.js';
 
@@ -36,12 +37,15 @@ describe('retryTransaction', () => {
     expect(transaction).toHaveBeenCalledTimes(2);
   });
 
-  it('gives up after the third try with what `exhausted` makes', async () => {
+  it('gives up after the third try with what `exhausted` makes of the last error', async () => {
     const { ds } = fakeDataSource();
+    const made = vi.fn((cause: unknown) => new Error('out of tries', { cause }));
     const work = vi
       .fn<() => Promise<string>>()
       .mockImplementation(() => Promise.reject(deadlock()));
-    await expect(retryTransaction(ds, work, exhausted)).rejects.toThrow('out of tries');
+    await expect(retryTransaction(ds, work, made)).rejects.toThrow('out of tries');
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(made.mock.calls[0]![0]).toMatchObject({ code: '40P01' });
     expect(TRANSACTION_TRIES).toBe(3);
     expect(work).toHaveBeenCalledTimes(3);
   });
@@ -63,6 +67,24 @@ describe('retryTransaction', () => {
     const work = vi.fn<() => Promise<string>>().mockRejectedValue(other);
     await expect(retryTransaction(ds, work, exhausted)).rejects.toBe(other);
     expect(work).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what retryTransaction logs', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('logs every deadlock as a warning with its code, and never a TryAgain', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { ds } = fakeDataSource();
+    const work = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new TryAgain())
+      .mockRejectedValueOnce(deadlock())
+      .mockResolvedValue('done');
+    await retryTransaction(ds, work, exhausted);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('try 2 of 3');
+    expect(warn.mock.calls[0]![0]).toContain('code 40P01');
   });
 });
 
