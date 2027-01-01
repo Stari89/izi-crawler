@@ -75,7 +75,7 @@ describe('removing and admins, at the same moment as something else', () => {
     return Promise.all([one, two]);
   }
 
-  /** Nothing deadlocked, nothing failed unexpectedly, and nothing was run a second time. */
+  /** Nothing deadlocked and nothing failed unexpectedly. */
   function expectQuiet(): void {
     expect(warnings.filter((w) => /deadlock/i.test(w))).toEqual([]);
     expect(errors).toEqual([]);
@@ -331,7 +331,7 @@ describe('removing and admins, at the same moment as something else', () => {
       await expectSound(ana.crawlId, ana, borut, cene, dora);
     });
 
-    it('of the one removed earlier, let in first: the removal starts over with them held, and removes them', async () => {
+    it('of the one removed earlier, let in first: they are in, and then removed again', async () => {
       const ana = await j.adminWithCrawl();
       const borut = await member(ana, 'Borut');
       const cene = await admin(ana, 'Cene');
@@ -376,6 +376,151 @@ describe('removing and admins, at the same moment as something else', () => {
       expect(await past(ana.crawlId)).toEqual([]);
       expect(await memberIds(ana.crawlId)).toContain(borut.personId);
       await expectSound(ana.crawlId, ana, borut, cene);
+    });
+  });
+
+  describe('a removal whose needs grew while it waited', () => {
+    /**
+     * The removal read, with no lock, that it has nobody to remove, so it holds only the caller.
+     * By the time it has the crawl's row the person is a member. It must start over and take their
+     * row first: going on, it would write to their feed with the crawl held, while their own push
+     * holds their row and waits for the crawl. That is a deadlock, and the log would say so.
+     */
+    it('let in meanwhile: it starts over and takes their row first, with their own push in the way', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+      const cene = await admin(ana, 'Cene');
+      await j.removed(ana, ana.crawlId, borut);
+      const requestId = await j.asked(borut, ana);
+
+      const crawl = await holdTransaction(ds);
+      held.push(crawl);
+      await crawl.lockCrawl(ana.crawlId);
+      const answering = sent(j.answer(ana, ana.crawlId, requestId, 'let-in'));
+      await waitForWaiting(ds, CRAWLS, 1);
+      const removing = sent(j.remove(cene, ana.crawlId, borut.personId));
+      await waitForWaiting(ds, CRAWLS, 2);
+      const pushing = sent(j.push(borut, [{ type: 'set-name', name: 'Bo' }]));
+      await waitForWaiting(ds, PERSONS, 1);
+      await crawl.release();
+
+      const [answered, removed, pushed] = await Promise.all([answering, removing, pushing]);
+      expect([answered.status, removed.status]).toEqual([200, 200]);
+      await j.accepted(pushed);
+      expect(await past(ana.crawlId)).toEqual([[borut.personId, 'removed']]);
+      expect(await memberIds(ana.crawlId)).toEqual([ana.personId, cene.personId]);
+      await expectSound(ana.crawlId, ana, borut, cene);
+    });
+
+    it('stepped down meanwhile: it starts over and takes their row first, with their own push in the way', async () => {
+      const ana = await j.adminWithCrawl();
+      const cene = await admin(ana, 'Cene');
+
+      const crawl = await holdTransaction(ds);
+      held.push(crawl);
+      await crawl.lockCrawl(ana.crawlId);
+      const stepping = sent(j.stepDown(cene, ana.crawlId));
+      await waitForWaiting(ds, CRAWLS, 1);
+      const removing = sent(j.remove(ana, ana.crawlId, cene.personId));
+      await waitForWaiting(ds, CRAWLS, 2);
+      const pushing = sent(j.push(cene, [{ type: 'set-name', name: 'Ce' }]));
+      await waitForWaiting(ds, PERSONS, 1);
+      await crawl.release();
+
+      const [stepped, removed, pushed] = await Promise.all([stepping, removing, pushing]);
+      expect([stepped.status, removed.status]).toEqual([200, 200]);
+      await j.accepted(pushed);
+      expect(await past(ana.crawlId)).toEqual([[cene.personId, 'removed']]);
+      await expectSound(ana.crawlId, ana, cene);
+    });
+  });
+
+  describe('a removal against the removed one asking again', () => {
+    it('someone removed a moment ago asks while another member is removed: the request says "removed earlier"', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+      const cene = await member(ana, 'Cene');
+
+      // Borut is removed while Cene, removed a moment before, asks again.
+      await j.removed(ana, ana.crawlId, cene);
+      const [removed, asked] = await inOrder(
+        ana.crawlId,
+        () => j.remove(ana, ana.crawlId, borut.personId),
+        () => j.ask(cene, ana.code),
+        'the crawl',
+      );
+
+      expect([removed.status, asked.status]).toEqual([200, 200]);
+      expect(asked.body.request).toMatchObject({ answeredBy: 'admins' });
+      expect((await j.crawlFeed(ana.crawlId)).at(-1)).toMatchObject({
+        kind: 'join-request',
+        record: { name: 'Cene', removedEarlier: true },
+      });
+      await expectSound(ana.crawlId, ana, borut, cene);
+    });
+
+    it('a member’s own ask behind their removal is an ask of someone removed earlier', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+      expect((await j.settings(ana, ana.crawlId, { letsIn: 'members' })).status).toBe(200);
+
+      const [removed, asked] = await inOrder(
+        ana.crawlId,
+        () => j.remove(ana, ana.crawlId, borut.personId),
+        () => j.ask(borut, ana.code),
+        'a person',
+      );
+
+      expect([removed.status, asked.status]).toEqual([200, 200]);
+      expect(asked.body.request).toMatchObject({ status: 'waiting', answeredBy: 'admins' });
+      expect((await j.crawlFeed(ana.crawlId)).at(-1)).toMatchObject({
+        kind: 'join-request',
+        record: { name: 'Borut', removedEarlier: true },
+      });
+      await expectSound(ana.crawlId, ana, borut);
+    });
+
+    it('a member’s own ask ahead of their removal is refused, and then they are removed', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+
+      const [asked, removed] = await inOrder(
+        ana.crawlId,
+        () => j.ask(borut, ana.code),
+        () => j.remove(ana, ana.crawlId, borut.personId),
+        'a person',
+      );
+
+      expect(code(asked)).toEqual([409, 'already_in_crawl']);
+      expect(removed.status).toBe(200);
+      expect(await past(ana.crawlId)).toEqual([[borut.personId, 'removed']]);
+      expect(await j.requestRows(ana.crawlId)).toEqual([]);
+      await expectSound(ana.crawlId, ana, borut);
+    });
+
+    it('a decline of their request against a second removal elsewhere in the crew: both happen', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+      const cene = await admin(ana, 'Cene');
+      const dora = await member(ana, 'Dora');
+      await j.removed(ana, ana.crawlId, borut);
+      const requestId = await j.asked(borut, ana);
+
+      const [declined, removed] = await inOrder(
+        ana.crawlId,
+        () => j.answer(cene, ana.crawlId, requestId, 'decline'),
+        () => j.remove(ana, ana.crawlId, dora.personId),
+        'the crawl',
+      );
+
+      expect([declined.status, removed.status]).toEqual([200, 200]);
+      expect(await past(ana.crawlId)).toEqual(
+        [
+          [borut.personId, 'removed'],
+          [dora.personId, 'removed'],
+        ].sort(),
+      );
+      await expectSound(ana.crawlId, ana, borut, cene, dora);
     });
   });
 
@@ -439,7 +584,7 @@ describe('removing and admins, at the same moment as something else', () => {
       await expectSound(ana.crawlId, ana, cene);
     });
 
-    it('against their own removal, stepping down first: the removal starts over with them held, and removes them', async () => {
+    it('against their own removal, stepping down first: they are a plain member by then, and are removed', async () => {
       const ana = await j.adminWithCrawl();
       const cene = await admin(ana, 'Cene');
       const from = (await j.personFeed(cene)).length;
@@ -563,7 +708,77 @@ describe('removing and admins, at the same moment as something else', () => {
     });
   });
 
+  describe('stepping down, against End by the other admin, the End first', () => {
+    it('the step down finds the crawl ended, and both stay admins of it', async () => {
+      const ana = await j.adminWithCrawl();
+      const cene = await admin(ana, 'Cene');
+
+      const [ended, stepped] = await inOrder(
+        ana.crawlId,
+        () => j.end(ana, ana.crawlId),
+        () => j.stepDown(cene, ana.crawlId),
+        'a person',
+      );
+
+      expect(ended.status).toBe(200);
+      expect(code(stepped)).toEqual([409, 'crawl_ended']);
+      expect(await adminIds(ana.crawlId)).toEqual([ana.personId, cene.personId]);
+      await expectSound(ana.crawlId, ana, cene);
+    });
+  });
+
   describe('making an admin', () => {
+    it('against "Delete my data" of that member, the delete first: nobody is made an admin', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+
+      const [deleted, made] = await inOrder(
+        ana.crawlId,
+        () => j.deleteMe(borut),
+        () => j.makeAdmin(ana, ana.crawlId, borut.personId),
+        'the crawl',
+      );
+
+      expect(deleted.status).toBe(204);
+      expect(code(made)).toEqual([409, 'member_gone']);
+      expect(await adminIds(ana.crawlId)).toEqual([ana.personId]);
+      await expectSound(ana.crawlId, ana);
+    });
+
+    it('against "Delete my data" of that member, the role first: an admin goes, and one stays', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+
+      const [made, deleted] = await inOrder(
+        ana.crawlId,
+        () => j.makeAdmin(ana, ana.crawlId, borut.personId),
+        () => j.deleteMe(borut),
+        'the crawl',
+      );
+
+      expect([made.status, deleted.status]).toEqual([200, 204]);
+      expect(await adminIds(ana.crawlId)).toEqual([ana.personId]);
+      await expectSound(ana.crawlId, ana);
+    });
+
+    it('two admins make the same member an admin at once: one record', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+      const cene = await admin(ana, 'Cene');
+      const before = (await j.crawlFeed(ana.crawlId)).length;
+
+      const [one, two] = await inOrder(
+        ana.crawlId,
+        () => j.makeAdmin(ana, ana.crawlId, borut.personId),
+        () => j.makeAdmin(cene, ana.crawlId, borut.personId),
+        'the crawl',
+      );
+
+      expect([one.status, two.status]).toEqual([200, 200]);
+      expect(await j.crawlFeed(ana.crawlId)).toHaveLength(before + 1);
+      await expectSound(ana.crawlId, ana, borut, cene);
+    });
+
     it('against the same member leaving, the leave first: nobody is made an admin', async () => {
       const ana = await j.adminWithCrawl();
       const borut = await member(ana, 'Borut');
@@ -677,6 +892,36 @@ describe('removing and admins, at the same moment as something else', () => {
       await row.release();
 
       expect((await removing).status).toBe(200);
+    });
+
+    it('an admin’s removal holds nobody but the caller and the one removed', async () => {
+      // Dora is made first, so her ID is the lowest: a removal that needed her would stop at her row.
+      const dora = await j.person('Dora');
+      const ana = await j.adminWithCrawl();
+      const early = await j.person('Early');
+      const borut = await member(ana, 'Borut');
+      const cene = await member(ana, 'Cene');
+      const edo = await member(ana, 'Edo');
+      await j.letIn(ana, dora);
+      await j.letIn(ana, early);
+      expect((await j.leave(edo, ana.crawlId)).status).toBe(200);
+      await j.asked(await j.person('Waiting'), ana);
+      const rows = await holdTransaction(ds);
+      held.push(rows);
+      for (const other of [dora, early, cene, edo]) await rows.lockPerson(other.personId);
+      const waiting = await ds.query<{ person_id: string }[]>(
+        'SELECT person_id FROM join_requests',
+      );
+      await rows.lockPerson(waiting[0]!.person_id);
+
+      const removing = sent(j.remove(ana, ana.crawlId, borut.personId));
+      expect(await settles(removing, 3000)).toBe(true);
+      expect((await removing).status).toBe(200);
+      // And with nothing to do it holds the caller alone: someone who left, someone not there.
+      const nothing = sent(j.remove(ana, ana.crawlId, edo.personId));
+      expect(await settles(nothing, 3000)).toBe(true);
+      expect((await nothing).status).toBe(200);
+      expectQuiet();
     });
 
     it('a plain member’s removal, a stranger’s, and one of an admin hold nobody but the caller', async () => {

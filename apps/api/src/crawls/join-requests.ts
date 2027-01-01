@@ -37,6 +37,11 @@ type Card = Omit<MyJoinRequestRecord, 'id' | 'status' | 'askedAt'>;
  * to the members `removedEarlier`, and to themselves that an admin answers, whatever the crawl's
  * "Who lets people in" says. That row is written and deleted with the crawl's row held, like a
  * waiting request, so what is read of it here is final.
+ *
+ * And they are told nothing newer of the crawl than what they were told when they asked: every
+ * later record of their request (declined, ended) repeats that card (`asAsked`), and a change of
+ * "Who lets people in" writes them nothing, because an admin answers them either way. Only the
+ * record that lets them in has the crawl as it is: they are a member by then.
  */
 @Injectable()
 export class JoinRequests implements OnModuleInit {
@@ -224,12 +229,9 @@ export class JoinRequests implements OnModuleInit {
     await this.feeds.appendToPerson(tx, request.personId, {
       kind: KIND,
       id: request.id,
-      record: toMyRecord(
-        await this.card(tx, crawl),
-        request,
-        'declined',
-        await this.wasRemoved(tx, crawl.id, request.personId),
-      ),
+      record: (await this.wasRemoved(tx, crawl.id, request.personId))
+        ? toMyRecord(await this.asAsked(tx, request), request, 'declined', true)
+        : toMyRecord(await this.card(tx, crawl), request, 'declined', false),
     });
   }
 
@@ -243,10 +245,12 @@ export class JoinRequests implements OnModuleInit {
     const card = await this.card(tx, crawl);
     const removed = await this.removedFrom(tx, crawl.id);
     for (const request of waiting) {
+      // Nothing changed for someone who was removed earlier: an admin answers them as before.
+      if (removed.has(request.personId)) continue;
       await this.feeds.appendToPerson(tx, request.personId, {
         kind: KIND,
         id: request.id,
-        record: toMyRecord(card, request, 'waiting', removed.has(request.personId)),
+        record: toMyRecord(card, request, 'waiting', false),
       });
     }
   }
@@ -272,13 +276,15 @@ export class JoinRequests implements OnModuleInit {
     await tx.delete(JoinRequest, { crawlId: crawl.id });
     for (const request of requests) {
       const waiting = request.status === 'waiting';
+      const wasRemoved = removed.has(request.personId);
+      const told = waiting && wasRemoved ? await this.asAsked(tx, request) : card;
       if (waiting && tellCrawl) {
         await this.feeds.appendToCrawl(tx, crawl.id, { kind: KIND, id: request.id, record: null });
       }
       await this.feeds.appendToPerson(tx, request.personId, {
         kind: KIND,
         id: request.id,
-        record: waiting ? toMyRecord(card, request, 'ended', removed.has(request.personId)) : null,
+        record: waiting ? toMyRecord(told, request, 'ended', wasRemoved) : null,
       });
     }
   }
@@ -307,6 +313,23 @@ export class JoinRequests implements OnModuleInit {
    */
   wasRemoved(tx: EntityManager, crawlId: string, personId: string): Promise<boolean> {
     return tx.existsBy(CrawlPastMember, { crawlId, personId, how: 'removed' });
+  }
+
+  /**
+   * What the person's feed said of the crawl when they asked. Someone who was removed earlier
+   * gets this again in every later record of their request, and never the crawl as it is now.
+   */
+  private async asAsked(tx: EntityManager, request: JoinRequest): Promise<Card> {
+    const told = await this.asItStands(tx, request);
+    return {
+      crawlId: told.crawlId,
+      code: told.code,
+      crawlName: told.crawlName,
+      crawlStartedAt: told.crawlStartedAt,
+      startedByName: told.startedByName,
+      memberCount: told.memberCount,
+      answeredBy: told.answeredBy,
+    };
   }
 
   /** Everyone who was removed from the crawl and has not been let back in since. */

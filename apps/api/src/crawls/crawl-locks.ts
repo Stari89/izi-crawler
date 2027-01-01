@@ -35,7 +35,9 @@ export class CrawlLocks {
    * then the call is answered 409 `try_again`. For a caller who is not a member it must answer
    * with nobody, so that a stranger who knows a crawl's ID cannot make a call lock its crew.
    *
-   * A needed person whose row is gone (they deleted their data) is no error. The caller's own
+   * A needed person whose row is gone (they deleted their data) is no error; the second answer
+   * is compared with the rows that are held, and it starts over when it names someone who has a
+   * row that is not held, so `work` never writes to such a person. The caller's own
    * missing row is 401 `token_invalid`, and a crawl with no row 404 `crawl_not_found`.
    */
   inCrawl<T>(
@@ -62,8 +64,19 @@ export class CrawlLocks {
           lock: { mode: 'pessimistic_write' },
         });
         if (!crawl) throw crawlNotFound();
+        // Compared with the rows that are held, not with the first answer: someone it named whose
+        // row was gone at that moment is not held, should they be back by now.
+        const held = new Set(locked.map((person) => person.id));
         const again = await personsNeeded(tx);
-        if (again.some((personId) => !needed.has(personId))) throw new TryAgain();
+        const notHeld = again.filter((personId) => !held.has(personId));
+        if (notHeld.length > 0) {
+          // Someone with no row at all (they deleted their data) cannot be held and is no error.
+          const there: unknown[] = await tx.query(
+            'SELECT 1 FROM persons WHERE id = ANY($1::uuid[]) LIMIT 1',
+            [notHeld],
+          );
+          if (there.length > 0) throw new TryAgain();
+        }
         return work(tx, crawl);
       },
       (cause) => apiError(409, 'try_again', 'The crawl changed meanwhile. Try again', cause),

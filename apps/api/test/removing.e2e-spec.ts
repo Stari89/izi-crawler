@@ -1,3 +1,4 @@
+import { apiErrorSchema } from '@izi-crawler/shared';
 import type { INestApplication } from '@nestjs/common';
 import request, { type Response } from 'supertest';
 import type { DataSource } from 'typeorm';
@@ -225,6 +226,25 @@ describe('removing a member', () => {
       expect(await everything(ana.crawlId, ana, borut, cene)).toEqual(before);
     });
 
+    it('IDs typed in capitals are the same crawl and person, and the records have them as the rows do', async () => {
+      const { ana, borut } = await crawlOfThree();
+
+      const res = await j.remove(ana, ana.crawlId.toUpperCase(), borut.personId.toUpperCase());
+
+      expect(res.status).toBe(200);
+      const told = (await j.personFeed(borut)).slice(-2);
+      expect(told).toMatchObject([
+        { kind: 'crawl', record_id: ana.crawlId, record: null },
+        { kind: 'removal', record_id: ana.crawlId, record: { crawlId: ana.crawlId } },
+      ]);
+      expect((await j.crawlFeed(ana.crawlId)).at(-1)).toMatchObject({
+        kind: 'member',
+        record_id: borut.personId,
+        record: null,
+      });
+      expect(await past(ana.crawlId)).toMatchObject([{ person_id: borut.personId }]);
+    });
+
     it('replaces a row of an earlier leaving that an older API left beside the member’s', async () => {
       const { ana, borut } = await crawlOfThree();
       await ds.query(
@@ -272,10 +292,12 @@ describe('removing a member', () => {
         403,
         'target_is_admin',
       ]);
-      expect(code(await j.remove(ana, ana.crawlId, ana.personId))).toEqual([
-        403,
-        'target_is_admin',
-      ]);
+      const refused = await j.remove(ana, ana.crawlId, ana.personId);
+      expect(apiErrorSchema.parse(refused.body)).toEqual({
+        statusCode: 403,
+        code: 'target_is_admin',
+        message: 'An admin cannot be removed',
+      });
       // Someone outside is told the crawl does not exist, whoever they name.
       for (const target of [borut.personId, ana.personId, stranger.personId, 'no-id']) {
         const res = await j.remove(stranger, ana.crawlId, target);
@@ -330,6 +352,9 @@ describe('removing a member', () => {
       expect(code(await j.remove(ana, ana.crawlId, borut.personId))).toEqual([409, 'crawl_ended']);
       expect(code(await j.remove(borut, ana.crawlId, cene.personId))).toEqual([409, 'crawl_ended']);
       expect(code(await j.remove(ana, ana.crawlId, uuidV7()))).toEqual([409, 'crawl_ended']);
+      // The end comes before what is wrong with the target.
+      expect(code(await j.remove(borut, ana.crawlId, ana.personId))).toEqual([409, 'crawl_ended']);
+      expect(code(await j.remove(ana, ana.crawlId, ana.personId))).toEqual([409, 'crawl_ended']);
       const res = await j.remove(stranger, ana.crawlId, borut.personId);
       expect(res.status).toBe(404);
       expect(res.body).toEqual(NOT_FOUND);
@@ -409,8 +434,8 @@ describe('removing a member', () => {
 
       expect((await ds.query('SELECT ended_at FROM crawls'))[0].ended_at).not.toBeNull();
       expect([await j.personFeed(borut), await j.personFeed(cene)]).toEqual(before);
-      for (const one of [borut, cene]) {
-        await expectNothingMore(one, ana.crawlId, before[0]!.length);
+      for (const [i, one] of [borut, cene].entries()) {
+        await expectNothingMore(one, ana.crawlId, before[i]!.length);
       }
     });
 
@@ -426,6 +451,27 @@ describe('removing a member', () => {
       expect((await ds.query('SELECT ended_at FROM crawls'))[0].ended_at).not.toBeNull();
       expect(await j.personFeed(borut)).toEqual(borutBefore);
       await expectNothingMore(borut, ana.crawlId, borutBefore.length);
+    });
+
+    it('the one who started the crawl, once they stepped down, is removed like anyone', async () => {
+      const { ana, borut, cene } = await crawlOfThree();
+      ok(await j.makeAdmin(ana, ana.crawlId, cene.personId));
+      ok(await j.stepDown(ana, ana.crawlId));
+      const before = (await j.personFeed(ana)).length;
+
+      ok(await j.remove(cene, ana.crawlId, ana.personId));
+
+      expect((await j.personFeed(ana)).slice(before)).toMatchObject([
+        { kind: 'crawl', record_id: ana.crawlId, record: null },
+        { kind: 'removal', record_id: ana.crawlId },
+      ]);
+      ok(await j.settings(cene, ana.crawlId, { name: 'After Ana' }));
+      ok(await j.end(cene, ana.crawlId));
+      expect(await j.personFeed(ana)).toHaveLength(before + 2);
+      await expectNothingMore(ana, ana.crawlId, before + 2, [
+        { device: uuidOnly(), name: 'After Ana' },
+      ]);
+      expect((await j.pull(borut, ana.crawlId)).crawl.status).toBe('ok');
     });
 
     it('can start a crawl of their own at once', async () => {
@@ -458,7 +504,7 @@ describe('removing a member', () => {
 
     for (const letsIn of ['admins', 'members'] as const) {
       it(`the members see "removed earlier", and the asker is told an admin answers (lets in: ${letsIn})`, async () => {
-        const { ana, borut, since } = await withBorutRemoved(letsIn);
+        const { ana, borut, cene, since } = await withBorutRemoved(letsIn);
         const dora = await j.person('Dora');
         const crawlBefore = (await j.crawlFeed(ana.crawlId)).length;
 
@@ -481,6 +527,15 @@ describe('removing a member', () => {
         expect((await j.personFeed(borut)).slice(since)).toMatchObject([
           { kind: 'join-request', record: { status: 'waiting', answeredBy: 'admins' } },
         ]);
+        // What a member's device is sent, through the wire's schema.
+        const pulled = (await j.pull(cene, ana.crawlId, crawlBefore)).crawl;
+        expect(pulled).toMatchObject({
+          status: 'ok',
+          changes: [
+            { kind: 'join-request', record: { name: 'Borut', removedEarlier: true } },
+            { kind: 'join-request', record: { name: 'Dora', removedEarlier: false } },
+          ],
+        });
         // A repeat is answered as it stands.
         expect((await j.ask(borut, ana.code, requestId)).body).toEqual(res.body);
         await expectNothingMore(borut, ana.crawlId, since, [{ device: dora, name: 'Dora' }]);
@@ -500,6 +555,12 @@ describe('removing a member', () => {
           'not_admin',
         ]);
       }
+      // The removed one answers nothing: not Dora's request, and not their own.
+      for (const requestId of [doraRequest, borutRequest]) {
+        const res = await j.answer(borut, ana.crawlId, requestId, 'let-in');
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual(NOT_FOUND);
+      }
       expect(await everything(ana.crawlId, ana, borut, cene, dora)).toEqual(before);
       // The same plain member answers anyone else.
       expect((await j.answer(cene, ana.crawlId, doraRequest, 'let-in')).status).toBe(200);
@@ -517,8 +578,9 @@ describe('removing a member', () => {
     });
 
     it('let back in by an admin: a plain member who reads everything, and no longer "removed earlier"', async () => {
-      const { ana, borut, since } = await withBorutRemoved();
+      const { ana, borut, since } = await withBorutRemoved('members');
       const requestId = await j.asked(borut, ana);
+      ok(await j.settings(ana, ana.crawlId, { name: 'Now theirs again' }));
       clock.advance(60);
 
       ok(await j.answer(ana, ana.crawlId, requestId, 'let-in'));
@@ -527,7 +589,12 @@ describe('removing a member', () => {
       expect((await j.personFeed(borut)).slice(since)).toMatchObject([
         { kind: 'join-request', record: { status: 'waiting' } },
         { kind: 'crawl', record_id: ana.crawlId, record: { id: ana.crawlId, leftAt: null } },
-        { kind: 'join-request', record: { status: 'let-in', answeredBy: 'admins' } },
+        // An admin answered, whatever the crawl says; and they are a member, so this record has
+        // the crawl as it is now.
+        {
+          kind: 'join-request',
+          record: { status: 'let-in', answeredBy: 'admins', crawlName: 'Now theirs again' },
+        },
       ]);
       const { crawl } = await j.pull(borut, ana.crawlId);
       expect(crawl).toMatchObject({ status: 'ok', position: await feedSeq(ana.crawlId) });
@@ -546,38 +613,56 @@ describe('removing a member', () => {
       });
     });
 
-    it('removed a second time: a second removal, with its own time', async () => {
-      const { ana, borut, since } = await withBorutRemoved();
+    it('removed a second time: the crawl gone again and a second removal, with its own time', async () => {
+      const { ana, borut } = await withBorutRemoved();
       const first = (await j.personFeed(borut)).at(-1)!.record!.removedAt;
       await j.letIn(ana, borut);
       clock.advance(120);
 
       await j.removed(ana, ana.crawlId, borut);
 
-      const removals = (await j.personFeed(borut)).filter((c) => c.kind === 'removal');
-      expect(removals.map((c) => c.record!.removedAt)).toEqual([first, iso(clock.now())]);
-      expect(await past(ana.crawlId)).toMatchObject([
-        { person_id: borut.personId, how: 'removed' },
+      const feed = await j.personFeed(borut);
+      expect(feed.slice(-2)).toMatchObject([
+        { kind: 'crawl', record_id: ana.crawlId, record: null },
+        { kind: 'removal', record_id: ana.crawlId, record: { removedAt: iso(clock.now()) } },
       ]);
-      expect(since).toBeGreaterThan(0);
-      await expectNothingMore(borut, ana.crawlId, (await j.personFeed(borut)).length);
+      const removals = feed.filter((c) => c.kind === 'removal');
+      expect(removals.map((c) => c.record!.removedAt)).toEqual([first, iso(clock.now())]);
+      expect(await past(ana.crawlId)).toEqual([
+        {
+          person_id: borut.personId,
+          how: 'removed',
+          at: clock.now(),
+          feed_seq_at: String(await feedSeq(ana.crawlId)),
+        },
+      ]);
+      await expectNothingMore(borut, ana.crawlId, feed.length);
     });
 
-    it('"Who lets people in" changes while they wait: their record still names an admin', async () => {
+    it('"Who lets people in" changes while they wait: they are written nothing, and an admin still answers', async () => {
       const { ana, borut, since } = await withBorutRemoved();
       const dora = await j.person('Dora');
       await j.asked(borut, ana);
       await j.asked(dora, ana);
       const doraBefore = (await j.personFeed(dora)).length;
+      ok(await j.settings(ana, ana.crawlId, { name: 'Renamed since' }));
 
       ok(await j.settings(ana, ana.crawlId, { letsIn: 'members' }));
 
+      // Anyone else who waits is told who answers now, with the crawl as it is now.
       expect((await j.personFeed(dora)).slice(doraBefore)).toMatchObject([
-        { kind: 'join-request', record: { status: 'waiting', answeredBy: 'members' } },
+        {
+          kind: 'join-request',
+          record: { status: 'waiting', answeredBy: 'members', crawlName: 'Renamed since' },
+        },
       ]);
+      // Nothing changed for Borut, so nothing is written: not that the setting moved, and not
+      // the new name.
       expect((await j.personFeed(borut)).slice(since)).toMatchObject([
         { kind: 'join-request', record: { status: 'waiting', answeredBy: 'admins' } },
-        { kind: 'join-request', record: { status: 'waiting', answeredBy: 'admins' } },
+      ]);
+      await expectNothingMore(borut, ana.crawlId, since, [
+        { device: uuidOnly(), name: 'Renamed since' },
       ]);
     });
 
@@ -593,35 +678,135 @@ describe('removing a member', () => {
       });
     });
 
-    it('declined, and asking once more: removed earlier still', async () => {
+    /** What happens in the crawl after a removed person asked: a new name and a new member. */
+    async function crawlMovesOn(ana: Admin): Promise<void> {
+      ok(await j.settings(ana, ana.crawlId, { name: 'Renamed since' }));
+      await j.letIn(ana, await j.person('Dora Unseen'));
+    }
+    const MOVED_ON = [
+      { device: uuidOnly(), name: 'Renamed since' },
+      { device: uuidOnly(), name: 'Dora Unseen' },
+    ];
+
+    it('declined: the record says of the crawl what they were told when they asked, and asking once more is removed earlier still', async () => {
       const { ana, borut, since } = await withBorutRemoved('members');
       const requestId = await j.asked(borut, ana);
+      const asked = (await j.personFeed(borut)).at(-1)!.record!;
+      await crawlMovesOn(ana);
 
       ok(await j.answer(ana, ana.crawlId, requestId, 'decline'));
 
-      expect((await j.personFeed(borut)).at(-1)).toMatchObject({
+      expect((await j.personFeed(borut)).at(-1)).toEqual({
+        seq: String(since + 2),
         kind: 'join-request',
-        record: { status: 'declined', answeredBy: 'admins' },
+        record_id: requestId,
+        record: { ...asked, status: 'declined' },
       });
+      expect(asked).toMatchObject({ crawlName: null, memberCount: 2, answeredBy: 'admins' });
+      await expectNothingMore(borut, ana.crawlId, since, MOVED_ON);
+
       const again = await j.asked(borut, ana);
       expect((await j.crawlFeed(ana.crawlId)).at(-1)).toMatchObject({
         kind: 'join-request',
         record: { id: again, removedEarlier: true },
       });
-      await expectNothingMore(borut, ana.crawlId, since);
     });
 
-    it('the crawl ends while they wait: the request ends, as anyone’s, and nothing else comes', async () => {
+    it('asks, cancels and asks again: removed earlier still', async () => {
+      const { ana, borut } = await withBorutRemoved('members');
+      const first = await j.asked(borut, ana);
+      expect((await j.cancel(borut, first)).status).toBe(204);
+
+      const res = await j.ask(borut, ana.code);
+
+      expect(res.body.request).toMatchObject({ status: 'waiting', answeredBy: 'admins' });
+      expect((await j.crawlFeed(ana.crawlId)).at(-1)).toMatchObject({
+        kind: 'join-request',
+        record: { removedEarlier: true },
+      });
+    });
+
+    it('the crawl ends while they wait: the request ends, with the crawl as they were told when they asked', async () => {
       const { ana, borut, since } = await withBorutRemoved('members');
-      await j.asked(borut, ana);
+      const requestId = await j.asked(borut, ana);
+      const asked = (await j.personFeed(borut)).at(-1)!.record!;
+      await crawlMovesOn(ana);
 
       ok(await j.end(ana, ana.crawlId));
 
-      expect((await j.personFeed(borut)).slice(since)).toMatchObject([
-        { kind: 'join-request', record: { status: 'waiting', answeredBy: 'admins' } },
-        { kind: 'join-request', record: { status: 'ended', answeredBy: 'admins' } },
+      expect((await j.personFeed(borut)).slice(since + 1)).toEqual([
+        {
+          seq: String(since + 2),
+          kind: 'join-request',
+          record_id: requestId,
+          record: { ...asked, status: 'ended' },
+        },
       ]);
-      await expectNothingMore(borut, ana.crawlId, since);
+      await expectNothingMore(borut, ana.crawlId, since, MOVED_ON);
+    });
+
+    it('the last member deletes their data while they wait: the request ends the same way', async () => {
+      const { ana, borut, cene, since } = await withBorutRemoved('members');
+      const requestId = await j.asked(borut, ana);
+      const asked = (await j.personFeed(borut)).at(-1)!.record!;
+      ok(await j.settings(ana, ana.crawlId, { name: 'Renamed since' }));
+      await j.removed(ana, ana.crawlId, cene);
+
+      expect((await j.deleteMe(ana)).status).toBe(204);
+
+      expect(await ds.query('SELECT 1 FROM crawls WHERE id = $1', [ana.crawlId])).toEqual([]);
+      expect((await j.personFeed(borut)).slice(since + 1)).toEqual([
+        {
+          seq: String(since + 2),
+          kind: 'join-request',
+          record_id: requestId,
+          record: { ...asked, status: 'ended' },
+        },
+      ]);
+      await expectNothingMore(borut, ana.crawlId, since, [
+        { device: uuidOnly(), name: 'Renamed since' },
+      ]);
+    });
+
+    it('they delete their data while they wait: the request and the removal go, and the crawl stays', async () => {
+      const { ana, borut } = await withBorutRemoved();
+      const requestId = await j.asked(borut, ana);
+
+      expect((await j.deleteMe(borut)).status).toBe(204);
+
+      expect(await past(ana.crawlId)).toEqual([]);
+      expect(await j.requestRows(ana.crawlId)).toEqual([]);
+      expect((await j.crawlFeed(ana.crawlId)).at(-1)).toMatchObject({
+        kind: 'join-request',
+        record_id: requestId,
+        record: null,
+      });
+      expect((await j.members(ana.crawlId)).length).toBe(2);
+    });
+
+    it('someone who left is not "removed earlier": any member answers them where the crawl says so', async () => {
+      const { ana, borut, cene } = await crawlOfThree();
+      const dora = await j.person('Dora');
+      await j.letIn(ana, dora);
+      ok(await j.leave(borut, ana.crawlId));
+      ok(await j.leave(dora, ana.crawlId));
+      const borutRequest = await j.asked(borut, ana);
+      await j.asked(dora, ana);
+
+      ok(await j.settings(ana, ana.crawlId, { letsIn: 'members' }));
+
+      // Written again with who answers now: a leaver is told like anyone.
+      for (const leaver of [borut, dora]) {
+        expect((await j.personFeed(leaver)).at(-1)).toMatchObject({
+          kind: 'join-request',
+          record: { status: 'waiting', answeredBy: 'members' },
+        });
+      }
+      expect((await j.answer(cene, ana.crawlId, borutRequest, 'let-in')).status).toBe(200);
+      ok(await j.end(ana, ana.crawlId));
+      expect(
+        (await j.personFeed(dora)).filter((c) => c.kind === 'join-request').at(-1),
+      ).toMatchObject({ record: { status: 'ended', answeredBy: 'members' } });
     });
 
     it('the crawl ends after they were declined: the request just goes', async () => {

@@ -4,6 +4,7 @@ import {
   PUSH_MAX_ACTIONS,
   crawlChangeSchema,
   personChangeSchema,
+  receivedPersonChangeSchema,
   pullRequestSchema,
   pushRequestSchema,
   receivedPullResponseSchema,
@@ -83,6 +84,19 @@ describe('personChangeSchema', () => {
         .success,
     ).toBe(false);
     expect(crawlChangeSchema.safeParse(change).success).toBe(false);
+  });
+  it('a device keeps a removal it can read, and skips one of a shape it does not know', () => {
+    const record = {
+      crawlId: id,
+      crawlName: 'Friday',
+      crawlStartedAt: '2026-12-21T10:00:00Z',
+      removedAt: '2026-12-21T11:00:00Z',
+    };
+    const change = { seq: 6, kind: 'removal', id, record };
+    expect(receivedPersonChangeSchema.parse(change)).toEqual(change);
+    expect(
+      receivedPersonChangeSchema.parse({ ...change, record: { crawlId: id, removedBy: id } }),
+    ).toEqual({ seq: 6, skipped: true });
   });
   it('refuses kind member', () => {
     expect(personChangeSchema.safeParse({ seq: 2, kind: 'member', id, gone: true }).success).toBe(

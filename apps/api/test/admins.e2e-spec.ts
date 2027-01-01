@@ -1,3 +1,4 @@
+import { apiErrorSchema } from '@izi-crawler/shared';
 import type { INestApplication } from '@nestjs/common';
 import type { Response } from 'supertest';
 import type { DataSource } from 'typeorm';
@@ -94,6 +95,13 @@ describe('admins: making one, and stepping down', () => {
         await j.personFeed(cene),
       ]).toEqual(persons);
       expectGapless(crawlAfter);
+      // What every member's device is sent, through the wire's schema.
+      for (const member of [ana, borut, cene]) {
+        expect((await j.pull(member, ana.crawlId, crawlBefore.length)).crawl).toMatchObject({
+          status: 'ok',
+          changes: [{ kind: 'member', id: cene.personId, record: { name: 'Cene', isAdmin: true } }],
+        });
+      }
     });
 
     it('the new admin is one among equals: settings, answers, removing, ending', async () => {
@@ -152,6 +160,11 @@ describe('admins: making one, and stepping down', () => {
         403,
         'not_admin',
       ]);
+      expect(apiErrorSchema.parse((await j.makeAdmin(ana, ana.crawlId, uuidV7())).body)).toEqual({
+        statusCode: 409,
+        code: 'member_gone',
+        message: 'This person is not in the crawl any more',
+      });
       expect(code(await j.makeAdmin(borut, ana.crawlId, borut.personId))).toEqual([
         403,
         'not_admin',
@@ -180,6 +193,10 @@ describe('admins: making one, and stepping down', () => {
         409,
         'crawl_ended',
       ]);
+      // The end comes before what is wrong with the target.
+      for (const target of [uuidV7(), 'no-id']) {
+        expect(code(await j.makeAdmin(ana, ana.crawlId, target))).toEqual([409, 'crawl_ended']);
+      }
       expect(code(await j.stepDown(ana, ana.crawlId))).toEqual([409, 'crawl_ended']);
       expect(code(await j.stepDown(borut, ana.crawlId))).toEqual([409, 'crawl_ended']);
       for (const res of [
@@ -227,6 +244,11 @@ describe('admins: making one, and stepping down', () => {
         await j.personFeed(cene),
       ]).toEqual(persons);
 
+      expect((await j.pull(borut, ana.crawlId, crawlBefore.length)).crawl).toMatchObject({
+        status: 'ok',
+        changes: [{ kind: 'member', id: ana.personId, record: { name: 'Ana', isAdmin: false } }],
+      });
+
       // They are a plain member in every call from now.
       expect(code(await j.end(ana, ana.crawlId))).toEqual([403, 'not_admin']);
       expect(code(await j.settings(ana, ana.crawlId, { name: 'Mine' }))).toEqual([
@@ -255,7 +277,12 @@ describe('admins: making one, and stepping down', () => {
 
     it('the only admin cannot: alone in the crawl, or with plain members beside them', async () => {
       const alone = await j.adminWithCrawl('Eva');
-      expect(code(await j.stepDown(alone, alone.crawlId))).toEqual([409, 'only_admin']);
+      const refused = await j.stepDown(alone, alone.crawlId);
+      expect(apiErrorSchema.parse(refused.body)).toEqual({
+        statusCode: 409,
+        code: 'only_admin',
+        message: 'You are the only admin. Make someone else one first',
+      });
       expect(await admins(alone.crawlId)).toEqual([alone.personId]);
 
       const { ana, borut, cene } = await crawlOfThree();
@@ -289,6 +316,19 @@ describe('admins: making one, and stepping down', () => {
   });
 
   describe('a crawl with members always has an admin', () => {
+    it('someone with no name is made an admin, and their record has no name', async () => {
+      const { ana, borut } = await crawlOfThree();
+      await ds.query('UPDATE persons SET name = NULL WHERE id = $1', [borut.personId]);
+      const before = (await j.crawlFeed(ana.crawlId)).length;
+
+      ok(await j.makeAdmin(ana, ana.crawlId, borut.personId));
+
+      expect((await j.pull(ana, ana.crawlId, before)).crawl).toMatchObject({
+        status: 'ok',
+        changes: [{ kind: 'member', id: borut.personId, record: { name: null, isAdmin: true } }],
+      });
+    });
+
     it('an admin made by another stays one when the first leaves, and nobody else is made one', async () => {
       const { ana, borut, cene } = await crawlOfThree();
       ok(await j.makeAdmin(ana, ana.crawlId, cene.personId));

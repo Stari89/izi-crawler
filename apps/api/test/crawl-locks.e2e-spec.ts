@@ -135,7 +135,10 @@ describe('CrawlLocks.inCrawl', () => {
     const caller = await registeredDevice(app);
     const crawlId = await started(caller);
 
-    const needs = vi.fn(async () => [uuidV7()]);
+    // Someone new each time, and each of them has a row: one with no row is nobody to hold.
+    const others: string[] = [];
+    for (let i = 0; i < 6; i += 1) others.push((await registeredDevice(app)).personId);
+    const needs = vi.fn(async () => [others.shift() as string]);
     const work = vi.fn(async () => 'done');
     await expect(locks.inCrawl(identityOf(caller), crawlId, needs, work)).rejects.toMatchObject({
       status: 409,
@@ -154,6 +157,16 @@ describe('CrawlLocks.inCrawl', () => {
     await expect(
       locks.inCrawl(identityOf(caller), crawlId, async () => [nobody], work),
     ).resolves.toBe('done');
+  });
+
+  it('a person with no row who is named only once the crawl is locked is no error either', async () => {
+    const caller = await registeredDevice(app);
+    const crawlId = await started(caller);
+    const answers = [[], [uuidV7()]];
+    const needs = vi.fn(async () => answers.shift() ?? []);
+    const work = vi.fn(async () => 'done');
+    await expect(locks.inCrawl(identityOf(caller), crawlId, needs, work)).resolves.toBe('done');
+    expect(needs).toHaveBeenCalledTimes(2);
   });
 
   it('a caller with no row is 401 token_invalid', async () => {

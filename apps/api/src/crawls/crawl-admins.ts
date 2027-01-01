@@ -78,33 +78,35 @@ export class CrawlAdmins {
         if (!caller.isAdmin) throw apiError(403, 'not_admin', 'Only an admin can remove a member');
         if (!target) return;
 
+        // From the row, as every ID written below: one typed in capitals is the same person.
+        const gone = target.personId;
         const at = this.clock.now();
-        await tx.delete(CrawlMember, { crawlId, personId: targetId });
+        await tx.delete(CrawlMember, { crawlId, personId: gone });
         // A row of an earlier going that an older API left beside the member's row is replaced.
-        await tx.delete(CrawlPastMember, { crawlId, personId: targetId });
+        await tx.delete(CrawlPastMember, { crawlId, personId: gone });
         const seq = await this.feeds.appendToCrawl(tx, crawlId, {
           kind: 'member',
-          id: targetId,
+          id: gone,
           record: null,
         });
         // Nothing reads a removed person's number: they read nothing of the feed.
         await tx.insert(CrawlPastMember, {
           crawlId,
-          personId: targetId,
+          personId: gone,
           how: 'removed',
           at,
           feedSeqAt: seq,
         });
         const removal: RemovalRecord = {
-          crawlId,
+          crawlId: crawl.id,
           crawlName: crawl.name,
           crawlStartedAt: crawl.startedAt.toISOString(),
           removedAt: at.toISOString(),
         };
-        await this.feeds.appendToPerson(tx, targetId, { kind: 'crawl', id: crawlId, record: null });
-        await this.feeds.appendToPerson(tx, targetId, {
+        await this.feeds.appendToPerson(tx, gone, { kind: 'crawl', id: crawl.id, record: null });
+        await this.feeds.appendToPerson(tx, gone, {
           kind: 'removal',
-          id: crawlId,
+          id: crawl.id,
           record: removal,
         });
       },
