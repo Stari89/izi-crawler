@@ -66,8 +66,10 @@ export function createFakeBrowser(): FakeBrowser {
       const tab: FakeTab = {
         request(name, options, callback) {
           if (isClosed) return Promise.reject(new Error('The tab is closed'));
-          if (options.steal && options.signal) {
-            return Promise.reject(new Error('steal and signal cannot be used together'));
+          if ((options.steal || options.ifAvailable) && options.signal) {
+            return Promise.reject(
+              new Error('signal cannot be used together with steal or ifAvailable'),
+            );
           }
           return new Promise((resolve, reject) => {
             const request: Request = { tab, callback, resolve, reject, isHolder: false };

@@ -38,7 +38,9 @@ export type TabHold = {
   // closed its database. Null when a still newer tab took the data while this one waited.
   // With `onlyIfFree` it takes the data only when no tab has it, and is null otherwise: for a
   // tab that takes the data back by itself, which must never take it from a tab in use.
-  take(opts?: { onlyIfFree?: boolean }): Promise<Held | null>;
+  // Aborting `signal` while this waits gives the taking up: what it got so far is let go at
+  // once and the answer is null. It does nothing once the answer is there.
+  take(opts?: { onlyIfFree?: boolean; signal?: AbortSignal }): Promise<Held | null>;
   // Resolves when no tab has the data (the tab that took it was closed, or is being loaded
   // again). Rejects when `signal` is aborted first, or when a tab took the data in the moment
   // this one looked.
@@ -71,10 +73,21 @@ export function createLocksTabHold(locks: Locks): TabHold {
       let isLost = false;
       let releaseTab: (() => void) | undefined;
       let releaseFiles: (() => void) | undefined;
+      // The caller gave the taking up (its signal). The browser takes no signal with `steal`
+      // or `ifAvailable`, so the lock for the tab is let go by hand.
+      const signal = opts?.signal;
+      let isGivenUp = signal?.aborted === true;
+      const giveUp = () => {
+        isGivenUp = true;
+        stopWaitingForFiles.abort();
+        releaseFiles?.();
+        releaseTab?.();
+      };
+      signal?.addEventListener('abort', giveUp);
 
       locks
         .request(TAB_LOCK, opts?.onlyIfFree ? { ifAvailable: true } : { steal: true }, (lock) => {
-          if (lock === null) {
+          if (lock === null || isGivenUp) {
             tabGranted.resolve(false);
             return Promise.resolve();
           }
@@ -98,18 +111,27 @@ export function createLocksTabHold(locks: Locks): TabHold {
             tabGranted.resolve(false);
           },
         );
-      if (!(await tabGranted.promise)) return null;
+      if (!(await tabGranted.promise) || isGivenUp) {
+        signal?.removeEventListener('abort', giveUp);
+        releaseTab?.();
+        return null;
+      }
 
       const filesGranted = deferred<boolean>();
       locks
         .request(FILES_LOCK, { signal: stopWaitingForFiles.signal }, () => {
+          // Given up in the moment the browser gave the files: they go back at once.
+          if (isGivenUp) {
+            filesGranted.resolve(false);
+            return Promise.resolve();
+          }
           filesGranted.resolve(true);
           return new Promise<void>((resolve) => (releaseFiles = resolve));
         })
         .then(
           () => undefined,
           (error: unknown) => {
-            if (isLost) filesGranted.resolve(false);
+            if (isLost || isGivenUp) filesGranted.resolve(false);
             else filesGranted.reject(error);
           },
         );
@@ -120,8 +142,17 @@ export function createLocksTabHold(locks: Locks): TabHold {
       } catch (error) {
         releaseTab?.();
         throw error;
+      } finally {
+        signal?.removeEventListener('abort', giveUp);
       }
-      if (!hasFiles) return null;
+      if (!hasFiles || isGivenUp) {
+        // Given up: nothing is kept. (Lost: the browser took the tab's lock already.)
+        if (isGivenUp) {
+          releaseFiles?.();
+          releaseTab?.();
+        }
+        return null;
+      }
 
       return {
         lost: lost.promise,

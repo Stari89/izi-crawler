@@ -17,6 +17,7 @@ import {
   unmarkDeleteRequested,
 } from './delete-my-data';
 import { createSwitchingDatabase } from './switching-database';
+import type { PageVisibility } from './page-visibility';
 import type { Held, TabHold } from './tab-hold';
 
 // Why no sync runs.
@@ -31,7 +32,8 @@ export type AppDataState =
   | { kind: 'opening'; isFirst: boolean; waitsForTab?: true }
   | { kind: 'failed'; isFirst: boolean; message: string }
   // The web: a newer tab took the app's data. Nothing is open here until useHere(), or until
-  // that tab is closed.
+  // that tab is closed. (A tab of a touch device that let go because it was hidden is
+  // `opening`, or keeps the message it had.)
   | { kind: 'elsewhere'; isFirst: boolean }
   | {
       kind: 'open';
@@ -136,6 +138,13 @@ export type AppDataDeps = {
   // How long a tab that lost waits, once no tab has the data, before it takes the data back
   // by itself: time for a tab that is being loaded again to take it first.
   takeBackDelayMs?: number;
+  // The web on touch devices, with `tabHold`: whether the page is hidden (page-visibility.ts).
+  // With it, this tab lets go of the data when it is hidden and takes it back when it is
+  // shown. Null or left out elsewhere: a desktop browser, the phones.
+  pageVisibility?: PageVisibility | null;
+  // How long a tab that is shown again waits for the data to be free before it says that
+  // another tab has it: time for the tab that was in front to let go.
+  shownWaitMs?: number;
 };
 
 type Session = {
@@ -180,8 +189,19 @@ export function createAppData(deps: AppDataDeps): AppData {
   // A newer tab has the data. Nothing opens here until useHere().
   let isElsewhere = false;
   let stopWaitingForFree: AbortController | null = null;
-  // Set for the next taking only: the tab takes the data back by itself.
-  let isTakingOnlyIfFree = false;
+  // Set for the next taking only. 'if-free': the tab takes the data back by itself, and so
+  // only when no tab has it. 'when-free-soon': the tab is shown again, and also waits a moment
+  // for the tab that was in front to let go.
+  let takeMode: 'steal' | 'if-free' | 'when-free-soon' = 'steal';
+  // The web on touch devices. `isAway`: the page is hidden. This tab then holds nothing and
+  // takes nothing, because the browser may freeze it at any moment, and a frozen tab cannot
+  // let go.
+  const visibility = tabHold ? (deps.pageVisibility ?? null) : null;
+  let isAway = visibility?.isHidden() ?? false;
+  // open() was called, and close() not since.
+  let isStarted = false;
+  // Stops the taking that is in progress, when the page is hidden meanwhile.
+  let stopTaking: AbortController | null = null;
 
   function setState(next: AppDataState): void {
     state = next;
@@ -284,18 +304,68 @@ export function createAppData(deps: AppDataDeps): AppData {
   function takeBack(onlyIfFree: boolean): void {
     if (!isElsewhere) return;
     isElsewhere = false;
-    isTakingOnlyIfFree = onlyIfFree;
+    takeMode = onlyIfFree ? 'if-free' : 'steal';
     stopWaitingForFree?.abort();
     stopWaitingForFree = null;
     void enqueue(openWanted);
   }
 
-  // Inside the queue only, with no session open and nothing held.
+  // Inside the queue only, with no session open and nothing held. A hidden tab does not wait
+  // for the data to be free: it would take it, and a hidden tab holds nothing.
   function goElsewhere(waits = true): void {
     isElsewhere = true;
     if (state.kind !== 'elsewhere') setState({ kind: 'elsewhere', isFirst: !hasOpened });
-    if (waits) waitForFree();
+    if (waits && !isAway) waitForFree();
   }
+
+  // Touch devices: the page was hidden. Called inside the browser's event, and everything that
+  // can be done at once is done here: the tab may be frozen a moment later.
+  function goAway(): void {
+    if (isAway) return;
+    isAway = true;
+    stopWaitingForFree?.abort();
+    stopWaitingForFree = null;
+    // A taking that waits for another tab would keep the queue, and the letting go behind it.
+    stopTaking?.abort();
+    // Whatever waits for the server ends as it does with no connection, so nothing in the
+    // queue waits for an answer.
+    session?.api?.close?.();
+    void enqueue(letGo).catch(() => undefined);
+  }
+
+  // Inside the queue only. It always runs to its end, shown again or not: the calls were ended
+  // when the page was hidden, so the session is of no use any more.
+  async function letGo(): Promise<void> {
+    if (!session && !held) return;
+    // Again here: a session that was made after the page was hidden has its own calls.
+    session?.api?.close?.();
+    await closeSession();
+    // The calls that were ended count as "no answer": that is not known of the server now.
+    setApiReachable(true);
+    if (held) {
+      await freeFiles();
+      // Only now, with the database closed and its files free.
+      held?.release();
+      held = null;
+    }
+    if (state.kind === 'open') setState({ kind: 'opening', isFirst: !hasOpened });
+  }
+
+  // Touch devices: the page is shown again. It takes the data only if no tab has it, and never
+  // from a tab that is in use: on a tablet two windows can be in front at once.
+  function comeBack(): void {
+    if (!isAway) return;
+    isAway = false;
+    void enqueue(async () => {
+      // Hidden again meanwhile, or the app was closed here.
+      if (isAway || !isStarted) return;
+      isElsewhere = false;
+      takeMode = 'when-free-soon';
+      await openWanted();
+    }).catch(() => undefined);
+  }
+
+  visibility?.onChange(() => (visibility.isHidden() ? goAway() : comeBack()));
 
   // When the tab that has the data is closed, no tab has it: this one takes it back by
   // itself, so the screen never says "open in another tab" when there is none. A tab that is
@@ -354,13 +424,33 @@ export function createAppData(deps: AppDataDeps): AppData {
       () => setState({ kind: 'opening', isFirst: !hasOpened, waitsForTab: true }),
       deps.tabWaitMs ?? 3000,
     );
-    const onlyIfFree = isTakingOnlyIfFree;
-    isTakingOnlyIfFree = false;
+    const mode = takeMode;
+    takeMode = 'steal';
+    const taking = (stopTaking = new AbortController());
+    const { signal } = taking;
     let taken: Held | null;
     try {
-      taken = await tabHold.take({ onlyIfFree });
+      taken = await tabHold.take({ onlyIfFree: mode !== 'steal', signal });
+      if (!taken && mode === 'when-free-soon' && !signal.aborted) {
+        // The tab that was in front lets go when it is hidden, which can come a moment after
+        // this one is shown. A tab that stays in front keeps the data: then this one gives up.
+        const waiting = new AbortController();
+        const stop = () => waiting.abort();
+        const timer = setTimeout(stop, deps.shownWaitMs ?? 2000);
+        signal.addEventListener('abort', stop);
+        try {
+          await tabHold.whenFree(waiting.signal);
+        } catch {
+          // Not free in time, or taken in the moment this one looked: the next line tells.
+        } finally {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', stop);
+        }
+        taken = signal.aborted ? null : await tabHold.take({ onlyIfFree: true, signal });
+      }
     } finally {
       clearTimeout(slow);
+      if (stopTaking === taking) stopTaking = null;
     }
     if (!taken) return false;
     held = taken;
@@ -375,9 +465,10 @@ export function createAppData(deps: AppDataDeps): AppData {
   }
 
   async function openWanted(): Promise<void> {
-    if (isElsewhere) return;
+    // A hidden tab opens nothing: it does when it is shown.
+    if (isElsewhere || isAway) return;
     if (session && session.fixture === wanted) {
-      isTakingOnlyIfFree = false;
+      takeMode = 'steal';
       // open() may have held the reads back for a change that was then asked back again.
       if (isHeldBack) {
         try {
@@ -393,12 +484,15 @@ export function createAppData(deps: AppDataDeps): AppData {
     await closeSession();
     // A tab that takes the data back by itself keeps its message until it has the data: the
     // data may not be free after all.
-    const byItself = isTakingOnlyIfFree;
+    // A tab that is shown again keeps a message it had in the same way.
+    const byItself =
+      takeMode === 'if-free' || (takeMode === 'when-free-soon' && state.kind === 'elsewhere');
     if (!byItself) setState({ kind: 'opening', isFirst: !hasOpened });
     let opened: Opened | null = null;
     try {
       if (!(await takeForThisTab())) {
-        goElsewhere();
+        // Hidden while it took: no tab took the data from this one, it gave the taking up.
+        if (!isAway) goElsewhere();
         return;
       }
     } catch (error) {
@@ -653,6 +747,7 @@ export function createAppData(deps: AppDataDeps): AppData {
     },
     open(fixture) {
       wanted = fixture;
+      isStarted = true;
       // At once, not when the queue gets here: a screen that comes with the route that names
       // another database must not get one answer from the database that is on its way out.
       if (session && session.fixture !== fixture) {
@@ -694,6 +789,7 @@ export function createAppData(deps: AppDataDeps): AppData {
         if (held) await freeFiles();
         held?.release();
         held = null;
+        isStarted = false;
         isElsewhere = false;
         stopWaitingForFree?.abort();
         stopWaitingForFree = null;

@@ -10,7 +10,8 @@ import { createFakeServer, type FakeServer } from '../sync/testing/fake-server';
 import { type AppData, type AppDataState, createAppData } from './app-data';
 import { DatabaseChangingError } from './switching-database';
 import { ApiUnreachableError, type SyncApi } from '../sync/api';
-import { createLocksTabHold, FILES_LOCK, type TabHold } from './tab-hold';
+import type { PageVisibility } from './page-visibility';
+import { createLocksTabHold, FILES_LOCK, TAB_LOCK, type TabHold } from './tab-hold';
 import { createFakeBrowser, type FakeBrowser, type FakeTab } from './testing/fake-locks';
 
 // Two or three browser tabs of one site: an AppData each, over the same files, the same key
@@ -89,6 +90,9 @@ function newTab(
     freesFiles?: 'no' | 'fails' | 'throws';
     hold?: (hold: TabHold) => TabHold;
     api?: () => SyncApi;
+    // A phone's or a tablet's browser: the tab lets go of the data while its page is hidden.
+    page?: FakePage;
+    shownWaitMs?: number;
   } = {},
 ): {
   app: AppData;
@@ -118,10 +122,83 @@ function newTab(
     tabWaitMs: options.tabWaitMs,
     // Short, so that a test does not wait a second for a tab to take the data back.
     takeBackDelayMs: options.takeBackDelayMs ?? 20,
+    pageVisibility: options.page?.visibility,
+    shownWaitMs: options.shownWaitMs ?? 150,
   });
   apps.push(app);
   tabs.push(tab);
   return { app, tab };
+}
+
+// A page of a touch device's browser, which the test hides and shows as the person does by
+// changing tabs. The listeners are called inside hide() and show(), as the browser calls them
+// inside its event.
+type FakePage = { visibility: PageVisibility; hide(): void; show(): void };
+
+function fakePage(startsHidden = false): FakePage {
+  let isHidden = startsHidden;
+  const listeners = new Set<() => void>();
+  const set = (hidden: boolean) => {
+    isHidden = hidden;
+    for (const listener of [...listeners]) listener();
+  };
+  return {
+    visibility: {
+      isHidden: () => isHidden,
+      onChange(listener) {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    },
+    hide: () => set(true),
+    show: () => set(false),
+  };
+}
+
+// A tab of a touch device, with its page.
+function touchTab(options: Parameters<typeof newTab>[0] & { startsHidden?: boolean } = {}) {
+  const page = fakePage(options.startsHidden);
+  return { ...newTab({ ...options, page }), page };
+}
+
+// Each session's own connection to the server, which close() really closes.
+function closingApiInto(made: { isClosed: boolean }[]): () => SyncApi {
+  return (): SyncApi => {
+    const mine = { isClosed: false };
+    made.push(mine);
+    let endNow: ((error: Error) => void) | null = null;
+    const guarded =
+      <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+      (...args: A): Promise<R> => {
+        if (mine.isClosed) return Promise.reject(new ApiUnreachableError('closed'));
+        return Promise.race([
+          call(...args),
+          new Promise<never>((_resolve, reject) => (endNow = reject)),
+        ]);
+      };
+    return {
+      registerDevice: guarded(server.registerDevice),
+      challenge: guarded(server.challenge),
+      token: guarded(server.token),
+      push: guarded(server.push),
+      pull: guarded(server.pull),
+      endCrawl: guarded(server.endCrawl),
+      leaveCrawl: guarded(server.leaveCrawl),
+      changeCrawlSettings: guarded(server.changeCrawlSettings),
+      lookUpInvite: guarded(server.lookUpInvite),
+      askToJoin: guarded(server.askToJoin),
+      cancelJoinRequest: guarded(server.cancelJoinRequest),
+      answerJoinRequest: guarded(server.answerJoinRequest),
+      removeMember: guarded(server.removeMember),
+      makeAdmin: guarded(server.makeAdmin),
+      stepDown: guarded(server.stepDown),
+      deleteMe: guarded(server.deleteMe),
+      close() {
+        mine.isClosed = true;
+        endNow?.(new ApiUnreachableError('closed'));
+      },
+    };
+  };
 }
 
 beforeEach(() => {
@@ -243,44 +320,8 @@ describe('the newest tab wins', () => {
   });
 
   it('the tab that lost ends its calls to the server at once: the newer tab does not wait for an answer', async () => {
-    // Each session's own connection to the server, which close() really closes.
     const made: { isClosed: boolean }[] = [];
-    const closingApi = (): SyncApi => {
-      const mine = { isClosed: false };
-      made.push(mine);
-      let endNow: ((error: Error) => void) | null = null;
-      const guarded =
-        <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
-        (...args: A): Promise<R> => {
-          if (mine.isClosed) return Promise.reject(new ApiUnreachableError('closed'));
-          return Promise.race([
-            call(...args),
-            new Promise<never>((_resolve, reject) => (endNow = reject)),
-          ]);
-        };
-      return {
-        registerDevice: guarded(server.registerDevice),
-        challenge: guarded(server.challenge),
-        token: guarded(server.token),
-        push: guarded(server.push),
-        pull: guarded(server.pull),
-        endCrawl: guarded(server.endCrawl),
-        leaveCrawl: guarded(server.leaveCrawl),
-        changeCrawlSettings: guarded(server.changeCrawlSettings),
-        lookUpInvite: guarded(server.lookUpInvite),
-        askToJoin: guarded(server.askToJoin),
-        cancelJoinRequest: guarded(server.cancelJoinRequest),
-        answerJoinRequest: guarded(server.answerJoinRequest),
-        removeMember: guarded(server.removeMember),
-        makeAdmin: guarded(server.makeAdmin),
-        stepDown: guarded(server.stepDown),
-        deleteMe: guarded(server.deleteMe),
-        close() {
-          mine.isClosed = true;
-          endNow?.(new ApiUnreachableError('closed'));
-        },
-      };
-    };
+    const closingApi = closingApiInto(made);
     const a = newTab({ api: closingApi }).app;
     const b = newTab().app;
     await opened(a);
@@ -697,6 +738,325 @@ describe('the newest tab wins', () => {
   });
 });
 
+describe('on a touch device a hidden tab lets go of the data', () => {
+  const holdsNothing = (tab: FakeTab) =>
+    browser.holderOf(TAB_LOCK) !== tab && browser.holderOf(FILES_LOCK) !== tab;
+  const statesOf = (app: AppData): string[] => {
+    const seen: string[] = [];
+    app.onState(() => seen.push(kindOf(app)));
+    return seen;
+  };
+
+  it('a tab that is hidden closes its database and lets go of both locks, with no other tab asking', async () => {
+    const a = touchTab();
+    await opened(a.app);
+    a.page.hide();
+    await until(() => browser.holderOf(TAB_LOCK) === null, 'nobody has the data');
+    expect(browser.holderOf(FILES_LOCK)).toBeNull();
+    expect(mockEvents).toEqual(['open izi.db', 'close izi.db', 'files let go']);
+    // The cover, over the screens it had: not "open in another tab".
+    expect(a.app.state()).toEqual({ kind: 'opening', isFirst: false });
+    await expect(a.app.database.run("UPDATE me SET name = 'x'")).rejects.toBeInstanceOf(
+      DatabaseChangingError,
+    );
+  });
+
+  it('a second tab gets the data from a hidden tab that runs nothing any more, and the first gets it back when it is shown', async () => {
+    const a = touchTab();
+    const b = touchTab();
+    await opened(a.app);
+    // The person opens a new tab: the first goes to the background, and is frozen.
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the first tab let go');
+    const seenByA = statesOf(a.app);
+
+    // From here the first tab is as good as frozen: the test asks nothing of it. (Without the
+    // rule it would still hold the files, and the second tab would wait for ever.)
+    await opened(b.app);
+    await pause(60);
+    expect(seenByA).toEqual([]);
+
+    // Back to the first tab: the second is hidden, the first is shown.
+    b.page.hide();
+    a.page.show();
+    await until(() => isOpen(a.app), 'the first tab has the data again');
+    await until(() => holdsNothing(b.tab), 'the second tab let go');
+    expect(b.app.state()).toEqual({ kind: 'opening', isFirst: false });
+    // Neither ever said "open in another tab".
+    expect(seenByA).not.toContain('elsewhere');
+    expect(mockEvents).toEqual([
+      'open izi.db',
+      'close izi.db',
+      'files let go',
+      'open izi.db',
+      'close izi.db',
+      'files let go',
+      'open izi.db',
+    ]);
+  });
+
+  it('a tab that is shown a moment before the other is hidden waits for it, under the cover', async () => {
+    const a = touchTab();
+    const b = touchTab();
+    await opened(a.app);
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the first tab let go');
+    await opened(b.app);
+    const seenByA = statesOf(a.app);
+    const seenByB = statesOf(b.app);
+
+    // The two events come in the other order.
+    a.page.show();
+    await pause(40);
+    expect(kindOf(a.app)).toBe('opening');
+    expect(isOpen(b.app)).toBe(true);
+    b.page.hide();
+    await until(() => isOpen(a.app), 'the first tab has the data again');
+    expect(seenByA).not.toContain('elsewhere');
+    expect(seenByB).not.toContain('elsewhere');
+  });
+
+  it('a tab that is shown never takes the data from a tab that is in front: it says where the app is', async () => {
+    // A tablet with two windows side by side.
+    const a = touchTab({ shownWaitMs: 40 });
+    const b = touchTab();
+    await opened(a.app);
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the first tab let go');
+    await opened(b.app);
+    mockEvents.length = 0;
+
+    a.page.show();
+    await until(() => kindOf(a.app) === 'elsewhere', 'the first tab says the app is elsewhere');
+    await pause(60);
+    expect(isOpen(b.app)).toBe(true);
+    expect(mockEvents).toEqual([]);
+
+    // "Use it here" is the person's word, and takes it.
+    a.app.useHere();
+    await until(() => isOpen(a.app), 'the first tab has the data');
+    await until(() => kindOf(b.app) === 'elsewhere', 'the second tab lost');
+  });
+
+  it('a tab that says "open in another tab" gets the data by itself when the tab in front is hidden', async () => {
+    const a = touchTab({ shownWaitMs: 40 });
+    const b = touchTab();
+    await opened(a.app);
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the first tab let go');
+    await opened(b.app);
+    a.page.show();
+    await until(() => kindOf(a.app) === 'elsewhere', 'the first tab says the app is elsewhere');
+
+    b.page.hide();
+    await until(() => isOpen(a.app), 'the first tab has the data');
+  });
+
+  it('a hidden tab does not take the data back by itself when the newer tab is closed; it does when it is shown', async () => {
+    const a = touchTab();
+    const second = touchTab();
+    await opened(a.app);
+    // Both in front (a tablet): the first loses in the ordinary way.
+    await opened(second.app);
+    await until(() => kindOf(a.app) === 'elsewhere', 'the first tab lost');
+    a.page.hide();
+    const seenByA = statesOf(a.app);
+
+    second.tab.close();
+    mockFilesHeldBy = null;
+    await pause(120);
+    expect(seenByA).toEqual([]);
+    expect(browser.holderOf(TAB_LOCK)).toBeNull();
+
+    a.page.show();
+    await until(() => isOpen(a.app), 'the first tab has the data again');
+  });
+
+  it('a tab that loses the data while it is hidden and still closing does not wait to take it back', async () => {
+    const a = touchTab();
+    const b = touchTab();
+    await opened(a.app);
+    // Hidden, and a newer tab takes the data in the same moment.
+    a.page.hide();
+    await opened(b.app);
+    await pause(60);
+    expect(holdsNothing(a.tab)).toBe(true);
+    b.page.hide();
+    await until(() => browser.holderOf(TAB_LOCK) === null, 'the second tab let go');
+    await pause(120);
+    // Both hidden: neither takes anything.
+    expect(browser.holderOf(TAB_LOCK)).toBeNull();
+    expect(isOpen(a.app)).toBe(false);
+
+    a.page.show();
+    await until(() => isOpen(a.app), 'the first tab has the data again');
+  });
+
+  it('a page that is loaded hidden opens nothing, and takes nothing from the tab in front, until it is shown', async () => {
+    const a = touchTab();
+    await opened(a.app);
+    const b = touchTab({ startsHidden: true });
+    b.app.open(null);
+    b.app.retry();
+    await pause(60);
+    expect(isOpen(a.app)).toBe(true);
+    expect(b.app.state()).toEqual({ kind: 'opening', isFirst: true });
+    expect(mockEvents).toEqual(['open izi.db']);
+
+    a.page.hide();
+    b.page.show();
+    await until(() => isOpen(b.app), 'the second tab has the data');
+    expect(a.app.state()).toEqual({ kind: 'opening', isFirst: false });
+  });
+
+  it('a hidden tab ends its calls to the server at once: it lets go without waiting for an answer', async () => {
+    const made: { isClosed: boolean }[] = [];
+    const a = touchTab({ api: closingApiInto(made) });
+    await opened(a.app);
+    await setName(a.app.database, 'Ana');
+    await until(() => server.persons.size === 1, 'the tab registered');
+    const crawlId = await startCrawl(a.app.database);
+    await until(() => server.crawls.size === 1, 'the crawl arrived');
+    await until(() => {
+      const state = a.app.state();
+      return state.kind === 'open' && state.runner?.status().kind === 'idle';
+    }, "the tab's sync is idle");
+
+    // In the middle of a call that the server takes very long to answer.
+    server.slow(1500);
+    const ending = a.app.endCrawl(crawlId);
+    await pause(5);
+    const started = Date.now();
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the tab let go');
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(await ending).not.toBe('ended');
+    expect(made).toEqual([{ isClosed: true }]);
+    server.slow(0);
+
+    // Shown again: a new connection, and the sync runs.
+    a.page.show();
+    await until(() => isOpen(a.app), 'the tab has the data again');
+    expect(made).toEqual([{ isClosed: true }, { isClosed: false }]);
+    await setName(a.app.database, 'Ana K');
+    await until(
+      () => [...server.persons.values()].some((person) => person.name === 'Ana K'),
+      'the new name arrived',
+    );
+  });
+
+  it('a tab that is hidden while it waits for a busy tab gives the taking up, and takes when it is shown', async () => {
+    // An older tab (a desktop's way: it keeps the files until it has closed) that is busy.
+    const older = (await createLocksTabHold(browser.tab()).take())!;
+    const b = touchTab();
+    b.app.open(null);
+    await older.lost;
+    await until(() => browser.holderOf(TAB_LOCK) === b.tab, 'the new tab took the data');
+
+    b.page.hide();
+    await until(() => browser.holderOf(TAB_LOCK) === null, 'the new tab gave the taking up');
+    // The older tab lets go at last: the hidden tab must not get the files now.
+    older.release();
+    await pause(60);
+    expect(browser.holderOf(FILES_LOCK)).toBeNull();
+    expect(isOpen(b.app)).toBe(false);
+    expect(kindOf(b.app)).not.toBe('elsewhere');
+
+    b.page.show();
+    await until(() => isOpen(b.app), 'the new tab has the data');
+  });
+
+  it('a tab that is hidden and shown again at once ends open, with a sync that works', async () => {
+    const a = touchTab();
+    await opened(a.app);
+    a.page.hide();
+    a.page.show();
+    a.page.hide();
+    a.page.show();
+    await until(() => isOpen(a.app) && browser.holderOf(FILES_LOCK) === a.tab, 'the tab is open');
+    await pause(60);
+    expect(isOpen(a.app)).toBe(true);
+    // It let go each time it was hidden, and every step ran in its turn.
+    expect(mockEvents).toEqual([
+      'open izi.db',
+      'close izi.db',
+      'files let go',
+      'open izi.db',
+      'close izi.db',
+      'files let go',
+      'open izi.db',
+    ]);
+    await setName(a.app.database, 'Ana');
+    await until(
+      () => [...server.persons.values()].some((person) => person.name === 'Ana'),
+      'the name arrived',
+    );
+  });
+
+  it('what a tab wrote just before it was hidden is in the next tab, which sends it', async () => {
+    const a = touchTab();
+    const b = touchTab();
+    server.offline(true);
+    await opened(a.app);
+    // Not awaited: the write is on its way when the page is hidden.
+    const written = setName(a.app.database, 'Ana');
+    a.page.hide();
+    await written;
+    await until(() => holdsNothing(a.tab), 'the first tab let go');
+
+    await opened(b.app);
+    expect(await b.app.database.get('SELECT name FROM me')).toEqual({ name: 'Ana' });
+    server.offline(false);
+    b.app.requestSync();
+    await until(
+      () => [...server.persons.values()].some((person) => person.name === 'Ana'),
+      'the name arrived from the second tab',
+    );
+  });
+
+  it('a tab whose database did not open lets go when hidden, and tries again when shown', async () => {
+    const a = touchTab();
+    mockOpenFailure = new Error('the disk is full');
+    a.app.open(null);
+    await until(() => kindOf(a.app) === 'failed', 'the open failed');
+    expect(browser.holderOf(TAB_LOCK)).toBe(a.tab);
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the tab let go');
+    mockOpenFailure = null;
+    a.page.show();
+    await until(() => isOpen(a.app), 'the tab has the data');
+  });
+
+  it('an app that was closed while its page was hidden stays closed when the page is shown', async () => {
+    const a = touchTab();
+    await opened(a.app);
+    a.page.hide();
+    await until(() => holdsNothing(a.tab), 'the tab let go');
+    await a.app.close();
+    mockEvents.length = 0;
+    a.page.show();
+    await pause(120);
+    expect(mockEvents).toEqual([]);
+    expect(isOpen(a.app)).toBe(false);
+    expect(browser.holderOf(TAB_LOCK)).toBeNull();
+  });
+
+  it('a desktop tab (no word on its page) keeps the data whatever happens to its page, and a touch tab still takes it as the newest', async () => {
+    const a = newTab().app;
+    const b = touchTab();
+    await opened(a);
+    await opened(b.app);
+    await until(() => kindOf(a) === 'elsewhere', 'the desktop tab lost to the newest tab');
+    // The touch tab is hidden: the desktop tab, which waits, takes the data back by itself.
+    b.page.hide();
+    await until(() => isOpen(a), 'the desktop tab has the data again');
+    // Shown again while the desktop tab has it: no steal.
+    b.page.show();
+    await until(() => kindOf(b.app) === 'elsewhere', 'the touch tab says the app is elsewhere');
+    expect(isOpen(a)).toBe(true);
+  });
+});
+
 describe('without the tab rule (the phones)', () => {
   it('the database opens as before', async () => {
     // The mock engine asks who holds the files lock; here a stand-in does, for the whole test.
@@ -711,5 +1071,22 @@ describe('without the tab rule (the phones)', () => {
     app.useHere();
     await pause();
     expect(isOpen(app)).toBe(true);
+  });
+
+  it('a word on the page changes nothing where there is no tab rule', async () => {
+    void browser.tab().request(FILES_LOCK, {}, () => new Promise(() => undefined));
+    const page = fakePage();
+    const app = createAppData({
+      open: (fixture) => openAppDatabase(fixture),
+      createApi: () => server,
+      deviceKeyStore: keyStore,
+      pageVisibility: page.visibility,
+    });
+    apps.push(app);
+    await opened(app);
+    page.hide();
+    await pause(60);
+    expect(isOpen(app)).toBe(true);
+    expect(mockEvents).toEqual(['open izi.db']);
   });
 });
