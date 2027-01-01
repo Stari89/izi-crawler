@@ -32,7 +32,10 @@ export async function readableCrawls(
     [personId, crawlIds],
   );
   for (const row of rows) {
-    readable.set(row.crawl_id, row.up_to === null ? {} : { upTo: Number(row.up_to) });
+    // A member's row wins: should a row of an earlier leaving ever stand beside it (an older API
+    // that let them back in without removing it), a member still reads everything.
+    if (row.up_to === null) readable.set(row.crawl_id, {});
+    else if (!readable.has(row.crawl_id)) readable.set(row.crawl_id, { upTo: Number(row.up_to) });
   }
   return readable;
 }

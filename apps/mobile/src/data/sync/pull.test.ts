@@ -322,15 +322,26 @@ describe('a change the app cannot read', () => {
     await addBea(crawlId);
     await pull();
     expect(await positions()).toEqual({ person: 3, [crawlId]: 4 });
-    // The server's answer to someone who left: nothing, and the number they left at.
+    // The server's answer to someone who left at 2 and asks from beyond it: the feed from its
+    // start up to the number they left at, which is all the device held then.
     const capped: SyncApi = {
       ...server,
       pull: async (token, request) => {
-        const answer = await server.pull(token, request);
+        const answer = await server.pull(token, {
+          ...request,
+          crawls: request.crawls.map((crawl) => ({ ...crawl, after: 0 })),
+        });
         return {
           ...answer,
           crawls: answer.crawls.map((crawl) =>
-            crawl.status === 'ok' ? { ...crawl, changes: [], position: 2, more: false } : crawl,
+            crawl.status === 'ok'
+              ? {
+                  ...crawl,
+                  changes: crawl.changes.filter((change) => change.seq <= 2),
+                  position: 2,
+                  more: false,
+                }
+              : crawl,
           ),
         };
       },
@@ -338,7 +349,7 @@ describe('a change the app cannot read', () => {
 
     await pull(capped);
     expect(await positions()).toEqual({ person: 3, [crawlId]: 2 });
-    expect(await memberNames()).toEqual(['Ana', 'Bea']);
+    expect((await memberNames()).sort()).toEqual(['Ana', 'Bea']);
     // The cap goes (the crawl ended): the device reads on from its number, with no gap.
     await pull();
     expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 2 }] });

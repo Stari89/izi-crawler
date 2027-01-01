@@ -161,6 +161,8 @@ export class CrawlsService implements OnModuleInit {
 
         const at = this.clock.now();
         await tx.delete(CrawlMember, { crawlId, personId });
+        // A row of an earlier going that an older API left beside the member's row is replaced.
+        await tx.delete(CrawlPastMember, { crawlId, personId });
         // The number is set below, when everything the leaver may still read has been written.
         await tx.insert(CrawlPastMember, { crawlId, personId, how: 'left', at, feedSeqAt: 0 });
         await this.feeds.appendToCrawl(tx, crawlId, { kind: 'member', id: personId, record: null });
@@ -451,14 +453,9 @@ export class CrawlsService implements OnModuleInit {
     crawlId: string,
     personId: string,
   ): Promise<MyCrawlRecord> {
-    const rows: { record: MyCrawlRecord | null }[] = await tx.query(
-      `SELECT record FROM person_changes
-       WHERE person_id = $1 AND kind = 'crawl' AND record_id = $2 ORDER BY seq DESC LIMIT 1`,
-      [personId, crawlId],
-    );
-    const record = rows[0]?.record;
+    const record = await this.feeds.latestOfPerson(tx, personId, 'crawl', crawlId);
     if (!record) throw new Error(`Someone who left ${crawlId} has no record of it in their feed`);
-    return record;
+    return record as MyCrawlRecord;
   }
 
   /** Whether anyone can read the crawl's feed: a member, or someone who left. */

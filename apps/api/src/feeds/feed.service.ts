@@ -26,6 +26,23 @@ export class FeedService {
     return this.append(tx, 'crawls', 'crawl_changes', 'crawl_id', crawlId, change);
   }
 
+  /**
+   * The newest record of one thing in a person's own feed, as their device has it (null when the
+   * newest says it is gone, undefined when the feed never held it).
+   */
+  async latestOfPerson(
+    tx: EntityManager,
+    personId: string,
+    kind: string,
+    recordId: string,
+  ): Promise<unknown> {
+    const change = await tx.getRepository(PersonChange).findOne({
+      where: { personId, kind, recordId },
+      order: { seq: 'DESC' },
+    });
+    return change ? change.record : undefined;
+  }
+
   async readPerson(
     tx: EntityManager,
     personId: string,

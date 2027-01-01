@@ -499,4 +499,80 @@ describe('leaving, at the same moment as something else', () => {
       expectQuiet();
     });
   });
+
+  describe('the last member’s going holds everyone the end writes to', () => {
+    /** The call waits for the other person's row, and holds no crawl while it does. */
+    async function waitsFor(
+      ana: Admin,
+      other: SignedIn,
+      call: () => PromiseLike<Response>,
+      status: number,
+    ): Promise<void> {
+      const row = await hold();
+      await row.lockPerson(other.personId);
+      const calling = sent(call());
+      await waitForWaiting(ds, PERSONS);
+      expect(
+        await ds.query('SELECT id FROM crawls WHERE id = $1 FOR UPDATE SKIP LOCKED', [ana.crawlId]),
+      ).toHaveLength(1);
+      await row.release();
+      expect((await calling).status).toBe(status);
+      expectQuiet();
+    }
+
+    it('a leave takes the row of someone who left before the crawl’s', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+      expect((await j.leave(borut, ana.crawlId)).status).toBe(200);
+
+      await waitsFor(ana, borut, () => j.leave(ana, ana.crawlId), 200);
+      expect(await myCrawlRecords(borut, ana.crawlId)).toEqual([
+        [false, false],
+        [true, false],
+        [true, true],
+      ]);
+      await expectFeedsGapless(ana, ana, borut);
+    });
+
+    it('a leave takes the row of someone who waits to be let in before the crawl’s', async () => {
+      const ana = await j.adminWithCrawl();
+      const cene = await j.person('Cene');
+      await j.asked(cene, ana);
+
+      await waitsFor(ana, cene, () => j.leave(ana, ana.crawlId), 200);
+      expect((await j.personFeed(cene)).at(-1)).toMatchObject({
+        kind: 'join-request',
+        record: { status: 'ended' },
+      });
+      await expectFeedsGapless(ana, ana, cene);
+    });
+
+    it('"Delete my data" takes the row of someone who left before the crawl’s', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+      expect((await j.leave(borut, ana.crawlId)).status).toBe(200);
+
+      await waitsFor(ana, borut, () => j.deleteMe(ana), 204);
+      expect((await crawlRow(ana.crawlId))?.ended_at).not.toBeNull();
+      expect(await myCrawlRecords(borut, ana.crawlId)).toEqual([
+        [false, false],
+        [true, false],
+        [true, true],
+      ]);
+      await expectFeedsGapless(ana, borut);
+    });
+
+    it('a leave while others remain holds nobody else: it is answered while a leaver’s row is held', async () => {
+      const ana = await j.adminWithCrawl();
+      const borut = await member(ana, 'Borut');
+      const cene = await member(ana, 'Cene');
+      expect((await j.leave(borut, ana.crawlId)).status).toBe(200);
+
+      const row = await hold();
+      await row.lockPerson(borut.personId);
+      expect((await j.leave(cene, ana.crawlId)).status).toBe(200);
+      await row.release();
+      expectQuiet();
+    });
+  });
 });
