@@ -1,7 +1,10 @@
 import { act, waitFor } from '@testing-library/react-native';
 import { fireEvent, screen } from 'expo-router/testing-library';
 
+import { sharedAppData } from '@/data/app/shared-app-data';
 import type { MyJoinRequest } from '@/data/join-requests';
+import { setName } from '@/data/me';
+import * as startCrawlNavigation from '@/navigation/start-crawl';
 
 import { renderApp } from './render-app';
 
@@ -33,6 +36,25 @@ jest.mock('@/data/join-requests', () => ({
 beforeEach(() => {
   mockHeld.answer = undefined;
 });
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+const appDatabase = () =>
+  sharedAppData(() => {
+    throw new Error('the app is not rendered');
+  }).database;
+
+/** The sheet, open over Crawls for a person with a name, with a press made before its data. */
+async function pressedEarlyWithAName() {
+  const app = await renderApp('/crawls');
+  await act(async () => setName(appDatabase(), 'Ana'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Crawl!' }));
+  await fireEvent.press(screen.getByText('Right now, one tap'));
+  expect(app.getPathname()).toBe('/new');
+  return app;
+}
 
 const waiting: MyJoinRequest = {
   id: '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b',
@@ -78,4 +100,33 @@ test('a press kept from before the data was read does nothing when the data says
   });
   expect(app.getPathname()).toBe('/new');
   expect(screen.getByText('Right now, one tap')).toBeTruthy();
+});
+
+test('with a name, the kept press starts one crawl and opens it, however often it was pressed', async () => {
+  const app = await pressedEarlyWithAName();
+  await fireEvent.press(screen.getByText('Right now, one tap'));
+  await fireEvent.press(screen.getByText('Right now, one tap'));
+  expect(await appDatabase().all('SELECT id FROM crawls')).toEqual([]);
+
+  await act(async () => answerWith(null));
+
+  await waitFor(() => expect(app.getPathname()).toMatch(/^\/crawl\/[^/]+\/map$/));
+  expect(await appDatabase().all('SELECT id FROM crawls')).toHaveLength(1);
+});
+
+test('a kept press whose start fails says so, and the next press tries again', async () => {
+  const start = jest
+    .spyOn(startCrawlNavigation, 'startCrawlFlow')
+    .mockRejectedValueOnce(new Error('the disk is full'));
+  const app = await pressedEarlyWithAName();
+
+  await act(async () => answerWith(null));
+
+  expect(await screen.findByText('Could not start the crawl: the disk is full')).toBeTruthy();
+  expect(app.getPathname()).toBe('/new');
+  expect(start).toHaveBeenCalledTimes(1);
+
+  await fireEvent.press(screen.getByText('Right now, one tap'));
+  await waitFor(() => expect(app.getPathname()).toMatch(/^\/crawl\/[^/]+\/map$/));
+  expect(screen.queryByText(/^Could not start/)).toBeNull();
 });
