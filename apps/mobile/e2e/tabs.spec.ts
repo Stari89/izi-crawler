@@ -40,6 +40,28 @@ async function noProblems(...pages: Page[]): Promise<void> {
   for (const page of pages) expect(await Promise.all(watched.get(page) ?? [])).toEqual([]);
 }
 
+// Tells a page that it is hidden or shown, the way the browser does when the person changes
+// tabs. Playwright keeps every page visible and frozen by nothing, so this is as far as a test
+// can go: what a real phone does to a hidden tab is checked by hand.
+async function setHidden(page: Page, isHidden: boolean): Promise<void> {
+  await page.evaluate(
+    (state) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+    isHidden ? 'hidden' : 'visible',
+  );
+}
+
+// The app's locks that some tab of the site holds, as the browser itself lists them.
+const heldLocks = (page: Page) =>
+  page.evaluate(async () =>
+    ((await navigator.locks.query()).held ?? [])
+      .map((lock) => lock.name ?? '')
+      .filter((name) => name.startsWith('izi-data-'))
+      .sort(),
+  );
+
 // Playwright's WebKit on Windows has no file storage for a site at all, so the database opens
 // in no tab there. The tabs' rule itself still runs, and has its own test at the end.
 async function hasFileStorage(page: Page): Promise<boolean> {
@@ -350,6 +372,136 @@ test.describe('with the database', () => {
     await noProblems(second);
   });
 
+  test('a desktop tab that is hidden keeps the app: only a touch device lets go', async ({
+    page,
+  }) => {
+    await page.goto('/dev/database');
+    await expect(openLine(page)).toBeVisible();
+    const before = Number((await counter(page).textContent())!.replace('Counter: ', ''));
+    await setHidden(page, true);
+    // It still has its database: a write goes through, with no cover over the screen.
+    await page.getByRole('button', { name: 'Add one' }).click();
+    await expect(page.getByText(`Counter: ${before + 1}`, { exact: true })).toBeVisible();
+    expect(await heldLocks(page)).toEqual(['izi-data-files', 'izi-data-tab']);
+    await expect(page.getByTestId('data-cover')).toHaveCount(0);
+  });
+
+  // A phone's or a tablet's browser freezes a tab soon after it is hidden, so there a tab
+  // lets go of the data when it is hidden and takes it back when it is shown.
+  test.describe('on a touch device', () => {
+    test.use({ hasTouch: true });
+
+    test('a hidden tab lets go, the next tab has what was written just before, and each tab gets the app back when it is shown', async ({
+      page,
+      context,
+    }) => {
+      await page.goto('/dev/database');
+      await expect(openLine(page)).toBeVisible();
+      const before = Number((await counter(page).textContent())!.replace('Counter: ', ''));
+      // The write is still on its way when the person changes tabs.
+      await page.getByRole('button', { name: 'Add one' }).click();
+      await setHidden(page, true);
+      await expect.poll(() => heldLocks(page)).toEqual([]);
+      await expect(page.getByTestId('data-cover')).toBeVisible();
+      await expect(elsewhere(page)).toHaveCount(0);
+
+      const second = await newTab(context);
+      await second.goto('/dev/database');
+      await expect(openLine(second)).toBeVisible();
+      await expect(second.getByText(`Counter: ${before + 1}`, { exact: true })).toBeVisible();
+      await expect(elsewhere(page)).toHaveCount(0);
+
+      // Back to the first tab.
+      await setHidden(second, true);
+      await setHidden(page, false);
+      await expect(page.getByTestId('data-cover')).toHaveCount(0);
+      await expect(page).toHaveURL(/\/dev\/database$/);
+      await expect(openLine(page)).toBeVisible();
+      await expect(page.getByText(`Counter: ${before + 1}`, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Add one' }).click();
+      await expect(page.getByText(`Counter: ${before + 2}`, { exact: true })).toBeVisible();
+      await expect(elsewhere(page)).toHaveCount(0);
+      await expect(elsewhere(second)).toHaveCount(0);
+
+      // And to the second, the events in the other order: it waits for the first to let go.
+      await setHidden(second, false);
+      await setHidden(page, true);
+      await expect(second.getByText(`Counter: ${before + 2}`, { exact: true })).toBeVisible();
+      await expect(elsewhere(second)).toHaveCount(0);
+      await expect(elsewhere(page)).toHaveCount(0);
+      await noProblems(second);
+    });
+
+    test('a tab that is shown while the other is in front takes nothing: it says where the app is', async ({
+      page,
+      context,
+    }) => {
+      // A tablet with two windows side by side.
+      await page.goto('/dev/database');
+      await expect(openLine(page)).toBeVisible();
+      await setHidden(page, true);
+      await expect.poll(() => heldLocks(page)).toEqual([]);
+      const second = await newTab(context);
+      await second.goto('/dev/database');
+      await expect(openLine(second)).toBeVisible();
+
+      await setHidden(page, false);
+      await expect(elsewhere(page)).toBeVisible();
+      await expect(openLine(second)).toBeVisible();
+      await expect(elsewhere(second)).toHaveCount(0);
+      await second.getByRole('button', { name: 'Add one' }).click();
+      await expect(openLine(second)).toBeVisible();
+
+      // When the tab in front is hidden, the one that waits gets the app by itself.
+      await setHidden(second, true);
+      await expect(openLine(page)).toBeVisible();
+      await expect(elsewhere(page)).toHaveCount(0);
+      await noProblems(second);
+    });
+
+    test('a page that is left lets go, and takes the app back when the browser comes back to it', async ({
+      page,
+    }) => {
+      await page.goto('/dev/database');
+      await expect(openLine(page)).toBeVisible();
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await expect.poll(() => heldLocks(page)).toEqual([]);
+      await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      await expect(page.getByTestId('data-cover')).toHaveCount(0);
+      await expect(openLine(page)).toBeVisible();
+      expect(await heldLocks(page)).toEqual(['izi-data-files', 'izi-data-tab']);
+    });
+
+    test('a new tab gets the app from a hidden tab that runs nothing any more', async ({
+      page,
+      context,
+      browserName,
+    }) => {
+      // Playwright's Firefox runs the tabs of one site in one process: a stuck tab stalls the
+      // other one too.
+      test.skip(browserName !== 'chromium', 'only Chromium keeps a second tab running here');
+      await page.goto('/dev/database');
+      await expect(openLine(page)).toBeVisible();
+      await setHidden(page, true);
+      await expect.poll(() => heldLocks(page)).toEqual([]);
+      // From here the first tab runs nothing for a while, as a tab in the background of a
+      // phone: the second needs nothing more of it. This shows only that: a tab that is
+      // frozen before it has let go cannot be made here, and is checked by hand on a phone.
+      const stuck = page.evaluate(() => {
+        const end = Date.now() + 8000;
+        while (Date.now() < end);
+      });
+
+      const second = await newTab(context);
+      await second.goto('/dev/database');
+      // Within the time the first tab is stuck for.
+      await expect(openLine(second)).toBeVisible();
+      await expect(second.getByText('Waiting for another tab')).toHaveCount(0);
+      await stuck;
+      await noProblems(second);
+    });
+  });
+
   test('saving a name asks the browser to keep the data, and Dev → Database says whether it does', async ({
     page,
   }) => {
@@ -422,4 +574,29 @@ test('without file storage the tabs still take turns', async ({ page, context })
     })
     .toBe('has it, waits');
   await noProblems(second);
+});
+
+test.describe('on a touch device without file storage', () => {
+  test.use({ hasTouch: true });
+
+  test('a hidden tab still lets go, and a shown one takes', async ({ page, context }) => {
+    test.skip(await hasFileStorage(page), 'only for a browser with no file storage here');
+    const problem = (tab: Page) => tab.getByText('could not open its data', { exact: false });
+    await expect(problem(page)).toBeVisible();
+    await setHidden(page, true);
+    await expect.poll(() => heldLocks(page)).toEqual([]);
+
+    const second = await newTab(context);
+    await second.goto('/dev/database');
+    await expect(problem(second)).toBeVisible();
+    await expect(elsewhere(page)).toHaveCount(0);
+
+    await setHidden(second, true);
+    await setHidden(page, false);
+    await expect(problem(page)).toBeVisible();
+    await expect.poll(() => heldLocks(page)).toEqual(['izi-data-files', 'izi-data-tab']);
+    await expect(elsewhere(page)).toHaveCount(0);
+    await expect(elsewhere(second)).toHaveCount(0);
+    await noProblems(second);
+  });
 });

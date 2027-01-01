@@ -15,6 +15,7 @@ import { createDeviceKeyStore } from '../identity/key-store';
 import { openAppDatabase, releaseAppFiles, resolveFixtureName } from '../open';
 import { createHttpApi } from '../sync/http-api';
 import { type AppData, type AppDataState, createAppData } from './app-data';
+import { browserPageVisibility } from './page-visibility';
 import { sharedAppData } from './shared-app-data';
 import { browserTabHold } from './tab-hold';
 
@@ -31,6 +32,8 @@ function createDeviceAppData(): AppData {
     // Only a browser has it: there, one tab has the data at a time.
     tabHold: browserTabHold(),
     releaseFiles: releaseAppFiles,
+    // Only a browser on a phone or a tablet has it: there a hidden tab lets go of the data.
+    pageVisibility: browserPageVisibility(),
   });
 }
 

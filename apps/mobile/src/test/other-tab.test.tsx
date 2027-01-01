@@ -22,6 +22,28 @@ jest.mock('@/data/app/tab-hold', () => {
   };
 });
 
+// A touch device's page, for the tests at the end: null is a desktop's, which says nothing.
+type Page = { isHidden: boolean; listeners: Set<() => void> };
+let mockPage: Page | null = null;
+jest.mock('@/data/app/page-visibility', () => ({
+  browserPageVisibility: () => {
+    const page = mockPage;
+    if (!page) return null;
+    return {
+      isHidden: () => page.isHidden,
+      onChange(listener: () => void) {
+        page.listeners.add(listener);
+        return () => void page.listeners.delete(listener);
+      },
+    };
+  },
+}));
+
+function setHidden(isHidden: boolean): void {
+  mockPage!.isHidden = isHidden;
+  for (const listener of [...mockPage!.listeners]) listener();
+}
+
 beforeEach(() => {
   browser = createFakeBrowser();
   mockLocks = browser.tab();
@@ -29,6 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   mockLocks = null;
+  mockPage = null;
 });
 
 const otherTab = (): TabHold => createLocksTabHold(browser.tab());
@@ -126,3 +149,54 @@ test('a page whose first open waits on a busy tab says so, with nothing to press
   expect(screen.queryByText('Waiting for another tab')).toBeNull();
   expect(app.getPathname()).toBe('/profile');
 }, 15000);
+
+describe('on a touch device', () => {
+  beforeEach(() => {
+    mockPage = { isHidden: false, listeners: new Set() };
+  });
+
+  test('a tab that was hidden comes back to the screen it was on, with what was typed, and never says "open in another tab"', async () => {
+    const app = await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await fireEvent.changeText(nameField(), 'Ana');
+
+    // The person goes to another tab: this one lets go of the data, under the cover.
+    await act(async () => setHidden(true));
+    await waitFor(() => expect(screen.getByTestId('data-cover')).toBeTruthy());
+    await waitFor(() => expect(browser.holderOf('izi-data-files')).toBeNull());
+    expect(browser.holderOf('izi-data-tab')).toBeNull();
+    expect(screen.queryByText(MESSAGE)).toBeNull();
+
+    // The other tab has the app meanwhile, and is hidden in its turn.
+    const held = await act(async () => opens(otherTab()));
+    await act(async () => held.release());
+
+    await act(async () => setHidden(false));
+    await waitFor(() => expect(screen.queryByTestId('data-cover')).toBeNull());
+    expect(screen.queryByText(MESSAGE)).toBeNull();
+    expect(app.getPathname()).toBe('/profile');
+    expect(nameField().props.value).toBe('Ana');
+    await fireEvent(nameField(), 'blur');
+    await waitFor(() => expect(screen.getByTestId('profile-name')).toHaveTextContent('Ana'));
+  });
+
+  test('a tab that is shown while another tab in front has the app says so, and takes nothing', async () => {
+    await renderApp('/profile');
+    await screen.findByText('No name yet');
+    await act(async () => setHidden(true));
+    await waitFor(() => expect(browser.holderOf('izi-data-files')).toBeNull());
+    // The other tab stays in front (a tablet's second window): it keeps the data.
+    const other = otherTab();
+    const held = await act(async () => opens(other));
+    let isTaken = false;
+    void held.lost.then(() => (isTaken = true));
+
+    await act(async () => setHidden(false));
+    expect(await screen.findByRole('header', { name: MESSAGE }, { timeout: 5000 })).toBeTruthy();
+    expect(isTaken).toBe(false);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Use it here' }));
+    await waitFor(() => expect(screen.queryByTestId('data-cover')).toBeNull());
+    expect(isTaken).toBe(true);
+  }, 15000);
+});
