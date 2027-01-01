@@ -1,5 +1,5 @@
 import { parseInviteCode } from '@izi-crawler/shared';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
@@ -41,6 +41,14 @@ function Title({ children }: { children: string }) {
       {children}
     </Text>
   );
+}
+
+// A link opened from outside the app puts this screen alone on the phone's stack, with no Back
+// in its title row: this is then the way out for someone who only looked. The browser's title
+// row always has a Back (see goBack).
+function WayOut() {
+  if (isWeb || router.canGoBack()) return null;
+  return <Button variant="outline" label="Back to Crawls" onPress={resetToHome} />;
 }
 
 // The join page: where an invite leads, by its link or by its code typed on "Join a crawl". It
@@ -159,6 +167,7 @@ export default function JoinCodeScreen() {
             ? NEEDS_CONNECTION
             : 'Nothing has been sent yet. This asks the server which crawl has the code.'}
         </Text>
+        <WayOut />
       </FormScreen>
     );
   }
@@ -205,7 +214,10 @@ export default function JoinCodeScreen() {
         {isTooMany || state.kind === 'off' ? (
           <Button variant="outline" label="Back to Crawls" onPress={resetToHome} />
         ) : (
-          <Button variant="outline" label="Try again" onPress={again} />
+          <>
+            <Button variant="outline" label="Try again" onPress={again} />
+            <WayOut />
+          </>
         )}
       </FormScreen>
     );
@@ -259,6 +271,7 @@ export default function JoinCodeScreen() {
             : `You'll ask as ${storedName}. Someone in the crawl lets you in.`}
       </Text>
       {said !== null && <Text variant="muted">{said}</Text>}
+      <WayOut />
       {isWeb && (
         // The browser cannot tell whether the app is installed: the link does nothing without it.
         <LinkLine

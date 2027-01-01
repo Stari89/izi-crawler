@@ -273,12 +273,15 @@ const screens = {
   'home-waiting': { name: 'Crawls (waiting to join)', notes: [
     'After "Ask to join", the card shows the crawl you are waiting for. You can close the app; the request stays.',
     'It says "Waiting for the crew" when any member may let people in.',
-    '"Cancel" withdraws the request.',
+    '"Cancel" withdraws the request, and "Open" shows the waiting screen. Both need a connection.',
+    'Declined: the card says "You were not let in", with "Ask again" and a close button.',
   ], html: homeScreen(`
     <div class="hero">
-      <span class="hint">WAITING</span>
-      <b data-go="join-waiting">Friday night</b>
+      <span class="hint">YOU ASKED TO JOIN</span>
+      <b>Friday night</b>
+      <span class="hint">Started by Damjan &middot; 3 members</span>
       <span class="hint">Waiting for an admin to let you in</span>
+      <div class="btn primary" data-go="join-waiting">Open</div>
       <div class="btn" data-go="home">Cancel</div>
     </div>`, true, 'home-waiting') },
 
@@ -300,7 +303,7 @@ const screens = {
   'new': { name: 'Plus button', notes: [
     'A sheet over the current tab, with the three ways into a crawl.',
     '"Start a crawl" creates the crawl and opens it.',
-    'While you are in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl".',
+    'While you are in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl". While a request to join waits they are disabled too, with "You asked to join a crawl".',
     'None of them needs an account.',
   ], html: `
     <div class="box grow" data-back>the tab behind, dimmed<br>tap to close</div>
@@ -311,7 +314,7 @@ const screens = {
     </div>` },
 
   'join': { name: 'Join a crawl', notes: [
-    'Scan the QR code or type the short code.',
+    'Scan the QR code or type the short code. Built so far: the code only; a pasted join link gives its code.',
     'An invite link skips this screen.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Join a crawl</span><span></span></div>
@@ -320,9 +323,12 @@ const screens = {
     <div class="code">K7QM2P</div>
     <div class="btn primary" data-go="who">Continue</div>` },
 
-  'who': { name: 'Who are you? (joining)', notes: [
-    'Shows the crawl first, so you know it is the right one.',
+  'who': { name: 'Join page', notes: [
+    'Where an invite leads: its link, or its code sent with "Join". Shows the crawl first, so you know it is the right one.',
+    'A link that was only opened, on a device the server does not know yet, shows the code and "Show the crawl" first: nothing is sent before that press.',
     'Asks for a name and an optional photo, once. If you already have a name, this is only the crawl and "Ask to join".',
+    'In a crawl already: "You are in a crawl". Waiting somewhere: "See your request". A wrong code, or an ended crawl: "Crawl not found".',
+    'In a browser: "Have the app? Open it there".',
     'Nobody joins without being let in: the button sends a request.',
     'No sign-in here.',
   ], html: `
@@ -341,6 +347,7 @@ const screens = {
     'You see nothing of the crawl while you wait.',
     'You can close the app: the request stays and shows as the card on Home.',
     'When you are let in, the screen moves on to Location by itself. Here, tap the line to see that.',
+    'Declined: "You were not let in", "Ask again". The crawl ended first: "This crawl has ended".',
     'Needs a connection.',
   ], html: `
     <div class="bar"><span data-go="home-waiting">&larr;</span><span>Join</span><span></span></div>
@@ -397,6 +404,7 @@ const screens = {
     'Opened from the Crew tab. Any member can open it, not only an admin.',
     'An invite lets nobody in by itself: whoever uses it asks to join. A line under the code says who lets them in: an admin, or anyone in the crawl.',
     'A crawl started with no connection has no code until it has reached the server: "The invite appears when you are back online." A crawl that has ended has no invite.',
+    '"Share join link" hands the web link to the share sheet; a browser without one copies it and says "Link copied".',
     'The observer link is here too, with a line on what observers see now.',
   ], html: `
     <div class="bar"><span data-back>&times;</span><span>Invite</span><span></span></div>

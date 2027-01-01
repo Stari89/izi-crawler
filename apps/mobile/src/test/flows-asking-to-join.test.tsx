@@ -133,6 +133,23 @@ describe('the join page, from a link', () => {
     expect(server.persons.size).toBe(2);
   });
 
+  it('opened from outside it is alone on the stack, and has its own way to Crawls', async () => {
+    const { code } = server.crawlOf('Bor');
+    const app = await renderApp(`/join/${code}`);
+    await screen.findByText('Show the crawl');
+    expect(testRouter.canGoBack()).toBe(false);
+    await fireEvent.press(button('Back to Crawls'));
+    await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
+    expect(server.calls).toEqual([]);
+    // Opened from Crawls it has the title row's Back, and no second way out.
+    await fireEvent.press(button('Crawl!'));
+    await fireEvent.press(screen.getByText('Join a crawl'));
+    await fireEvent.changeText(screen.getByLabelText('Join code'), code);
+    await fireEvent.press(button('Join'));
+    await screen.findByText('Started by Bor · 1 member');
+    expect(screen.queryByText('Back to Crawls')).toBeNull();
+  });
+
   it('asks for a name, asks to join, waits, and opens the crawl when let in', async () => {
     const { app, crawlId } = await asked();
     // The name went first, and the request carries it.

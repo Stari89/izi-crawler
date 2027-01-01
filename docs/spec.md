@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.28)
+# Izi Crawler: Product Spec (draft v0.29)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -38,7 +38,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 ### Accounts
 - Nobody needs an account. Starting, planning and joining crawls, and making and sharing routes, all work without one.
 - Every install of the app has its own identity from the first open. The app asks nothing to create it.
-- The identity is made on the device. The server first hears of it when the device has something to send: a name, or a crawl. An install that only looks around is never registered.
+- The identity is made on the device. The server first hears of it when the device has something to send: a name, a crawl, or an invite code the person asks about. An install that only looks around is never registered. Opening an invite link is looking around: the page shows the link's code and "Show the crawl", and nothing is sent before that press. A code typed on "Join a crawl" and sent with "Join" is the asking itself.
 - "Delete my data" on Profile deletes the person's data on the server and on the device, and the device starts again with a new identity. Once the server knows the device, it needs a connection.
 - The app asks for a name and an optional photo, once, when they are first needed: on first starting or joining a crawl, or on first making a route public. The name is required and is 1 to 40 characters; the photo can be skipped. A name changed later shows in the crawls the person is in that are still on; an ended crawl keeps the names it ended with.
 - Signing in is optional and adds two things: the same crawls and routes on every device signed in to the account, and a backup. Without an account the device is the only key, and a lost or reset phone (or cleared browser data) loses its crawls and routes for good.
@@ -177,7 +177,7 @@ The crew does not see each other with no connection. Each device shows its own a
 - **Web:** the rule is that on the web a user can only be an observer, never a member. Anything that requires membership (creating, joining, checking in, SOS) is unavailable on the web, and so are admin actions, because an admin is a member. **This rule is not built yet:** the app is first built to work the same everywhere, and the rule is added on top later. "(native)" in the feature list below marks what the rule will cover.
 - **One browser tab at a time:** only one tab can hold the app's data. The newest tab wins: opening the app in a second tab takes over at once, and the first tab stops and says "Izi Crawler is open in another tab", with "Use it here" to take it back. It comes back to the screen it was on. When the newer tab is closed, the first one carries on by itself. Nothing unsent is lost, because it is kept on the device and the tab that holds the data sends it.
 - **The browser is a weaker home for data than a phone:** it has no secure storage, it may delete a site's data after a period without visits, and it sends nothing while the page is closed. Signing in matters more there. When a name is saved the app asks the browser to keep the site's data; the browser decides, and some ask the person.
-- **Join link:** opens the app if it is installed. If it isn't, the link goes to the app store, and on the web it offers to observe the crawl instead.
+- **Join link:** opens the app if it is installed. If it isn't, the link goes to the app store, and on the web it offers to observe the crawl instead. **Built so far:** the link that is shared is the web app's address with the code, `https://<web app>/join/<CODE>`, because it works for someone without the app; it opens the web app's join page, where the person can ask to join like anywhere else (the web's observer-only rule is not built). That page has the line "Have the app? Open it there", which opens the installed app through its own link, `izicrawler://join/<CODE>`. The web link opening an installed app by itself, and the way to the app store, are not built (#61).
 
 ### Observers
 - **One link and one set of rules:** each crawl has exactly one observer link. Everyone who opens it sees the same thing.
