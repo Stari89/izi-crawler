@@ -14,15 +14,18 @@ import { WebSheet } from './WebSheet';
 // system draws the sheet around it (`sheetOptions` in the root layout). The browser has no system
 // sheet: there the sheet is drawn over the screen beneath, as a dialog, and a tap beside it or
 // Escape closes it, and so does the browser's back if the sheet was opened in the app. After a
-// direct load nothing is beneath the page's history, and closing leads to `fallback`.
+// direct load nothing is beneath the page's history, and closing leads to `fallback`. A sheet
+// that closes its own way gives `onClose`, which the browser's tap beside it and Escape use too.
 export function Sheet({
   label,
   fallback,
+  onClose,
   children,
 }: {
   // The sheet's name for a screen reader in the browser.
   label: string;
   fallback?: Href;
+  onClose?: () => void;
   children?: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
@@ -52,7 +55,7 @@ export function Sheet({
     </View>
   );
   return isWeb ? (
-    <WebSheet label={label} onClose={() => goBack(fallback)}>
+    <WebSheet label={label} onClose={onClose ?? (() => goBack(fallback))}>
       {body}
     </WebSheet>
   ) : (

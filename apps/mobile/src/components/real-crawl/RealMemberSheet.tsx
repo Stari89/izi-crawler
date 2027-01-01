@@ -1,4 +1,4 @@
-import { type Href, Redirect, useGlobalSearchParams } from 'expo-router';
+import { type Href, Redirect, router, useGlobalSearchParams } from 'expo-router';
 import { ShieldCheck, UserMinus } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -22,6 +22,7 @@ import { useMe } from '@/data/me';
 import { useOffline } from '@/data/online';
 import { useLivePull } from '@/data/sync/use-live-pull';
 import { goBack } from '@/navigation/go-back';
+import { isWeb } from '@/theme/platform';
 import { fonts } from '@/theme/tokens';
 
 import { useCrawlHref, useEndedExit } from './use-ended-exit';
@@ -134,15 +135,17 @@ export function RealMemberSheet({ crawlId, personId }: { crawlId: string; person
   const memberName = member ? (member.name ?? NO_NAME) : null;
   if (memberName !== null && known !== memberName) setKnown(memberName);
 
-  const close = () => goBack(crewHref);
+  // Back to the Crew tab. In the browser a sheet loaded by its address has the crawl's first tab
+  // beneath it, not Crew, so there it goes to Crew by name: one step back where Crew is beneath.
+  const close = () => (isWeb ? router.dismissTo(crewHref) : goBack(crewHref));
 
   if (data === undefined || me === undefined || isClosing || endedExit === 'blank') {
-    return <Sheet label="Member" fallback={crewHref} />;
+    return <Sheet label="Member" onClose={close} />;
   }
   if (endedExit === 'past') return <Redirect href={pastHref} />;
   if (data === null || data.crawl.sendState === 'refused') {
     return (
-      <Sheet label="Member" fallback={crewHref}>
+      <Sheet label="Member" fallback="/crawls">
         <Text variant="muted">Crawl not found.</Text>
         <Button variant="outline" label="Close" onPress={() => goBack('/crawls')} />
       </Sheet>
@@ -214,7 +217,7 @@ export function RealMemberSheet({ crawlId, personId }: { crawlId: string; person
 
   if (nothing !== null) {
     return (
-      <Sheet label={name} fallback={crewHref}>
+      <Sheet label={name} onClose={close}>
         {header}
         <Text testID="member-sheet-said" variant="muted">
           {nothing}
@@ -227,7 +230,7 @@ export function RealMemberSheet({ crawlId, personId }: { crawlId: string; person
   if (asking !== null) {
     const isRemove = asking === 'remove';
     return (
-      <Sheet label={name} fallback={crewHref}>
+      <Sheet label={name} onClose={close}>
         {header}
         <Text style={{ fontFamily: fonts.bodySemibold, fontSize: 14.5 }}>
           {isRemove ? `Remove ${name} from the crawl?` : `Make ${name} an admin?`}
@@ -271,7 +274,7 @@ export function RealMemberSheet({ crawlId, personId }: { crawlId: string; person
     setAsking(next);
   };
   return (
-    <Sheet label={name} fallback={crewHref}>
+    <Sheet label={name} onClose={close}>
       {header}
       <SheetRow
         icon={ShieldCheck}
