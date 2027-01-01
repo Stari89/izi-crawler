@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.12)
+# Izi Crawler: Screens (draft v0.13)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -182,7 +182,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 ### Crew tab
 - **Strip:** where the crew is measured from the user ("250 m from you, 3 min walk"), with "Directions".
 - **Me:** the location sharing toggle, with the line on what observers see.
-- **Wants to join:** shown above the members, to whoever may answer (admins, or every member when the crawl says "Any member"), and only while there are requests. One row per request: the photo or initial, the name, "Let in" and "Decline". The first answer counts and the row disappears for everyone. The request of someone who was removed earlier shows to admins only, with the small label "Removed earlier".
+- **Wants to join:** shown above the members, to whoever may answer (admins, or every member when the crawl says "Any member"), and only while there are requests. The heading counts them ("Wants to join · 2"), and the Crew tab's icon carries the same count on every tab of the crawl, so someone on the Map sees that a request came. One row per request: the photo or initial, the name, "Decline" and "Let in". Neither asks first: a declined person can ask again. The first answer counts and the row disappears for everyone. The request of someone who was removed earlier shows to admins only, with the small line "Removed earlier" under the name. Both buttons need a connection: with none they are off, with the line "Needs a connection". When the answer came too late the line under the rows says so: "<Name> is no longer waiting: someone else answered, or they cancelled."
 - **Members:** one status line each: with the crew, how far away, not sharing, or gone home. Each has their photo or initial. Admin and low battery show as small labels next to the name. A button shows the member on the Map tab. "Invite" sits next to the heading. Several members can have the Admin label.
 - **A member's sheet:** tapping a member opens a sheet with "Show on the map". An admin also gets "Make admin" and "Remove from the crawl", each with a confirmation. Neither shows on another admin. Whoever made someone an admin stays one. The actions have no colour.
 - **Become an admin:** when no admin has been connected for 30 minutes, a row under the heading says "No admin has been around for a while" with "Become an admin". After a tap it reads "<Name> asked to become an admin. Waiting for an admin, 10 min" for everyone. An admin sees a prompt on every screen of the crawl, "<Name> wants to become an admin", with "I'm still here"; a tap ends the request. With no answer in 10 minutes the member becomes an admin, with the chat log line "<Name> is now an admin". The silent admins stay admins.

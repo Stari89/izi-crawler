@@ -525,7 +525,7 @@ const screens = {
     <div class="bar"><span data-go="home">&larr; Birthday crawl</span><span data-go="settings">&#9881;</span></div>
     <div class="item"><span>Sat 19 Dec, 20:00<small data-go="member">4 members</small></span><span data-go="invite"><u>Invite</u></span></div>
     <div class="lbl">Wants to join</div>
-    <div class="item"><span>Tine</span><span class="row"><span class="btn primary small" data-go="planned">Let in</span><span class="btn small" data-go="planned">Decline</span></span></div>
+    <div class="item"><span>Tine</span><span class="row"><span class="btn small" data-go="planned">Decline</span><span class="btn primary small" data-go="planned">Let in</span></span></div>
     <div class="box" style="height: 130px;">Map of the route</div>
     <div class="lbl">Route &middot; from "Old town classic"</div>
     <div class="item"><span>1. Pivnica Union</span></div>
@@ -602,7 +602,8 @@ const screens = {
     'The target button shows that member on the map.',
     'The location toggle, "Invite" and the crawl settings live here.',
     '"Wants to join" shows to whoever may let people in: admins, or every member when the crawl says "Any member". The first answer counts.',
-    'The request of someone who was removed earlier shows to admins only, with the label "Removed earlier".',
+    'The Crew tab\'s icon carries the count of those who wait. With no connection both buttons are off, with "Needs a connection".',
+    'The request of someone who was removed earlier shows to admins only, with the line "Removed earlier" under the name.',
     'A crawl can have several admins. Tapping a member opens their sheet.',
   ], html: `
     ${crawlTop}
@@ -612,7 +613,7 @@ const screens = {
     </div>
     <div class="item"><span>Share my location<small>crew only &middot; observers can't see it</small></span><span class="tog">OFF</span></div>
     <div class="lbl">Wants to join</div>
-    <div class="item"><span>Tine</span><span class="row"><span class="btn primary small" data-go="crawl-crew">Let in</span><span class="btn small" data-go="crawl-crew">Decline</span></span></div>
+    <div class="item"><span>Tine</span><span class="row"><span class="btn small" data-go="crawl-crew">Decline</span><span class="btn primary small" data-go="crawl-crew">Let in</span></span></div>
     <div class="row" style="justify-content: space-between;"><span class="lbl">Members (5)</span><u data-go="invite">Invite</u></div>
     <div class="item"><span>Ana<span class="tag">admin</span><small>with the crew</small></span><span data-go="crawl-map">&#9678;</span></div>
     <div class="item" data-go="member"><span>Luka<span class="tag warn">battery 8%</span><small>600 m away</small></span><span data-go="crawl-map">&#9678;</span></div>
