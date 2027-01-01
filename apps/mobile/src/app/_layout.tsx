@@ -29,7 +29,8 @@ import { colors, fonts } from '@/theme/tokens';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // The plus sheet and a member's sheet. On the phone the system draws them.
-// A route that uses these is also listed in SHEET_ROUTES (navigation/covered-sheets.ts).
+// A route that uses these, or is a modal, is also listed in SHEET_ROUTES
+// (navigation/covered-sheets.ts).
 const sheetOptions = {
   presentation: 'formSheet',
   sheetAllowedDetents: 'fitToContents',
@@ -170,8 +171,8 @@ function App({ fontsDone }: { fontsDone: boolean }) {
         ),
         contentStyle: { backgroundColor: colors.background },
       }}
-      // The phones only: a sheet that got a screen on top of it (a link opened while it was
-      // open) leaves the stack. In the browser a sheet is a page of its own in the history.
+      // The phones only: a sheet or a modal that got a screen on top of it (a link opened while
+      // it was open) leaves the stack. In the browser a sheet is a page of its own in the history.
       screenListeners={
         isWeb
           ? undefined

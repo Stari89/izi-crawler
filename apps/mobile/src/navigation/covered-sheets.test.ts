@@ -41,3 +41,24 @@ it('a sheet that is the only screen beneath leaves too', () => {
   const next = withoutCoveredSheets(stack('new', 'join/index'));
   expect(next).toMatchObject({ index: 0, routes: [{ name: 'join/index' }] });
 });
+
+it('a modal with a screen above it leaves too', () => {
+  const next = withoutCoveredSheets(
+    stack('(home)', 'crawl/plan/index', 'crawl/plan/choose-route', 'join/index'),
+  );
+  expect(next?.routes.map(({ name }) => name)).toEqual([
+    '(home)',
+    'crawl/plan/index',
+    'join/index',
+  ]);
+});
+
+it('the top is the route at the index: a sheet with only preloaded routes after it stays', () => {
+  const open = { ...stack('(home)', 'new', 'join/index'), index: 1 };
+  expect(withoutCoveredSheets(open)).toBeNull();
+  const covered = { ...stack('(home)', 'new', 'profile', 'join/index'), index: 2 };
+  expect(withoutCoveredSheets(covered)).toMatchObject({
+    index: 1,
+    routes: [{ name: '(home)' }, { name: 'profile' }, { name: 'join/index' }],
+  });
+});

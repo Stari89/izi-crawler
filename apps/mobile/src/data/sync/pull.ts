@@ -34,8 +34,10 @@ const MAX_REQUESTS = 1000;
 // How many changes of crawls' feeds are kept aside at a time, over all crawls: see below.
 export const HELD_CHANGES_MAX = 5 * FEED_PAGE_SIZE;
 
-// The pages of one crawl's feed that are kept aside, as one, and where the next one starts.
-type HeldCrawl = { changes: OkCrawl['changes']; position: number };
+// The pages of one crawl's feed that are kept aside, as one, where the next one starts, and the
+// stored position the read began from (0, or a higher one when the server started the feed again):
+// it stays the stored one until the pages are written.
+type HeldCrawl = { changes: OkCrawl['changes']; position: number; stored: number };
 type HeldCrawls = ReadonlyMap<string, HeldCrawl>;
 
 // Reads the person's feed and the feed of every crawl it names to their ends. Each answer is
@@ -140,7 +142,7 @@ async function nextRequest(
   const crawls = (await crawlsToAsk(db, done, begun, scope)).slice(0, PULL_MAX_CRAWLS);
   return {
     person: { after },
-    // The same for a crawl: its stored position is still 0.
+    // The same for a crawl.
     crawls: crawls.map((crawl) => ({
       crawlId: crawl.crawlId,
       after: heldCrawls.get(crawl.crawlId)?.position ?? crawl.after,
@@ -208,20 +210,26 @@ async function writeAnswer(
     }
     // The person's page may have removed the crawl, and even named it again at 0. This page then
     // follows on rows that are gone: the crawl is asked for again, if it still has a position.
-    // A crawl with pages kept aside was asked from their end, and its stored position is 0: named
-    // again at 0, its pages are still the start of its feed, and the read goes on.
-    if ((await positionOf(tx, crawl.crawlId)) !== (before ? 0 : asked)) continue;
+    // A crawl with pages kept aside was asked from their end, and its stored position is the one
+    // their read began from. Named again at 0 after a read that began at 0, its pages are still
+    // the start of its feed, and the read goes on.
+    const stored = before ? before.stored : asked;
+    if ((await positionOf(tx, crawl.crawlId)) !== stored) continue;
     // As for the person's feed: a feed that started again drops the pages kept aside.
     const isRestart = asked > 0 && (crawl.changes[0]?.seq === 1 || crawl.position < asked);
     const earlier = before && !isRestart ? before.changes : [];
     const whole: OkCrawl = { ...crawl, changes: [...earlier, ...crawl.changes] };
     const isFromStart = before !== undefined || isRestart || asked === 0;
     if (isFromStart && crawl.more && heldCount() + whole.changes.length <= HELD_CHANGES_MAX) {
-      kept.set(crawl.crawlId, { changes: whole.changes, position: crawl.position });
+      kept.set(crawl.crawlId, { changes: whole.changes, position: crawl.position, stored });
       continue;
     }
     const isGone = await writeCrawlPage(tx, whole);
     if (!crawl.more && !isGone) read.push(crawl.crawlId);
+  }
+  // A crawl the person's page took away is not asked for again: its pages would stay, and count.
+  for (const crawlId of removed) {
+    if ((await positionOf(tx, crawlId)) === null) kept.delete(crawlId);
   }
   return { read, removed, named, kept };
 }

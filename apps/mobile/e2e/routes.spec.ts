@@ -68,6 +68,8 @@ test('the served version.json carries the expected version', async ({ request })
 });
 
 test('a deep path loaded directly returns the app', async ({ request }) => {
+  // Asked first, and alone, on a dev server that has built nothing yet, the bundle takes a while.
+  test.setTimeout(180_000);
   const page = await request.get('/crawl/friday-night/map');
   expect(page.status()).toBe(200);
   expect(page.headers()['content-type']).toContain('text/html');
@@ -79,7 +81,8 @@ test('a deep path loaded directly returns the app', async ({ request }) => {
   expect(scripts.length).toBeGreaterThan(0);
   for (const [, src] of scripts) {
     const bundle = new URL(src!.replaceAll('&amp;', '&'), 'http://page.invalid');
-    expect((await request.get(bundle.pathname + bundle.search)).status()).toBe(200);
+    const built = await request.get(bundle.pathname + bundle.search, { timeout: 150_000 });
+    expect(built.status()).toBe(200);
     const file = bundle.pathname.slice(bundle.pathname.lastIndexOf('/') + 1);
     const extension = file.slice(file.lastIndexOf('.'));
     const missing = bundle.pathname.slice(0, -file.length) + 'no-such-file' + extension;

@@ -1670,8 +1670,55 @@ describe('leaving and being removed', () => {
       await crawlsFromTheStart();
       const seen = watch('crawl_join_requests', readRequests);
       await pull();
-      for (const state of await seen()) expect(state).toEqual([]);
+      const states = await seen();
+      expect(states.length).toBeGreaterThan(0);
+      for (const state of states) expect(state).toEqual([]);
       expect(await readRequests()).toEqual([]);
+    });
+
+    it('a feed that started again below the stored position is read whole, over several pages', async () => {
+      const { crawlId } = await inCitasCrawl();
+      server.memberMadeAdmin(crawlId, me.personId);
+      await pull();
+      const roles = await readRoles();
+      const held = await positions();
+
+      // As after a server that started the crawl's feed again: the device is ahead of its end.
+      await db.run('UPDATE feed_positions SET position = 99 WHERE feed = ?', [crawlId]);
+      server.setPageSize(2);
+      const seen = watch('feed_positions', positions);
+      const before = requests().length;
+      await pull();
+      const asked = requests()
+        .slice(before)
+        .map(({ crawls }) => crawls[0]?.after);
+      expect(asked.slice(0, 3)).toEqual([99, 2, 4]);
+      expect(asked.length).toBeLessThan(10);
+      // The stored position goes from the old one to the feed's end in one step.
+      expect([...new Set((await seen()).map((state) => state[crawlId]))]).toEqual([
+        99,
+        held[crawlId],
+      ]);
+      expect(await readRoles()).toEqual(roles);
+      expect(await positions()).toEqual(held);
+    });
+
+    it('a crawl that answers unavailable while pages are kept aside is dropped, with them', async () => {
+      const { crawlId } = await inCitasCrawl();
+      await crawlsFromTheStart();
+      let count = 0;
+      const api: SyncApi = {
+        ...server,
+        pull: async (token, request) => {
+          const answer = await server.pull(token, request);
+          if (++count !== 2) return answer;
+          return { ...answer, crawls: [{ crawlId, status: 'unavailable' as const }] };
+        },
+      };
+      await pull(api);
+      expect(await readCrawls()).toEqual([]);
+      expect(await readMembers()).toEqual([]);
+      expect(Object.keys(await positions())).toEqual(['person']);
     });
 
     it('a pull that fails between two answers leaves the crawl as it was', async () => {
