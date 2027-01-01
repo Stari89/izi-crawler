@@ -18,8 +18,44 @@ env:
   IMAGE: ghcr.io/stari89/izi-crawler-api
   WEB_IMAGE: ghcr.io/stari89/izi-crawler-web
 
+# What runs when (the minutes on GitHub's runners are paid for):
+# - A pull request runs only the jobs its changes need: `changes` reads the changed paths and
+#   scripts/ci-changes.sh decides. Docs alone run nothing more.
+# - A push to main or a version tag only builds, smoke-tests and pushes the two images. The merged
+#   pull request ran the rest already; a pull request merged on an old base is not checked again.
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      check: ${{ steps.needs.outputs.check }}
+      deploy: ${{ steps.needs.outputs.deploy }}
+      shots: ${{ steps.needs.outputs.shots }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      # A renamed file counts with both its names. A failure here fails the run: nothing is skipped by mistake.
+      - name: Decide which jobs this pull request needs
+        id: needs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --paginate \
+            --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed-paths"
+          scripts/ci-changes.sh < "$RUNNER_TEMP/changed-paths" > "$RUNNER_TEMP/needs"
+          cat "$RUNNER_TEMP/needs"
+          cat "$RUNNER_TEMP/needs" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: changes
+    if: needs.changes.outputs.check == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -34,7 +70,10 @@ jobs:
       - run: npm run test:www
       - run: npm ci
         working-directory: deploy/screenshots
-      - run: npm run test:screenshots
+      - run: npm run test:screenshots:quick
+      # The shooters' tests take about ten minutes on a runner: only when the screenshot tooling changed.
+      - if: needs.changes.outputs.shots == 'true'
+        run: npm run test:screenshots:slow
       - run: npm run test:scripts
       - run: npm run dev:setup
       - run: npm run dev:infra
@@ -43,6 +82,8 @@ jobs:
 
   image:
     needs: check
+    # On a pull request after its checks; on main and on a tag, where `check` is skipped, always.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.check.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -103,6 +144,7 @@ jobs:
 
   web-image:
     needs: check
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.check.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -205,16 +247,36 @@ jobs:
         run: docker push --all-tags "$WEB_IMAGE"
 
   deploy-scripts:
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Shellcheck
         run: shellcheck -x deploy/scripts/*.sh deploy/scripts/test/*.sh deploy/host/izi-* deploy/host/*.sh deploy/host/test/*.sh deploy/caddy/test/*.sh deploy/builder/*.sh deploy/builder/test/*.sh deploy/mac/*.sh deploy/mac/test/*.sh scripts/*.sh scripts/test/*.sh deploy/screenshots/*.sh deploy/screenshots/test/*.sh
       # The rehearsals run the real Compose stack on the runner (ports 3100, 9100 and 8100; beta 3200, 9200, 8200).
+      # Both builds read the layer caches that the image jobs write on main, and write none.
+      - uses: docker/setup-buildx-action@v4
       - name: Build the API image the rehearsals need
-        run: docker build -f apps/api/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-api:rehearsal .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          load: true
+          tags: ${{ env.IMAGE }}:rehearsal
+          build-args: APP_VERSION=rehearsal
+          provenance: false
+          cache-from: type=gha,scope=api-image
       - name: Build the web image the rehearsals need
-        run: docker build -f apps/mobile/Dockerfile --build-arg APP_VERSION=rehearsal -t ghcr.io/stari89/izi-crawler-web:rehearsal .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/mobile/Dockerfile
+          load: true
+          tags: ${{ env.WEB_IMAGE }}:rehearsal
+          build-args: APP_VERSION=rehearsal
+          provenance: false
+          cache-from: type=gha,scope=web-image
       - name: Rehearse the staging stack
         run: deploy/scripts/test/rehearse-stack.sh
       - name: Rehearse the deploy script
@@ -248,6 +310,8 @@ jobs:
         run: deploy/mac/test/test-clean-shots.sh
       - name: Test image-meta.sh
         run: scripts/test/test-image-meta.sh
+      - name: Test ci-changes.sh
+        run: scripts/test/test-ci-changes.sh
       - name: Test resolve-ref.sh
         run: deploy/screenshots/test/test-resolve-ref.sh
       - name: Test ios-job-state.sh

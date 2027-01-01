@@ -104,6 +104,15 @@ npm run typecheck -w @izi-crawler/mobile
 
 `npm test -w @izi-crawler/api` needs no services. The e2e tests need the dev infrastructure running and the schema migrated (`npm run dev:infra`, `npm run db:migrate`); every test that writes data runs on `DB_NAME_TEST`, not on your dev database (the health and CORS tests boot the app on `DB_NAME` and only read). `test:api` runs the device's sync against a running API (`npm run dev:infra`, `npm run db:migrate`, `npm run dev:api`); it writes to that API's database and deletes the person it made at the end.
 
+### What CI runs
+
+The minutes on GitHub's runners are paid for, so CI (`.github/workflows/ci.yml`) runs only what a change needs:
+
+- **A pull request** runs the jobs its changed paths call for; `scripts/ci-changes.sh` decides, and its test lists the cases. Docs alone (`docs/**`, any `*.md`) run nothing. Anything else runs `check` and both image jobs. `deploy-scripts` (the rehearsals) runs when `deploy/**`, `scripts/**`, a Dockerfile, the lockfile, or the API's start, settings, health or migrations changed. The slow tests of the screenshot shooters run when `deploy/screenshots/**` changed.
+- **A push to `main` or a version tag** only builds, smoke-tests and pushes the two images. The pull request ran the rest. A pull request merged on an old base is not checked again, so update a branch that is far behind `main` before merging it.
+
+When a new part of the repo comes to matter to the rehearsals or the shooters, add its path to `scripts/ci-changes.sh`.
+
 ## Screenshots of a branch
 
 The "Screenshots" workflow (Actions tab) shoots every screen on the Dev list on the web, Android and iOS, at several device and window sizes, and publishes a page per branch at `https://izi-crawler.dko.si/screenshots/`. Push the branch, then run it from the branch:
