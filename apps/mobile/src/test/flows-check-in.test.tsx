@@ -911,6 +911,26 @@ describe('the Past crawl', () => {
 });
 
 describe('a crawl from a fixture', () => {
+  it('the Check in screen opened again by its address for another fixture shows that one, both ways', async () => {
+    const checkInOf = (fixture: string) =>
+      act(async () =>
+        router.navigate({
+          pathname: '/crawl/[crawlId]/check-in',
+          params: { crawlId: FIXTURE_CRAWL_ID, fixture },
+        }),
+      );
+    await renderApp(`/crawl/${FIXTURE_CRAWL_ID}/check-in?fixture=stops`);
+    expect(await screen.findByRole('radio', { name: 'Zlata riba, crew is here' })).toBeTruthy();
+    // A crawl with no stop: the name field, not an empty list.
+    await checkInOf('in-a-crawl');
+    expect(await screen.findByLabelText('Name of the place')).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+    // And back: the list, not the name field the screen had.
+    await checkInOf('stops');
+    expect(await screen.findByRole('radio', { name: 'Zlata riba, crew is here' })).toBeTruthy();
+    expect(screen.queryByLabelText('Name of the place')).toBeNull();
+  });
+
   it('stays on the fixture from the Stops tab through "Check in" and "Somewhere else" to the new stop', async () => {
     const stopsTab = `/crawl/${FIXTURE_CRAWL_ID}/stops`;
     const app = await renderApp(`${stopsTab}?fixture=stops`);

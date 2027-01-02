@@ -197,8 +197,9 @@ export function RealCheckIn({ crawlId }: { crawlId: string }) {
   // What the person chose. Undefined until they choose: the place the crew is at is then the
   // choice, unless they are there already.
   const [chosen, setChosen] = useState<string>();
-  const [first, setFirst] = useState<string | null>();
-  const [openedEmpty, setOpenedEmpty] = useState<boolean>();
+  // How the list was when it was first drawn, for this crawl in this database: a route opened
+  // by its address in a running app (Screenshots) reuses the screen for another fixture.
+  const [opened, setOpened] = useState<{ of: string; empty: boolean; crewAt: string | null }>();
   const { fixture } = useGlobalSearchParams<{ fixture?: string }>();
 
   if (instead !== null) return instead;
@@ -218,8 +219,13 @@ export function RealCheckIn({ crawlId }: { crawlId: string }) {
   // A crawl that has been nowhere has no list: the name field is here at once. It stays for as
   // long as the screen is open, also when someone else's first check-in arrives meanwhile: the
   // name being typed must not go, and the button under the finger must not become another.
-  if (openedEmpty === undefined) setOpenedEmpty(places.length === 0);
-  if (openedEmpty ?? places.length === 0) {
+  const of = `${crawlId} ${typeof fixture === 'string' ? fixture : ''}`;
+  const crewIsAt = places.find((place) => place.isCurrent && !place.iAmHere)?.placeId ?? null;
+  const asOpened =
+    opened?.of === of ? opened : { of, empty: places.length === 0, crewAt: crewIsAt };
+  if (asOpened !== opened) setOpened(asOpened);
+  // A list that lost its last place (the only check-in was undone) is the name field again.
+  if (asOpened.empty || places.length === 0) {
     return (
       <FormScreen pinBottom>
         {header}
@@ -231,9 +237,7 @@ export function RealCheckIn({ crawlId }: { crawlId: string }) {
   // What is selected before the person chooses is the crew's stop as it was when the list was
   // first drawn. It does not follow the crew after that: a check-in that arrives while the
   // screen is open must not move the selection under the finger.
-  const crewIsAt = places.find((place) => place.isCurrent && !place.iAmHere)?.placeId ?? null;
-  if (first === undefined) setFirst(crewIsAt);
-  const wanted = chosen ?? (first === undefined ? crewIsAt : first);
+  const wanted = chosen ?? asOpened.crewAt;
   const selected = places.find((place) => !place.iAmHere && place.placeId === wanted);
   const pickPlace: Href = {
     pathname: '/pick-place',
