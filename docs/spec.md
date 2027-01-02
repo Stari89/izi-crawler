@@ -218,7 +218,7 @@ The crew does not see each other with no connection. Each device shows its own a
 - An ad-hoc crawl can gain stops as it goes. A planned crawl can go off-route.
 - An admin can change the observer permissions at any time, let people in, and remove a member.
 - During a crawl, members have four views: a map (members, the route and its progress), the stops (visited, current and still ahead), the chat, and the crew (where everyone is and how to get back to them). Checking in is one tap away from all four.
-- The member who made a check-in, and any admin, can undo it. An undone check-in is gone for good; the member can check in again.
+- The member who made a check-in, and any admin, can undo it. An undone check-in does not come back.
 - The member who made a stop's first check-in (who moved the crew there), and any admin, can change the stop's venue. The stop moves as a whole, to a place the crawl has been or to a new one, and a new place keeps the pin of the old one.
 - Both work only while the crawl is on, and only for someone who is a member at that moment.
 

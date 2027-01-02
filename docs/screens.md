@@ -209,7 +209,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - A list of nearby venues with the nearest preselected (the selected venue has the gradient border). On a crawl with a route, the next stop comes first when it is nearby.
 - "Check in" moves the whole crew: the strip changes to the new stop and the chat gets a log line. The screen says so: "Checking in moves the whole crew."
 - **"I'm here too":** when a member is at the crew's current stop and hasn't checked in there, the bar button reads "I'm here too". One tap adds them to the stop, with no screen in between and no second stop. This is also how the Crew tab knows that a member who doesn't share their location is with the crew.
-- The member who made a check-in, and any admin, can change its venue or undo it. This is done from the Stop screen.
+- The member who made a check-in, and any admin, can undo it; the member who made a stop's first check-in, and any admin, can change the stop's venue. Both are done from the Stop screen.
 - Later: a "Check in" action outside the app, on Android's ongoing notification and on the app icon.
 - There is no check-out. A stop lasts until the next check-in elsewhere.
 - No photos on this screen.

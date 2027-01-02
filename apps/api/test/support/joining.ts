@@ -222,22 +222,23 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
     );
   /**
    * The crawl's stops, worked out here from the rows (no merge marks): each stop's place by its
-   * name and the names on its check-ins, in the shared order.
+   * name and the names on its check-ins, in the shared order. A stop is a run at one place by
+   * the place's ID: two places with one name are two stops.
    */
   async function stops(crawlId: string): Promise<{ place: string; by: (string | null)[] }[]> {
-    const rows: { place: string; name: string | null }[] = await ctx().ds.query(
-      `SELECT p.name AS place, k.person_name AS name FROM check_ins k
+    const rows: { place_id: string; place: string; name: string | null }[] = await ctx().ds.query(
+      `SELECT k.place_id, p.name AS place, k.person_name AS name FROM check_ins k
          JOIN crawl_places p ON p.id = k.place_id
        WHERE k.crawl_id = $1 AND k.undone_at IS NULL ORDER BY k.happened_at, k.id`,
       [crawlId],
     );
-    const found: { place: string; by: (string | null)[] }[] = [];
+    const found: { id: string; place: string; by: (string | null)[] }[] = [];
     for (const row of rows) {
       const last = found.at(-1);
-      if (last && last.place === row.place) last.by.push(row.name);
-      else found.push({ place: row.place, by: [row.name] });
+      if (last && last.id === row.place_id) last.by.push(row.name);
+      else found.push({ id: row.place_id, place: row.place, by: [row.name] });
     }
-    return found;
+    return found.map(({ place, by }) => ({ place, by }));
   }
 
   /**
@@ -278,7 +279,7 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
     }
     const before = await written();
     const answers = new Set<string>();
-    for (const id of [crawlId, uuidV7()]) {
+    for (const id of [crawlId, uuidV7(), 'not-an-id']) {
       for (const checkInId of checkInIds) {
         const sent = [await undo(outsider, id, checkInId)];
         for (const place of places) sent.push(await changeVenue(outsider, id, checkInId, place));

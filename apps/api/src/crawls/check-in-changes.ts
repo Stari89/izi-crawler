@@ -22,9 +22,10 @@ const checkInGone = () => apiError(409, 'check_in_gone', 'This check-in is not t
  * The checks come in one order, that of `CrawlAdmins`: a caller who is not a member gets the 404
  * of a crawl that does not exist, before anything of the crawl is looked at (someone who left,
  * was removed, waits or was declined is no member); then the crawl must be on; then the check-in
- * must be there; then the right; and only after every refusal is a call with nothing to do
- * answered 200. So nobody without the right gets a 200, and what a refusal tells, it tells a
- * member, who has the crawl's feed.
+ * must be there; then the right. So nobody without the right gets a 200, and what a refusal
+ * tells, it tells a member, who has the crawl's feed. For a change of venue three more follow the
+ * right: a call with nothing to do is answered 200 (it writes nothing, so no bound can be in its
+ * way), then the crawl's bound on venue changes, and last a place that another crawl has.
  *
  * A check-in that is not there is one answer, `check_in_gone`, whatever the reason: it was
  * undone, the crawl never had it, another crawl has it, or the ID is no ID at all. So the answer

@@ -267,6 +267,34 @@ describe('an undo or a change of venue, at the same moment as something else', (
     });
   });
 
+  describe('a new place whose ID another crawl takes at the same moment', () => {
+    it('the other crawl’s insert is first: place_taken, and nothing is written', async () => {
+      const { ana, crawlId, anas, from } = await aStopAndALateCheckIn();
+      const eva = await j.adminWithCrawl('Eva');
+      const placeId = uuidV7();
+      // Another crawl's transaction has a place with this ID and has not committed: the call's
+      // look finds nothing, and its insert waits for that row.
+      const other = await holdTransaction(ds);
+      held.push(other);
+      await other.query(
+        `INSERT INTO crawl_places (id, crawl_id, name, source, created_at)
+         VALUES ($1, $2, 'Elsewhere', 'user', $3)`,
+        [placeId, eva.crawlId, clock.now()],
+      );
+
+      const changed = sent(j.changeVenue(ana, crawlId, anas.checkInId, { id: placeId }));
+      await waitForWaiting(ds, /INSERT INTO crawl_places/, 1);
+      await other.release();
+      const res = await changed;
+
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: 'place_taken' });
+      expect(await kindsFrom(crawlId, from)).toEqual([]);
+      expect(await j.stops(crawlId)).toEqual([{ place: 'Pri Mari', by: ['Ana'] }]);
+      expectQuiet();
+    });
+  });
+
   describe('the same call twice at once', () => {
     it('two undos of one check-in, by its maker and by an admin: one counts, the other is check_in_gone', async () => {
       const { dora, ana, crawlId, anas, from } = await aStopAndALateCheckIn();

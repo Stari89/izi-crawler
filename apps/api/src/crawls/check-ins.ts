@@ -283,15 +283,20 @@ export class CheckIns {
    *
    * - A new place takes the position of the place the stop was at, and that place's accuracy:
    *   whoever corrects a name an hour later stands somewhere else, so what was sent is not used.
-   * - A place ID that another crawl has cannot be used: `'place-taken'`.
    * - The place the stop is at already: `'nothing-to-do'`.
    * - The records all changes of venue write into one crawl's feed are counted on the crawl's
    *   row; a change that would pass `VENUE_CHANGE_RECORDS_MAX_PER_CRAWL` writes nothing:
    *   `'too-many-changes'`. Without it, moving a stop to and fro would grow the feed without end.
+   * - A place ID that another crawl has cannot be used: `'place-taken'`, looked at last.
    *
-   * The place the stop leaves stays: a place is never gone. Once places can be merged (the
-   * `same_as` mark, a later slice), a stop can hold check-ins at a place merged into its own;
-   * those do not move here, and that slice says what becomes of them.
+   * The place the stop leaves stays: a place is never gone. So a stop moved to the place of the
+   * stop next to it is one stop with it from then on, and nothing remembers that they were two;
+   * and a check-in that arrives later for the place the stop left is a stop there again.
+   *
+   * Once places can be merged (the `same_as` mark, a later slice), a stop can hold check-ins at
+   * a place merged into its own. Those do not move here, and a stop that holds only such
+   * check-ins is answered `'nothing-to-do'` though nothing moved: that slice says what becomes
+   * of both.
    */
   async moveStop(
     tx: EntityManager,
@@ -301,14 +306,19 @@ export class CheckIns {
     personId: string,
     now: Date,
   ): Promise<VenueChange> {
-    let place = await this.placeById(tx, sent.id);
-    if (place && place.crawl_id !== crawlId) return 'place-taken';
+    const found = await this.placeById(tx, sent.id);
+    // The crawl's own place with this ID, if it has one.
+    let place = found?.crawl_id === crawlId ? found : undefined;
     if (place && place.id === stop.placeId) return 'nothing-to-do';
     const moving = stop.checkIns
       .filter((one) => one.placeId === stop.placeId)
       .sort(compareCheckIns);
     if (moving.length === 0) return 'nothing-to-do';
 
+    // The bound comes before the look at other crawls, and a place of another crawl counts as
+    // the new place it was sent as. Asked the other way round, a crawl whose bound is reached
+    // would answer "taken" or "too many" for any place ID, for nothing and for ever: a way to
+    // ask whether an ID is in use anywhere that costs nothing and that nobody sees.
     const records = moving.length + (place ? 0 : 1);
     const counted: { venue_change_records: number }[] = await tx.query(
       'SELECT venue_change_records FROM crawls WHERE id = $1',
@@ -317,6 +327,7 @@ export class CheckIns {
     if (counted[0]!.venue_change_records + records > VENUE_CHANGE_RECORDS_MAX_PER_CRAWL) {
       return 'too-many-changes';
     }
+    if (found && !place) return 'place-taken';
 
     if (!place) {
       const inserted: PlaceRow[] = await tx.query(

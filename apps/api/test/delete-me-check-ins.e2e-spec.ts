@@ -199,6 +199,13 @@ describe('DELETE /me, and what the person checked in', () => {
     const feed = await j.crawlFeed(ana.crawlId);
     expect(feed.slice(0, before.length)).toEqual(forgotten(before, borut.personId, 'Borut Unique'));
     expectForgotten(feed, borut.personId, 'Borut Unique');
+    // His check-in is written again at the place the stop was moved to, and Cene's is not.
+    const appended = feed.slice(before.length).filter((change) => change.kind === 'check-in');
+    const moved = before.at(-1)!.record!.placeId;
+    expect(appended.map((change) => [change.record_id, change.record!.placeId])).toEqual(
+      expect.arrayContaining([[borutAtKlet.checkInId, moved]]),
+    );
+    expect(appended.every((change) => change.record!.personId === null)).toBe(true);
     // The place he made by changing the venue no longer says who made it.
     expect(await ds.query('SELECT 1 FROM crawl_places WHERE created_by IS NOT NULL')).toHaveLength(
       1,

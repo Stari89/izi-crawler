@@ -219,7 +219,7 @@ describe('undoing a check-in and changing a venue', () => {
       expect(await everything(crawlId, dora, borut)).toEqual(before);
     });
 
-    it('an ID typed in capitals is the same check-in, and the feed has the row’s spelling', async () => {
+    it('IDs typed in capitals, the crawl’s and the check-in’s, are the same check-in', async () => {
       const { borut, crawlId, boruts } = await aStopOfThree();
       done(await j.undo(borut, crawlId.toUpperCase(), boruts.checkInId.toUpperCase()));
       expect((await j.crawlFeed(crawlId)).at(-1)).toMatchObject({
@@ -334,6 +334,12 @@ describe('undoing a check-in and changing a venue', () => {
         results: [
           { id: action.id, status: 'refused', code: 'crawl_full', reason: REFUSALS.crawl_full },
         ],
+      });
+      // An undone ID in the full crawl is answered as any ID in use, never as "full": that
+      // would say it is no longer a check-in.
+      const undone = j.checkInAction(dora.crawlId, {}, { checkInId: last.checkInId });
+      expect((await j.push(dora, [undone])).body).toMatchObject({
+        results: [{ status: 'refused', code: 'invalid_action' }],
       });
       expect(await j.crawlFeed(dora.crawlId)).toEqual(before);
     });
@@ -534,6 +540,62 @@ describe('undoing a check-in and changing a venue', () => {
       expect(undone[0]!.place_id).toBe(anas.place.id);
     });
 
+    it('a stop whose first check-in is nobody’s (its maker deleted their data): an admin only', async () => {
+      const { dora, ana, borut, cene, crawlId, boruts } = await aStopOfThree();
+      expect((await j.deleteMe(ana)).status).toBe(204);
+
+      // Borut's is the first check-in that is somebody's; that gives him nothing.
+      notYours(await j.changeVenue(borut, crawlId, boruts.checkInId));
+      notYours(await j.changeVenue(cene, crawlId, boruts.checkInId));
+      done(await j.changeVenue(dora, crawlId, boruts.checkInId, { name: 'Klet' }));
+      expect(await j.stops(crawlId)).toEqual([{ place: 'Klet', by: [null, 'Borut', 'Cene'] }]);
+    });
+
+    it('IDs typed in capitals, the crawl’s, the check-in’s and the place’s, are the same rows', async () => {
+      const { dora, ana, crawlId, anas } = await aStopOfThree();
+      const klet = await checkedIn(dora, crawlId, { name: 'Klet' });
+      const up = (id: string) => id.toUpperCase();
+
+      done(await j.changeVenue(ana, up(crawlId), up(anas.checkInId), { id: up(klet.place.id) }));
+      expect(await j.stops(crawlId)).toEqual([
+        { place: 'Klet', by: ['Ana', 'Borut', 'Cene', 'Dora'] },
+      ]);
+      // A new place sent in capitals is written in the one spelling rows have.
+      const bar = uuidV7();
+      done(
+        await j.changeVenue(dora, up(crawlId), up(anas.checkInId), { id: up(bar), name: 'Bar' }),
+      );
+      const written = (await j.crawlFeed(crawlId)).slice(-5);
+      expect(written[0]).toMatchObject({ kind: 'place', record_id: bar, record: { id: bar } });
+      for (const change of written.slice(1)) expect(change.record!.placeId).toBe(bar);
+    });
+
+    it('the stop is worked out with the merge marks followed, and only the check-ins at its own place move', async () => {
+      // No call writes the mark yet (the same-place slice will); it is set by hand here.
+      const dora = await j.adminWithCrawl('Dora');
+      const ana = await member(dora, 'Ana');
+      const borut = await member(dora, 'Borut');
+      const crawlId = dora.crawlId;
+      const anas = await checkedIn(ana, crawlId, { name: 'Pri Mari' });
+      const boruts = await checkedIn(borut, crawlId, { name: 'Mara' });
+      await ds.query('UPDATE crawl_places SET same_as = $2 WHERE id = $1', [
+        boruts.place.id,
+        anas.place.id,
+      ]);
+
+      // One stop, Ana its first: Borut's check-in at the merged place does not make him first.
+      notYours(await j.changeVenue(borut, crawlId, boruts.checkInId));
+      const before = (await j.crawlFeed(crawlId)).length;
+      done(await j.changeVenue(ana, crawlId, boruts.checkInId, { name: 'Klet' }));
+
+      const rows = await j.checkInRows(crawlId);
+      const klet = (await j.placeRows(crawlId)).at(-1)!;
+      expect(klet.name).toBe('Klet');
+      expect(rows.map((row) => row.place_id)).toEqual([klet.id, boruts.place.id]);
+      expect(kinds((await j.crawlFeed(crawlId)).slice(before))).toEqual(['place', 'check-in']);
+      expect(await venueRecords(crawlId)).toBe(2);
+    });
+
     it('a late check-in that lands first takes the right with it', async () => {
       const { ana, borut, crawlId, anas, mara } = await aStopOfThree();
       const anasTime = (await j.checkInRows(crawlId))[0]!.happened_at;
@@ -587,6 +649,38 @@ describe('undoing a check-in and changing a venue', () => {
           message: 'This place cannot be used',
         });
       }
+      expect(await everything(crawlId, dora, ana, eva)).toEqual(before);
+
+      // The count of venue changes is each crawl's own: a move here leaves the other crawl's at 0.
+      done(await j.changeVenue(ana, crawlId, anas.checkInId, { name: 'Klet' }));
+      expect(await venueRecords(crawlId)).toBe(4);
+      expect(await venueRecords(eva.crawlId)).toBe(0);
+    });
+
+    it('a crawl at its bound says so for any place ID, one another crawl has too: it is no way to ask whether an ID is in use', async () => {
+      const { dora, ana, crawlId, anas } = await aStopOfThree();
+      const eva = await j.adminWithCrawl('Eva');
+      const theirs = await checkedIn(eva, eva.crawlId, { name: 'Elsewhere' });
+      await ds.query('UPDATE crawls SET venue_change_records = $2 WHERE id = $1', [
+        crawlId,
+        VENUE_CHANGE_RECORDS_MAX_PER_CRAWL,
+      ]);
+      const before = await everything(crawlId, dora, ana, eva);
+
+      const answers = new Set<string>();
+      for (const caller of [ana, dora]) {
+        for (const place of [{ id: theirs.place.id }, { id: uuidV7() }]) {
+          const res = await j.changeVenue(caller, crawlId, anas.checkInId, place);
+          expect(res.status).toBe(409);
+          expect(res.body).toEqual({
+            statusCode: 409,
+            code: 'too_many_changes',
+            message: 'The venues of this crawl were changed too many times',
+          });
+          answers.add(JSON.stringify(res.body));
+        }
+      }
+      expect(answers.size).toBe(1);
       expect(await everything(crawlId, dora, ana, eva)).toEqual(before);
     });
 
@@ -671,7 +765,7 @@ describe('undoing a check-in and changing a venue', () => {
     });
 
     it('their own check-in is not theirs to undo or move once they left or were removed', async () => {
-      const { dora, ana, cene, crawlId, anas, cenes } = await aStopOfThree();
+      const { dora, ana, borut, cene, crawlId, anas, boruts, cenes } = await aStopOfThree();
       expect((await j.leave(ana, crawlId)).status).toBe(200);
       await j.removed(dora, crawlId, cene);
       const before = await everything(crawlId, dora, ana, cene);
@@ -686,8 +780,16 @@ describe('undoing a check-in and changing a venue', () => {
         expect(res.body).toEqual(NOT_FOUND);
       }
       expect(await everything(crawlId, dora, ana, cene)).toEqual(before);
-      // The stop goes on without its first maker: only an admin can change it now.
+      // The stop goes on without its first maker: only an admin can change it now. Borut, whose
+      // check-in is the first of a member who is still there, does not inherit the right.
+      notYours(await j.changeVenue(borut, crawlId, boruts.checkInId));
+      notYours(await j.changeVenue(borut, crawlId, anas.checkInId));
       done(await j.changeVenue(dora, crawlId, anas.checkInId, { name: 'Klet' }));
+      // The place is made by whoever changed the venue, not by the stop's first.
+      expect((await j.placeRows(crawlId)).at(-1)).toMatchObject({
+        name: 'Klet',
+        created_by: dora.personId,
+      });
     });
 
     it('a crawl that has ended: crawl_ended for a member, whatever else is wrong, and nothing is written', async () => {
