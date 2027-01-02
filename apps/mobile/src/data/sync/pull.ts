@@ -1,4 +1,5 @@
 import {
+  type CheckInRecord,
   type CrawlDetailsRecord,
   FEED_PAGE_SIZE,
   type CrawlJoinRequestRecord,
@@ -6,6 +7,7 @@ import {
   type MemberRecord,
   type MyCrawlRecord,
   type MyJoinRequestRecord,
+  type PlaceRecord,
   PULL_MAX_CRAWLS,
   type PullRequest,
   type ReceivedCrawlChange,
@@ -196,6 +198,12 @@ async function writeAnswer(
     else named.push(change.record.id);
   }
   if (person !== null) await writePosition(tx, PERSON_FEED, person.position);
+  // Now that the page is written whole: a crawl it took away and did not bring back is gone,
+  // and what waited to be sent into it goes with it. Not at the gone itself: a feed that is read
+  // again from its start tells of a removal the person was let back in after.
+  for (const crawlId of removed) {
+    if (!(await hasCrawl(tx, crawlId))) await dropUnsent(tx, crawlId);
+  }
 
   const read: string[] = [];
   const kept = new Map(held);
@@ -206,6 +214,7 @@ async function writeAnswer(
     kept.delete(crawl.crawlId);
     if (crawl.status === 'unavailable') {
       await removeCrawl(tx, crawl.crawlId);
+      await dropUnsent(tx, crawl.crawlId);
       continue;
     }
     // The person's page may have removed the crawl, and even named it again at 0. This page then
@@ -271,6 +280,7 @@ async function writeCrawlPage(
     if ('gone' in change && change.kind === 'crawl') {
       // The end of the feed: no position is left behind.
       await removeCrawl(tx, crawlId);
+      await dropUnsent(tx, crawlId);
       return true;
     }
     await writeCrawlChange(tx, crawlId, change);
@@ -285,11 +295,12 @@ async function writeCrawlChange(
   change: ReceivedCrawlChange,
 ): Promise<void> {
   if ('skipped' in change) return;
-  // Places and check-ins (feature 3) are not stored yet, so they are passed over by name. The
-  // migration that adds their tables sets every feed's position back to 0, and they are read
-  // again then.
-  if (change.kind === 'place' || change.kind === 'check-in') return;
   if ('gone' in change) {
+    // A check-in that was undone. The row is the page's crawl's.
+    if (change.kind === 'check-in') {
+      await tx.run('DELETE FROM check_ins WHERE crawl_id = ? AND id = ?', [crawlId, change.id]);
+      return;
+    }
     // A request that was answered or cancelled, or whose crawl ended.
     if (change.kind === 'join-request') {
       await tx.run('DELETE FROM crawl_join_requests WHERE crawl_id = ? AND id = ?', [
@@ -304,6 +315,10 @@ async function writeCrawlChange(
     ]);
   } else if (change.kind === 'join-request') {
     await writeJoinRequest(tx, crawlId, change.record);
+  } else if (change.kind === 'place') {
+    await writePlace(tx, crawlId, change.record);
+  } else if (change.kind === 'check-in') {
+    await writeCheckIn(tx, crawlId, change.record);
   } else if (change.kind === 'crawl') {
     await writeCrawl(tx, change.record);
   } else if (change.kind === 'member') {
@@ -394,6 +409,37 @@ async function writeJoinRequest(tx: Queries, crawlId: string, record: CrawlJoinR
   );
 }
 
+// A place of this crawl. The record replaces the whole row, also a row this device made with a
+// check-in of its own: the server has the place now, as its first writer made it. A row with the
+// same ID that belongs to another crawl is left alone: IDs are made at random, and a server that
+// sent one twice must not move a place between crawls.
+async function writePlace(tx: Queries, crawlId: string, record: PlaceRecord) {
+  const { id, name, lat, lng, source, sourceId, sameAs, sameAsCheckInId } = record;
+  if (await tx.get('SELECT 1 FROM crawl_places WHERE id = ? AND crawl_id <> ?', [id, crawlId])) {
+    return;
+  }
+  await tx.run(
+    `REPLACE INTO crawl_places
+       (id, crawl_id, name, lat, lng, source, source_id, same_as, same_as_check_in_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, crawlId, name, lat, lng, source, sourceId, sameAs, sameAsCheckInId],
+  );
+}
+
+// A check-in of this crawl, with the time the server gave it. It replaces the whole row, also
+// this person's own unsent one of the same ID: it is the same check-in, and it is sent.
+async function writeCheckIn(tx: Queries, crawlId: string, record: CheckInRecord) {
+  const { id, placeId, personId, name, happenedAt } = record;
+  if (await tx.get('SELECT 1 FROM check_ins WHERE id = ? AND crawl_id <> ?', [id, crawlId])) {
+    return;
+  }
+  await tx.run(
+    `REPLACE INTO check_ins (id, crawl_id, place_id, person_id, name, happened_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [id, crawlId, placeId, personId, name, happenedAt],
+  );
+}
+
 // The person's own request to join. There is one row at most: a person waits in one crawl at a
 // time, and a newer request's record replaces whatever an older one left (its last record,
 // `let-in` or `ended`, is never followed by a gone).
@@ -419,14 +465,35 @@ async function writeMyJoinRequest(tx: Queries, record: MyJoinRequestRecord) {
   );
 }
 
-// Everything the device holds of the crawl. Never a removal notice: that is what is left when
-// the crawl is gone.
+// Everything the device holds of the crawl that came from the server. Never a removal notice:
+// that is what is left when the crawl is gone. And not what this person made and has not sent:
+// `dropUnsent` takes that, once the crawl is known to be gone for good.
 async function removeCrawl(tx: Queries, crawlId: string): Promise<void> {
   await tx.run('DELETE FROM crawl_join_requests WHERE crawl_id = ?', [crawlId]);
   await tx.run('DELETE FROM crawl_details WHERE crawl_id = ?', [crawlId]);
   await tx.run('DELETE FROM crawl_members WHERE crawl_id = ?', [crawlId]);
+  await tx.run('DELETE FROM check_ins WHERE crawl_id = ? AND pending_action_id IS NULL', [crawlId]);
+  await tx.run('DELETE FROM crawl_places WHERE crawl_id = ? AND pending_action_id IS NULL', [
+    crawlId,
+  ]);
   await tx.run('DELETE FROM crawls WHERE id = ?', [crawlId]);
   await tx.run('DELETE FROM feed_positions WHERE feed = ?', [crawlId]);
+}
+
+// The crawl went from the device: the person was removed from it, or the server has it no
+// more. What they made for it and did not send goes with it (the spec, "Without a connection",
+// rule 9): the outbox entries that belong to the crawl, whatever their state, also one that was
+// sent once and is still waiting for its answer, and the rows those entries wrote. This is not
+// the person's "Discard", which may not take an entry that is on its way: there is no crawl
+// left for the entry to belong to, and the server refuses it anyway.
+async function dropUnsent(tx: Queries, crawlId: string): Promise<void> {
+  await tx.run('DELETE FROM outbox WHERE crawl_id = ?', [crawlId]);
+  await tx.run('DELETE FROM check_ins WHERE crawl_id = ?', [crawlId]);
+  await tx.run('DELETE FROM crawl_places WHERE crawl_id = ?', [crawlId]);
+}
+
+async function hasCrawl(db: Queries, crawlId: string): Promise<boolean> {
+  return (await db.get('SELECT 1 FROM crawls WHERE id = ?', [crawlId])) !== null;
 }
 
 async function positionOf(db: Queries, feed: string): Promise<number | null> {

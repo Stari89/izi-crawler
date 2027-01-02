@@ -59,10 +59,10 @@ test('a started crawl opens on its own screens, is sent, and Home leads back to 
 }) => {
   const crawlId = await startFirstCrawl(page, 'Ana');
 
-  // Only what is true: no SOS, no "Check in", no crew strip.
+  // Only what is true: no SOS and no crew strip; "Check in" is real.
   await expect(title(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'SOS' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Check in' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check in', exact: true })).toBeVisible();
   await expect(page.getByText(/Crew is at/)).toHaveCount(0);
 
   await tab(page, 'Stops').click();

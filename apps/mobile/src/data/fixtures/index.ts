@@ -9,6 +9,8 @@ import {
   removed,
   startedOffline,
   startRefused,
+  stops,
+  stopsWaiting,
   waitingToJoin,
 } from './crawl-fixtures';
 import { empty } from './empty';
@@ -40,5 +42,7 @@ export const fixtureLibrary: {
     'join-declined': joinDeclined,
     'left-crawl': leftCrawl,
     removed,
+    stops,
+    'stops-waiting': stopsWaiting,
   },
 };

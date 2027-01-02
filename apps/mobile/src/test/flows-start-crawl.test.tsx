@@ -128,7 +128,7 @@ describe('starting a crawl', () => {
     // The title row: the made name, back, and nothing of what is not built.
     expect(await screen.findByText(await titleOf(crawlId))).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'SOS' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Check in' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check in' })).toBeTruthy();
     expect(screen.queryByText(/Crew is at/)).toBeNull();
     for (const name of ['Map', 'Stops', 'Chat', 'Crew']) expect(tab(name)).toBeTruthy();
 

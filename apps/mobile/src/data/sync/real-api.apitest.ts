@@ -7,6 +7,7 @@ import type { Database } from '../db/types';
 import { type AppData, createAppData } from '../app/app-data';
 import { deleteOnServer } from '../app/delete-my-data';
 import { answerJoinRequest } from '../crawl-join-requests';
+import { checkIn } from '../check-ins';
 import { saveCrawlSettings } from '../crawl-settings';
 import { startCrawl } from '../crawls';
 import { readIdentity } from '../identity/identity';
@@ -562,5 +563,141 @@ describe('the app-wide controller against the real API', () => {
         await device.close();
       }
     }
+  }, 90_000);
+
+  // Two devices: Ana starts a crawl and lets Bor in. Each checks in through the app's own
+  // action, and the other's device gets it by its pull. Then Bor is removed while a check-in of
+  // his has not been sent.
+  it("checks in at a new place and at the crew's, the other device follows, and a removed member's unsent check-in goes with the crawl", async () => {
+    app = createAppData({
+      open: (fixture) => openAppDatabase(fixture),
+      createApi: () => api,
+      deviceKeyStore: createMemoryKeyStore(),
+    });
+    app.open(null);
+    await until(async () => app.state().kind === 'open', 'the database is open');
+    await setName(app.database, 'Ana');
+    const crawlId = await startCrawl(app.database);
+    const codeOf = async () =>
+      (
+        await app.database.get<{ invite_code: string | null }>(
+          'SELECT invite_code FROM crawl_details WHERE crawl_id = ?',
+          [crawlId],
+        )
+      )?.invite_code ?? null;
+    await until(async () => (await codeOf()) !== null, 'the code came');
+    const code = (await codeOf())!;
+    const synced = async (device: AppData) => expect(await device.syncNow()).toBe(true);
+    const checkInsOn = (on: Database) =>
+      on.all<{ place: string; name: string | null; waits: number }>(
+        `SELECT p.name AS place, c.name, c.pending_action_id IS NOT NULL AS waits
+         FROM check_ins c JOIN crawl_places p ON p.id = c.place_id
+         WHERE c.crawl_id = ? ORDER BY c.happened_at, c.id`,
+        [crawlId],
+      );
+    const placesOn = (on: Database) =>
+      on.all<{
+        name: string;
+        lat: number | null;
+        lng: number | null;
+        source: string;
+        waits: number;
+      }>(
+        `SELECT name, lat, lng, source, pending_action_id IS NOT NULL AS waits
+         FROM crawl_places WHERE crawl_id = ? ORDER BY name`,
+        [crawlId],
+      );
+    const outboxOn = (on: Database) => on.all('SELECT type, status, crawl_id FROM outbox');
+
+    const bor = createTestDatabase();
+    await migrate(bor, migrations);
+    const guest = createAppData({
+      open: async () => ({ database: bor, fixture: null }),
+      createApi: () => api,
+      deviceKeyStore: createMemoryKeyStore(),
+    });
+    try {
+      guest.open(null);
+      await until(async () => guest.state().kind === 'open', "the guest's database is open");
+      await setName(bor, 'Bor');
+      expect(await askToJoin(guest, bor, code)).toBe('asked');
+      await synced(app);
+      const request = await app.database.get<{ id: string }>(
+        'SELECT id FROM crawl_join_requests WHERE crawl_id = ?',
+        [crawlId],
+      );
+      expect(await answerJoinRequest(app, crawlId, request!.id, 'let-in')).toBe('done');
+      await synced(guest);
+      const borId = (await readIdentity(bor))!.personId;
+
+      // Ana names a place, with a position. The server takes it, and the row stops waiting.
+      await checkIn(app.database, {
+        crawlId,
+        place: { name: 'Gostilna Lipa', position: { lat: 46.0511, lng: 14.5051, accuracyM: 9 } },
+      });
+      await synced(app);
+      await until(async () => (await waiting()) === 0, 'the check-in is sent');
+      expect(await checkInsOn(app.database)).toEqual([
+        { place: 'Gostilna Lipa', name: 'Ana', waits: 0 },
+      ]);
+      const sent = { name: 'Gostilna Lipa', lat: 46.0511, lng: 14.5051, source: 'user', waits: 0 };
+      expect(await placesOn(app.database)).toEqual([sent]);
+
+      // Bor's device gets the place and the check-in, and he adds himself to the stop.
+      await synced(guest);
+      expect(await checkInsOn(bor)).toEqual([{ place: 'Gostilna Lipa', name: 'Ana', waits: 0 }]);
+      expect(await placesOn(bor)).toEqual([sent]);
+      const place = await bor.get<{ id: string }>('SELECT id FROM crawl_places');
+      await checkIn(bor, { crawlId, place: { placeId: place!.id } });
+      await synced(guest);
+      await synced(app);
+      const both = [
+        { place: 'Gostilna Lipa', name: 'Ana', waits: 0 },
+        { place: 'Gostilna Lipa', name: 'Bor', waits: 0 },
+      ];
+      expect(await checkInsOn(app.database)).toEqual(both);
+      expect(await checkInsOn(bor)).toEqual(both);
+      expect(await placesOn(app.database)).toEqual([sent]);
+
+      // Bor's sync stops (no connection, as far as this test can make one), he moves the crew
+      // on to a place with no position, and Ana removes him before it is sent.
+      await guest.pauseSync();
+      await checkIn(bor, { crawlId, place: { name: 'Pet klobukov', position: null } });
+      expect(await outboxOn(bor)).toEqual([
+        { type: 'check-in', status: 'waiting', crawl_id: crawlId },
+      ]);
+      expect(
+        await app.call((server, token) => server.removeMember(token, crawlId, borId)),
+      ).toMatchObject({ kind: 'ok' });
+      await guest.startSyncNow();
+      await until(
+        async () => (await bor.get('SELECT 1 FROM crawls WHERE id = ?', [crawlId])) === null,
+        'the crawl is gone from the removed device',
+      );
+      // The crawl went, and what had not been sent for it went with it. The server refused the
+      // check-in or never got it: either way the crew has no stop at the second place.
+      await until(async () => (await outboxOn(bor)).length === 0, 'nothing waits');
+      expect(await checkInsOn(bor)).toEqual([]);
+      expect(await placesOn(bor)).toEqual([]);
+      expect(await bor.all('SELECT crawl_id, closed FROM removal_notices')).toEqual([
+        { crawl_id: crawlId, closed: 0 },
+      ]);
+      await synced(app);
+      expect(await checkInsOn(app.database)).toEqual(both);
+      expect(await placesOn(app.database)).toEqual([sent]);
+    } finally {
+      await guest.deleteMyData().catch(() => undefined);
+      await guest.close();
+    }
+
+    // Bor deleted his data: his check-in stays in Ana's crawl, with nobody's name.
+    await synced(app);
+    expect(await checkInsOn(app.database)).toEqual([
+      { place: 'Gostilna Lipa', name: 'Ana', waits: 0 },
+      { place: 'Gostilna Lipa', name: null, waits: 0 },
+    ]);
+    expect(await app.database.all('SELECT person_id FROM check_ins WHERE name IS NULL')).toEqual([
+      { person_id: null },
+    ]);
   }, 90_000);
 });

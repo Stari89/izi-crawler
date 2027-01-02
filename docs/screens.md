@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.19)
+# Izi Crawler: Screens (draft v0.20)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -43,7 +43,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
   - on the day of a planned crawl: that crawl, with "Open", and "Start the crawl" for an admin;
   - otherwise: "Start a crawl", in one tap.
 - The card's text in each state:
-  - active: the label "Live now" with a live dot, the crawl name, the crawl's crew line (for example "Crew is at Lajbah"), and "Back to crawl". Before the first check-in the line is "No stops yet", and while the crawl's start has not reached the server it is "Waiting to send";
+  - active: the label "Live now" with a live dot, the crawl name, the crawl's crew line (for example "Crew is at Lajbah"), and "Back to crawl". Before the first check-in the line is "No stops yet" (as built so far the line has no age with no connection), and while the crawl's start has not reached the server it is "Waiting to send";
   - waiting: the label "You asked to join", the crawl name, who started it and the member count (for someone who was removed from that crawl only its name, as it was then), "Waiting for an admin to let you in" (or "Waiting for the crew to let you in" when any member may answer), then "Open", which opens "Waiting to be let in", and "Cancel". Someone who was removed always sees the admin line. When the request was declined, the card's label is "You were not let in", with "Ask again" and a close button. When the crawl ends first, the card disappears. "Cancel", "Ask again" and the close button need a connection: with none they are off and the card says "Needs a connection". While a request waits, Home asks the server for the answer every few seconds, and the card becomes the crawl when the person is let in;
   - today: the label "Today · <time>", the crawl name, a line with the stops and the crew, then "Start the crawl" and "Open" for an admin, or "Open" alone for a member;
   - idle: the label "Tonight", "Going out?", "Start now and invite the crew on the way." and "Start a crawl".
@@ -54,7 +54,7 @@ There is no Welcome screen. The app opens on Home and asks nothing first. An inv
 - **"Crawl!" button:** a sheet with "Start a crawl", "Plan a crawl" and "Join a crawl". While the user is in an active crawl, "Start a crawl" and "Join a crawl" are disabled, with the line "You are in a crawl". While a request to join waits they are disabled too, with "You asked to join a crawl": the request is cancelled first, on the card.
 - **Routes tab:** see Routes.
 - While the user is in an active crawl, the app opens straight to it.
-- A crawl the user was removed from disappears from Home, and closes if one of its screens is open. A plain notice at the top of Crawls says so: the crawl's name as it was then, and "You were removed from this crawl". It never says who removed them. With Crawls open and a connection, it appears by itself within a few seconds, as the end of a crawl does. It stays until its close button is pressed, which needs no connection. Someone removed from two crawls has two notices, the newest first; someone an admin let back in has none for that crawl. Anything of theirs for that crawl that was not sent yet goes with it (built with feature 3: until then nothing of a crawl can wait unsent).
+- A crawl the user was removed from disappears from Home, and closes if one of its screens is open. A plain notice at the top of Crawls says so: the crawl's name as it was then, and "You were removed from this crawl". It never says who removed them. With Crawls open and a connection, it appears by itself within a few seconds, as the end of a crawl does. It stays until its close button is pressed, which needs no connection. Someone removed from two crawls has two notices, the newest first; someone an admin let back in has none for that crawl. Anything of theirs for that crawl that was not sent yet goes with it: a check-in that was waiting to send is not sent, also one a try had gone out for.
 - Starting a crawl for the first time opens "Who are you?" before Location.
 - A crawl that was discarded, or one this device does not hold, shows "Crawl not found". An ended crawl opened by its address, whichever of its screens it names, opens as "Past crawl".
 
@@ -168,6 +168,9 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - Off-route check-ins appear where they happened.
 - A check-in that is waiting to send shows its stop dimmed, with a clock icon and "Waiting to send". A check-in that arrives late from another member appears at the time it happened, so a stop can appear earlier in the list.
 - A stop that may be the same place as the one before it has the line "Same place as <name>?" under its name. The rule for when is in `docs/spec.md` ("Check-in trigger"). Observers do not see the line.
+- As built so far (feature 3, slice 3): the stops so far, the newest first, under the heading "Stops · 3"; "No stops yet" before the first. The stop the crew is at has the gradient border and a live dot. Each row has the place's name, "Arrived 22:10 · Stayed 35 min" ("So far 12 min" on the current stop, by the device's clock), and who checked in, whoever made the stop first: "Ana", "Ana and Bor", "Ana and 2 more", with "You" for the user. Someone who has deleted their data is "Someone". A row opens nothing yet (the Stop screen), and there are no stops ahead, no "Check in" on a row, no "Directions" and no "Add a stop".
+- A stop the user made that is waiting to send is dimmed, with the clock icon, "Waiting to send" and a "Discard" button on the row (until the Stop screen is built, which gets it). When the user only added themselves to a stop, the row is not dimmed and says "Your check-in is waiting to send", with the same button. Once a try to send it has gone out, "Discard" is off with the line "A try to send it has gone out. It can be discarded only once the server has answered."
+- A check-in the server would not take is no stop: nobody else has it. It is a row above the stops with the place's name, "Not sent: <reason>" and "Discard".
 
 ### Chat tab
 - Text messages and photos from members.
@@ -214,12 +217,14 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - There is no check-out. A stop lasts until the next check-in elsewhere.
 - No photos on this screen.
 - **No connection:** checking in works. The list holds the venues of the crawl's route and of its earlier stops, with the next stop first; "Somewhere else" offers only "Not listed?". The check-in shows at once as waiting to send.
+- As built so far (feature 3, slice 3): the heading "Where is the crew?", then the places the crawl has been at, the most recently visited first, each once. The place the crew is at has the pill "crew is here" and is chosen already, and the button then reads "I'm here too": it adds the user to that stop. When the user has checked in there, that row is off with the pill "You are here" and nothing is chosen. Choosing an earlier place and "Check in" moves the crew back there. "Somewhere else" opens Pick a place. A crawl that has been nowhere shows the name field of Pick a place here at once, labelled "The first stop", in place of an empty list. After the check-in the app shows the Stops tab, with Check in no longer beneath it. There are no nearby venues until venue search is built, and the bar button always reads "Check in": "I'm here too" is on this screen, and comes to the Stops tab next.
 
 ### Pick a place ("Somewhere else")
 - Search the venues (pubs, bars, beer gardens, nightclubs and cafes from OpenStreetMap), pick from the "Nearby" list, or use "Not listed?": enter a name, with a pin at the user's location. The screen says "The pin goes where you are standing."
 - The same picker adds stops to a route.
 - Until venue search is built (feature 12), only self-entered places and places the crawl already used are offered.
 - With no connection the search field is disabled, with the line "Needs a connection". "Not listed?" works.
+- As built so far (feature 3, slice 3), for a crawl: only "Not listed?" with the name field (1 to 60 characters), the line "The pin goes where you are standing." and the button "Check in here": one press names the place and checks in. No search field, no "Nearby" and no map. The location is asked for and read only after that press (the button says "Finding where you are..." meanwhile, five seconds at most once the user has answered the phone's question); with no location the check-in is made all the same and the place has no pin. When the user has already said no to the location, the line reads "The app may not read your location, so the place is saved without a pin." and nothing asks again. A name the crawl already has a place for, whatever its capitals, is that place: no second one is made and no location is read. Opened for a route it is still the sample screen.
 
 ### Stop
 - Opened from the Stops tab. Shows "Arrived", "Stayed" ("So far" on the current stop), who checked in, and the photos sent during the stop (at most six tiles). It names the member who made the check-in.
@@ -302,6 +307,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 - A crawl the user left is listed here too. Until that crawl ends it shows what it held when they left, with "You left this crawl" in place of "Watch the montage"; the montage arrives when the crawl ends. A crawl the user was removed from is not listed.
 - As built so far: on Home the row of a crawl the user left says "You left this crawl" where an ended one has the day it ended. Its Past crawl has a "You left this crawl" card in place of "Ended", with the day they left, the members as they were then (without the user) and the line "It is shown as it was when you left. The rest arrives when the crawl ends." Once the crawl has ended, both show it as any ended crawl, with all of it; that arrives with the next sync (when the app comes to the front, or the connection comes back); with Crawls open it comes by itself only while Crawls is asking for news anyway (a request is waiting, or the user is in another crawl). Any other screen of a crawl the user left opens its Past crawl. A crawl that ended because its last member left has nobody to count: its card says "No stops" only.
 - An "Ended" card with the summary and "Watch the montage", a map of the stops, and the stops as a numbered timeline (time, duration and photos under each name). A stop opens with its photos.
+- As built so far (feature 3, slice 3): the card counts the stops ("3 members · 2 stops"); their list comes with slice 4. A check-in of the user's own that the server did not take (made with no connection after the crawl had ended, for one) is listed under the card with "Not sent: " and the reason, and "Discard": the crawl's own screens are closed by then.
 - A crawl with no stops has the card only: the day it ended and "1 member · No stops". Until the montage is built (feature 10) the card has no "Watch the montage".
 - The Past crawl of a crawl that is still on opens that crawl.
 
@@ -332,7 +338,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 The rules are in `docs/spec.md` ("Without a connection"). On the screens:
 
 - **"Offline" pill:** small and muted, beside the title on Home and in the crawl's title row, for as long as there is no connection. Nothing pops up.
-- **Waiting to send:** something the member did with no connection appears at once, dimmed, with a clock icon and "Waiting to send". A long press offers "Discard".
+- **Waiting to send:** something the member did with no connection appears at once, dimmed, with a clock icon and "Waiting to send". A long press offers "Discard". A check-in has a "Discard" button in place of the long press (see "Stops tab").
 - **Refused:** an item the server would not take stays where it is, with "Not sent: <reason>" and "Discard". It is not red: red is for SOS.
 - **Needs a connection:** a button for something that cannot be done offline is disabled, with the one line "Needs a connection" under it.
 - **What still opens:** every screen of the user's own crawls, routes and past crawls, from the copy on the device.

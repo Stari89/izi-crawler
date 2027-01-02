@@ -278,3 +278,181 @@ export const removed: Fixture = {
     await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 5)");
   },
 };
+
+const PLACES = {
+  lipa: '00000000-0000-7000-8000-0000000d0001',
+  petKlobukov: '00000000-0000-7000-8000-0000000d0002',
+  zlataRiba: '00000000-0000-7000-8000-0000000d0003',
+  kavarnaRog: '00000000-0000-7000-8000-0000000d0004',
+} as const;
+
+async function insertPlace(
+  db: Queries,
+  place: { id: string; name: string; position?: readonly [number, number]; pending?: string },
+): Promise<void> {
+  const [lat, lng] = place.position ?? [null, null];
+  await db.run(
+    `INSERT INTO crawl_places (id, crawl_id, name, lat, lng, accuracy_m, source, pending_action_id)
+     VALUES (?, ?, ?, ?, ?, ?, 'user', ?)`,
+    [
+      place.id,
+      FIXTURE_CRAWL_ID,
+      place.name,
+      lat,
+      lng,
+      lat === null ? null : 12,
+      place.pending ?? null,
+    ],
+  );
+}
+
+async function insertCheckIn(
+  db: Queries,
+  checkIn: {
+    id: string;
+    placeId: string;
+    personId: string | null;
+    name: string | null;
+    at: string;
+    pending?: string;
+  },
+): Promise<void> {
+  await db.run(
+    `INSERT INTO check_ins (id, crawl_id, place_id, person_id, name, happened_at, pending_action_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      checkIn.id,
+      FIXTURE_CRAWL_ID,
+      checkIn.placeId,
+      checkIn.personId,
+      checkIn.name,
+      checkIn.at,
+      checkIn.pending ?? null,
+    ],
+  );
+}
+
+const checkInId = (n: number) => `00000000-0000-7000-8000-0000000f000${n}`;
+
+// Bor's crawl, three stops into the night, with Ana a plain member of it. Bor opened the first
+// two, and Cita came to the second; someone who has since deleted their data was at the first.
+// The crew is now at the third, where Bor and Cita have checked in and Ana has not.
+async function insertNight(db: Queries): Promise<void> {
+  await insertFixtureIdentity(db, true);
+  await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
+  await db.run("INSERT INTO crawls (id, name, started_at) VALUES (?, 'Stag night', ?)", [
+    FIXTURE_CRAWL_ID,
+    STARTED_AT,
+  ]);
+  await insertMember(db, { personId: BOR_ID, name: 'Bor', isAdmin: true, joinedAt: STARTED_AT });
+  await insertMember(db, {
+    personId: PERSON_ID,
+    name: 'Ana',
+    isAdmin: false,
+    joinedAt: '2026-12-18T19:25:00.000Z',
+  });
+  await insertMember(db, {
+    personId: CITA_ID,
+    name: 'Cita',
+    isAdmin: false,
+    joinedAt: '2026-12-18T19:40:00.000Z',
+  });
+  await insertDetails(db, { inviteCode: INVITE_CODE, startedByName: 'Bor' });
+  await insertPlace(db, { id: PLACES.lipa, name: 'Gostilna Lipa', position: [46.0511, 14.5051] });
+  await insertPlace(db, { id: PLACES.petKlobukov, name: 'Pet klobukov' });
+  await insertPlace(db, {
+    id: PLACES.zlataRiba,
+    name: 'Zlata riba',
+    position: [46.0489, 14.5074],
+  });
+  const at = (time: string) => `2026-12-18T${time}:00.000Z`;
+  const rows = [
+    [1, PLACES.lipa, BOR_ID, 'Bor', at('19:20')],
+    [2, PLACES.lipa, PERSON_ID, 'Ana', at('19:24')],
+    [3, PLACES.lipa, null, null, at('19:31')],
+    [4, PLACES.petKlobukov, BOR_ID, 'Bor', at('20:15')],
+    [5, PLACES.petKlobukov, CITA_ID, 'Cita', at('20:18')],
+    [6, PLACES.petKlobukov, PERSON_ID, 'Ana', at('20:21')],
+    [7, PLACES.zlataRiba, BOR_ID, 'Bor', at('21:28')],
+    [8, PLACES.zlataRiba, CITA_ID, 'Cita', at('21:30')],
+  ] as const;
+  for (const [n, placeId, personId, name, time] of rows) {
+    await insertCheckIn(db, { id: checkInId(n), placeId, personId, name, at: time });
+  }
+  await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 3)");
+  await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 18)', [FIXTURE_CRAWL_ID]);
+}
+
+export const stops: Fixture = { name: 'stops', clock: CLOCK, load: insertNight };
+
+const CHECK_IN_WAITING_ID = '00000000-0000-7000-8000-0000000a0021';
+const CHECK_IN_REFUSED_ID = '00000000-0000-7000-8000-0000000a0022';
+
+// The same night with no connection since Zlata riba: Ana moved the crew on to a fourth place,
+// and that check-in waits to be sent. An earlier one of hers the server would not take.
+export const stopsWaiting: Fixture = {
+  name: 'stops-waiting',
+  clock: CLOCK,
+  async load(db) {
+    await insertNight(db);
+    const refused = {
+      id: '00000000-0000-7000-8000-0000000d0005',
+      name: 'Bar Neon',
+      lat: null,
+      lng: null,
+      accuracyM: null,
+    };
+    await insertPlace(db, { ...refused, pending: CHECK_IN_REFUSED_ID });
+    await insertCheckIn(db, {
+      id: checkInId(0),
+      placeId: refused.id,
+      personId: PERSON_ID,
+      name: 'Ana',
+      at: '2026-12-18T21:10:00.000Z',
+      pending: CHECK_IN_REFUSED_ID,
+    });
+    await enqueue(db, {
+      id: CHECK_IN_REFUSED_ID,
+      type: 'check-in',
+      happenedAt: '2026-12-18T21:10:00.000Z',
+      crawlId: FIXTURE_CRAWL_ID,
+      checkInId: checkInId(0),
+      place: refused,
+      after: checkInId(6),
+    });
+    await db.run(
+      "UPDATE outbox SET status = 'refused', refusal_code = 'crawl_full', refusal_reason = ? WHERE id = ?",
+      [REFUSALS.crawl_full, CHECK_IN_REFUSED_ID],
+    );
+    const waiting = {
+      id: PLACES.kavarnaRog,
+      name: 'Kavarna Rog',
+      lat: 46.0502,
+      lng: 14.5102,
+      accuracyM: 12,
+    };
+    await insertPlace(db, {
+      id: waiting.id,
+      name: waiting.name,
+      position: [waiting.lat, waiting.lng],
+      pending: CHECK_IN_WAITING_ID,
+    });
+    await insertCheckIn(db, {
+      id: checkInId(9),
+      placeId: waiting.id,
+      personId: PERSON_ID,
+      name: 'Ana',
+      at: '2026-12-18T21:36:00.000Z',
+      pending: CHECK_IN_WAITING_ID,
+    });
+    await enqueue(db, {
+      id: CHECK_IN_WAITING_ID,
+      type: 'check-in',
+      happenedAt: '2026-12-18T21:36:00.000Z',
+      crawlId: FIXTURE_CRAWL_ID,
+      checkInId: checkInId(9),
+      place: waiting,
+      after: checkInId(8),
+    });
+  },
+};

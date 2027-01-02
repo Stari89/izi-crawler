@@ -1,6 +1,7 @@
-import type { Action } from '@izi-crawler/shared';
+import type { Action, CheckInAction } from '@izi-crawler/shared';
 import { act, waitFor } from '@testing-library/react-native';
 
+import { checkIn } from '../check-ins';
 import { nowIso, resetClock } from '../clock';
 import { startCrawl } from '../crawls';
 import type { Database } from '../db/types';
@@ -14,6 +15,7 @@ import {
   refuseEntry,
   renderDataHook,
 } from '../testing/device-database';
+import { crawlOf } from './entries';
 import { CannotDiscardError, discard, enqueue, hasWaiting, nextBatch, useOutbox } from './outbox';
 
 jest.mock('expo-crypto', () => jest.requireActual('../testing/expo-crypto-node'));
@@ -84,6 +86,76 @@ describe('enqueue', () => {
     expect(await ids()).toEqual([]);
     await add('Ana', eleven.slice(0, 10));
     expect(await ids()).toHaveLength(1);
+  });
+});
+
+describe('the crawl an action belongs to', () => {
+  const CRAWL = '00000000-0000-7000-8000-0000000c0001';
+  const OTHER = '00000000-0000-7000-8000-0000000c0002';
+  const envelope = () => ({ id: newId(), happenedAt: nowIso() });
+  const checkInInto = (crawlId: string, dependsOn?: string[]): CheckInAction => ({
+    ...envelope(),
+    type: 'check-in',
+    dependsOn,
+    crawlId,
+    checkInId: newId(),
+    place: { id: newId(), name: 'Pri Mari', lat: null, lng: null, accuracyM: null },
+    after: null,
+  });
+
+  it("crawlOf: a check-in's crawl; none for a name, and none for a crawl's start", () => {
+    expect(crawlOf(checkInInto(CRAWL))).toBe(CRAWL);
+    expect(crawlOf(checkInInto(OTHER))).toBe(OTHER);
+    expect(crawlOf({ ...envelope(), type: 'set-name', name: 'Ana' })).toBeNull();
+    // The start is the crawl itself: no feed can take away a crawl the server never heard of.
+    expect(crawlOf({ ...envelope(), type: 'start-crawl', crawlId: CRAWL })).toBeNull();
+  });
+
+  it('enqueue writes it next to the entry', async () => {
+    const start: Action = { ...envelope(), type: 'start-crawl', crawlId: CRAWL };
+    const actions = [
+      { ...envelope(), type: 'set-name', name: 'Ana' } as const,
+      start,
+      checkInInto(CRAWL, [start.id]),
+      checkInInto(OTHER),
+    ];
+    await db.transaction(async (tx) => {
+      for (const action of actions) await enqueue(tx, action);
+    });
+    expect(await db.all('SELECT id, type, crawl_id FROM outbox ORDER BY seq')).toEqual([
+      { id: actions[0]!.id, type: 'set-name', crawl_id: null },
+      { id: start.id, type: 'start-crawl', crawl_id: null },
+      { id: actions[2]!.id, type: 'check-in', crawl_id: CRAWL },
+      { id: actions[3]!.id, type: 'check-in', crawl_id: OTHER },
+    ]);
+  });
+
+  it('the actions the app itself makes: only a check-in has a crawl', async () => {
+    await setName(db, 'Ana');
+    const crawlId = await startCrawl(db);
+    await checkIn(db, { crawlId, place: { name: 'Pri Mari', position: null } });
+    expect(await db.all('SELECT type, crawl_id FROM outbox ORDER BY seq')).toEqual([
+      { type: 'set-name', crawl_id: null },
+      { type: 'start-crawl', crawl_id: null },
+      { type: 'check-in', crawl_id: crawlId },
+    ]);
+  });
+
+  it('enqueue refuses a check-in the server would refuse, and writes nothing', async () => {
+    const good = checkInInto(CRAWL);
+    const bad = [
+      { ...good, place: { ...good.place, lat: 46.05 } },
+      { ...good, place: { ...good.place, accuracyM: 5 } },
+      { ...good, place: { ...good.place, name: ' ' } },
+      { ...good, crawlId: 'stag' },
+      { ...good, table: 4 } as Action,
+    ];
+    for (const action of bad) {
+      await expect(db.transaction((tx) => enqueue(tx, action))).rejects.toMatchObject({
+        name: 'ZodError',
+      });
+    }
+    expect(await db.all('SELECT * FROM outbox')).toEqual([]);
   });
 });
 

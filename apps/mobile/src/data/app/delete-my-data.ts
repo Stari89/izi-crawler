@@ -13,6 +13,8 @@ export const DEVICE_TABLES = [
   'removal_notices',
   'my_join_request',
   'crawl_join_requests',
+  'check_ins',
+  'crawl_places',
   'crawl_details',
   'crawl_members',
   'crawls',

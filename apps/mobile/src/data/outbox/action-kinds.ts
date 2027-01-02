@@ -1,5 +1,6 @@
 import type { Action } from '@izi-crawler/shared';
 
+import { checkInKind } from '../check-ins';
 import { startCrawlKind } from '../crawls';
 import type { Queries } from '../db/types';
 import { setNameKind } from '../me';
@@ -16,6 +17,7 @@ export type ActionKind = {
 export const ACTION_KINDS: Readonly<Record<Action['type'], ActionKind>> = {
   'set-name': setNameKind,
   'start-crawl': startCrawlKind,
+  'check-in': checkInKind,
 };
 
 // Undefined for a type this version of the app does not know: a newer version wrote the entry.

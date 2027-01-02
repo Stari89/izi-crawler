@@ -105,8 +105,9 @@ describe('checkInActionSchema', () => {
       checkInActionSchema.safeParse({ ...checkIn, after: id(), dependsOn: [id()] }).success,
     ).toBe(true);
   });
-  it('is not an action a device writes yet', () => {
-    expect(actionSchema.safeParse(checkIn).success).toBe(false);
+  it('is an action a device writes', () => {
+    expect(actionSchema.parse(checkIn)).toEqual(checkIn);
+    expect(actionSchema.safeParse({ ...checkIn, extra: 1 }).success).toBe(false);
   });
   it('is read by the envelope with its crawl at the top', () => {
     expect(actionEnvelopeSchema.parse(checkIn).crawlId).toBe(checkIn.crawlId);

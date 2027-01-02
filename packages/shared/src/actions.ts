@@ -53,14 +53,11 @@ export const checkInActionSchema = z.strictObject({
 });
 export type CheckInAction = z.infer<typeof checkInActionSchema>;
 
-/**
- * The actions a device writes into its outbox. A check-in is not among them yet: the API takes
- * it, and the device gets it together with what it does to the device's own data (its kind in
- * `ACTION_KINDS`), in the slice that builds checking in.
- */
+/** The actions a device writes into its outbox. */
 export const actionSchema = z.discriminatedUnion('type', [
   setNameActionSchema,
   startCrawlActionSchema,
+  checkInActionSchema,
 ]);
 export type Action = z.infer<typeof actionSchema>;
 

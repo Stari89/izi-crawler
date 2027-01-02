@@ -210,6 +210,10 @@ export const startCrawlKind: ActionKind = {
     await tx.run('DELETE FROM crawl_members WHERE crawl_id = ?', [action.crawlId]);
     await tx.run('DELETE FROM crawl_details WHERE crawl_id = ?', [action.crawlId]);
     await tx.run('DELETE FROM crawl_join_requests WHERE crawl_id = ?', [action.crawlId]);
+    // The check-ins made in it went just before, each with its own entry: they depend on the
+    // start. These take whatever is left.
+    await tx.run('DELETE FROM check_ins WHERE crawl_id = ?', [action.crawlId]);
+    await tx.run('DELETE FROM crawl_places WHERE crawl_id = ?', [action.crawlId]);
     await tx.run('DELETE FROM crawls WHERE id = ?', [action.crawlId]);
   },
   // The feed brings the accepted crawl's rows. A refused crawl stays, for the screen to show it.

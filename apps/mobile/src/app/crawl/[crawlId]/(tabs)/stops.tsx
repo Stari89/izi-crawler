@@ -1,6 +1,6 @@
 import { useSampleCrawl } from '@/components/crawl-tabs/crawl-context';
 import { StopsTab } from '@/components/crawl-tabs/StopsTab';
-import { RealStopsTab } from '@/components/real-crawl/RealCrawlTabs';
+import { RealStopsTab } from '@/components/real-crawl/RealStopsTab';
 
 // A sample crawl is drawn by the sample's tab, a crawl from the database by its own.
 export default function StopsScreen() {

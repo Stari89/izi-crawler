@@ -33,6 +33,8 @@ export function useStoredSyncState():
       requests: Map<string, string>;
       positions: Map<string, number>;
       removals: string[];
+      // Per crawl: how many places and check-ins the device holds, and how many of them wait.
+      stops: Map<string, string>;
     }
   | undefined {
   const details = useRows<{
@@ -60,8 +62,27 @@ export function useStoredSyncState():
     [],
     ['removal_notices'],
   );
+  const places = useRows<{ crawl_id: string; held: number; unsent: number }>(
+    `SELECT crawl_id, count(*) AS held, count(pending_action_id) AS unsent
+     FROM crawl_places GROUP BY crawl_id`,
+    [],
+    ['crawl_places'],
+  );
+  const checkIns = useRows<{ crawl_id: string; held: number; unsent: number }>(
+    `SELECT crawl_id, count(*) AS held, count(pending_action_id) AS unsent
+     FROM check_ins GROUP BY crawl_id`,
+    [],
+    ['check_ins'],
+  );
   return useMemo(() => {
-    if (!details || !requests || !positions || !removals) return undefined;
+    if (!details || !requests || !positions || !removals || !places || !checkIns) return undefined;
+    const counted = (row: { held: number; unsent: number } | undefined) =>
+      row === undefined
+        ? '0'
+        : row.unsent > 0
+          ? `${row.held} (${row.unsent} not sent)`
+          : `${row.held}`;
+    const crawlIds = new Set([...places, ...checkIns].map((row) => row.crawl_id));
     // How many, not who: this screen is in every build, and a plain member is not shown the
     // names of those only an admin may answer.
     const held = new Map<string, { all: number; removed: number }>();
@@ -85,12 +106,20 @@ export function useStoredSyncState():
         ]),
       ),
       positions: new Map(positions.map((row) => [row.feed, row.position])),
+      stops: new Map(
+        [...crawlIds].map((crawlId) => [
+          crawlId,
+          `${counted(places.find((row) => row.crawl_id === crawlId))} places, ${counted(
+            checkIns.find((row) => row.crawl_id === crawlId),
+          )} check-ins`,
+        ]),
+      ),
       removals: removals.map(
         (row) =>
           `${row.crawl_id.slice(0, 8)} at ${row.removed_at}${row.closed === 1 ? ' (closed)' : ''}`,
       ),
     };
-  }, [details, requests, positions, removals]);
+  }, [details, requests, positions, removals, places, checkIns]);
 }
 
 // The identity exists from the first open: the app's root makes it.

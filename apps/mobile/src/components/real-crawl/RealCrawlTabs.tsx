@@ -38,14 +38,6 @@ export function RealMapTab() {
   );
 }
 
-export function RealStopsTab() {
-  return (
-    <View style={styles.empty}>
-      <Text variant="muted">No stops yet</Text>
-    </View>
-  );
-}
-
 // Who started the crawl is in its details. A crawl that has none yet (its start has not come
 // back from the server) has one member, who started it. With the details, no name means the
 // person who started it is gone or never gave one.
@@ -304,7 +296,6 @@ export function RealCrewTab() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   lines: {
     flexGrow: 1,
     justifyContent: 'flex-end',
