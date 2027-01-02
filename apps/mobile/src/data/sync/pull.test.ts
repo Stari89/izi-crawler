@@ -295,6 +295,49 @@ describe('a change the app cannot read', () => {
     expect(requests().at(-1)).toEqual({ person: { after: 3 }, crawls: [{ crawlId, after: 5 }] });
   });
 
+  it("a place and a check-in are passed over until they have tables, and a check-in's gone takes no member away", async () => {
+    const crawlId = await pushCrawl();
+    const beaId = await addBea(crawlId);
+    const placeId = newId();
+    server.deliverRaw(crawlId, {
+      kind: 'place',
+      id: placeId,
+      record: {
+        id: placeId,
+        crawlId,
+        name: 'Pri Mari',
+        lat: 46.05,
+        lng: 14.5,
+        source: 'user',
+        sourceId: null,
+        sameAs: null,
+        sameAsCheckInId: null,
+      },
+    });
+    // With a member's ID, as no server would send it: whatever a check-in's ID is, its changes
+    // are no member's.
+    server.deliverRaw(crawlId, {
+      kind: 'check-in',
+      id: beaId,
+      record: {
+        id: beaId,
+        crawlId,
+        placeId,
+        personId: beaId,
+        name: 'Bea',
+        happenedAt: nowIso(),
+      },
+    });
+    server.deliverRaw(crawlId, { kind: 'check-in', id: beaId, gone: true });
+    const before = await db.all('SELECT name FROM sqlite_master ORDER BY name');
+
+    await pull();
+
+    expect(await memberNames()).toEqual(['Ana', 'Bea']);
+    expect(await positions()).toEqual({ person: 3, [crawlId]: 7 });
+    expect(await db.all('SELECT name FROM sqlite_master ORDER BY name')).toEqual(before);
+  });
+
   it("a crawl's feed that ends below the device's position, as for someone who left, is kept there", async () => {
     const crawlId = await pushCrawl();
     await addBea(crawlId);

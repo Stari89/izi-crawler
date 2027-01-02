@@ -18,3 +18,7 @@ export const INVITE_MISSES_MAX = 10;
 export const INVITE_MISS_WINDOW_SECONDS = 600;
 /** The requests to join that may wait in one crawl at once. A person has one waiting request. */
 export const JOIN_REQUESTS_WAITING_MAX = 20;
+/** A place's name: up to this many characters. Venue names run longer than people's. */
+export const PLACE_NAME_MAX_LENGTH = 60;
+/** The check-ins one crawl takes. It bounds what one changed app can write into a crawl's feed. */
+export const CHECK_INS_MAX_PER_CRAWL = 1000;

@@ -12,6 +12,7 @@ import request, { type Response } from 'supertest';
 import type { DataSource } from 'typeorm';
 import { type FakeClock, bootTestApp, restoreDbName } from './support/app.js';
 import { type TestDevice, registeredDevice, uuidV7 } from './support/device.js';
+import { joining } from './support/joining.js';
 
 type SignedIn = TestDevice & { token: string };
 type Admin = SignedIn & { crawlId: string; code: string; startedAt: string };
@@ -165,7 +166,8 @@ describe('join requests', () => {
   /**
    * The privacy rule: someone who is not a member has nothing of the crawl but the records of
    * their own request. Their feed has no other kind of change about it, the crawl's feed is
-   * `unavailable`, every call on the crawl is the 404 of a crawl that does not exist, and no
+   * `unavailable`, every call on the crawl is the 404 of a crawl that does not exist, a check-in
+   * is refused as for a crawl that does not exist, and no
    * member's ID is anywhere in what they are sent.
    */
   async function expectNothingOfTheCrawl(
@@ -209,6 +211,8 @@ describe('join requests', () => {
         expect(res.body).toEqual(notFound);
       }
     }
+    // Nor can they check in to it: the answer is the one for a crawl that does not exist.
+    await joining(() => ({ app, ds, clock })).expectCheckInRefused(outsider, admin.crawlId);
   }
 
   describe('asking', () => {

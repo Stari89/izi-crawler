@@ -19,6 +19,8 @@ const TABLES = [
   'processed_actions',
   'join_requests',
   'crawl_past_members',
+  'crawl_places',
+  'check_ins',
 ];
 
 async function existingTables(ds: DataSource): Promise<string[]> {
@@ -318,7 +320,9 @@ describe('migrations', () => {
       await ds!.runMigrations();
       // Only up to this migration: the tables of the later ones are not there.
       expect(await existingTables(ds!)).toEqual(
-        TABLES.filter((t) => t !== 'join_requests' && t !== 'crawl_past_members'),
+        TABLES.filter(
+          (t) => !['join_requests', 'crawl_past_members', 'crawl_places', 'check_ins'].includes(t),
+        ),
       );
       // The second run gives the crawl a code again, in the feed's next number.
       expect((await row(ds, on)).feed_seq).toBe('4');
@@ -737,6 +741,109 @@ describe('migrations', () => {
       expect(await count(d, 'crawl_members')).toBe(0);
       expect(await count(d, 'crawl_changes')).toBe(0);
       expect(await count(d, 'persons')).toBe(1);
+    });
+
+    describe('places and check-ins', () => {
+      async function addCrawl(d: DataSource): Promise<string> {
+        const id = randomUUID();
+        await d.query(`INSERT INTO crawls (id, started_at, created_at) VALUES ($1, now(), now())`, [
+          id,
+        ]);
+        return id;
+      }
+      type Place = { name: string; lat: number | null; lng: number | null; acc: number | null };
+      async function addPlace(d: DataSource, crawlId: string, place: Partial<Place> = {}) {
+        const id = randomUUID();
+        const { name, lat, lng, acc } = { name: 'Mara', lat: null, lng: null, acc: null, ...place };
+        await d.query(
+          `INSERT INTO crawl_places (id, crawl_id, name, lat, lng, accuracy_m, source, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, 'user', now())`,
+          [id, crawlId, name, lat, lng, acc],
+        );
+        return id;
+      }
+      const addCheckIn = (d: DataSource, crawlId: string, placeId: string, personId?: string) =>
+        d.query(
+          `INSERT INTO check_ins (id, crawl_id, place_id, person_id, happened_at, received_at)
+           VALUES ($1, $2, $3, $4, now(), now())`,
+          [randomUUID(), crawlId, placeId, personId ?? null],
+        );
+
+      it('a place has a name of 1 to 60 characters', async () => {
+        const d = await migrated();
+        const crawl = await addCrawl(d);
+        await expect(addPlace(d, crawl, { name: '' })).rejects.toThrow();
+        await expect(addPlace(d, crawl, { name: 'x'.repeat(61) })).rejects.toThrow();
+        await expect(addPlace(d, crawl, { name: 'x'.repeat(60) })).resolves.toBeTruthy();
+      });
+
+      it('a position is whole and on the globe, and only a position has an accuracy', async () => {
+        const d = await migrated();
+        const crawl = await addCrawl(d);
+        for (const bad of [
+          { lat: 46 },
+          { lng: 14 },
+          { lat: 91, lng: 14 },
+          { lat: 46, lng: -181 },
+          { acc: 5 },
+          { lat: 46, lng: 14, acc: -1 },
+        ]) {
+          await expect(addPlace(d, crawl, bad), JSON.stringify(bad)).rejects.toThrow();
+        }
+        await expect(addPlace(d, crawl, { lat: 46, lng: 14, acc: 5 })).resolves.toBeTruthy();
+        await expect(addPlace(d, crawl, { lat: -90, lng: 180 })).resolves.toBeTruthy();
+      });
+
+      it('a check-in needs its place, and a place with a check-in cannot be deleted by itself', async () => {
+        const d = await migrated();
+        const crawl = await addCrawl(d);
+        const place = await addPlace(d, crawl);
+        await expect(addCheckIn(d, crawl, randomUUID())).rejects.toThrow();
+        await addCheckIn(d, crawl, place);
+        await expect(d.query('DELETE FROM crawl_places WHERE id = $1', [place])).rejects.toThrow();
+      });
+
+      it('deleting a crawl deletes its places and check-ins, and deleting a person deletes neither', async () => {
+        const d = await migrated();
+        const person = await addPerson(d);
+        const crawl = await addCrawl(d);
+        const other = await addCrawl(d);
+        const place = await addPlace(d, crawl);
+        await d.query('UPDATE crawl_places SET created_by = $1', [person]);
+        await addCheckIn(d, crawl, place, person);
+        await addCheckIn(d, crawl, await addPlace(d, crawl), person);
+        await addCheckIn(d, other, await addPlace(d, other));
+
+        // No foreign key names a person: the API makes the rows nobody's itself.
+        await d.query('DELETE FROM persons WHERE id = $1', [person]);
+        expect([await count(d, 'crawl_places'), await count(d, 'check_ins')]).toEqual([3, 3]);
+
+        await d.query('DELETE FROM crawls WHERE id = $1', [crawl]);
+        expect([await count(d, 'crawl_places'), await count(d, 'check_ins')]).toEqual([1, 1]);
+      });
+
+      it('has the indexes the API reads by', async () => {
+        const d = await migrated();
+        const rows: { indexname: string; indexdef: string }[] = await d.query(
+          `SELECT indexname, indexdef FROM pg_indexes
+           WHERE tablename IN ('crawl_places', 'check_ins') ORDER BY indexname`,
+        );
+        const defs = Object.fromEntries(rows.map((row) => [row.indexname, row.indexdef]));
+        expect(defs.crawl_places_crawl_id).toMatch(/\(crawl_id\)$/);
+        expect(defs.check_ins_crawl_time).toMatch(/\(crawl_id, happened_at, id\)$/);
+        expect(defs.check_ins_place_id).toMatch(/\(place_id\)$/);
+        expect(defs.check_ins_person_id).toMatch(/\(person_id\) WHERE \(person_id IS NOT NULL\)$/);
+      });
+
+      it('its down takes both tables away, and it runs again', async () => {
+        const d = await migrated();
+        await d.undoLastMigration();
+        expect(await existingTables(d)).toEqual(
+          TABLES.filter((t) => t !== 'crawl_places' && t !== 'check_ins'),
+        );
+        await d.runMigrations();
+        expect(await existingTables(d)).toEqual(TABLES);
+      });
     });
   });
 });

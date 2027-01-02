@@ -84,31 +84,54 @@ export class CrawlLocks {
   }
 
   /**
-   * For the push, after it locked the person: locks every crawl that is on and that the person
-   * is a member of or waits to be let into, in ascending ID, in one statement. While the person's
-   * row is held the crawls they are tied to do not change, so every crawl a handler then writes
-   * to is either locked here or a row the transaction inserted itself: a new name is written to
-   * the member record and to the waiting request, and a start drops the waiting request. A crawl that ended while this waited for its row stays locked
-   * until the transaction ends, though it is no longer on: harmless, nothing writes to it.
+   * For the push, after it locked the person: locks, in ascending ID and in one statement,
+   * - every crawl that is on and that the person is a member of or waits to be let into, and
+   * - of the crawls the push's actions name (`crawlId` at the top of an action), those the person
+   *   is a member of or left, ended ones too: something done in a crawl before its end, or
+   *   before its maker left, is accepted whenever it arrives.
+   *
+   * While the person's row is held the crawls they are tied to do not change, so every crawl a
+   * handler then writes to is either locked here or a row the transaction inserted itself: a new
+   * name is written to the member record and to the waiting request, a start drops the waiting
+   * request, and a check-in is written to the crawl it names. A crawl that is named and that the
+   * person is a stranger to, waits for or was removed from is not locked: nobody can make a push
+   * lock a crew's crawl by knowing its ID, and the handler refuses such an action without having
+   * looked at the crawl. A crawl that a `start-crawl` of the same push names does not exist yet.
+   *
+   * A crawl that ended while this waited for its row stays locked until the transaction ends,
+   * though it may no longer be one of these: harmless.
+   *
+   * **A later action that belongs to a crawl carries `crawlId` at its top** and is then locked
+   * for here with no further change.
    */
-  async lockCrawlsThatAreOn(tx: EntityManager, personId: string): Promise<void> {
+  async lockCrawlsOfPush(
+    tx: EntityManager,
+    personId: string,
+    namedCrawlIds: string[],
+  ): Promise<void> {
     await tx.query(
       `SELECT c.id FROM crawls c
-       WHERE c.ended_at IS NULL
-         AND (EXISTS (SELECT 1 FROM crawl_members m
-                      WHERE m.crawl_id = c.id AND m.person_id = $1)
-              OR EXISTS (SELECT 1 FROM join_requests r
-                         WHERE r.crawl_id = c.id AND r.person_id = $1 AND r.status = 'waiting'))
+       WHERE (c.ended_at IS NULL
+              AND (EXISTS (SELECT 1 FROM crawl_members m
+                           WHERE m.crawl_id = c.id AND m.person_id = $1)
+                   OR EXISTS (SELECT 1 FROM join_requests r
+                              WHERE r.crawl_id = c.id AND r.person_id = $1
+                                AND r.status = 'waiting')))
+          OR (c.id = ANY($2::uuid[])
+              AND (EXISTS (SELECT 1 FROM crawl_members m
+                           WHERE m.crawl_id = c.id AND m.person_id = $1)
+                   OR EXISTS (SELECT 1 FROM crawl_past_members p
+                              WHERE p.crawl_id = c.id AND p.person_id = $1 AND p.how = 'left')))
        ORDER BY c.id FOR UPDATE OF c`,
-      [personId],
+      [personId, namedCrawlIds],
     );
   }
 
   /**
    * For "Delete my data", after it locked the person: locks every crawl the person is tied to
-   * in any way (a member of it, its starter, with a request in it, waiting or declined, or
-   * someone who left it or was removed from it), ended ones too, in ascending ID, in one
-   * statement, and answers with their IDs in that order. A crawl the person ever asked to join
+   * in any way (a member of it, its starter, with a request in it, waiting or declined, someone
+   * who left it or was removed from it, or with a check-in in it), ended ones too, in ascending
+   * ID, in one statement, and answers with their IDs in that order. A crawl the person ever asked to join
    * is among them, whatever became of the request: its feed holds their name in that request's
    * records, and the deletion takes it out (their own feed says which crawls those are).
    */
@@ -120,6 +143,7 @@ export class CrawlLocks {
           OR EXISTS (SELECT 1 FROM join_requests r WHERE r.crawl_id = c.id AND r.person_id = $1)
           OR EXISTS (SELECT 1 FROM crawl_past_members p
                      WHERE p.crawl_id = c.id AND p.person_id = $1)
+          OR EXISTS (SELECT 1 FROM check_ins k WHERE k.crawl_id = c.id AND k.person_id = $1)
           OR c.id IN (SELECT (a.record->>'crawlId')::uuid FROM person_changes a
                       WHERE a.person_id = $1 AND a.kind = 'join-request'
                         AND a.record IS NOT NULL)

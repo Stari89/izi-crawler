@@ -15,6 +15,7 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In } from 'typeorm';
+import { z } from 'zod';
 import { apiError } from '../common/api-error.js';
 import { Clock } from '../common/clock.js';
 import { retryTransaction } from '../common/retry-transaction.js';
@@ -58,13 +59,15 @@ export class SyncService {
   /**
    * One transaction for the whole batch. Any unexpected error rolls it all back; the device sends
    * the batch again, and the stored answers make that safe. Its locks come first, in the order
-   * every transaction keeps: the person, then the person's crawls that are on, in ascending ID.
+   * every transaction keeps: the person, then crawls in ascending ID: the person's crawls that
+   * are on, and the crawls of theirs that the actions name (`CrawlLocks.lockCrawlsOfPush`).
    * A batch that lost a deadlock is run again; when the tries run out the answer is 503, which a
    * device takes as "not reached" and sends again later. Never 409: that stops a device's sync.
    */
   push(identity: Identity, request: PushRequest): Promise<PushResponse> {
     const now = this.clock.now();
     const sentAt = new Date(request.sentAt);
+    const namedCrawls = crawlsNamedBy(request.actions);
     return retryTransaction(
       this.ds,
       async (tx) => {
@@ -74,7 +77,7 @@ export class SyncService {
           [identity.personId],
         );
         if (locked.length === 0) throw personGone();
-        await this.crawlLocks.lockCrawlsThatAreOn(tx, identity.personId);
+        await this.crawlLocks.lockCrawlsOfPush(tx, identity.personId, namedCrawls);
         const batch: Batch = { tx, personId: identity.personId, sentAt, now };
         const results: ActionResult[] = [];
         for (const action of request.actions) results.push(await this.process(batch, action));
@@ -183,6 +186,24 @@ export class SyncService {
       now,
     });
   }
+}
+
+const uuidSchema = z.uuid();
+
+/**
+ * The crawls a push's actions belong to: the `crawlId` at the top of each action, read off the
+ * envelope before any action's type is. Only what is a UUID: anything else names no crawl, and
+ * its action is refused by its own schema later.
+ */
+function crawlsNamedBy(actions: ActionEnvelope[]): string[] {
+  const ids = new Set<string>();
+  for (const action of actions) {
+    const crawlId: unknown = action.crawlId;
+    if (typeof crawlId === 'string' && uuidSchema.safeParse(crawlId).success) {
+      ids.add(crawlId.toLowerCase());
+    }
+  }
+  return [...ids];
 }
 
 /** A stored change as the device gets it: a null record is sent as gone. */

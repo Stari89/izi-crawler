@@ -25,7 +25,7 @@ export class CrawlMembersFeed implements OnModuleInit {
    * A member change in every crawl the person is in that is on. An ended crawl keeps the names it
    * ended with: a later name would otherwise reach everyone who was ever in a crawl with the
    * person, and every push would have to lock every crawl the person was ever in. The push holds
-   * the locks of these crawls already (`CrawlLocks.lockCrawlsThatAreOn`).
+   * the locks of these crawls already (`CrawlLocks.lockCrawlsOfPush`).
    */
   private async nameChanged(tx: EntityManager, personId: string, name: string): Promise<void> {
     const memberships = await tx

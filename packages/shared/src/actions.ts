@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { idSchema, timeSchema } from './ids';
 import { nameSchema } from './identity';
 import { ACTION_DEPENDS_ON_MAX, ACTION_TYPE_MAX_LENGTH } from './limits';
+import { placeInputSchema } from './places';
 import { isStorableText } from './text';
 
 /**
@@ -33,6 +34,30 @@ export const startCrawlActionSchema = z.strictObject({
 });
 export type StartCrawlAction = z.infer<typeof startCrawlActionSchema>;
 
+/**
+ * A check-in: the crew is at this place. An action that belongs to a crawl has `crawlId` at its
+ * top: the push reads it there, before the action's type is known, to lock the crawl.
+ *
+ * It always carries the whole place, also one the crawl already has (the server then uses its own
+ * and ignores this copy), so a check-in needs no earlier check-in to have been accepted. `after`
+ * is the newest check-in of the crawl the device held when this one was made, its own unsent ones
+ * included; null when it held none.
+ */
+export const checkInActionSchema = z.strictObject({
+  ...actionEnvelopeSchema.shape,
+  type: z.literal('check-in'),
+  crawlId: idSchema,
+  checkInId: idSchema,
+  place: placeInputSchema,
+  after: idSchema.nullable(),
+});
+export type CheckInAction = z.infer<typeof checkInActionSchema>;
+
+/**
+ * The actions a device writes into its outbox. A check-in is not among them yet: the API takes
+ * it, and the device gets it together with what it does to the device's own data (its kind in
+ * `ACTION_KINDS`), in the slice that builds checking in.
+ */
 export const actionSchema = z.discriminatedUnion('type', [
   setNameActionSchema,
   startCrawlActionSchema,
@@ -41,9 +66,12 @@ export type Action = z.infer<typeof actionSchema>;
 
 export const REFUSALS = {
   already_in_crawl: 'You are already in a crawl',
+  crawl_ended: 'The crawl has ended',
+  crawl_full: 'This crawl has too many check-ins',
   depends_on_refused: 'Something this depended on was not sent',
   invalid_action: 'This could not be read',
   name_length: 'A name is 1 to 40 characters',
+  not_in_crawl: 'You are not in this crawl',
 } as const;
 export type RefusalCode = keyof typeof REFUSALS;
 

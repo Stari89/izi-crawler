@@ -3,6 +3,7 @@ import {
   PULL_MAX_CRAWLS,
   PUSH_MAX_ACTIONS,
   crawlChangeSchema,
+  receivedCrawlChangeSchema,
   personChangeSchema,
   receivedPersonChangeSchema,
   pullRequestSchema,
@@ -103,6 +104,70 @@ describe('personChangeSchema', () => {
     expect(personChangeSchema.safeParse({ seq: 2, kind: 'member', id, gone: true }).success).toBe(
       false,
     );
+  });
+});
+
+describe('crawlChangeSchema, places and check-ins', () => {
+  const at = '2027-01-02T22:10:00.000Z';
+  const place = {
+    id,
+    crawlId: id,
+    name: 'Pri Mari',
+    lat: 46.05,
+    lng: 14.5,
+    source: 'user',
+    sourceId: null,
+    sameAs: null,
+    sameAsCheckInId: null,
+  };
+  const checkIn = { id, crawlId: id, placeId: id, personId: id, name: 'Ana', happenedAt: at };
+
+  it('parses a place, with a position or none, from a source it has not heard of too', () => {
+    const change = { seq: 4, kind: 'place', id, record: place };
+    expect(crawlChangeSchema.parse(change)).toEqual(change);
+    const bare = { ...place, lat: null, lng: null, source: 'osm', sourceId: 'node/1' };
+    expect(crawlChangeSchema.parse({ ...change, record: bare }).record).toEqual(bare);
+  });
+  it('reads a place written before merging existed as not merged', () => {
+    const older = { ...place, sameAs: undefined, sameAsCheckInId: undefined };
+    expect(crawlChangeSchema.parse({ seq: 4, kind: 'place', id, record: older }).record).toEqual(
+      place,
+    );
+    const merged = { ...place, sameAs: id, sameAsCheckInId: id };
+    expect(crawlChangeSchema.parse({ seq: 4, kind: 'place', id, record: merged }).record).toEqual(
+      merged,
+    );
+  });
+  it('a place is never gone, and a check-in can be', () => {
+    expect(crawlChangeSchema.safeParse({ seq: 5, kind: 'place', id, gone: true }).success).toBe(
+      false,
+    );
+    const gone = { seq: 5, kind: 'check-in', id, gone: true };
+    expect(crawlChangeSchema.parse(gone)).toEqual(gone);
+  });
+  it('parses a check-in, of a person and of nobody', () => {
+    const change = { seq: 6, kind: 'check-in', id, record: checkIn };
+    expect(crawlChangeSchema.parse(change)).toEqual(change);
+    const nobody = { ...checkIn, personId: null, name: null };
+    expect(crawlChangeSchema.parse({ ...change, record: nobody }).record).toEqual(nobody);
+    expect(
+      crawlChangeSchema.safeParse({ ...change, record: { ...checkIn, happenedAt: 'now' } }).success,
+    ).toBe(false);
+  });
+  it('neither is a change of a person’s feed', () => {
+    for (const change of [
+      { seq: 6, kind: 'check-in', id, record: checkIn },
+      { seq: 6, kind: 'place', id, record: place },
+      { seq: 6, kind: 'check-in', id, gone: true },
+    ]) {
+      expect(personChangeSchema.safeParse(change).success).toBe(false);
+    }
+  });
+  it('a device skips a place or a check-in of a shape it does not know', () => {
+    const broken = { seq: 7, kind: 'check-in', id, record: { ...checkIn, placeId: undefined } };
+    expect(receivedCrawlChangeSchema.parse(broken)).toEqual({ seq: 7, skipped: true });
+    const noName = { seq: 8, kind: 'place', id, record: { ...place, name: undefined } };
+    expect(receivedCrawlChangeSchema.parse(noName)).toEqual({ seq: 8, skipped: true });
   });
 });
 

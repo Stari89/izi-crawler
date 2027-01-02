@@ -15,6 +15,29 @@ export type Change = {
   record: Record<string, unknown> | null;
 };
 
+export type CheckInRow = {
+  id: string;
+  place_id: string;
+  person_id: string | null;
+  person_name: string | null;
+  happened_at: Date;
+  after_id: string | null;
+  received_at: Date;
+};
+export type PlaceRow = {
+  id: string;
+  name: string;
+  lat: number | null;
+  lng: number | null;
+  accuracy_m: number | null;
+  source: string;
+  source_id: string | null;
+  created_by: string | null;
+  created_at: Date;
+  same_as: string | null;
+  same_as_check_in_id: string | null;
+};
+
 /** The calls and the reads that the tests of joining share. All go through the real routes. */
 export function joining(ctx: () => { app: INestApplication; ds: DataSource; clock: FakeClock }) {
   const http = () => request(ctx().app.getHttpServer());
@@ -134,7 +157,127 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
       [crawlId],
     );
 
+  /**
+   * A check-in action at a new place, or at the place given. Its time is the clock's now unless
+   * `happenedAt` is among `more`.
+   */
+  const checkInAction = (
+    crawlId: string,
+    place: Record<string, unknown> = {},
+    more: Record<string, unknown> = {},
+  ) => ({
+    id: uuidV7(),
+    type: 'check-in',
+    happenedAt: now(),
+    crawlId,
+    checkInId: uuidV7(),
+    place: { id: uuidV7(), name: 'Pri Mari', lat: null, lng: null, accuracyM: null, ...place },
+    after: null,
+    ...more,
+  });
+  /** Pushes one check-in, which must be accepted; answers with the action that was sent. */
+  async function checkedIn(
+    device: SignedIn,
+    crawlId: string,
+    place: Record<string, unknown> = {},
+    more: Record<string, unknown> = {},
+  ) {
+    const action = checkInAction(crawlId, place, more);
+    await accepted(await push(device, [action]));
+    return action;
+  }
+  const checkInRows = (crawlId: string): Promise<CheckInRow[]> =>
+    ctx().ds.query(
+      `SELECT id, place_id, person_id, person_name, happened_at, after_id, received_at
+       FROM check_ins WHERE crawl_id = $1 ORDER BY happened_at, id`,
+      [crawlId],
+    );
+  const placeRows = (crawlId: string): Promise<PlaceRow[]> =>
+    ctx().ds.query(
+      `SELECT id, name, lat, lng, accuracy_m, source, source_id, created_by, created_at,
+              same_as, same_as_check_in_id
+       FROM crawl_places WHERE crawl_id = $1 ORDER BY created_at, id`,
+      [crawlId],
+    );
+
+  /**
+   * A check-in by someone who is not in the crawl: refused `not_in_crawl`, word for word as for
+   * a crawl that does not exist, for a time now and for an earlier one, and nothing is written
+   * anywhere: no place, no check-in, no change in any crawl's feed. With IDs that are in use too,
+   * in that crawl and in another: whether they are in the crawl is settled before an ID is looked
+   * at, so the answer never says that an ID exists.
+   */
+  async function expectCheckInRefused(outsider: SignedIn, crawlId: string): Promise<void> {
+    const written = () =>
+      ctx().ds.query(
+        `SELECT (SELECT count(*) FROM check_ins) AS check_ins,
+                (SELECT count(*) FROM crawl_places) AS places,
+                (SELECT count(*) FROM crawl_changes) AS changes,
+                (SELECT count(*) FROM person_changes) AS person_changes`,
+      );
+    // The crawl gets a check-in when it has none, by hand: the fixtures that end here have nobody
+    // left who would make one, and without one no ID in use would be sent.
+    await ctx().ds.query(
+      `WITH place AS (
+         INSERT INTO crawl_places (id, crawl_id, name, source, created_at)
+         SELECT $2, c.id, 'By hand', 'user', $4 FROM crawls c
+         WHERE c.id = $1 AND NOT EXISTS (SELECT 1 FROM check_ins k WHERE k.crawl_id = c.id)
+         RETURNING id, crawl_id
+       )
+       INSERT INTO check_ins (id, crawl_id, place_id, happened_at, received_at)
+       SELECT $3, crawl_id, id, $4, $4 FROM place`,
+      [crawlId, uuidV7(), uuidV7(), ctx().clock.now()],
+    );
+    const inUse: { check_in: string | null; place: string | null }[] = await ctx().ds.query(
+      `SELECT (SELECT id FROM check_ins WHERE crawl_id = $1 LIMIT 1) AS check_in,
+              (SELECT id FROM crawl_places WHERE crawl_id = $1 LIMIT 1) AS place
+       UNION ALL
+       SELECT (SELECT id FROM check_ins WHERE crawl_id <> $1 LIMIT 1),
+              (SELECT id FROM crawl_places WHERE crawl_id <> $1 LIMIT 1)`,
+      [crawlId],
+    );
+    const ids: [Record<string, unknown>, Record<string, unknown>][] = [[{}, {}]];
+    for (const { check_in, place } of inUse) {
+      if (check_in) ids.push([{}, { checkInId: check_in, after: check_in }]);
+      if (place) ids.push([{ id: place }, {}]);
+    }
+    const isThere: unknown[] = await ctx().ds.query('SELECT 1 FROM crawls WHERE id = $1', [
+      crawlId,
+    ]);
+    if (isThere.length > 0) expect(ids.length).toBeGreaterThanOrEqual(3);
+    const before = await written();
+    const answers = new Set<string>();
+    for (const id of [crawlId, uuidV7()]) {
+      for (const [secondsAgo, [place, more]] of [0, 3600].flatMap((ago) =>
+        ids.map((one) => [ago, one] as const),
+      )) {
+        const happenedAt = new Date(ctx().clock.now().getTime() - secondsAgo * 1000).toISOString();
+        const action = checkInAction(id, place, { happenedAt, ...more });
+        const res = await push(outsider, [action]);
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+          results: [
+            {
+              id: action.id,
+              status: 'refused',
+              code: 'not_in_crawl',
+              reason: 'You are not in this crawl',
+            },
+          ],
+        });
+        answers.add(JSON.stringify({ ...res.body.results[0], id: null }));
+      }
+    }
+    expect(answers.size).toBe(1);
+    expect(await written()).toEqual(before);
+  }
+
   return {
+    expectCheckInRefused,
+    checkInAction,
+    checkedIn,
+    checkInRows,
+    placeRows,
     push,
     accepted,
     person,

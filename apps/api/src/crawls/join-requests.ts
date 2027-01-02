@@ -159,7 +159,7 @@ export class JoinRequests implements OnModuleInit {
   /**
    * For a start, in the push: the person's waiting request goes, with gone in both feeds. Losing
    * a request costs one tap; a refused start would cost a crawl. The push holds the lock of the
-   * crawl the request waits in (`CrawlLocks.lockCrawlsThatAreOn`).
+   * crawl the request waits in (`CrawlLocks.lockCrawlsOfPush`).
    */
   async dropWaitingOf(tx: EntityManager, personId: string): Promise<void> {
     const request = await tx.findOneBy(JoinRequest, { personId, status: 'waiting' });

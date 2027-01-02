@@ -10,3 +10,5 @@ export * from './crawls';
 export * from './invites';
 export * from './join-requests';
 export * from './crawl-name';
+export * from './places';
+export * from './stops';
