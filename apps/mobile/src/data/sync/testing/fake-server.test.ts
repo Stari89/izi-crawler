@@ -3837,6 +3837,180 @@ describe('checking in', () => {
       );
     });
 
+    it('counts every record a change writes, one for each check-in moved and one for a new place, and nothing for a change that is not made', async () => {
+      const { ana, bor, crawlId, first, second, bors, citas } = await twoStops();
+      const eva = await withCrawl('Eva');
+      const evasPlace = scriptPlace('Elsewhere');
+      server.someoneChecksIn(eva.crawlId, 'Eva', evasPlace);
+      const room = 10;
+      server.setVenueChangeRecords(crawlId, VENUE_CHANGE_RECORDS_MAX_PER_CRAWL - room);
+      const before = await end(ana, crawlId);
+      const written = async () => (await end(ana, crawlId)) - before;
+      const change = (checkInId: string, place: ReturnType<typeof aPlace>) =>
+        server.changeVenue(ana.token, crawlId, checkInId, body(place));
+
+      // One check-in to a new place: two records.
+      const third = aPlace('Third');
+      await change(citas, third);
+      expect(await written()).toBe(2);
+      // Two check-ins to a new place: three.
+      const fourth = aPlace('Fourth');
+      await change(bors, fourth);
+      expect(await written()).toBe(5);
+      // One check-in to a place the crawl has: one.
+      await change(citas, first);
+      expect(await written()).toBe(6);
+      // Changes that are not made write nothing and count nothing: the place the stop is at,
+      // a place of another crawl, and a call that is refused.
+      await change(citas, first);
+      await expectError(change(citas, aPlace('Taken', { id: evasPlace.id })), 409, 'place_taken');
+      await expectError(
+        server.changeVenue(bor.token, crawlId, citas, body(aPlace('Not his'))),
+        403,
+        'not_yours',
+      );
+      expect(await written()).toBe(6);
+      // The script's change counts as the call's: two check-ins to a new place, three.
+      server.venueChanged(bors, { id: newId(), name: 'Fifth' });
+      expect(await written()).toBe(9);
+
+      // One record is left. A new place for one check-in would be two: refused, and not counted.
+      await expectError(change(citas, aPlace('Sixth')), 409, 'too_many_changes');
+      expect(await written()).toBe(9);
+      // A place the crawl has is one, and fits exactly.
+      await change(citas, second);
+      expect(await written()).toBe(room);
+      // The bound is reached: the smallest change there is, one record, is refused from now on.
+      await expectError(change(citas, third), 409, 'too_many_changes');
+      await expectError(change(bors, first), 409, 'too_many_changes');
+      expect(() => server.venueChanged(citas, third)).toThrow('too-many-changes');
+      expect(await written()).toBe(room);
+      expect(server.placesOf(crawlId).map(({ name }) => name)).toEqual([
+        'First',
+        'Second',
+        'Third',
+        'Fourth',
+        'Fifth',
+      ]);
+    });
+
+    it('moves the check-ins of that stop alone: a later stop at the same place stays where it is', async () => {
+      const { ana, bor, cita, crawlId, first, second, bors, citasToo, citas } = await twoStops();
+      // The crew comes back to the first place: there, elsewhere and back is three stops.
+      moveClock(MINUTE);
+      const back = checkIn(crawlId, first);
+      await push(bor, [back]);
+      const before = await end(ana, crawlId);
+      const next = aPlace('Renamed');
+      await server.changeVenue(ana.token, crawlId, bors, body(next));
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        { kind: 'place', id: next.id },
+        { kind: 'check-in', id: bors, record: { placeId: next.id } },
+        { kind: 'check-in', id: citasToo, record: { placeId: next.id } },
+      ]);
+      expect(placesOfCheckIns(crawlId)).toEqual([next.id, next.id, second.id, first.id]);
+      expect(server.checkInsOf(crawlId).map(({ id }) => id)).toEqual([
+        bors,
+        citasToo,
+        citas,
+        back.checkInId,
+      ]);
+      // Every check-in keeps its person, its name and its time.
+      expect(server.checkInsOf(crawlId)[1]).toMatchObject({
+        personId: cita.personId,
+        name: 'Cita',
+        happenedAt: at(4 * MINUTE),
+      });
+    });
+
+    it('writes the check-ins it moves in their order: by time, and by ID for the same time', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const place = aPlace();
+      // Three at one moment, sent in another order than their IDs'.
+      const [low, middle, high] = [newId(), newId(), newId()].sort();
+      await push(cita, [checkIn(crawlId, place, { checkInId: high })]);
+      await push(bor, [checkIn(crawlId, place, { checkInId: low })]);
+      await push(ana, [checkIn(crawlId, place, { checkInId: middle })]);
+      moveClock(MINUTE);
+      const last = checkIn(crawlId, place);
+      await push(bor, [last]);
+      const before = await end(ana, crawlId);
+      await server.changeVenue(ana.token, crawlId, high!, body(aPlace('Renamed')));
+      expect(
+        (await since(ana, crawlId, before)).map((one) => 'kind' in one && [one.kind, one.id]),
+      ).toEqual([
+        ['place', expect.any(String)],
+        ['check-in', low],
+        ['check-in', middle],
+        ['check-in', high],
+        ['check-in', last.checkInId],
+      ]);
+    });
+
+    it('a place ID in capitals is the same place, and a check-in ID in capitals the same check-in', async () => {
+      const { ana, crawlId, first, second, bors, citas } = await twoStops();
+      const before = await end(ana, crawlId);
+      // The place the stop is at, in capitals: nothing to do.
+      await server.changeVenue(
+        ana.token,
+        crawlId,
+        citas,
+        body({ ...second, id: second.id.toUpperCase() }),
+      );
+      expect(await end(ana, crawlId)).toBe(before);
+      // Another place the crawl has, in capitals, for a check-in named in capitals: that place,
+      // as the crawl spells it, and no new one.
+      await server.changeVenue(
+        ana.token,
+        crawlId,
+        citas.toUpperCase(),
+        body({ ...first, id: first.id.toUpperCase(), name: 'A copy' }),
+      );
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        { seq: before + 1, kind: 'check-in', id: citas, record: { id: citas, placeId: first.id } },
+      ]);
+      expect(placesOfCheckIns(crawlId)).toEqual([first.id, first.id, first.id]);
+      expect(server.placesOf(crawlId).map(({ id }) => id)).toEqual([first.id, second.id]);
+      // A new place sent in capitals is written in small letters.
+      const next = aPlace('Renamed');
+      await server.changeVenue(
+        ana.token,
+        crawlId,
+        bors.toUpperCase(),
+        body({ ...next, id: next.id.toUpperCase() }),
+      );
+      expect(server.placesOf(crawlId).map(({ id }) => id)).toEqual([first.id, second.id, next.id]);
+      expect(placesOfCheckIns(crawlId)).toEqual([next.id, next.id, next.id]);
+    });
+
+    it('someone who left, and someone who was removed, is no member: 404, whatever the stop, and nothing moves', async () => {
+      const { ana, bor, cita, crawlId, first, second, bors, citas } = await twoStops();
+      // Bor made the first stop and Cita the second: each could change its venue.
+      await server.leaveCrawl(cita.token, crawlId);
+      await server.removeMember(ana.token, crawlId, bor.personId);
+      const before = await end(ana, crawlId);
+      for (const [device, checkInId] of [
+        [cita, citas],
+        [cita, newId()],
+        [bor, bors],
+        [bor, newId()],
+      ] as const) {
+        await expectError(
+          server.changeVenue(device.token, crawlId, checkInId, body(aPlace('Mine'))),
+          404,
+          'crawl_not_found',
+        );
+        await expectError(
+          server.changeVenue(device.token, crawlId, checkInId, body(first)),
+          404,
+          'crawl_not_found',
+        );
+      }
+      expect(await end(ana, crawlId)).toBe(before);
+      expect(placesOfCheckIns(crawlId)).toEqual([first.id, first.id, second.id]);
+      expect(server.placesOf(crawlId)).toHaveLength(2);
+    });
+
     it('the bound counts what the changes wrote, and a change that fits still goes', async () => {
       const { ana, crawlId, first, bors, citas } = await twoStops();
       server.setVenueChangeRecords(crawlId, VENUE_CHANGE_RECORDS_MAX_PER_CRAWL - 2);

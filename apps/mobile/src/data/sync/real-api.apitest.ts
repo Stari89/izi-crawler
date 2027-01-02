@@ -830,6 +830,27 @@ describe('the app-wide controller against the real API', () => {
       await synced(guest);
       expect(await checkInsOn(bor)).toEqual([moved[0]]);
 
+      // Ana moves the crew on, then says that stop was at the first place after all: by the
+      // place's ID, as the screen's list sends it, and the two stops become one.
+      await checkIn(app.database, { crawlId, place: { name: 'Rog', position: null } });
+      await synced(app);
+      expect(await checkInsOn(app.database)).toEqual([moved[0], { place: 'Rog', name: 'Ana' }]);
+      const rogCheckIn = await app.database.get<{ id: string }>(
+        `SELECT c.id FROM check_ins c JOIN crawl_places p ON p.id = c.place_id
+         WHERE c.crawl_id = ? AND p.name = ?`,
+        [crawlId, 'Rog'],
+      );
+      expect(
+        await changeVenue(app, app.database, {
+          crawlId,
+          checkInId: rogCheckIn!.id,
+          place: { placeId: place!.id },
+        }),
+      ).toBe('changed');
+      expect(await checkInsOn(app.database)).toEqual([moved[0], moved[0]]);
+      await synced(guest);
+      expect(await checkInsOn(bor)).toEqual([moved[0], moved[0]]);
+
       // Once the crawl has ended nothing of it changes.
       expect(await app.endCrawl(crawlId)).toBe('ended');
       expect(await undoCheckIn(app, crawlId, hers)).toBe('ended');

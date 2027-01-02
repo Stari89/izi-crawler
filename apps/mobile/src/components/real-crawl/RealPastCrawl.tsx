@@ -25,7 +25,8 @@ export function pastStopLine(stop: CrawlStop): string {
 
 // The Past crawl of a crawl from the device's database: only what is true of it. The card says
 // how many stops there were, and under it they are listed, the oldest first and numbered, each
-// with when the crew arrived and how long it stayed; a stop opens the Stop screen, read-only.
+// with when the crew arrived and how long it stayed; a stop opens the Stop screen, read-only but for
+// "Discard" of a check-in of the person's own that still waits.
 // Their map and "Watch the montage" come with their features. A check-in of the person's own
 // that the server refused is here to be discarded (the crawl's own screens are closed by now);
 // one that still waits to be sent says so on its stop, and is discarded on the Stop screen. A crawl the person left is a past

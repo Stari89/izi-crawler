@@ -19,6 +19,9 @@ export type StopPerson = {
   personId: string | null;
   // The member's name as it is now, else the name the check-in was made under, else SOMEONE.
   name: string;
+  // False when nothing names them (`name` is then SOMEONE): they deleted their data, or the
+  // device holds no name for them at this moment. A screen draws no name and no initial then.
+  hasName: boolean;
   isMe: boolean;
   // When they first checked in here.
   at: string;
@@ -197,17 +200,21 @@ function toStop(
     arrivedAt: stop.arrivedAt,
     leftAt,
     isCurrent,
-    people: whoCheckedIn(stop).map((one) => ({
-      checkInId: one.id,
-      personId: one.personId,
+    people: whoCheckedIn(stop).map((one) => {
       // A member's row has the name they have now; the check-in's own is the one they had then,
       // for someone who is no longer in the crew. Nobody's check-in names nobody.
-      name: (one.row.is_member === 1 ? one.row.member_name : one.row.name) ?? SOMEONE,
-      isMe: isMine(one),
-      at: one.happenedAt,
-      count: ofSame(one).length,
-      undo: mayChange(one) ? (ofSame(one).findLast(isSent)?.id ?? null) : null,
-    })),
+      const name = one.row.is_member === 1 ? one.row.member_name : one.row.name;
+      return {
+        checkInId: one.id,
+        personId: one.personId,
+        name: name ?? SOMEONE,
+        hasName: name !== null,
+        isMe: isMine(one),
+        at: one.happenedAt,
+        count: ofSame(one).length,
+        undo: mayChange(one) ? (ofSame(one).findLast(isSent)?.id ?? null) : null,
+      };
+    }),
     sendState: isWaiting(stop.checkIns[0]!) ? 'waiting' : 'sent',
     iAmHere: stop.checkIns.some(isMine),
     checkInPlaceId: stop.checkIns.at(-1)!.placeId,

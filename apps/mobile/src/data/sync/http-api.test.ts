@@ -578,6 +578,87 @@ describe('createHttpApi', () => {
     }
   });
 
+  it('undoes a check-in with a POST under the crawl that has the token and no body', async () => {
+    const fetchImpl = stub(200, { later: 'field' });
+    const api = apiWith(fetchImpl, 'http://api.test');
+    const [crawlId, checkInId] = [newId(), newId()];
+    await expect(api.undoCheckIn('t1', crawlId, checkInId)).resolves.toEqual({});
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`http://api.test/crawls/${crawlId}/check-ins/${checkInId}/undo`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+    expect(init.headers).toEqual({ authorization: 'Bearer t1' });
+
+    await api.undoCheckIn('t1', 'a/b', '../me?x=1');
+    expect(fetchImpl.mock.calls[1]![0]).toBe(
+      'http://api.test/crawls/a%2Fb/check-ins/..%2Fme%3Fx%3D1/undo',
+    );
+
+    for (const [status, code] of [
+      [409, 'check_in_gone'],
+      [403, 'not_yours'],
+      [409, 'crawl_ended'],
+      [404, 'crawl_not_found'],
+      [409, 'try_again'],
+    ] as const) {
+      const refused = apiWith(stub(status, { statusCode: status, code, message: 'no' }));
+      await expect(refused.undoCheckIn('t1', crawlId, checkInId)).rejects.toMatchObject({
+        name: 'ApiResponseError',
+        status,
+        code,
+      });
+    }
+    const unreadable = apiWith(stub(200, 'done'));
+    await expect(unreadable.undoCheckIn('t1', crawlId, checkInId)).rejects.toMatchObject({
+      status: 200,
+      code: null,
+    });
+  });
+
+  it('changes a venue with a POST under the crawl that has the token and the place as its body', async () => {
+    const fetchImpl = stub(200, { later: 'field' });
+    const api = apiWith(fetchImpl, 'http://api.test');
+    const [crawlId, checkInId] = [newId(), newId()];
+    const place = { id: newId(), name: 'Pri Zori', lat: null, lng: null, accuracyM: null };
+    await expect(api.changeVenue('t1', crawlId, checkInId, { place })).resolves.toEqual({});
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`http://api.test/crawls/${crawlId}/check-ins/${checkInId}/change-venue`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ place });
+    expect(init.headers).toEqual({
+      'content-type': 'application/json',
+      authorization: 'Bearer t1',
+    });
+
+    await api.changeVenue('t1', 'a/b', '../me?x=1', { place });
+    expect(fetchImpl.mock.calls[1]![0]).toBe(
+      'http://api.test/crawls/a%2Fb/check-ins/..%2Fme%3Fx%3D1/change-venue',
+    );
+
+    for (const [status, code] of [
+      [409, 'check_in_gone'],
+      [409, 'too_many_changes'],
+      [409, 'place_taken'],
+      [403, 'not_yours'],
+      [409, 'crawl_ended'],
+      [404, 'crawl_not_found'],
+      [400, 'invalid_request'],
+    ] as const) {
+      const refused = apiWith(stub(status, { statusCode: status, code, message: 'no' }));
+      await expect(refused.changeVenue('t1', crawlId, checkInId, { place })).rejects.toMatchObject({
+        name: 'ApiResponseError',
+        status,
+        code,
+      });
+    }
+    const unreadable = apiWith(stub(200, 'done'));
+    await expect(unreadable.changeVenue('t1', crawlId, checkInId, { place })).rejects.toMatchObject(
+      { status: 200, code: null },
+    );
+  });
+
   it.each([
     [404, 'invite_not_found'],
     [429, 'too_many_tries'],

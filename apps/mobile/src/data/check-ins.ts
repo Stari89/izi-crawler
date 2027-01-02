@@ -89,27 +89,43 @@ export async function hasPlaceNamed(db: Queries, crawlId: string, name: string):
   return (await placeNamed(db, crawlId, name)) !== null;
 }
 
-// The place a change of venue is sent with: one the device holds for the crawl, whole, or a new
-// one for a name the person typed. A name the crawl has a place for is that place, as in a
-// check-in. A new place has no position: the server gives it the one the stop had, since
-// whoever corrects a name later stands somewhere else. Nothing is written here, and no
-// location is read. Null when the device holds no such place. Rejects with the name schema's
-// ZodError on a bad name.
+// The place a change of venue is sent with: one the server has for the crawl, or a new one for
+// a name the person typed. A name the crawl has a place for is that place, as in a check-in.
+// No position is ever sent, and no location is read: the server keeps the position of a place
+// it has and gives a new place the one the stop had, since whoever corrects a name later
+// stands somewhere else. Nothing is written here.
+// Null when the device holds no such place. 'waits' when the place is only on this device (a
+// check-in of the person's own that is not sent, or was refused): sent here, the server would
+// make that place with the other stop's position, and the place would keep it for good.
+// Rejects with the name schema's ZodError on a bad name.
 export async function venuePlace(
   db: Queries,
   crawlId: string,
   place: { placeId: string } | { name: string },
-): Promise<PlaceInput | null> {
+): Promise<PlaceInput | 'waits' | null> {
+  type Row = { id: string; name: string; waits: number };
+  const columns = 'id, name, pending_action_id IS NOT NULL AS waits';
+  const sent = (row: Row) =>
+    row.waits === 1
+      ? ('waits' as const)
+      : { id: row.id, name: row.name, lat: null, lng: null, accuracyM: null };
   if ('placeId' in place) {
-    const row = await db.get<PlaceRow>(
-      `SELECT ${PLACE_COLUMNS} FROM crawl_places WHERE id = ? AND crawl_id = ?`,
+    const row = await db.get<Row>(
+      `SELECT ${columns} FROM crawl_places WHERE id = ? AND crawl_id = ?`,
       [place.placeId, crawlId],
     );
-    return row ? toInput(row) : null;
+    return row ? sent(row) : null;
   }
   const name = placeNameSchema.parse(place.name);
-  const same = await placeNamed(db, crawlId, name);
-  return same ? toInput(same) : { id: newId(), name, lat: null, lng: null, accuracyM: null };
+  // The server's place of that name before one that is only here, as `placeNamed` has it.
+  const places = await db.all<Row>(
+    `SELECT ${columns} FROM crawl_places
+     WHERE crawl_id = ? AND same_as IS NULL
+     ORDER BY pending_action_id IS NOT NULL, id`,
+    [crawlId],
+  );
+  const same = places.find((row) => isSameName(row.name, name));
+  return same ? sent(same) : { id: newId(), name, lat: null, lng: null, accuracyM: null };
 }
 
 // The place the check-in is at, as the action carries it: whole, also for a place the crawl

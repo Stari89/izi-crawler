@@ -1,7 +1,7 @@
 import { type Action, checkInActionSchema, compareCheckIns } from '@izi-crawler/shared';
 import { waitFor } from '@testing-library/react-native';
 
-import { checkIn, checkInKind, isValidPlaceName, NotInCrawlError } from './check-ins';
+import { checkIn, checkInKind, isValidPlaceName, NotInCrawlError, venuePlace } from './check-ins';
 import { resetClock, setClock } from './clock';
 import { startCrawl } from './crawls';
 import type { Database } from './db/types';
@@ -575,6 +575,123 @@ describe('checkIn: the place', () => {
   });
 });
 
+describe('venuePlace: the place a change of venue is sent with', () => {
+  const noPosition = { lat: null, lng: null, accuracyM: null };
+
+  it('a place the server has, by its ID or by its name in any capitals: its ID and name, and never a position', async () => {
+    const crawlId = await sentCrawl();
+    const placeId = await serverPlace(crawlId, 'Pri Mari', { lat: 46.05, lng: 14.5 });
+    await db.run('UPDATE crawl_places SET accuracy_m = 12 WHERE id = ?', [placeId]);
+    const sent = { id: placeId, name: 'Pri Mari', ...noPosition };
+    expect(await venuePlace(db, crawlId, { placeId })).toEqual(sent);
+    expect(await venuePlace(db, crawlId, { name: '  pri MARI ' })).toEqual(sent);
+  });
+
+  it('a new name is a new place with no position, and nothing is written', async () => {
+    const crawlId = await sentCrawl();
+    await serverPlace(crawlId, 'Pri Mari', { lat: 46.05, lng: 14.5 });
+    const before = await readAll();
+    const sent = await venuePlace(db, crawlId, { name: '  Daktari ' });
+    expect(sent).toEqual({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      name: 'Daktari',
+      ...noPosition,
+    });
+    expect(await readAll()).toEqual(before);
+  });
+
+  it("a place that is only on the device waits, by its ID and by its name: the person's own unsent check-in's", async () => {
+    const crawlId = await sentCrawl();
+    const checkInId = await checkIn(db, { crawlId, place: { name: 'Pri Mari', position: HERE } });
+    const own = (await entryOf(checkInId)).action.place.id;
+    expect(await venuePlace(db, crawlId, { placeId: own })).toBe('waits');
+    expect(await venuePlace(db, crawlId, { name: 'pri mari' })).toBe('waits');
+  });
+
+  it("the place of a check-in the server refused waits too, until it is discarded: then the name is a new place's", async () => {
+    const crawlId = await sentCrawl();
+    const checkInId = await checkIn(db, { crawlId, place: typed('Pri Mari') });
+    const { action } = await entryOf(checkInId);
+    await refuseEntry(db, action.id, 'crawl_full', 'This crawl has too many check-ins');
+    expect(await venuePlace(db, crawlId, { placeId: action.place.id })).toBe('waits');
+    expect(await venuePlace(db, crawlId, { name: 'Pri Mari' })).toBe('waits');
+
+    await discard(db, action.id);
+    expect(await venuePlace(db, crawlId, { placeId: action.place.id })).toBeNull();
+    const sent = await venuePlace(db, crawlId, { name: 'Pri Mari' });
+    expect(sent).toMatchObject({ name: 'Pri Mari', ...noPosition });
+    expect(sent).not.toMatchObject({ id: action.place.id });
+  });
+
+  it('once the check-in is accepted its place no longer waits', async () => {
+    const crawlId = await sentCrawl();
+    const checkInId = await checkIn(db, { crawlId, place: { name: 'Pri Mari', position: HERE } });
+    const { action } = await entryOf(checkInId);
+    await db.transaction((tx) => checkInKind.accepted(tx, action));
+    expect(await venuePlace(db, crawlId, { placeId: action.place.id })).toEqual({
+      id: action.place.id,
+      name: 'Pri Mari',
+      ...noPosition,
+    });
+  });
+
+  it('of two places with the name, the one the server has is sent, whatever the IDs', async () => {
+    const crawlId = await sentCrawl();
+    const first = await checkIn(db, { crawlId, place: typed('Pri Mari') });
+    const own = (await entryOf(first)).action.place.id;
+    // The server's place has the ID that sorts last.
+    const theirs = 'ffffffff-0000-7000-8000-000000000000';
+    await db.run(
+      "INSERT INTO crawl_places (id, crawl_id, name, source) VALUES (?, ?, 'Pri Mari', 'user')",
+      [theirs, crawlId],
+    );
+    expect(own < theirs).toBe(true);
+    expect(await venuePlace(db, crawlId, { name: 'pri mari' })).toEqual({
+      id: theirs,
+      name: 'Pri Mari',
+      ...noPosition,
+    });
+    // By its ID the device's own still waits.
+    expect(await venuePlace(db, crawlId, { placeId: own })).toBe('waits');
+  });
+
+  it('a place marked as the same as another is not used for its name, and is found by its ID', async () => {
+    const crawlId = await sentCrawl();
+    const kept = await serverPlace(crawlId, 'Mari');
+    const merged = await serverPlace(crawlId, 'Pri Mari', { sameAs: kept });
+    const sent = await venuePlace(db, crawlId, { name: 'Pri Mari' });
+    expect(sent).toMatchObject({ name: 'Pri Mari', ...noPosition });
+    expect([kept, merged]).not.toContain((sent as { id: string }).id);
+    expect(await venuePlace(db, crawlId, { placeId: merged })).toEqual({
+      id: merged,
+      name: 'Pri Mari',
+      ...noPosition,
+    });
+  });
+
+  it("a place the device does not hold, or holds for another crawl, is null; another crawl's name is a new place", async () => {
+    const crawlId = await sentCrawl();
+    const other = newId();
+    await db.run('INSERT INTO crawls (id, started_at, ended_at) VALUES (?, ?, ?)', [
+      other,
+      PINNED_TIME,
+      PINNED_TIME,
+    ]);
+    const theirs = await serverPlace(other, 'Pri Mari');
+    expect(await venuePlace(db, crawlId, { placeId: newId() })).toBeNull();
+    expect(await venuePlace(db, crawlId, { placeId: theirs })).toBeNull();
+    const sent = await venuePlace(db, crawlId, { name: 'Pri Mari' });
+    expect(sent).toMatchObject({ name: 'Pri Mari' });
+    expect(sent).not.toMatchObject({ id: theirs });
+  });
+
+  it('a name that is none rejects', async () => {
+    const crawlId = await sentCrawl();
+    await expect(venuePlace(db, crawlId, { name: '   ' })).rejects.toThrow();
+    await expect(venuePlace(db, crawlId, { name: 'x'.repeat(61) })).rejects.toThrow();
+  });
+});
+
 describe('checkIn: a crawl the person is not in', () => {
   async function expectNotIn(crawlId: string) {
     const before = await readAll();
@@ -933,6 +1050,7 @@ describe('what the Stops tab reads', () => {
           checkInId,
           personId: identity.personId,
           name: 'Ana',
+          hasName: true,
           isMe: true,
           at: PINNED_TIME,
           count: 1,

@@ -940,6 +940,57 @@ describe('the Past crawl', () => {
     },
   );
 
+  it('a "Discard" of a refused check-in that fails says so on the Past crawl, and the check-in stays to be discarded again', async () => {
+    const { app, crawlId } = await asAdmin();
+    await checkInAt(app, crawlId, 'Gostilna Lipa');
+    await waitFor(() => expect(server.checkInsOf(crawlId)).toHaveLength(1));
+    // The crawl ends, and the device has not heard: the check-in made then is refused.
+    await goOffline();
+    server.crawlEnds(crawlId);
+    aMinuteLater();
+    await checkInAt(app, crawlId, 'Pet klobukov');
+    await goOnline();
+    await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
+    await eventually(async () =>
+      expect(await outbox()).toEqual([{ type: 'check-in', status: 'refused' }]),
+    );
+
+    await openPast(crawlId);
+    expect(await screen.findByText(/^Not sent: /)).toBeTruthy();
+    const DISCARD_KLOBUKI = 'Discard the check-in at Pet klobukov';
+    expect(isOff(DISCARD_KLOBUKI)).toBe(false);
+    expect(screen.queryByTestId('past-said')).toBeNull();
+
+    jest.mocked(discard).mockRejectedValueOnce(new Error('the disk is full'));
+    await fireEvent.press(button(DISCARD_KLOBUKI));
+    expect(await screen.findByTestId('past-said')).toHaveTextContent(
+      'Could not discard the check-in: the disk is full',
+    );
+    // It is still there, with its reason and a button that is on again.
+    expect(screen.getByText(/^Not sent: /)).toBeTruthy();
+    expect(isOff(DISCARD_KLOBUKI)).toBe(false);
+    expect(await outbox()).toEqual([{ type: 'check-in', status: 'refused' }]);
+    expect(screen.getByText('1 member · 1 stop')).toBeTruthy();
+
+    // It went out between the drawing and the press: the other line.
+    jest.mocked(discard).mockRejectedValueOnce(new CannotDiscardError());
+    await fireEvent.press(button(DISCARD_KLOBUKI));
+    await waitFor(() =>
+      expect(screen.getByTestId('past-said')).toHaveTextContent(
+        'The check-in is already on its way to the server and cannot be discarded.',
+      ),
+    );
+
+    // The press that works takes the line away with the check-in.
+    await fireEvent.press(button(DISCARD_KLOBUKI));
+    await waitFor(() => expect(screen.queryByText(/^Not sent:/)).toBeNull());
+    expect(screen.queryByTestId('past-said')).toBeNull();
+    expect(noDiscard()).toBe(true);
+    expect(await outbox()).toEqual([]);
+    expect(screen.getByText('1 member · 1 stop')).toBeTruthy();
+    expect(server.checkInsOf(crawlId)).toHaveLength(1);
+  });
+
   it('lists every stop, and says "Waiting to send" only on the one the server does not have, whose Stop screen has the "Discard"', async () => {
     const { app, crawlId } = await asAdmin();
     await checkInAt(app, crawlId, 'Gostilna Lipa');

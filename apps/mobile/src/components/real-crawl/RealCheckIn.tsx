@@ -55,7 +55,8 @@ export function useCheckInCrawl(crawlId: string) {
   if (data === undefined || endedExit === 'blank') instead = blank;
   else if (data === null || data.crawl.sendState === 'refused') instead = <NotFound what="Crawl" />;
   else if (endedExit === 'past') instead = <Redirect href={pastHref} />;
-  return { instead, leave: () => router.dismissTo(stopsHref) };
+  // The crawl's ID as its row has it (an address can spell it otherwise), once it is known.
+  return { instead, id: data?.crawl.id, leave: () => router.dismissTo(stopsHref) };
 }
 
 // Whether the screen is still the one the person is looking at: it is mounted and on top. An

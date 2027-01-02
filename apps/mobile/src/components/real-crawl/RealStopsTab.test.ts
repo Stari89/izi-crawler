@@ -6,6 +6,7 @@ const person = (name: string, isMe = false): StopPerson => ({
   checkInId: `check-in-${name}`,
   personId: `person-${name}`,
   name,
+  hasName: true,
   isMe,
   at: at(21, 5),
   count: 1,

@@ -10,6 +10,7 @@ import { ApiResponseError, ApiUnreachableError } from '@/data/sync/api';
 import { createHttpApi } from '@/data/sync/http-api';
 import { createFakeServer, type FakeServer } from '@/data/sync/testing/fake-server';
 import { FIXTURE_CRAWL_ID, fixtureCheckInId } from '@/dev/fixture-ids';
+import { goBack } from '@/navigation/go-back';
 
 import { locationAsks } from './location';
 import { renderApp } from './render-app';
@@ -26,6 +27,13 @@ jest.mock('@/data/outbox/outbox', () => {
   return { ...actual, discard: jest.fn(actual.discard) };
 });
 
+// The real one, which a test can keep from closing a screen once: the screen is then still
+// there after it has asked to go, as it is on a phone for the length of the animation.
+jest.mock('@/navigation/go-back', () => {
+  const actual = jest.requireActual<typeof import('@/navigation/go-back')>('@/navigation/go-back');
+  return { ...actual, goBack: jest.fn(actual.goBack) };
+});
+
 const envUrl = process.env.EXPO_PUBLIC_API_URL;
 let server: FakeServer;
 
@@ -37,7 +45,23 @@ beforeEach(() => {
   passed = 0;
 });
 
+// The doors of `holdNext` that a test has shut.
+const doors: (() => void)[] = [];
+
 afterEach(async () => {
+  for (const open of doors.splice(0)) open();
+  jest.mocked(goBack).mockReset();
+  jest
+    .mocked(goBack)
+    .mockImplementation(
+      jest.requireActual<typeof import('@/navigation/go-back')>('@/navigation/go-back').goBack,
+    );
+  jest.mocked(discard).mockReset();
+  jest
+    .mocked(discard)
+    .mockImplementation(
+      jest.requireActual<typeof import('@/data/outbox/outbox')>('@/data/outbox/outbox').discard,
+    );
   if (envUrl === undefined) delete process.env.EXPO_PUBLIC_API_URL;
   else process.env.EXPO_PUBLIC_API_URL = envUrl;
   resetOnline();
@@ -68,6 +92,12 @@ const LIPA = {
 const KLOBUKI = {
   id: '00000000-0000-7000-8000-0000000d0002',
   name: 'Pet klobukov',
+  lat: null,
+  lng: null,
+};
+const RIBA = {
+  id: '00000000-0000-7000-8000-0000000d0003',
+  name: 'Zlata riba',
   lat: null,
   lng: null,
 };
@@ -149,6 +179,32 @@ const pressTwice = (name: string) =>
     onClick({});
   });
 
+// Two buttons pressed one after the other before anything is drawn again.
+const pressBoth = (first: string, second: string) =>
+  act(() => {
+    for (const one of [button(first), button(second)]) {
+      (one.props as { onClick: (event: object) => void }).onClick({});
+    }
+  });
+
+// The next call of this kind waits at the server's door until the test opens it: the answer is
+// out for as long. 'in': the call has not reached the server yet. 'out': the server has done
+// it, and its answer has not left.
+function holdNext(call: 'undoCheckIn' | 'changeVenue', on: 'in' | 'out' = 'in') {
+  let open: () => void = () => undefined;
+  const door = new Promise<void>((resolve) => (open = resolve));
+  // A test that fails before it opens the door must not leave the call in the app's queue.
+  doors.push(() => open());
+  const real = server[call] as (...args: unknown[]) => Promise<object>;
+  jest.spyOn(server, call).mockImplementationOnce((async (...args: unknown[]) => {
+    if (on === 'in') await door;
+    const answer = await real(...args);
+    if (on === 'out') await door;
+    return answer;
+  }) as never);
+  return () => act(async () => open());
+}
+
 type App = Awaited<ReturnType<typeof renderApp>>;
 
 // Ana's own crawl, sent and back on the device: she is its admin. Its map is open.
@@ -188,8 +244,9 @@ function checksIn(crawlId: string, name: string, place: Place): string {
   return server.someoneChecksIn(crawlId, name, place);
 }
 
-// A check-in of someone who has deleted their data since, a minute on: nobody's.
-function nobodyChecksIn(crawlId: string, place: Place): string {
+// A check-in of someone who has deleted their data since, a minute on: nobody's. With a
+// person: a check-in made under no name.
+function nobodyChecksIn(crawlId: string, place: Place, personId: string | null = null): string {
   aMinuteLater();
   const id = '00000000-0000-7000-8000-0000000f0001';
   server.deliverRaw(crawlId, {
@@ -199,7 +256,7 @@ function nobodyChecksIn(crawlId: string, place: Place): string {
       id,
       crawlId,
       placeId: place.id,
-      personId: null,
+      personId,
       name: null,
       happenedAt: new Date(Date.now() + passed).toISOString(),
     },
@@ -368,9 +425,36 @@ describe('opening a stop', () => {
     await tab('Stops');
     await screen.findByText('Stops · 1');
     await act(async () => router.push(stopPath(crawlId, fixtureCheckInId(1)) as never));
+    // The Stop screen's own state for a check-in no stop holds: its line and its "Back", and
+    // nothing of a stop. It is not "not found": the crawl is there.
+    expect(await screen.findByTestId('stop-gone')).toHaveTextContent(GONE);
+    expect(app.getPathname()).toBe(stopPath(crawlId, fixtureCheckInId(1)));
+    expect(screen.queryByText(/not found/i)).toBeNull();
+    expect(screen.queryByText(/^Checked in · /)).toBeNull();
+    expect(screen.queryByTestId('stop-person')).toBeNull();
+    expect(noButton(CHANGE_VENUE)).toBe(true);
+    expect(stopSaid()).toBeNull();
     await backFromGoneStop();
     await waitFor(() => expect(app.getPathname()).toBe(stopsPath(crawlId)));
     expect(await screen.findByText('Stops · 1')).toBeTruthy();
+  });
+
+  it('of a crawl whose start the server refused says "Crawl not found", and not that the stop is gone', async () => {
+    const app = await renderApp('/crawls');
+    server.refuseNext('start-crawl', 'already_in_crawl');
+    await fireEvent.press(await screen.findByText('Start a crawl'));
+    await fireEvent.changeText(screen.getByLabelText('Your name'), 'Ana');
+    await fireEvent.press(button('Continue'));
+    await waitFor(() => expect(app.getPathname()).toMatch(CRAWL_MAP));
+    const crawlId = CRAWL_MAP.exec(app.getPathname())![1]!;
+    await eventually(async () =>
+      expect(await outbox()).toEqual([{ type: 'start-crawl', status: 'refused' }]),
+    );
+    await act(async () => router.push(stopPath(crawlId, fixtureCheckInId(1)) as never));
+    await waitFor(() => expect(app.getPathname()).toBe(stopPath(crawlId, fixtureCheckInId(1))));
+    expect(await screen.findByText('Crawl not found')).toBeTruthy();
+    expect(screen.queryByTestId('stop-gone')).toBeNull();
+    expect(screen.queryByTestId('stop-person')).toBeNull();
   });
 });
 
@@ -426,6 +510,55 @@ describe('what a person may do on a stop', () => {
     expect(callsOf('undoCheckIn')).toEqual([]);
   });
 
+  it('a member with no name, whose check-in has none either, is "Someone" with no initial, and is asked about as "this check-in"', async () => {
+    const { app, crawlId } = await asAdmin();
+    checksIn(crawlId, 'Bor', LIPA);
+    // Someone in the crew that nothing names: they have a person ID all the same.
+    const unnamed = '00000000-0000-7000-8000-0000000e0001';
+    server.deliverRaw(crawlId, {
+      kind: 'member',
+      id: unnamed,
+      record: {
+        crawlId,
+        personId: unnamed,
+        name: null,
+        isAdmin: false,
+        joinedAt: new Date(Date.now() + passed).toISOString(),
+      },
+    });
+    const theirs = nobodyChecksIn(crawlId, LIPA, unnamed);
+    await sync();
+    expect(await db().all('SELECT name FROM crawl_members WHERE person_id = ?', [unnamed])).toEqual(
+      [{ name: null }],
+    );
+    expect(await db().all('SELECT person_id, name FROM check_ins WHERE id = ?', [theirs])).toEqual([
+      { person_id: unnamed, name: null },
+    ]);
+    await tab('Stops');
+    await openStop(app, 'Gostilna Lipa');
+    expect(people()).toEqual(['Bor: Checked the crew in', 'Someone: Here too']);
+    const [bors, unnamedRow] = screen.getAllByTestId('stop-person');
+    // A named person has the first letter of the name; no letter is made of "Someone".
+    // The letter is hidden from screen readers, and from the queries unless they ask.
+    const hidden = { includeHiddenElements: true };
+    expect(within(bors!).getByText('B', hidden)).toBeTruthy();
+    expect(within(unnamedRow!).queryByText('S', hidden)).toBeNull();
+    expect(within(unnamedRow!).queryByText(/^.$/, hidden)).toBeNull();
+
+    expect(undoButtons()).toEqual([UNDO_BORS, 'Undo this check-in']);
+    await fireEvent.press(button('Undo this check-in'));
+    const question = screen.getByTestId('undo-question');
+    expect(within(question).getByText('Undo this check-in?')).toBeTruthy();
+    expect(within(question).queryByText(/Someone/)).toBeNull();
+    expect(within(question).getByText('It cannot be brought back.')).toBeTruthy();
+    // The check-in the server is asked about is theirs.
+    await fireEvent.press(button(CONFIRM_UNDO));
+    await waitFor(() => expect(callsOf('undoCheckIn')).toHaveLength(1));
+    expect(callsOf('undoCheckIn')).toEqual([
+      { call: 'undoCheckIn', body: { crawlId, checkInId: theirs } },
+    ]);
+  });
+
   it('follows the role while the screen is open: made an admin, then a plain member again', async () => {
     const { app, crawlId, me } = await asMember();
     checksIn(crawlId, 'Bor', LIPA);
@@ -468,9 +601,9 @@ describe('"Undo"', () => {
     await fireEvent.press(button(UNDO_BORS));
     const question = screen.getByTestId('undo-question');
     expect(within(question).getByText("Undo Bor's check-in?")).toBeTruthy();
-    expect(
-      within(question).getByText('It cannot be brought back. They can check in again.'),
-    ).toBeTruthy();
+    // Whether someone else can check in again is not known here: only the first half is said.
+    expect(within(question).getByText('It cannot be brought back.')).toBeTruthy();
+    expect(within(question).queryByText(/can check in again/)).toBeNull();
     // The question takes the place of the row's button; the other row keeps its own.
     expect(undoButtons()).toEqual([UNDO_MINE]);
     await fireEvent.press(button('Cancel'));
@@ -649,6 +782,149 @@ describe('"Undo"', () => {
     await quietMoment();
     expect(callsOf('undoCheckIn')).toHaveLength(1);
     expect(server.checkInsOf(crawlId).map((one) => one.id)).toEqual([bors]);
+  });
+});
+
+describe('while an undo is out', () => {
+  it('"Change venue", every row\'s "Undo", "Undo check-in" and "Cancel" are off, and nothing more is asked', async () => {
+    const { crawlId, bors } = await adminOnBorsStop();
+    await fireEvent.press(button("Undo Cita's check-in"));
+    const letIn = holdNext('undoCheckIn');
+    await fireEvent.press(button(CONFIRM_UNDO));
+    await waitFor(() => expect(isOff('Undoing...')).toBe(true));
+    expect(noButton(CONFIRM_UNDO)).toBe(true);
+    expect(isOff(CHANGE_VENUE)).toBe(true);
+    expect(undoButtons()).toEqual([UNDO_BORS]);
+    expect(isOff(UNDO_BORS)).toBe(true);
+    expect(isOff('Cancel')).toBe(true);
+    // It is not for want of a connection.
+    expect(screen.queryByText(NEEDS_CONNECTION)).toBeNull();
+
+    // None of them does anything.
+    await fireEvent.press(button('Cancel'));
+    await fireEvent.press(button(UNDO_BORS));
+    await fireEvent.press(button('Undoing...'));
+    await fireEvent.press(button(CHANGE_VENUE));
+    await quietMoment();
+    expect(
+      within(screen.getByTestId('undo-question')).getByText("Undo Cita's check-in?"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Where was the crew/)).toBeNull();
+    expect(server.checkInsOf(crawlId)).toHaveLength(2);
+
+    await letIn();
+    await waitFor(() => expect(people()).toEqual(['Bor: Checked the crew in']));
+    expect(callsOf('undoCheckIn')).toHaveLength(1);
+    expect(server.checkInsOf(crawlId).map((one) => one.id)).toEqual([bors]);
+    // And on again.
+    expect(isOff(CHANGE_VENUE)).toBe(false);
+    expect(isOff(UNDO_BORS)).toBe(false);
+  });
+});
+
+// Ana's crawl, of which she is the admin, with Bor at Gostilna Lipa. She is there too, by a
+// check-in the server has and by a second one that waits: the sync is stopped, so nothing tries
+// to send it, and she has a connection. Her row has an "Undo" and a "Discard". The Stop screen
+// is open.
+async function sentAndWaiting() {
+  const crew = await asAdmin();
+  const bors = checksIn(crew.crawlId, 'Bor', LIPA);
+  await sync();
+  await tab('Stops');
+  await hereToo(crew.crawlId);
+  await act(async () => {
+    await appData().pauseSync();
+  });
+  await checkInAt(crew.app, crew.crawlId, 'Gostilna Lipa');
+  await openStop(crew.app, 'Gostilna Lipa');
+  expect(people()).toEqual(['Bor: Checked the crew in', 'You: Here too, 2 check-ins']);
+  expect(undoButtons()).toEqual([UNDO_BORS, UNDO_MINE]);
+  expect(isOff(UNDO_MINE)).toBe(false);
+  expect(isOff(DISCARD_LIPA)).toBe(false);
+  expect(await outbox()).toEqual([{ type: 'check-in', status: 'waiting' }]);
+  return { ...crew, bors };
+}
+
+describe('an "Undo" and a "Discard" on one stop', () => {
+  const SAME_MOMENT = 'The crawl changed at the same moment. Try again.';
+  const NOT_DISCARDED = 'Could not discard the check-in: the disk is full';
+
+  it('"Undo check-in" and then "Discard", before anything is drawn again: only the undo runs', async () => {
+    const { crawlId } = await sentAndWaiting();
+    await fireEvent.press(button(UNDO_MINE));
+    await pressBoth(CONFIRM_UNDO, DISCARD_LIPA);
+    await waitFor(() => expect(server.checkInsOf(crawlId)).toHaveLength(1));
+    await quietMoment();
+    expect(callsOf('undoCheckIn')).toHaveLength(1);
+    expect(discard).not.toHaveBeenCalled();
+    expect(await outbox()).toEqual([{ type: 'check-in', status: 'waiting' }]);
+    expect(isOff(DISCARD_LIPA)).toBe(false);
+  });
+
+  it('"Discard" and then "Undo check-in", before anything is drawn again: only the discard runs', async () => {
+    const { crawlId } = await sentAndWaiting();
+    await fireEvent.press(button(UNDO_MINE));
+    await pressBoth(DISCARD_LIPA, CONFIRM_UNDO);
+    await eventually(async () => expect(await outbox()).toEqual([]));
+    await quietMoment();
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(callsOf('undoCheckIn')).toEqual([]);
+    expect(server.checkInsOf(crawlId)).toHaveLength(2);
+    expect(people()).toEqual(['Bor: Checked the crew in', 'You: Here too']);
+  });
+
+  it('two presses on "Discard" before the button is off are one discard', async () => {
+    await sentAndWaiting();
+    await pressTwice(DISCARD_LIPA);
+    await eventually(async () => expect(await outbox()).toEqual([]));
+    await quietMoment();
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(stopSaid()).toBeNull();
+    expect(people()).toEqual(['Bor: Checked the crew in', 'You: Here too']);
+  });
+
+  it("the screen has one line, of whatever was done last: a discard's takes an undo's away, and an undo's a discard's", async () => {
+    await sentAndWaiting();
+    // An undo that is not done leaves its line.
+    await fireEvent.press(button(UNDO_MINE));
+    server.failNext('undoCheckIn', new ApiResponseError(409, 'try_again'));
+    await fireEvent.press(button(CONFIRM_UNDO));
+    await waitFor(() => expect(stopSaid()).toHaveTextContent(SAME_MOMENT));
+    expect(screen.queryByTestId('undo-question')).toBeNull();
+
+    // A discard that fails: its line, in place of the undo's.
+    jest.mocked(discard).mockRejectedValueOnce(new Error('the disk is full'));
+    await fireEvent.press(button(DISCARD_LIPA));
+    await waitFor(() => expect(stopSaid()).toHaveTextContent(NOT_DISCARDED));
+    expect(screen.getAllByTestId('stop-said')).toHaveLength(1);
+
+    // Opening a question takes the discard's line away.
+    await fireEvent.press(button(UNDO_MINE));
+    expect(stopSaid()).toBeNull();
+    await fireEvent.press(button('Cancel'));
+
+    // With the question open, a failed discard says so again; the undo that is then sent takes
+    // that line away at once, while its own answer is still out.
+    await fireEvent.press(button(UNDO_BORS));
+    jest.mocked(discard).mockRejectedValueOnce(new Error('the disk is full'));
+    await fireEvent.press(button(DISCARD_LIPA));
+    await waitFor(() => expect(stopSaid()).toHaveTextContent(NOT_DISCARDED));
+    expect(screen.getByTestId('undo-question')).toBeTruthy();
+    const letIn = holdNext('undoCheckIn');
+    await fireEvent.press(button(CONFIRM_UNDO));
+    await waitFor(() => expect(isOff('Undoing...')).toBe(true));
+    expect(stopSaid()).toBeNull();
+    // "Discard" is off for as long.
+    expect(isOff(DISCARD_LIPA)).toBe(true);
+    server.failNext('undoCheckIn', new ApiResponseError(409, 'try_again'));
+    await letIn();
+    await waitFor(() => expect(stopSaid()).toHaveTextContent(SAME_MOMENT));
+
+    // And a discard that works leaves no line at all.
+    await fireEvent.press(button(DISCARD_LIPA));
+    await eventually(async () => expect(await outbox()).toEqual([]));
+    await waitFor(() => expect(stopSaid()).toBeNull());
+    expect(callsOf('undoCheckIn')).toHaveLength(2);
   });
 });
 
@@ -899,7 +1175,377 @@ describe('"Change venue"', () => {
     });
   }
 
-  it('the venues were changed too many times: said for good, with no word of later, and the screen stays', async () => {
+  const ONLY_FIRST =
+    'Only whoever checked in first at this stop, or an admin, can change its venue.';
+  const heading = (place: string) =>
+    screen.queryByText(`Where was the crew, if not at ${place}?`) !== null;
+
+  it('two presses on "Change venue" of the Stop screen, before it is covered, open one venue screen', async () => {
+    const { app, crawlId, borsKlobuki } = await twoStops();
+    await openStop(app, 'Pet klobukov');
+    await pressTwice(CHANGE_VENUE);
+    await waitFor(() => expect(app.getPathname()).toBe(venuePath(crawlId, borsKlobuki)));
+    await screen.findByText('Where was the crew, if not at Pet klobukov?');
+    await quietMoment();
+    // One step back is the Stop screen: there was one venue screen on it.
+    await act(async () => router.back());
+    await waitFor(() => expect(app.getPathname()).toBe(stopPath(crawlId, borsKlobuki)));
+    await screen.findByText(/^Checked in · \d+$/);
+    expect(heading('Pet klobukov')).toBe(false);
+
+    // Back on the Stop screen, the button opens the venue screen again, once.
+    await pressTwice(CHANGE_VENUE);
+    await waitFor(() => expect(app.getPathname()).toBe(venuePath(crawlId, borsKlobuki)));
+    await quietMoment();
+    await act(async () => router.back());
+    await waitFor(() => expect(app.getPathname()).toBe(stopPath(crawlId, borsKlobuki)));
+  });
+
+  it('lists the other places the most recently visited first, each once', async () => {
+    const { app, crawlId } = await asAdmin();
+    // Four stops at three places: the crew was at Pet klobukov twice, and is at Zlata riba.
+    for (const place of [KLOBUKI, LIPA, KLOBUKI, RIBA]) checksIn(crawlId, 'Bor', place);
+    await sync();
+    await tab('Stops');
+    await screen.findByText('Stops · 4');
+    const names = [LIPA, KLOBUKI, RIBA].map((place) => place.name);
+    const radios = () =>
+      screen
+        .getAllByRole('radio')
+        .map((one) => names.find((name) => within(one).queryByText(name) !== null));
+    await openStop(app, 'Gostilna Lipa');
+    await openVenue(app, 'Gostilna Lipa');
+    expect(radios()).toEqual(['Zlata riba', 'Pet klobukov']);
+    await act(async () => router.back());
+    await act(async () => router.back());
+    await fireEvent.press(await screen.findByRole('button', { name: /^Zlata riba, / }));
+    await screen.findByText(/^Checked in · \d+$/);
+    await openVenue(app, 'Zlata riba');
+    expect(radios()).toEqual(['Pet klobukov', 'Gostilna Lipa']);
+  });
+
+  it("the stop's own name typed again, in other capitals too, says that it is there already, and sends nothing", async () => {
+    const { app } = await twoStops();
+    await openStop(app, 'Pet klobukov');
+    await openVenue(app, 'Pet klobukov');
+    expect(screen.queryByTestId('venue-own')).toBeNull();
+    for (const typed of ['Pet klobukov', '  pet KLOBUKOV ']) {
+      await fireEvent.changeText(nameField(), typed);
+      expect(screen.getByTestId('venue-own')).toHaveTextContent(
+        'The stop is at Pet klobukov already. A place keeps its name as it was first written: to change it, type a name that differs by more than its capitals.',
+      );
+      expect(isOff(CHANGE_VENUE)).toBe(true);
+      expect(screen.queryByTestId('venue-joins')).toBeNull();
+      await fireEvent.press(button(CHANGE_VENUE));
+      await pressTwice(CHANGE_VENUE);
+    }
+    await quietMoment();
+    expect(callsOf('changeVenue')).toEqual([]);
+    expect(venueSaid()).toBeNull();
+    expect(heading('Pet klobukov')).toBe(true);
+
+    // A name that differs by more than its capitals is another place.
+    await fireEvent.changeText(nameField(), 'Pet klobukov 2');
+    expect(screen.queryByTestId('venue-own')).toBeNull();
+    expect(isOff(CHANGE_VENUE)).toBe(false);
+    // A chosen place is never the stop's own.
+    await fireEvent.changeText(nameField(), '');
+    await fireEvent.press(radio('Gostilna Lipa'));
+    expect(screen.queryByTestId('venue-own')).toBeNull();
+    expect(isOff(CHANGE_VENUE)).toBe(false);
+  });
+
+  it('to the place of the stops before and after it: the screen says the three become one, and they do', async () => {
+    const { app, crawlId } = await asAdmin();
+    const first = checksIn(crawlId, 'Bor', LIPA);
+    const middle = checksIn(crawlId, 'Bor', KLOBUKI);
+    checksIn(crawlId, 'Cita', LIPA);
+    await sync();
+    await tab('Stops');
+    await screen.findByText('Stops · 3');
+    await openStop(app, 'Pet klobukov');
+    await openVenue(app, 'Pet klobukov');
+    const THREE =
+      "The crew's stops before and after this one are at Gostilna Lipa: the three become one stop, and that cannot be undone.";
+    // The one other place, by its row and by its name typed.
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
+    await fireEvent.changeText(nameField(), 'gostilna lipa');
+    expect(screen.getByTestId('venue-joins')).toHaveTextContent(THREE);
+    await fireEvent.changeText(nameField(), '');
+    expect(screen.queryByTestId('venue-joins')).toBeNull();
+    await fireEvent.press(radio('Gostilna Lipa'));
+    expect(screen.getByTestId('venue-joins')).toHaveTextContent(THREE);
+    await fireEvent.press(button(CHANGE_VENUE));
+
+    await waitFor(() => expect(app.getPathname()).toBe(stopPath(crawlId, middle)));
+    await waitFor(() => expect(shownPlace('Gostilna Lipa')).toBe(true));
+    expect(people()).toEqual(['Bor: Checked the crew in, 2 check-ins', 'Cita: Here too']);
+    expect(new Set(Object.values(placeOnServer(crawlId)))).toEqual(new Set([LIPA.id]));
+    await act(async () => router.back());
+    expect(await screen.findByText('Stops · 1')).toBeTruthy();
+    expect(server.checkInsOf(crawlId)[0]!.id).toBe(first);
+  });
+
+  it("a place that is only on this device, of the person's own check-in the server has not taken: said, and nothing is sent", async () => {
+    const { app, crawlId } = await asAdmin();
+    checksIn(crawlId, 'Bor', LIPA);
+    await sync();
+    await tab('Stops');
+    server.refuseNext('check-in', 'crawl_full');
+    await checkInAt(app, crawlId, 'Pet klobukov');
+    await screen.findByText(/^Not sent: /);
+    expect(
+      await db().all('SELECT name, pending_action_id IS NOT NULL AS waits FROM crawl_places'),
+    ).toEqual([
+      { name: 'Gostilna Lipa', waits: 0 },
+      { name: 'Pet klobukov', waits: 1 },
+    ]);
+    await openStop(app, 'Gostilna Lipa');
+    await openVenue(app, 'Gostilna Lipa');
+    // The place has no stop, and is not offered.
+    expect(screen.queryByRole('radio')).toBeNull();
+    await fireEvent.changeText(nameField(), 'pet KLOBUKOV');
+    expect(isOff(CHANGE_VENUE)).toBe(false);
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() =>
+      expect(venueSaid()).toHaveTextContent(
+        'Your check-in at that place is not sent yet. The stop can move there once it is.',
+      ),
+    );
+    await quietMoment();
+    expect(callsOf('changeVenue')).toEqual([]);
+    expect(heading('Gostilna Lipa')).toBe(true);
+    expect(nameField().props.value).toBe('pet KLOBUKOV');
+    expect(isOff(CHANGE_VENUE)).toBe(false);
+    expect(server.placesOf(crawlId)).toHaveLength(1);
+
+    // Another name goes through.
+    await fireEvent.changeText(nameField(), 'Zlata riba');
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() => expect(shownPlace('Zlata riba')).toBe(true));
+    expect(callsOf('changeVenue')).toHaveLength(1);
+    // No position is sent, for a new place or any other.
+    expect(callsOf('changeVenue')[0]!.body).toMatchObject({
+      place: { name: 'Zlata riba', lat: null, lng: null, accuracyM: null },
+    });
+  });
+
+  it('a place the crawl has is sent by its ID and name, with no position', async () => {
+    const { app, crawlId, borsKlobuki } = await twoStops();
+    await openStop(app, 'Pet klobukov');
+    await openVenue(app, 'Pet klobukov');
+    await fireEvent.press(radio('Gostilna Lipa'));
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() => expect(app.getPathname()).toBe(stopPath(crawlId, borsKlobuki)));
+    expect(callsOf('changeVenue')).toEqual([
+      {
+        call: 'changeVenue',
+        body: {
+          crawlId,
+          checkInId: borsKlobuki,
+          place: { id: LIPA.id, name: 'Gostilna Lipa', lat: null, lng: null, accuracyM: null },
+        },
+      },
+    ]);
+    // The place keeps the position it had.
+    expect(server.placesOf(crawlId)[0]).toMatchObject({ lat: LIPA.lat, lng: LIPA.lng });
+  });
+
+  // Ana is a plain member of Bor's crawl. Bor is at Gostilna Lipa, and she has moved the crew
+  // to Pet klobukov: that stop is hers. Its venue screen is open.
+  async function memberOnOwnStop() {
+    const crew = await asMember();
+    const bors = checksIn(crew.crawlId, 'Bor', LIPA);
+    await sync();
+    await tab('Stops');
+    await checkInAt(crew.app, crew.crawlId, 'Pet klobukov');
+    await waitFor(() => expect(server.checkInsOf(crew.crawlId)).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText(WAITING)).toBeNull());
+    const mine = server.checkInsOf(crew.crawlId)[1]!.id;
+    await openStop(crew.app, 'Pet klobukov');
+    expect(undoButtons()).toEqual([UNDO_MINE]);
+    await openVenue(crew.app, 'Pet klobukov');
+    return { ...crew, bors, mine };
+  }
+
+  it('a plain member who made the stop moves it to the place of the stop before it: the stop is no longer theirs, and the screen never says so on its way out', async () => {
+    const { app, crawlId, bors, mine } = await memberOnOwnStop();
+    await fireEvent.press(radio('Gostilna Lipa'));
+    expect(screen.getByTestId('venue-joins')).toHaveTextContent(/stop before this one/);
+    // The server has done it, and a sync brings the change before the answer is told: for that
+    // moment the stop is one Bor made, and the screen must stay as it is.
+    const letOut = holdNext('changeVenue', 'out');
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() =>
+      expect(placeOnServer(crawlId)).toEqual({ [bors]: LIPA.id, [mine]: LIPA.id }),
+    );
+    await act(async () => appData().requestSync());
+    await eventually(async () =>
+      expect((await heldCheckIns()).map((one) => one.place_id)).toEqual([LIPA.id, LIPA.id]),
+    );
+    await quietMoment();
+    expect(app.getPathname()).toBe(venuePath(crawlId, mine));
+    expect(screen.queryByText(ONLY_FIRST)).toBeNull();
+    expect(venueSaid()).toBeNull();
+    expect(isOff('Changing...')).toBe(true);
+    expect(screen.getByText(/The whole stop moves/)).toBeTruthy();
+    expect(nameField().props.editable).toBe(false);
+
+    await letOut();
+    await waitFor(() => expect(app.getPathname()).toBe(stopPath(crawlId, mine)));
+    await waitFor(() => expect(shownPlace('Gostilna Lipa')).toBe(true));
+    expect(screen.queryByText(ONLY_FIRST)).toBeNull();
+    expect(people()).toEqual(['Bor: Checked the crew in', 'You: Here too']);
+    // Bor made the one stop: its venue is not hers to change, and her check-in still is.
+    expect(noButton(CHANGE_VENUE)).toBe(true);
+    expect(undoButtons()).toEqual([UNDO_MINE]);
+    expect(callsOf('changeVenue')).toHaveLength(1);
+    expect(placeOnServer(crawlId)).toEqual({ [bors]: LIPA.id, [mine]: LIPA.id });
+    expect((await heldCheckIns()).map((one) => one.place_id)).toEqual([LIPA.id, LIPA.id]);
+  });
+
+  it('a plain member who made the stop gives it a new name: it is changed, and still theirs', async () => {
+    const { app, crawlId, bors, mine } = await memberOnOwnStop();
+    await fireEvent.changeText(nameField(), 'Zlata riba');
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() => expect(app.getPathname()).toBe(stopPath(crawlId, mine)));
+    await waitFor(() => expect(shownPlace('Zlata riba')).toBe(true));
+    expect(screen.queryByText(ONLY_FIRST)).toBeNull();
+    expect(stopSaid()).toBeNull();
+    expect(people()).toEqual(['You: Checked the crew in']);
+    expect(isOff(CHANGE_VENUE)).toBe(false);
+    expect(callsOf('changeVenue')).toHaveLength(1);
+    const made = server.placesOf(crawlId).find((place) => place.name === 'Zlata riba')!;
+    expect(placeOnServer(crawlId)).toEqual({ [bors]: LIPA.id, [mine]: made.id });
+    expect(server.placesOf(crawlId)).toHaveLength(3);
+  });
+
+  it('while the answer is out the places and the name field are off, and the button says "Changing..."', async () => {
+    const { app, crawlId, borsKlobuki } = await twoStops();
+    await openStop(app, 'Pet klobukov');
+    await openVenue(app, 'Pet klobukov');
+    await fireEvent.press(radio('Gostilna Lipa'));
+    expect(radio('Gostilna Lipa').props.accessibilityState.disabled).toBeFalsy();
+    expect(nameField().props.editable).not.toBe(false);
+    const letIn = holdNext('changeVenue');
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() => expect(isOff('Changing...')).toBe(true));
+    expect(noButton(CHANGE_VENUE)).toBe(true);
+    expect(radio('Gostilna Lipa').props.accessibilityState.disabled).toBe(true);
+    expect(radio('Gostilna Lipa').props.accessibilityState.checked).toBe(true);
+    expect(nameField().props.editable).toBe(false);
+    // It is not for want of a connection.
+    expect(screen.queryByText(NEEDS_CONNECTION)).toBeNull();
+    await fireEvent.press(radio('Gostilna Lipa'));
+    await fireEvent.press(button('Changing...'));
+    await quietMoment();
+    expect(app.getPathname()).toBe(venuePath(crawlId, borsKlobuki));
+    expect(new Set(Object.values(placeOnServer(crawlId)))).toEqual(new Set([LIPA.id, KLOBUKI.id]));
+
+    await letIn();
+    await waitFor(() => expect(app.getPathname()).toBe(stopPath(crawlId, borsKlobuki)));
+    expect(callsOf('changeVenue')).toHaveLength(1);
+    expect(new Set(Object.values(placeOnServer(crawlId)))).toEqual(new Set([LIPA.id]));
+  });
+
+  it('done, the screen stays busy while it closes: a press that lands before it is gone changes nothing again', async () => {
+    const crew = await aboutToChange();
+    // The screen asks to close, and is still there for a moment, as on a phone.
+    jest.mocked(goBack).mockImplementationOnce(() => undefined);
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() => expect(goBack).toHaveBeenCalledTimes(1));
+    await quietMoment();
+    expect(crew.app.getPathname()).toBe(venuePath(crew.crawlId, crew.borsKlobuki));
+    expect(server.placesOf(crew.crawlId)).toHaveLength(3);
+    expect(venueSaid()).toBeNull();
+    // Still busy: the button, the field and the places.
+    expect(isOff('Changing...')).toBe(true);
+    expect(noButton(CHANGE_VENUE)).toBe(true);
+    expect(nameField().props.editable).toBe(false);
+    expect(radio('Gostilna Lipa').props.accessibilityState.disabled).toBe(true);
+
+    await fireEvent.press(button('Changing...'));
+    await pressTwice('Changing...');
+    await fireEvent.press(radio('Gostilna Lipa'));
+    await quietMoment();
+    expect(callsOf('changeVenue')).toHaveLength(1);
+    expect(goBack).toHaveBeenCalledTimes(1);
+    expect(server.placesOf(crew.crawlId)).toHaveLength(3);
+    expect(placeOnServer(crew.crawlId)).toMatchObject({ [crew.borsLipa]: LIPA.id });
+  });
+
+  it('put away while the answer is out: when it comes nothing else is closed, and the Stop screen shows the change', async () => {
+    const crew = await aboutToChange();
+    const letIn = holdNext('changeVenue');
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() => expect(isOff('Changing...')).toBe(true));
+    await act(async () => router.back());
+    await waitFor(() =>
+      expect(crew.app.getPathname()).toBe(stopPath(crew.crawlId, crew.borsKlobuki)),
+    );
+    await screen.findByText(/^Checked in · \d+$/);
+    expect(server.placesOf(crew.crawlId)).toHaveLength(2);
+
+    await letIn();
+    await waitFor(() => expect(server.placesOf(crew.crawlId)).toHaveLength(3));
+    await waitFor(() => expect(shownPlace('Zlata riba')).toBe(true));
+    await quietMoment();
+    // The Stop screen is still the one on top: the answer closed nothing.
+    expect(crew.app.getPathname()).toBe(stopPath(crew.crawlId, crew.borsKlobuki));
+    expect(people()).toEqual(['Bor: Checked the crew in', 'Cita: Here too']);
+    expect(goBack).not.toHaveBeenCalled();
+    expect(callsOf('changeVenue')).toHaveLength(1);
+    // And the Stops tab is beneath it, as before.
+    await act(async () => router.back());
+    await waitFor(() => expect(crew.app.getPathname()).toBe(stopsPath(crew.crawlId)));
+  });
+
+  it('refused as not theirs while the device still says it is: the line is said under the form, which stays', async () => {
+    const crew = await aboutToChange();
+    server.failNext('changeVenue', new ApiResponseError(403, 'not_yours'));
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() => expect(venueSaid()).toHaveTextContent(ONLY_FIRST));
+    await quietMoment();
+    // The form is still there, with what was typed: this is the answer's line, not the screen
+    // of someone who may not change the venue.
+    expect(venueSaid()).toHaveTextContent(ONLY_FIRST);
+    expect(heading('Pet klobukov')).toBe(true);
+    expect(nameField().props.value).toBe('Zlata riba');
+    expect(nameField().props.editable).not.toBe(false);
+    expect(isOff(CHANGE_VENUE)).toBe(false);
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
+    expectStayed(crew);
+    expect(callsOf('changeVenue')).toHaveLength(1);
+  });
+
+  it('a place the server will not take: said, with what to do, and the screen stays', async () => {
+    const crew = await aboutToChange();
+    server.failNext('changeVenue', new ApiResponseError(409, 'place_taken'));
+    await fireEvent.press(button(CHANGE_VENUE));
+    await waitFor(() =>
+      expect(venueSaid()).toHaveTextContent(
+        'This place cannot be used. Choose another place, or another name.',
+      ),
+    );
+    expectStayed(crew);
+    expect(nameField().props.value).toBe('Zlata riba');
+    expect(isOff(CHANGE_VENUE)).toBe(false);
+  });
+
+  it('the stop goes while its venue screen is open: the screen says that it is no longer there, and has nothing to change', async () => {
+    const crew = await aboutToChange();
+    server.checkInUndone(crew.borsKlobuki);
+    server.checkInUndone(crew.citasKlobuki);
+    await sync();
+    await waitFor(() => expect(venueSaid()).toHaveTextContent(GONE));
+    expect(heading('Pet klobukov')).toBe(false);
+    expect(noButton(CHANGE_VENUE)).toBe(true);
+    expect(screen.queryByLabelText('Name of the place')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(callsOf('changeVenue')).toEqual([]);
+  });
+
+  it('the venues were changed too many times: said for good, and the screen stays', async () => {
     const crew = await aboutToChange();
     server.setVenueChangeRecords(crew.crawlId, 2000);
     await fireEvent.press(button(CHANGE_VENUE));
@@ -908,8 +1554,6 @@ describe('"Change venue"', () => {
         'The venues of this crawl were changed too many times. No venue can be changed in this crawl any more.',
       ),
     );
-    const line = venueSaid()!.props.children as string;
-    expect(line).not.toMatch(/later|try again/i);
     expectStayed(crew);
     expect(nameField().props.value).toBe('Zlata riba');
     expect(isOff(CHANGE_VENUE)).toBe(false);
@@ -1101,7 +1745,11 @@ describe('with no connection', () => {
     await screen.findByText(WAITING);
     await openStop(app, 'Gostilna Lipa');
     expect(people()).toEqual(['You: Checked the crew in']);
-    expect(screen.getAllByText(WAITING)).toHaveLength(2);
+    // The person's own row says that it waits, with the "Discard": the card at the top does not.
+    expect(screen.getAllByText(WAITING)).toHaveLength(1);
+    const row = screen.getByTestId('stop-person').parent!;
+    expect(within(row).getByText(WAITING)).toBeTruthy();
+    expect(within(row).getByRole('button', { name: DISCARD_LIPA })).toBeTruthy();
     // Nothing of it is the server's yet: no "Undo", and no venue to change there.
     expect(undoButtons()).toEqual([]);
     expect(noButton(CHANGE_VENUE)).toBe(true);

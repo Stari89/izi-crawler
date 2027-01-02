@@ -1,7 +1,7 @@
 import { PLACE_NAME_MAX_LENGTH } from '@izi-crawler/shared';
-import { router, Stack, useGlobalSearchParams } from 'expo-router';
-import { Check, Clock, MapPin, User } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { router, Stack, useFocusEffect, useGlobalSearchParams } from 'expo-router';
+import { Check, MapPin, User } from 'lucide-react-native';
+import { useCallback, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { CardRows } from '@/components/CardRows';
@@ -87,7 +87,9 @@ export function venueLine(outcome: ChangeVenueOutcome): string | null {
       // For the rest of the crawl: nothing here may say "later".
       return 'The venues of this crawl were changed too many times. No venue can be changed in this crawl any more.';
     case 'place-taken':
-      return 'This place cannot be used. Type its name as a new place.';
+      return 'This place cannot be used. Choose another place, or another name.';
+    case 'place-waits':
+      return 'Your check-in at that place is not sent yet. The stop can move there once it is.';
     case 'no-place':
       return 'That place is not there any more. Choose another.';
     case 'not-yours':
@@ -136,7 +138,7 @@ function useStopOfAddress(
 // with no name (its person deleted their data) is drawn as that: no name is made up for it.
 const rowName = (person: StopPerson) => (person.isMe ? 'You' : person.name);
 const whose = (person: StopPerson) =>
-  person.isMe ? 'your' : person.personId === null ? 'this' : `${person.name}'s`;
+  person.isMe ? 'your' : person.hasName ? `${person.name}'s` : 'this';
 
 function PersonRow({
   person,
@@ -150,7 +152,7 @@ function PersonRow({
   onUndo?: () => void;
   isOff: boolean;
 }) {
-  const nobody = person.personId === null;
+  const nobody = !person.hasName && !person.isMe;
   const what = madeTheStop ? 'Checked the crew in' : 'Here too';
   const twice = person.count > 1 ? ` · ${person.count} check-ins` : '';
   return (
@@ -215,6 +217,13 @@ export function RealStop({ crawlId, stopId }: { crawlId: string; stopId: string 
   // and an undo and a discard never run at once.
   const acting = useRef(false);
   const [said, setSaid] = useState<string | null>(null);
+  // Change venue was opened from here and is still on top.
+  const opening = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      opening.current = false;
+    }, []),
+  );
 
   const blank = <View style={styles.blank} />;
   if (data === undefined || stop === undefined || endedExit === 'blank') return blank;
@@ -253,7 +262,8 @@ export function RealStop({ crawlId, stopId }: { crawlId: string; stopId: string 
       setSaid(null);
       discarding.clear();
       try {
-        setSaid(undoLine(await undoCheckIn(appData, crawlId, checkInId)));
+        // The crawl's ID as the device's row has it, not as the address spells it.
+        setSaid(undoLine(await undoCheckIn(appData, data.crawl.id, checkInId)));
       } catch (error) {
         setSaid(`Could not undo the check-in: ${messageOf(error)}`);
       }
@@ -278,12 +288,7 @@ export function RealStop({ crawlId, stopId }: { crawlId: string; stopId: string 
         {stop.isCurrent && <LiveDot />}
         <Text style={styles.sub}>{timesLine(stop, now)}</Text>
       </View>
-      {isWaiting && (
-        <View style={[styles.spread, styles.times]}>
-          <Clock size={14} color={colors.mutedForeground} />
-          <Text style={styles.sub}>Waiting to send</Text>
-        </View>
-      )}
+      {/* A stop the person made that waits says so on their row, with "Discard". */}
     </>
   );
   const line = said ?? discarding.said;
@@ -298,7 +303,12 @@ export function RealStop({ crawlId, stopId }: { crawlId: string; stopId: string 
             label="Change venue"
             icon={MapPin}
             disabled={offline || busy}
-            onPress={() => router.push(stopHref(stop.id, 'venue'))}
+            onPress={() => {
+              // Two presses can come before the screen is covered: one Change venue, not two.
+              if (opening.current) return;
+              opening.current = true;
+              router.push(stopHref(stop.id, 'venue'));
+            }}
           />
           {offline && (
             <Text testID="venue-needs-connection" variant="muted" style={styles.small}>
@@ -324,11 +334,11 @@ export function RealStop({ crawlId, stopId }: { crawlId: string; stopId: string 
                 <View testID="undo-question" style={styles.question}>
                   <Text style={styles.name}>{`Undo ${whose(person)} check-in?`}</Text>
                   <Text variant="muted">
+                    {/* Whether someone else can check in again is not known here: they may
+                        have left the crawl. */}
                     {person.isMe
                       ? 'It cannot be brought back. You can check in again.'
-                      : person.personId === null
-                        ? 'It cannot be brought back.'
-                        : 'It cannot be brought back. They can check in again.'}
+                      : 'It cannot be brought back.'}
                   </Text>
                   {offline && (
                     <Text variant="muted" style={styles.small}>
@@ -398,7 +408,7 @@ function otherPlaces({ stops }: CrawlStops, stop: CrawlStop) {
 export function RealChangeVenue({ crawlId, stopId }: { crawlId: string; stopId: string }) {
   const appData = useAppData();
   const database = useDatabase();
-  const { instead } = useCheckInCrawl(crawlId);
+  const { instead, id } = useCheckInCrawl(crawlId);
   const stops = useStops(crawlId);
   const stop = useStopOfAddress(stops, crawlId, stopId);
   const stopHref = useStopHref(crawlId);
@@ -443,21 +453,27 @@ export function RealChangeVenue({ crawlId, stopId }: { crawlId: string; stopId: 
   // A stop that moves to the place of the stop next to it becomes one stop with it, and nothing
   // remembers that they were two.
   const at = stops.stops.indexOf(stop);
-  const joins = [stops.stops[at - 1], stops.stops[at + 1]].find(
-    (next) =>
+  const joins = [stops.stops[at - 1], stops.stops[at + 1]].filter(
+    (next): next is CrawlStop =>
       next !== undefined &&
       (selected ? next.placeId === selected.placeId : isSameName(next.placeName, typed)),
   );
   const checkInId = stop.changeVenueWith;
+  // A place is never renamed: its own name typed again, in other capitals too, would be sent
+  // as the place the stop is at already and change nothing.
+  const isItsOwn = selected === undefined && isSameName(stop.placeName, typed);
 
   const onChange = async () => {
-    if (sending.current || checkInId === null) return;
+    if (sending.current || checkInId === null || isItsOwn || id === undefined) return;
     const place = selected ? { placeId: selected.placeId } : { name: typed };
     sending.current = true;
     setBusy(true);
     setSaid(null);
     try {
-      const line = venueLine(await changeVenue(appData, database, { crawlId, checkInId, place }));
+      const line = venueLine(
+        // The crawl's ID as its row has it, not as the address spells it.
+        await changeVenue(appData, database, { crawlId: id, checkInId, place }),
+      );
       if (line !== null) {
         setSaid(line);
       } else if (isOpen.current) {
@@ -504,9 +520,16 @@ export function RealChangeVenue({ crawlId, stopId }: { crawlId: string; stopId: 
         editable={!busy}
         returnKeyType="done"
       />
-      {joins && (
+      {isItsOwn && (
+        <Text testID="venue-own" variant="muted" style={styles.small}>
+          {`The stop is at ${stop.placeName} already. A place keeps its name as it was first written: to change it, type a name that differs by more than its capitals.`}
+        </Text>
+      )}
+      {joins.length > 0 && (
         <Text testID="venue-joins" variant="muted" style={styles.small}>
-          {`The crew's ${joins === stops.stops[at - 1] ? 'stop before' : 'next stop after'} this one is at ${joins.placeName}: the two become one stop, and that cannot be undone.`}
+          {joins.length === 2
+            ? `The crew's stops before and after this one are at ${joins[0]!.placeName}: the three become one stop, and that cannot be undone.`
+            : `The crew's ${joins[0] === stops.stops[at - 1] ? 'stop before' : 'next stop after'} this one is at ${joins[0]!.placeName}: the two become one stop, and that cannot be undone.`}
         </Text>
       )}
       {said !== null && (
@@ -523,7 +546,9 @@ export function RealChangeVenue({ crawlId, stopId }: { crawlId: string; stopId: 
       <Button
         label={busy ? 'Changing...' : 'Change venue'}
         icon={Check}
-        disabled={busy || offline || (selected === undefined && !isValidPlaceName(name))}
+        disabled={
+          busy || offline || isItsOwn || (selected === undefined && !isValidPlaceName(name))
+        }
         onPress={() => void onChange()}
       />
     </FormScreen>

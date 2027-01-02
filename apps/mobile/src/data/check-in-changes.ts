@@ -34,8 +34,17 @@ export type UndoCheckInOutcome = 'undone' | 'undone-unseen' | 'gone' | Common;
 //   of the crawl.
 // 'place-taken': the place cannot be used (its ID is another crawl's).
 // 'no-place': the device holds no such place (any more). Nothing was sent.
+// 'place-waits': the place is only on this device: a check-in of the person's own there is not
+//   sent (or was refused). Nothing was sent: see `venuePlace`.
 export type ChangeVenueOutcome =
-  'changed' | 'changed-unseen' | 'stop-changed' | 'too-many' | 'place-taken' | 'no-place' | Common;
+  | 'changed'
+  | 'changed-unseen'
+  | 'stop-changed'
+  | 'too-many'
+  | 'place-taken'
+  | 'no-place'
+  | 'place-waits'
+  | Common;
 
 const COMMON: Partial<Record<string, Common>> = {
   not_yours: 'not-yours',
@@ -83,6 +92,7 @@ export async function changeVenue(
 ): Promise<ChangeVenueOutcome> {
   const sent = await venuePlace(database, crawlId, place);
   if (sent === null) return 'no-place';
+  if (sent === 'waits') return 'place-waits';
   const outcome = await appData.call((api, token) =>
     api.changeVenue(token, crawlId, checkInId, { place: sent }),
   );

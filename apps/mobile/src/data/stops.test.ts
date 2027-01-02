@@ -205,11 +205,36 @@ describe('buildStops: who was there', () => {
     ]);
     expect(SOMEONE).toBe('Someone');
     expect(stops[0]!.people).toMatchObject([
-      { checkInId: '1', personId: null, name: SOMEONE, isMe: false },
+      { checkInId: '1', personId: null, name: SOMEONE, hasName: false, isMe: false },
       // Two of nobody's stand apart: nothing says they are one person's.
-      { checkInId: '2', personId: null, name: SOMEONE, isMe: false },
-      { checkInId: '3', personId: BEA, name: SOMEONE, isMe: false },
-      { checkInId: '4', personId: CENE, name: SOMEONE, isMe: false },
+      { checkInId: '2', personId: null, name: SOMEONE, hasName: false, isMe: false },
+      { checkInId: '3', personId: BEA, name: SOMEONE, hasName: false, isMe: false },
+      { checkInId: '4', personId: CENE, name: SOMEONE, hasName: false, isMe: false },
+    ]);
+  });
+
+  it('has a name when the member has one now, or the check-in had one: whatever the person ID is', () => {
+    const { stops } = build([
+      // In the crew under a name; the check-in was made under none.
+      row('1', A, 0, { person_id: BEA, name: null, member_name: 'Bea', is_member: 1 }),
+      // In the crew with no name now: the name of the check-in does not stand in for it.
+      row('2', A, 1, { person_id: CENE, name: 'Cene', member_name: null, is_member: 1 }),
+      // No longer in the crew: the check-in's own name.
+      row('3', A, 2, { person_id: 'person-dora', name: 'Dora', is_member: 0 }),
+      // Nobody's, with a name all the same.
+      row('4', A, 3, { name: 'Edo' }),
+      // A name that is the word for nobody is a name.
+      row('5', A, 4, { person_id: 'person-fani', name: SOMEONE, is_member: 0 }),
+      // Me, with no name yet.
+      row('6', A, 5, member(ME, null)),
+    ]);
+    expect(stops[0]!.people.map(({ name, hasName, isMe }) => [name, hasName, isMe])).toEqual([
+      ['Bea', true, false],
+      [SOMEONE, false, false],
+      ['Dora', true, false],
+      ['Edo', true, false],
+      [SOMEONE, true, false],
+      [SOMEONE, false, true],
     ]);
   });
 

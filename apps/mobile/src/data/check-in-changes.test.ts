@@ -105,9 +105,10 @@ describe('changing a venue', () => {
 
   const change = (appData: never, place: { placeId: string } | { name: string }) =>
     changeVenue(appData, database, { crawlId: CRAWL, checkInId: CHECK_IN, place });
-  const lipa = { id: LIPA, name: 'Gostilna Lipa', lat: 46.05, lng: 14.5, accuracyM: 12 };
+  // The place as it is sent: the device holds a position and an accuracy for it, and sends none.
+  const lipa = { id: LIPA, name: 'Gostilna Lipa', lat: null, lng: null, accuracyM: null };
 
-  it('a place the device holds is sent whole, once, with a sync after', async () => {
+  it('a place the server has is sent by its ID and name with no position, once, with a sync after', async () => {
     const { appData, asked, call } = appDataThat(ok(true));
     await expect(change(appData, { placeId: LIPA })).resolves.toBe('changed');
     expect(asked).toEqual([
@@ -140,17 +141,26 @@ describe('changing a venue', () => {
     ]);
   });
 
-  it('a name the crawl has a place for is that place, whatever its capitals, a waiting one too', async () => {
+  it('a name the crawl has a place for is that place, whatever its capitals', async () => {
     const { appData, asked } = appDataThat(ok(true));
-    await change(appData, { name: 'gostilna LIPA' });
-    await change(appData, { name: 'Pet klobukov' });
-    expect(asked).toMatchObject([
-      { body: { place: lipa } },
-      {
-        body: { place: { id: MINE, name: 'Pet klobukov', lat: null, lng: null, accuracyM: null } },
-      },
-    ]);
+    await expect(change(appData, { name: ' gostilna LIPA ' })).resolves.toBe('changed');
+    expect(asked).toMatchObject([{ body: { place: lipa } }]);
+    expect(asked).toHaveLength(1);
   });
+
+  it.each<[string, { placeId: string } | { name: string }]>([
+    ['by its ID', { placeId: MINE }],
+    ['by its name', { name: 'Pet klobukov' }],
+    ['by its name in other capitals', { name: 'pet KLOBUKOV' }],
+  ])(
+    'a place that is only on this device, %s, is "place-waits", and nothing is sent',
+    async (_how, place) => {
+      const { appData, asked, call } = appDataThat(ok(true));
+      await expect(change(appData, place)).resolves.toBe('place-waits');
+      expect(call).not.toHaveBeenCalled();
+      expect(asked).toEqual([]);
+    },
+  );
 
   it('writes nothing on the device', async () => {
     const { appData } = appDataThat(ok(true));
