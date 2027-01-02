@@ -89,6 +89,29 @@ export async function hasPlaceNamed(db: Queries, crawlId: string, name: string):
   return (await placeNamed(db, crawlId, name)) !== null;
 }
 
+// The place a change of venue is sent with: one the device holds for the crawl, whole, or a new
+// one for a name the person typed. A name the crawl has a place for is that place, as in a
+// check-in. A new place has no position: the server gives it the one the stop had, since
+// whoever corrects a name later stands somewhere else. Nothing is written here, and no
+// location is read. Null when the device holds no such place. Rejects with the name schema's
+// ZodError on a bad name.
+export async function venuePlace(
+  db: Queries,
+  crawlId: string,
+  place: { placeId: string } | { name: string },
+): Promise<PlaceInput | null> {
+  if ('placeId' in place) {
+    const row = await db.get<PlaceRow>(
+      `SELECT ${PLACE_COLUMNS} FROM crawl_places WHERE id = ? AND crawl_id = ?`,
+      [place.placeId, crawlId],
+    );
+    return row ? toInput(row) : null;
+  }
+  const name = placeNameSchema.parse(place.name);
+  const same = await placeNamed(db, crawlId, name);
+  return same ? toInput(same) : { id: newId(), name, lat: null, lng: null, accuracyM: null };
+}
+
 // The place the check-in is at, as the action carries it: whole, also for a place the crawl
 // has, so the check-in stands by itself. A name the crawl already has a place for (whatever its
 // capitals) is that place: typing a listed pub again must not make a second one.

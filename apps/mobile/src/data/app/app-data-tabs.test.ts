@@ -190,6 +190,8 @@ function closingApiInto(made: { isClosed: boolean }[]): () => SyncApi {
       token: guarded(server.token),
       push: guarded(server.push),
       pull: guarded(server.pull),
+      undoCheckIn: guarded(server.undoCheckIn),
+      changeVenue: guarded(server.changeVenue),
       endCrawl: guarded(server.endCrawl),
       leaveCrawl: guarded(server.leaveCrawl),
       changeCrawlSettings: guarded(server.changeCrawlSettings),

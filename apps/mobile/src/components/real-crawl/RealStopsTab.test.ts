@@ -7,6 +7,9 @@ const person = (name: string, isMe = false): StopPerson => ({
   personId: `person-${name}`,
   name,
   isMe,
+  at: at(21, 5),
+  count: 1,
+  undo: null,
 });
 
 // A time of day on this device's clock, so that the line reads the same in every time zone.
@@ -24,6 +27,8 @@ const stop = (over: Partial<CrawlStop>): CrawlStop => ({
   iAmHere: false,
   checkInPlaceId: 'place-1',
   myUnsent: [],
+  checkInIds: ['check-in-1'],
+  changeVenueWith: null,
   ...over,
 });
 

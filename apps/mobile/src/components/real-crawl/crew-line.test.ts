@@ -17,6 +17,8 @@ const stop = (arrivedAt: string): CrawlStop => ({
   iAmHere: false,
   checkInPlaceId: 'place-1',
   myUnsent: [],
+  checkInIds: ['check-in-1'],
+  changeVenueWith: null,
 });
 
 const online = { now: at(40), offline: false, lastSyncAt: at(39) };

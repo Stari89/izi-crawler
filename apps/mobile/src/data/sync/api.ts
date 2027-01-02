@@ -6,6 +6,8 @@ import type {
   AskToJoinResponse,
   ChallengeRequest,
   ChallengeResponse,
+  ChangeVenueRequest,
+  ChangeVenueResponse,
   CrawlSettingsRequest,
   CrawlSettingsResponse,
   EndCrawlResponse,
@@ -23,6 +25,7 @@ import type {
   StepDownResponse,
   TokenRequest,
   TokenResponse,
+  UndoCheckInResponse,
 } from '@izi-crawler/shared';
 
 /**
@@ -107,6 +110,33 @@ export interface SyncApi {
    * acts on the crawl as it is then, and would take away a role given back meanwhile.
    */
   stepDown(accessToken: string, crawlId: string): Promise<StepDownResponse>;
+  /**
+   * Undoes one check-in of a crawl that is on. For the member who made it and for an admin (403
+   * `not_yours`). A check-in that is not there, or no longer, is 409 `check_in_gone`: after an
+   * undo that means it was done. Not part of a sync cycle; the crawl's feed takes the check-in
+   * away. Never sent again by itself.
+   */
+  undoCheckIn(
+    accessToken: string,
+    crawlId: string,
+    checkInId: string,
+  ): Promise<UndoCheckInResponse>;
+  /**
+   * Moves the stop that holds this check-in now, as a whole, to the place: one the crawl has (by
+   * its ID) or a new one, which takes the position the stop had. For the member who made the
+   * stop's first check-in and for an admin (403 `not_yours`). 409 `check_in_gone` when the
+   * check-in is not there (nothing moved; the stop may still be there through its others), 409
+   * `too_many_changes` once the crawl's venues were changed too often (for the rest of the
+   * crawl), 409 `place_taken` for a place ID of another crawl. The place the stop already has is
+   * done. Not part of a sync cycle; the crawl's feed brings the change. Never sent again by
+   * itself: sent again later it acts on the stop as it is then.
+   */
+  changeVenue(
+    accessToken: string,
+    crawlId: string,
+    checkInId: string,
+    body: ChangeVenueRequest,
+  ): Promise<ChangeVenueResponse>;
   /** Deletes the caller's person, their devices and what hangs off them. Not part of a sync cycle. */
   deleteMe(accessToken: string): Promise<void>;
   /**

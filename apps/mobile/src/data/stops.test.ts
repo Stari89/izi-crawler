@@ -5,6 +5,7 @@ import {
   placesToCheckIn,
   SOMEONE,
   type StopsCrawl,
+  stopWith,
 } from './stops';
 
 const ME = 'person-me';
@@ -163,7 +164,7 @@ describe('buildStops: who was there', () => {
       row('5', A, 12, member(CENE, 'Cene')),
     ]);
     expect(stops).toHaveLength(1);
-    expect(stops[0]!.people).toEqual([
+    expect(stops[0]!.people).toMatchObject([
       { checkInId: '1', personId: BEA, name: 'Bea', isMe: false },
       { checkInId: '2', personId: CENE, name: 'Cene', isMe: false },
       { checkInId: '3', personId: ME, name: 'Ana', isMe: true },
@@ -187,7 +188,9 @@ describe('buildStops: who was there', () => {
 
   it('someone who is no longer in the crew keeps the name the check-in was made under', () => {
     const { stops } = build([row('1', A, 0, { person_id: BEA, name: 'Bea', is_member: 0 })]);
-    expect(stops[0]!.people).toEqual([{ checkInId: '1', personId: BEA, name: 'Bea', isMe: false }]);
+    expect(stops[0]!.people).toMatchObject([
+      { checkInId: '1', personId: BEA, name: 'Bea', isMe: false },
+    ]);
   });
 
   it('nobody, or nobody with a name, is Someone: no name is made up', () => {
@@ -201,7 +204,7 @@ describe('buildStops: who was there', () => {
       row('4', A, 3, member(CENE, null)),
     ]);
     expect(SOMEONE).toBe('Someone');
-    expect(stops[0]!.people).toEqual([
+    expect(stops[0]!.people).toMatchObject([
       { checkInId: '1', personId: null, name: SOMEONE, isMe: false },
       // Two of nobody's stand apart: nothing says they are one person's.
       { checkInId: '2', personId: null, name: SOMEONE, isMe: false },
@@ -375,5 +378,93 @@ describe('placesToCheckIn', () => {
       { placeId: sameAsA.id, name: 'Pri Mari', isCurrent: true, iAmHere: false },
       { placeId: B.id, name: 'Daktari', isCurrent: false, iAmHere: false },
     ]);
+  });
+});
+
+describe('buildStops: what this person may change', () => {
+  const MEMBER: StopsCrawl = { ...ON, iAm: 'member' };
+  const ADMIN: StopsCrawl = { ...ON, iAm: 'admin' };
+  const mine = member(ME, 'Ana');
+  const beas = member(BEA, 'Bea');
+  const undoOf = (rows: CheckInRow[], crawl: StopsCrawl) =>
+    build(rows, crawl).stops.map((stop) => stop.people.map((one) => one.undo));
+  const venueOf = (rows: CheckInRow[], crawl: StopsCrawl) =>
+    build(rows, crawl).stops.map((stop) => stop.changeVenueWith);
+
+  it('a plain member: the venue of a stop they made, and an undo of their own check-ins only', () => {
+    const rows = [
+      row('1', A, 0, mine),
+      row('2', A, 5, beas),
+      row('3', B, 10, beas),
+      row('4', B, 15, mine),
+    ];
+    expect(venueOf(rows, MEMBER)).toEqual(['1', null]);
+    expect(undoOf(rows, MEMBER)).toEqual([
+      ['1', null],
+      [null, '4'],
+    ]);
+  });
+
+  it("an admin: every venue and every check-in, nobody's too", () => {
+    const rows = [row('1', A, 0, beas), row('2', A, 5), row('3', B, 10, mine)];
+    expect(venueOf(rows, ADMIN)).toEqual(['1', '3']);
+    expect(undoOf(rows, ADMIN)).toEqual([['1', '2'], ['3']]);
+  });
+
+  it('a plain member may not undo the check-in of nobody', () => {
+    expect(undoOf([row('1', A, 0)], MEMBER)).toEqual([[null]]);
+    expect(venueOf([row('1', A, 0)], MEMBER)).toEqual([null]);
+  });
+
+  it('nothing with no member row, in a crawl that ended, or one the person left', () => {
+    const rows = [row('1', A, 0, mine)];
+    for (const crawl of [
+      ON,
+      { ...ON, iAm: null },
+      { endedAt: at(30), leftAt: null, iAm: 'admin' as const },
+      { endedAt: null, leftAt: at(30), iAm: 'admin' as const },
+    ]) {
+      expect(venueOf(rows, crawl)).toEqual([null]);
+      expect(undoOf(rows, crawl)).toEqual([[null]]);
+    }
+  });
+
+  it('a check-in that waits is not undone (it is discarded), and names no venue change', () => {
+    const rows = [row('1', A, 0, { ...mine, ...waiting('action-1') })];
+    expect(venueOf(rows, ADMIN)).toEqual([null]);
+    expect(undoOf(rows, ADMIN)).toEqual([[null]]);
+  });
+
+  it('the venue goes by the first check-in the server has: my waiting one before it does not count', () => {
+    const rows = [row('1', A, 0, { ...mine, ...waiting('action-1') }), row('2', A, 5, beas)];
+    expect(venueOf(rows, MEMBER)).toEqual([null]);
+    expect(venueOf(rows, ADMIN)).toEqual(['2']);
+    const theirsFirst = [row('1', A, 0, beas), row('2', A, 5, { ...mine, ...waiting('action-1') })];
+    expect(venueOf(theirsFirst, MEMBER)).toEqual([null]);
+  });
+
+  it('a person with two check-ins in a stop: the count, and the undo takes the newest sent one', () => {
+    const rows = [
+      row('1', A, 0, mine),
+      row('2', A, 5, mine),
+      row('3', A, 9, { ...mine, ...waiting('action-3') }),
+    ];
+    const [stop] = build(rows, MEMBER).stops;
+    expect(stop!.people).toMatchObject([{ checkInId: '1', at: at(0), count: 3, undo: '2' }]);
+  });
+});
+
+describe('stopWith', () => {
+  it('finds the stop by any of its check-ins, in any spelling, and none for an unknown one', () => {
+    const stops = build([row('a1', A, 0), row('a2', A, 5), row('b1', B, 10)]);
+    expect(stops.stops.map((stop) => stop.checkInIds)).toEqual([['a1', 'a2'], ['b1']]);
+    expect(stopWith(stops, 'a2')?.id).toBe('a1');
+    expect(stopWith(stops, 'B1')?.id).toBe('b1');
+    expect(stopWith(stops, 'x')).toBeUndefined();
+  });
+
+  it('a refused check-in is in no stop', () => {
+    const stops = build([row('1', A, 0, { ...member(ME, 'Ana'), ...refused('action-1', null) })]);
+    expect(stopWith(stops, '1')).toBeUndefined();
   });
 });

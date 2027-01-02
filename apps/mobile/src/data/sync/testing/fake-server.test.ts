@@ -12,6 +12,7 @@ import {
   type RefusalCode,
   registrationMessage,
   tokenMessage,
+  VENUE_CHANGE_RECORDS_MAX_PER_CRAWL,
 } from '@izi-crawler/shared';
 
 import { now, nowIso, resetClock, setClock } from '../../clock';
@@ -3598,6 +3599,255 @@ describe('checking in', () => {
       expect(server.placesOf(ana.crawlId)).toEqual([place]);
       expect(() => server.checkInUndone(first)).toThrow(first);
       expect(() => server.checkInUndone(newId())).toThrow('no check-in');
+    });
+
+    it('venueChanged: the stop moves as the call moves it, and throws where the call would refuse', async () => {
+      const ana = await withCrawl();
+      const place = scriptPlace();
+      const first = server.someoneChecksIn(ana.crawlId, 'Ana', place);
+      const before = await end(ana, ana.crawlId);
+      const next = { id: newId(), name: 'Pri Zori' };
+      server.venueChanged(first, next);
+      expect(
+        (await since(ana, ana.crawlId, before)).map((one) => 'kind' in one && one.kind),
+      ).toEqual(['place', 'check-in']);
+      expect(server.placesOf(ana.crawlId)).toEqual([place, { ...place, ...next }]);
+      expect(() => server.venueChanged(first, next)).toThrow('nothing-to-do');
+      expect(() => server.venueChanged(newId(), next)).toThrow('no check-in');
+      await server.endCrawl(ana.token, ana.crawlId);
+      expect(() => server.venueChanged(first, place)).toThrow('has ended');
+    });
+  });
+
+  // The two calls of a check-in that was made, by the real API's rules and in its order.
+  describe('undoing a check-in', () => {
+    // Bor checks the crew in, and Cita says she is there too.
+    async function aStop() {
+      const all = await crew();
+      const { bor, cita, crawlId } = all;
+      const place = aPlace();
+      const bors = checkIn(crawlId, place);
+      await push(bor, [bors]);
+      moveClock(MINUTE);
+      const citas = checkIn(crawlId, place);
+      await push(cita, [citas]);
+      return { ...all, place, bors: bors.checkInId, citas: citas.checkInId };
+    }
+
+    it('whoever made it undoes it: gone in the feed once, and the others of the stop stay', async () => {
+      const { ana, cita, crawlId, bors, citas } = await aStop();
+      const before = await end(ana, crawlId);
+      expect(await server.undoCheckIn(cita.token, crawlId, citas)).toEqual({});
+      expect(await since(ana, crawlId, before)).toEqual([
+        { seq: before + 1, kind: 'check-in', id: citas, gone: true },
+      ]);
+      expect(server.checkInsOf(crawlId).map(({ id }) => id)).toEqual([bors]);
+      // A second undo: it was done.
+      await expectError(server.undoCheckIn(cita.token, crawlId, citas), 409, 'check_in_gone');
+      expect((await end(ana, crawlId)) - before).toBe(1);
+    });
+
+    it("an admin undoes anyone's, in any spelling of the ID; a plain member only their own", async () => {
+      const { ana, bor, cita, crawlId, bors, citas } = await aStop();
+      await expectError(server.undoCheckIn(cita.token, crawlId, bors), 403, 'not_yours');
+      await expectError(server.undoCheckIn(bor.token, crawlId, citas), 403, 'not_yours');
+      expect(server.checkInsOf(crawlId)).toHaveLength(2);
+      await server.undoCheckIn(ana.token, crawlId, bors.toUpperCase());
+      expect(server.checkInsOf(crawlId).map(({ id }) => id)).toEqual([citas]);
+    });
+
+    it('the refusals come in the order of the real API', async () => {
+      const { ana, bor, cita, crawlId, bors } = await aStop();
+      const eva = await withCrawl('Eva');
+      const evas = server.someoneChecksIn(eva.crawlId, 'Eva', scriptPlace());
+      // No member: before anything of the crawl is looked at, whatever the check-in.
+      await expectError(server.undoCheckIn(eva.token, crawlId, bors), 404, 'crawl_not_found');
+      await expectError(server.undoCheckIn(eva.token, crawlId, newId()), 404, 'crawl_not_found');
+      await expectError(server.undoCheckIn(eva.token, newId(), bors), 404, 'crawl_not_found');
+      // Not there: another crawl's, nobody's, no ID at all. One answer, before the right.
+      for (const id of [evas, newId(), 'not-an-id']) {
+        await expectError(server.undoCheckIn(cita.token, crawlId, id), 409, 'check_in_gone');
+      }
+      // Someone who left or was removed is no member.
+      await server.leaveCrawl(cita.token, crawlId);
+      await expectError(server.undoCheckIn(cita.token, crawlId, bors), 404, 'crawl_not_found');
+      await server.removeMember(ana.token, crawlId, bor.personId);
+      await expectError(server.undoCheckIn(bor.token, crawlId, bors), 404, 'crawl_not_found');
+      // Ended: before the check-in is looked at.
+      await server.endCrawl(ana.token, crawlId);
+      await expectError(server.undoCheckIn(ana.token, crawlId, bors), 409, 'crawl_ended');
+      await expectError(server.undoCheckIn(ana.token, crawlId, newId()), 409, 'crawl_ended');
+      expect(server.checkInsOf(crawlId)).toHaveLength(2);
+    });
+  });
+
+  describe('changing a venue', () => {
+    const body = (place: ReturnType<typeof aPlace>) => ({ place });
+
+    // Bor moves the crew to the first place and Cita joins him; then Cita moves it to the second.
+    async function twoStops() {
+      const all = await crew();
+      const { bor, cita, crawlId } = all;
+      const first = aPlace('First');
+      const second = aPlace('Second', { lat: 46.1, lng: 14.6 });
+      const bors = checkIn(crawlId, first);
+      await push(bor, [bors]);
+      moveClock(MINUTE);
+      const citasToo = checkIn(crawlId, first);
+      await push(cita, [citasToo]);
+      moveClock(MINUTE);
+      const citas = checkIn(crawlId, second);
+      await push(cita, [citas]);
+      return {
+        ...all,
+        first,
+        second,
+        bors: bors.checkInId,
+        citasToo: citasToo.checkInId,
+        citas: citas.checkInId,
+      };
+    }
+    const placesOfCheckIns = (crawlId: string) =>
+      server.checkInsOf(crawlId).map(({ placeId }) => placeId);
+
+    it('a new place: the place with the position the stop had, then each check-in of the stop again', async () => {
+      const { ana, bor, crawlId, first, second, bors, citasToo } = await twoStops();
+      const before = await end(ana, crawlId);
+      // What is sent as the position is not used. Named by any check-in of the stop.
+      const next = aPlace('Renamed', { lat: 1, lng: 2, accuracyM: 3 });
+      expect(await server.changeVenue(bor.token, crawlId, citasToo, body(next))).toEqual({});
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        {
+          seq: before + 1,
+          kind: 'place',
+          id: next.id,
+          record: placeRecord(crawlId, { ...next, lat: first.lat, lng: first.lng }),
+        },
+        { seq: before + 2, kind: 'check-in', id: bors, record: { placeId: next.id, name: 'Bor' } },
+        { seq: before + 3, kind: 'check-in', id: citasToo, record: { placeId: next.id } },
+      ]);
+      expect(placesOfCheckIns(crawlId)).toEqual([next.id, next.id, second.id]);
+      // The place the stop left stays.
+      expect(server.placesOf(crawlId).map(({ name }) => name)).toEqual([
+        'First',
+        'Second',
+        'Renamed',
+      ]);
+    });
+
+    it('a place the crawl has: by its ID, the copy ignored; the place of the stop next to it makes one stop', async () => {
+      const { ana, crawlId, first, second, citas } = await twoStops();
+      const before = await end(ana, crawlId);
+      await server.changeVenue(ana.token, crawlId, citas, body({ ...first, name: 'A copy' }));
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        { seq: before + 1, kind: 'check-in', id: citas, record: { placeId: first.id } },
+      ]);
+      expect(placesOfCheckIns(crawlId)).toEqual([first.id, first.id, first.id]);
+      expect(server.placesOf(crawlId).map(({ name }) => name)).toEqual(['First', 'Second']);
+      // The place it has: nothing is written.
+      const after = await end(ana, crawlId);
+      await server.changeVenue(ana.token, crawlId, citas, body(first));
+      expect(await end(ana, crawlId)).toBe(after);
+      expect(second.id).not.toBe(first.id);
+    });
+
+    it('who may: whoever made the first check-in of the stop as it is now, or an admin', async () => {
+      const { ana, bor, cita, crawlId, bors, citasToo, citas } = await twoStops();
+      // Cita is in the first stop, and did not make it.
+      await expectError(
+        server.changeVenue(cita.token, crawlId, citasToo, body(aPlace('Mine'))),
+        403,
+        'not_yours',
+      );
+      await expectError(
+        server.changeVenue(bor.token, crawlId, citas, body(aPlace('Mine'))),
+        403,
+        'not_yours',
+      );
+      // The first is undone: the stop goes on with Cita's, and the right with it.
+      await server.undoCheckIn(ana.token, crawlId, bors);
+      const hers = aPlace('Hers');
+      await server.changeVenue(cita.token, crawlId, citasToo, body(hers));
+      expect(placesOfCheckIns(crawlId)[0]).toBe(hers.id);
+    });
+
+    it('the refusals come in the order of the real API', async () => {
+      const { ana, bor, cita, crawlId, first, bors, citas } = await twoStops();
+      const eva = await withCrawl('Eva');
+      const evasPlace = scriptPlace('Elsewhere');
+      const evas = server.someoneChecksIn(eva.crawlId, 'Eva', evasPlace);
+      const taken = aPlace('Taken', { id: evasPlace.id });
+      // The body's shape, for everyone.
+      await expectError(
+        server.changeVenue(eva.token, crawlId, bors, { place: { ...first, extra: 1 } } as never),
+        400,
+        'invalid_request',
+      );
+      // No member: before anything of the crawl is looked at.
+      await expectError(
+        server.changeVenue(eva.token, crawlId, bors, body(taken)),
+        404,
+        'crawl_not_found',
+      );
+      // Not there, before the right: another crawl's, an undone one, no ID at all.
+      await server.undoCheckIn(cita.token, crawlId, citas);
+      for (const id of [evas, citas, newId(), 'not-an-id']) {
+        await expectError(
+          server.changeVenue(cita.token, crawlId, id, body(taken)),
+          409,
+          'check_in_gone',
+        );
+      }
+      // The right, before the place.
+      await expectError(
+        server.changeVenue(cita.token, crawlId, bors, body(taken)),
+        403,
+        'not_yours',
+      );
+      // A place of another crawl, with room left.
+      await expectError(
+        server.changeVenue(bor.token, crawlId, bors, body(taken)),
+        409,
+        'place_taken',
+      );
+      // The bound: a stop of two check-ins and a new place is three records.
+      server.setVenueChangeRecords(crawlId, VENUE_CHANGE_RECORDS_MAX_PER_CRAWL - 2);
+      const before = await end(ana, crawlId);
+      await expectError(
+        server.changeVenue(bor.token, crawlId, bors, body(aPlace('Too many'))),
+        409,
+        'too_many_changes',
+      );
+      // At the bound a place of another crawl is answered the same.
+      await expectError(
+        server.changeVenue(bor.token, crawlId, bors, body(taken)),
+        409,
+        'too_many_changes',
+      );
+      // Nothing to do comes before the bound.
+      await server.changeVenue(bor.token, crawlId, bors, body(first));
+      expect(await end(ana, crawlId)).toBe(before);
+      expect(server.placesOf(crawlId).map(({ name }) => name)).toEqual(['First', 'Second']);
+      // Ended: before the check-in is looked at.
+      await server.endCrawl(ana.token, crawlId);
+      await expectError(
+        server.changeVenue(ana.token, crawlId, bors, body(first)),
+        409,
+        'crawl_ended',
+      );
+    });
+
+    it('the bound counts what the changes wrote, and a change that fits still goes', async () => {
+      const { ana, crawlId, first, bors, citas } = await twoStops();
+      server.setVenueChangeRecords(crawlId, VENUE_CHANGE_RECORDS_MAX_PER_CRAWL - 2);
+      // One check-in to a place the crawl has: one record.
+      await server.changeVenue(ana.token, crawlId, citas, body(first));
+      // The stop is three check-ins now: four records with a new place, and one is left.
+      await expectError(
+        server.changeVenue(ana.token, crawlId, bors, body(aPlace('Again'))),
+        409,
+        'too_many_changes',
+      );
     });
   });
 });

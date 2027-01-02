@@ -20,6 +20,13 @@ export type StopPerson = {
   // The member's name as it is now, else the name the check-in was made under, else SOMEONE.
   name: string;
   isMe: boolean;
+  // When they first checked in here.
+  at: string;
+  // How many check-ins of theirs the stop holds: two made with no connection are both facts.
+  count: number;
+  // The check-in "Undo check-in" on their row takes, when this person may undo one: the newest
+  // of theirs here that the server has. Null when they may not, or when none has been sent.
+  undo: string | null;
 };
 
 // A check-in of this person's own that has not been sent: what "Discard" takes.
@@ -52,6 +59,11 @@ export type CrawlStop = {
   // The place a check-in into this stop is sent with: that of its newest check-in, as stored.
   checkInPlaceId: string;
   myUnsent: UnsentCheckIn[];
+  // Every check-in of the stop, in its order. An address names a stop by any of them.
+  checkInIds: string[];
+  // The check-in "Change venue" names, when this person may change the stop's venue: the first
+  // of the stop that the server has. Null when they may not, or when the server has none of it.
+  changeVenueWith: string | null;
 };
 
 // A check-in of this person's that the server refused. It is not in the crawl and in no stop.
@@ -87,7 +99,18 @@ export type CheckInRow = {
 
 export type PlaceRow = { id: string; name: string; same_as: string | null };
 
-export type StopsCrawl = { endedAt: string | null; leftAt: string | null };
+// `iAm`: what the person is in the crawl as the device holds it. Null when they are no member
+// of it (they left, or the device has no row of theirs): then nothing may be changed.
+export type StopsCrawl = {
+  endedAt: string | null;
+  leftAt: string | null;
+  iAm?: 'admin' | 'member' | null;
+};
+
+// What this person may change in the crawl, as the server judges it: nothing in a crawl that is
+// over for them; an admin every check-in and every stop's venue; a plain member their own
+// check-ins, and the venue of a stop whose first check-in is theirs.
+type Rights = { myPersonId: string | null; may: 'all' | 'own' | 'nothing' };
 
 type Held = {
   id: string;
@@ -132,9 +155,14 @@ export function buildStops(
     places.map((place) => ({ id: place.id, sameAs: place.same_as })),
   );
   const isOn = !isOver(crawl);
+  const iAm = crawl.iAm ?? null;
+  const rights: Rights = {
+    myPersonId,
+    may: !isOn || iAm === null ? 'nothing' : iAm === 'admin' ? 'all' : 'own',
+  };
   const stops = worked.map((stop, index) => {
     const isLast = index === worked.length - 1;
-    return toStop(stop, names, myPersonId, {
+    return toStop(stop, names, rights, {
       leftAt: stop.leftAt ?? (isLast ? crawl.endedAt : null),
       isCurrent: isLast && isOn,
     });
@@ -146,11 +174,22 @@ export function buildStops(
 function toStop(
   stop: Stop<Held>,
   names: ReadonlyMap<string, string>,
-  myPersonId: string | null,
+  { myPersonId, may }: Rights,
   { leftAt, isCurrent }: { leftAt: string | null; isCurrent: boolean },
 ): CrawlStop {
   const isMine = ({ personId }: Held) => personId !== null && personId === myPersonId;
   const isWaiting = ({ row }: Held) => row.pending_action_id !== null && row.status === 'waiting';
+  // The server has it, as far as the device knows: only such a check-in can be named in a call.
+  const isSent = ({ row }: Held) => row.pending_action_id === null;
+  const mayChange = (one: Held) => may === 'all' || (may === 'own' && isMine(one));
+  // The server judges the right to the venue by the stop's first check-in as it has the stop,
+  // and this person's unsent check-ins are not in it.
+  const firstSent = stop.checkIns.find(isSent);
+  // The person's check-ins here: all of one person's, or the one of nobody's by itself.
+  const ofSame = (one: Held) =>
+    one.personId === null
+      ? [one]
+      : stop.checkIns.filter((other) => other.personId === one.personId);
   return {
     id: stop.id,
     placeId: stop.placeId,
@@ -165,6 +204,9 @@ function toStop(
       // for someone who is no longer in the crew. Nobody's check-in names nobody.
       name: (one.row.is_member === 1 ? one.row.member_name : one.row.name) ?? SOMEONE,
       isMe: isMine(one),
+      at: one.happenedAt,
+      count: ofSame(one).length,
+      undo: mayChange(one) ? (ofSame(one).findLast(isSent)?.id ?? null) : null,
     })),
     sendState: isWaiting(stop.checkIns[0]!) ? 'waiting' : 'sent',
     iAmHere: stop.checkIns.some(isMine),
@@ -174,7 +216,16 @@ function toStop(
       actionId: row.pending_action_id!,
       onItsWay: row.first_sent_at !== null,
     })),
+    checkInIds: stop.checkIns.map((one) => one.id),
+    changeVenueWith: firstSent && mayChange(firstSent) ? firstSent.id : null,
   };
+}
+
+// The stop that holds this check-in now, whichever of its check-ins that is. A stop has no ID
+// of its own that lasts: a late check-in can become its first.
+export function stopWith({ stops }: CrawlStops, checkInId: string): CrawlStop | undefined {
+  const wanted = checkInId.toLowerCase();
+  return stops.find((stop) => stop.checkInIds.includes(wanted));
 }
 
 const CHECK_INS_SQL = `SELECT c.id, c.place_id, c.person_id, c.name, c.happened_at, c.pending_action_id,
@@ -188,9 +239,11 @@ const PLACES_SQL = 'SELECT id, name, same_as FROM crawl_places WHERE crawl_id = 
 // One row whatever the crawl: the person, and the crawl if the device holds it.
 // The invite code is the row's own, not `useCrawl().details`, which hides it once the crawl
 // has ended: here it says whether the end has been read (below).
-const CRAWL_SQL = `SELECT c.id, c.ended_at, c.left_at, i.person_id, d.invite_code
+// `is_admin` is null when the device holds no member row of the person in that crawl.
+const CRAWL_SQL = `SELECT c.id, c.ended_at, c.left_at, i.person_id, d.invite_code, m.is_admin
      FROM identity i LEFT JOIN crawls c ON c.id = ?
-     LEFT JOIN crawl_details d ON d.crawl_id = c.id`;
+     LEFT JOIN crawl_details d ON d.crawl_id = c.id
+     LEFT JOIN crawl_members m ON m.crawl_id = c.id AND m.person_id = i.person_id`;
 
 type CrawlRow = {
   id: string | null;
@@ -198,6 +251,7 @@ type CrawlRow = {
   left_at: string | null;
   person_id: string;
   invite_code: string | null;
+  is_admin: number | null;
 };
 
 // The stops of a crawl as the device holds it. `restArrives`: the person left the crawl and the
@@ -224,7 +278,11 @@ function stopsFrom(
   const stops = buildStops(
     checkIns,
     places,
-    { endedAt: rest ? null : (crawl?.ended_at ?? null), leftAt: crawl?.left_at ?? null },
+    {
+      endedAt: rest ? null : (crawl?.ended_at ?? null),
+      leftAt: crawl?.left_at ?? null,
+      iAm: crawl?.is_admin == null ? null : crawl.is_admin === 1 ? 'admin' : 'member',
+    },
     crawl?.person_id ?? null,
   );
   return { ...stops, restArrives: rest };
@@ -238,7 +296,11 @@ export function useStops(crawlId: string): HeldStops | undefined {
     ['check_ins', 'crawl_members', 'outbox'],
   );
   const places = useRows<PlaceRow>(PLACES_SQL, [crawlId], ['crawl_places']);
-  const crawls = useRows<CrawlRow>(CRAWL_SQL, [crawlId], ['crawls', 'identity', 'crawl_details']);
+  const crawls = useRows<CrawlRow>(
+    CRAWL_SQL,
+    [crawlId],
+    ['crawls', 'identity', 'crawl_details', 'crawl_members'],
+  );
   return useMemo(() => {
     if (!checkIns || !places || !crawls) return undefined;
     return stopsFrom(checkIns, places, crawls[0]);

@@ -3,6 +3,7 @@ import {
   apiErrorSchema,
   askToJoinResponseSchema,
   challengeResponseSchema,
+  changeVenueResponseSchema,
   crawlSettingsResponseSchema,
   endCrawlResponseSchema,
   leaveCrawlResponseSchema,
@@ -14,6 +15,7 @@ import {
   removeMemberResponseSchema,
   stepDownResponseSchema,
   tokenResponseSchema,
+  undoCheckInResponseSchema,
 } from '@izi-crawler/shared';
 import { ApiResponseError, ApiUnreachableError, type SyncApi } from './api';
 
@@ -171,6 +173,20 @@ export function createHttpApi(
         `/crawls/${encodeURIComponent(crawlId)}/step-down`,
         undefined,
         stepDownResponseSchema,
+        accessToken,
+      ),
+    undoCheckIn: (accessToken, crawlId, checkInId) =>
+      post(
+        `/crawls/${encodeURIComponent(crawlId)}/check-ins/${encodeURIComponent(checkInId)}/undo`,
+        undefined,
+        undoCheckInResponseSchema,
+        accessToken,
+      ),
+    changeVenue: (accessToken, crawlId, checkInId, body) =>
+      post(
+        `/crawls/${encodeURIComponent(crawlId)}/check-ins/${encodeURIComponent(checkInId)}/change-venue`,
+        body,
+        changeVenueResponseSchema,
         accessToken,
       ),
     registerDevice: (body) => post('/devices', body, registerDeviceResponseSchema),

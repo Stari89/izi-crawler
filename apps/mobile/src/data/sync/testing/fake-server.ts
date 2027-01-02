@@ -18,10 +18,14 @@ import {
   challengeRequestSchema,
   type ChallengeResponse,
   challengeResponseSchema,
+  changeVenueRequestSchema,
+  type ChangeVenueResponse,
+  changeVenueResponseSchema,
   CHECK_INS_MAX_PER_CRAWL,
   checkInActionSchema,
   type CheckInRecord,
   CLOCK_TOLERANCE_SECONDS,
+  compareCheckIns,
   type CrawlChange,
   type CrawlChangeOnWire,
   crawlChangeSchema,
@@ -54,6 +58,7 @@ import {
   type MyJoinRequestRecord,
   type PersonChange,
   personChangeSchema,
+  type PlaceInput,
   type PlaceRecord,
   type PullRequest,
   pullRequestSchema,
@@ -78,11 +83,16 @@ import {
   startCrawlActionSchema,
   type StepDownResponse,
   stepDownResponseSchema,
+  stopOf,
   tokenMessage,
   type TokenRequest,
   tokenRequestSchema,
   type TokenResponse,
   tokenResponseSchema,
+  type UndoCheckInResponse,
+  undoCheckInResponseSchema,
+  VENUE_CHANGE_RECORDS_MAX_PER_CRAWL,
+  workOutStops,
 } from '@izi-crawler/shared';
 
 import { now } from '../../clock';
@@ -115,7 +125,9 @@ export type FakeServer = SyncApi & {
       | 'answerJoinRequest'
       | 'removeMember'
       | 'makeAdmin'
-      | 'stepDown',
+      | 'stepDown'
+      | 'undoCheckIn'
+      | 'changeVenue',
     error: Error,
     opts: { afterApplying: true },
   ): void;
@@ -191,6 +203,14 @@ export type FakeServer = SyncApi & {
    * taken and the crawl's cap still counts it.
    */
   checkInUndone(checkInId: string): void;
+  /**
+   * The venue of the stop that holds this check-in now is changed, as the call does it for an
+   * admin: the whole stop moves to the place, which is one the crawl has (by its ID) or a new
+   * one, with the position the stop had. Throws when the server would refuse.
+   */
+  venueChanged(checkInId: string, place: Pick<FakePlace, 'id' | 'name'>): void;
+  /** Sets how many records the crawl's changes of venue have written, for the bound's tests. */
+  setVenueChangeRecords(crawlId: string, count: number): void;
   /** Changes the next pull's answer, once, after the schema check: it can break any rule. */
   corruptNextPull(change: (response: ReceivedPullResponse) => ReceivedPullResponse): void;
   setPageSize(n: number): void;
@@ -328,6 +348,8 @@ export function createFakeServer(): FakeServer {
   // By their own IDs: a place's and a check-in's ID is taken over all crawls.
   const places = new Map<string, PlaceRecord>();
   const checkIns = new Map<string, CheckInRow>();
+  // How many records the changes of venue wrote into each crawl's feed.
+  const venueChangeRecords = new Map<string, number>();
   // The wrong invite codes of a device, in the window that started with its first.
   const misses = new Map<string, { count: number; windowAt: number }>();
   const personFeeds = new Map<string, PersonChange[]>();
@@ -905,6 +927,116 @@ export function createFakeServer(): FakeServer {
     }
   }
 
+  // Undoing: the check-in keeps its row, marked, and the crawl's feed says it is gone, once.
+  function undo(row: CheckInRow) {
+    checkIns.set(row.id, { ...row, undone: true });
+    appendToCrawl(row.crawlId, { kind: 'check-in', id: row.id, gone: true });
+  }
+
+  // The crawl's check-in with this ID that is there: not undone, and not another crawl's. An ID
+  // in capitals is the same row; one that is no ID is nobody's.
+  function checkInThere(crawlId: string, checkInId: string): CheckInRow | undefined {
+    const row = checkIns.get(checkInId.toLowerCase());
+    return row && row.crawlId === crawlId && !row.undone ? row : undefined;
+  }
+
+  // What POST /crawls/:crawlId/check-ins/:checkInId/undo does: the checks in the real API's
+  // order. A second undo is `check_in_gone`.
+  function undoFor(
+    { personId }: Identity,
+    crawlId: string,
+    checkInId: string,
+  ): UndoCheckInResponse {
+    const caller = members.get(crawlId)?.get(personId);
+    if (!caller) throw apiError(404, 'crawl_not_found');
+    if (crawls.get(crawlId)!.endedAt !== null) throw apiError(409, 'crawl_ended');
+    const row = checkInThere(crawlId, checkInId);
+    if (!row) throw apiError(409, 'check_in_gone');
+    if (!caller.isAdmin && row.personId !== personId) throw apiError(403, 'not_yours');
+    undo(row);
+    return {};
+  }
+
+  // The stop that holds this check-in now, worked out from the check-ins that are there.
+  function stopWith(crawlId: string, checkInId: string) {
+    const there = [...checkIns.values()].filter((one) => one.crawlId === crawlId && !one.undone);
+    const stops = workOutStops(
+      there,
+      [...places.values()]
+        .filter((place) => place.crawlId === crawlId)
+        .map(({ id, sameAs }) => ({ id, sameAs })),
+    );
+    return stopOf(stops, checkInId);
+  }
+
+  // Moves a stop, as a whole, to a place, as the real API's `moveStop`: the place the stop has
+  // is nothing to do; then the crawl's bound on the records that venue changes write; then a
+  // place of another crawl; then the place if it is new, with the position the stop had, and
+  // every check-in of the stop at the stop's own place, each written again.
+  function moveStop(
+    crawlId: string,
+    stop: NonNullable<ReturnType<typeof stopWith>>,
+    sent: Pick<PlaceInput, 'id' | 'name'>,
+  ): 'moved' | 'nothing-to-do' | 'too-many-changes' | 'place-taken' {
+    const placeId = sent.id.toLowerCase();
+    const found = places.get(placeId);
+    const had = found?.crawlId === crawlId ? found : undefined;
+    if (had && had.id === stop.placeId) return 'nothing-to-do';
+    const moving = stop.checkIns
+      .filter((one) => one.placeId === stop.placeId)
+      .sort(compareCheckIns);
+    if (moving.length === 0) return 'nothing-to-do';
+    const records = moving.length + (had ? 0 : 1);
+    const written = venueChangeRecords.get(crawlId) ?? 0;
+    if (written + records > VENUE_CHANGE_RECORDS_MAX_PER_CRAWL) return 'too-many-changes';
+    if (found && !had) return 'place-taken';
+    if (!had) {
+      const was = places.get(stop.placeId)!;
+      const record: PlaceRecord = {
+        id: placeId,
+        crawlId,
+        name: sent.name,
+        lat: was.lat,
+        lng: was.lng,
+        source: 'user',
+        sourceId: null,
+        sameAs: null,
+        sameAsCheckInId: null,
+      };
+      places.set(placeId, record);
+      appendToCrawl(crawlId, { kind: 'place', id: placeId, record });
+    }
+    for (const one of moving) {
+      const row = { ...checkIns.get(one.id)!, placeId };
+      checkIns.set(one.id, row);
+      appendCheckIn(row);
+    }
+    venueChangeRecords.set(crawlId, written + records);
+    return 'moved';
+  }
+
+  // What POST /crawls/:crawlId/check-ins/:checkInId/change-venue does: the checks in the real
+  // API's order. The right is judged by the first check-in of the stop as it is now.
+  function changeVenueFor(
+    { personId }: Identity,
+    crawlId: string,
+    checkInId: string,
+    place: PlaceInput,
+  ): ChangeVenueResponse {
+    const caller = members.get(crawlId)?.get(personId);
+    if (!caller) throw apiError(404, 'crawl_not_found');
+    if (crawls.get(crawlId)!.endedAt !== null) throw apiError(409, 'crawl_ended');
+    const stop = stopWith(crawlId, checkInId);
+    if (!stop) throw apiError(409, 'check_in_gone');
+    if (!caller.isAdmin && stop.checkIns[0]!.personId !== personId) {
+      throw apiError(403, 'not_yours');
+    }
+    const came = moveStop(crawlId, stop, place);
+    if (came === 'too-many-changes') throw apiError(409, 'too_many_changes');
+    if (came === 'place-taken') throw apiError(409, 'place_taken');
+    return {};
+  }
+
   // The API calls.
 
   // Runs one call as the network and the script let it. `work` changes the state in one go, with
@@ -1445,6 +1577,17 @@ export function createFakeServer(): FakeServer {
       answer('stepDown', { crawlId }, stepDownResponseSchema, () =>
         stepDownFor(identify(accessToken), crawlId),
       ),
+    undoCheckIn: (accessToken, crawlId, checkInId) =>
+      answer('undoCheckIn', { crawlId, checkInId }, undoCheckInResponseSchema, () =>
+        undoFor(identify(accessToken), crawlId, checkInId),
+      ),
+    // The token is checked first, then the body's shape, for everyone.
+    changeVenue: (accessToken, crawlId, checkInId, body) =>
+      answer('changeVenue', { crawlId, checkInId, ...body }, changeVenueResponseSchema, () => {
+        const identity = identify(accessToken);
+        const { place } = read(changeVenueRequestSchema, body);
+        return changeVenueFor(identity, crawlId, checkInId, place);
+      }),
     registerDevice: (body) =>
       answer('registerDevice', body, registerDeviceResponseSchema, (sent) =>
         register(read(registerDeviceRequestSchema, sent)),
@@ -1636,8 +1779,20 @@ export function createFakeServer(): FakeServer {
     checkInUndone(checkInId) {
       const row = checkIns.get(checkInId);
       if (!row || row.undone) throw scriptError(`no check-in ${checkInId}`);
-      checkIns.set(checkInId, { ...row, undone: true });
-      appendToCrawl(row.crawlId, { kind: 'check-in', id: checkInId, gone: true });
+      undo(row);
+    },
+    venueChanged(checkInId, place) {
+      const row = checkIns.get(checkInId);
+      const stop = row && !row.undone ? stopWith(row.crawlId, checkInId) : undefined;
+      if (!row || !stop) throw scriptError(`no check-in ${checkInId}`);
+      if (crawls.get(row.crawlId)!.endedAt !== null) {
+        throw scriptError(`the crawl ${row.crawlId} has ended`);
+      }
+      const came = moveStop(row.crawlId, stop, place);
+      if (came !== 'moved') throw scriptError(`the venue of ${checkInId} is not changed: ${came}`);
+    },
+    setVenueChangeRecords(crawlId, count) {
+      venueChangeRecords.set(crawlId, count);
     },
     corruptNextPull(change) {
       corruptPull = change;

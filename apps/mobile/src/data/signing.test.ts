@@ -46,7 +46,9 @@ describe('signing', () => {
     expect(toHex(pair.publicKey)).toBe(nodePublic.toString('hex'));
 
     const signature = await sign(text('challenge'), pair.privateKey);
-    expect(toHex(signature)).toBe(nodeCrypto.sign(null, text('challenge'), nodeKey).toString('hex'));
+    expect(toHex(signature)).toBe(
+      nodeCrypto.sign(null, text('challenge'), nodeKey).toString('hex'),
+    );
   });
 
   it('a signature verifies', async () => {
