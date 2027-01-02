@@ -85,7 +85,8 @@ export class CheckIns {
    * - A place the crawl has already, by its ID, is used as it is and the copy that was sent is
    *   ignored: the first writer of a place wins.
    * - A check-in ID that is in use, and a place ID that another crawl has, are `invalid_action`.
-   *   An undone check-in's ID is in use like any other, for good. Both IDs are unique over all crawls, and are settled by the insert itself (`ON CONFLICT`),
+   *   An undone check-in's ID is in use like any other, for good. Both IDs are unique over all
+   *   crawls, and are settled by the insert itself (`ON CONFLICT`),
    *   so two pushes that come with one ID at the same moment get one row and one refusal, not an
    *   error. (An insert that meets the same ID not yet committed by a push into another crawl
    *   waits for it. Two pushes of changed apps that each send the other's IDs, crossed, can so
@@ -287,7 +288,8 @@ export class CheckIns {
    * - The records all changes of venue write into one crawl's feed are counted on the crawl's
    *   row; a change that would pass `VENUE_CHANGE_RECORDS_MAX_PER_CRAWL` writes nothing:
    *   `'too-many-changes'`. Without it, moving a stop to and fro would grow the feed without end.
-   * - A place ID that another crawl has cannot be used: `'place-taken'`, looked at last.
+   * - A place ID that another crawl has cannot be used: `'place-taken'`, by the look or by the
+   *   insert that loses to it, and either way only after the bound.
    *
    * The place the stop leaves stays: a place is never gone. So a stop moved to the place of the
    * stop next to it is one stop with it from then on, and nothing remembers that they were two;
@@ -317,8 +319,9 @@ export class CheckIns {
 
     // The bound comes before the look at other crawls, and a place of another crawl counts as
     // the new place it was sent as. Asked the other way round, a crawl whose bound is reached
-    // would answer "taken" or "too many" for any place ID, for nothing and for ever: a way to
-    // ask whether an ID is in use anywhere that costs nothing and that nobody sees.
+    // would answer "taken" or "too many" for any place ID it does not have, for nothing and for
+    // ever. (With room left, "taken" still says that an ID is in use somewhere, as a check-in's
+    // `invalid_action` does: known, #118.)
     const records = moving.length + (place ? 0 : 1);
     const counted: { venue_change_records: number }[] = await tx.query(
       'SELECT venue_change_records FROM crawls WHERE id = $1',

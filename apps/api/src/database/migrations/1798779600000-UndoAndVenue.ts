@@ -16,9 +16,10 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  *
  * Safe while the API of the version before still runs, in the moment between a deploy's migration
  * and its swap: it writes neither column, and nothing is undone yet (the deploy stops that API
- * before this one starts, so the two never serve together). That holds only for that moment: an API of the version before that is run again over check-ins that were undone (a
- * rollback without the dump) counts them as made, and writes them again, as if they were there,
- * when their maker deletes their data.
+ * before this one starts, so the two never serve together). That holds only for that moment: an
+ * API of the version before that is run again over check-ins that were undone (a rollback without
+ * the dump) counts them as made, and writes them again, as if they were there, when their maker
+ * deletes their data.
  */
 export class UndoAndVenue1798779600000 implements MigrationInterface {
   name = 'UndoAndVenue1798779600000';

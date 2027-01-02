@@ -190,7 +190,7 @@ describe('DELETE /me, and what the person checked in', () => {
   });
 
   it('a stop whose venue was changed: every record of it, before and after, loses the person', async () => {
-    const { ana, borut, borutAtKlet } = await aNight();
+    const { ana, borut, borutAtMara, borutAtKlet } = await aNight();
     expect((await j.changeVenue(borut, ana.crawlId, borutAtKlet.checkInId)).status).toBe(200);
     const before = await j.crawlFeed(ana.crawlId);
 
@@ -199,12 +199,18 @@ describe('DELETE /me, and what the person checked in', () => {
     const feed = await j.crawlFeed(ana.crawlId);
     expect(feed.slice(0, before.length)).toEqual(forgotten(before, borut.personId, 'Borut Unique'));
     expectForgotten(feed, borut.personId, 'Borut Unique');
-    // His check-in is written again at the place the stop was moved to, and Cene's is not.
+    // What is written again is his two check-ins and nobody else's, each at the place it is at
+    // now: the one at Klet at the place the stop was moved to.
     const appended = feed.slice(before.length).filter((change) => change.kind === 'check-in');
-    const moved = before.at(-1)!.record!.placeId;
-    expect(appended.map((change) => [change.record_id, change.record!.placeId])).toEqual(
-      expect.arrayContaining([[borutAtKlet.checkInId, moved]]),
+    const moved = (await j.placeRows(ana.crawlId)).at(-1)!.id;
+    const at = Object.fromEntries(
+      appended.map((change) => [change.record_id, change.record!.placeId]),
     );
+    expect(appended).toHaveLength(2);
+    expect(at).toEqual({
+      [borutAtMara.checkInId]: (borutAtMara.place as { id: string }).id,
+      [borutAtKlet.checkInId]: moved,
+    });
     expect(appended.every((change) => change.record!.personId === null)).toBe(true);
     // The place he made by changing the venue no longer says who made it.
     expect(await ds.query('SELECT 1 FROM crawl_places WHERE created_by IS NOT NULL')).toHaveLength(

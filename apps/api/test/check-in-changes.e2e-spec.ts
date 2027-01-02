@@ -692,11 +692,17 @@ describe('undoing a check-in and changing a venue', () => {
         crawlId,
         VENUE_CHANGE_RECORDS_MAX_PER_CRAWL - 3,
       ]);
+      const eva = await j.adminWithCrawl('Eva');
+      const theirs = await checkedIn(eva, eva.crawlId, { name: 'Elsewhere' });
       const before = await everything(crawlId, dora, ana);
 
       const res = await j.changeVenue(ana, crawlId, anas.checkInId, { name: 'New' });
       expect(res.status).toBe(409);
       expect(res.body).toMatchObject({ statusCode: 409, code: 'too_many_changes' });
+      // A place of another crawl counts as the new place it was sent as: here too, where the
+      // check-ins alone would fit, its answer is the one a place nobody has gets.
+      const taken = await j.changeVenue(ana, crawlId, anas.checkInId, { id: theirs.place.id });
+      expect([taken.status, taken.body]).toEqual([res.status, res.body]);
       expect(await everything(crawlId, dora, ana)).toEqual(before);
 
       // To a place the crawl has it is three, which fits exactly; then nothing fits.
