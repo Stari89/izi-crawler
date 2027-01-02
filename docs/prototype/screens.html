@@ -290,6 +290,7 @@ const screens = {
     'While you are in an active crawl, the card leads back to it.',
     'The app also opens straight to the crawl, so you see this screen only after going back.',
     'Before the first check-in the line under the name is "No stops yet". While the start has not reached the server it is "Waiting to send".',
+    'With no connection the line says how old it is: "Crew is at Lajbah, as of 22:40".',
     'On the phones, pulling the list down asks the server for anything new.',
     'A crawl with no name shows the one made from its start: the weekday and the part of the day.',
     'A start the server refused is a row above "Planned": its name, "Not sent: <reason>" and "Discard".',
@@ -536,6 +537,7 @@ const screens = {
     <div class="btn primary big" data-go="location">Start the crawl</div>` },
 
   'crawl-map': { name: 'Crawl: Map', notes: [
+    'As built so far: the strip says "Crew is at Lajbah" with "35 min" under it, on the Map and Chat tabs; no next stop and no distance yet, and no strip before the first stop. With no connection: "as of 22:40".',
     'Members who share their location, the route with its progress, and the stops.',
     'Without a route: the check-ins so far, joined by a line.',
     'Tapping a venue or a stop pin offers "Check in here".',
@@ -555,7 +557,7 @@ const screens = {
     'Off-route check-ins appear where they happened.',
     'Without a route, this is the list of stops so far.',
     'Two members checked in at the same place without a connection, each entering it by hand. That made two stops. The later one asks "Same place as Lajbah?". The app never merges by itself.',
-    'As built so far: the stops so far, the newest first ("Stops · 3"), each with "Arrived 22:10 · Stayed 35 min" and who checked in ("Ana and 2 more"; "Someone" for a person who deleted their data). A stop you made that waits to send is dimmed, with "Waiting to send" and "Discard". A check-in the server refused is a row above the stops, with "Not sent: <reason>" and "Discard". Rows open nothing yet.',
+    'As built so far: the stops so far, the newest first ("Stops · 3"), each with "Arrived 22:10 · Stayed 35 min" and who checked in ("Ana and 2 more"; "Someone" for a person who deleted their data). A stop you made that waits to send is dimmed, with "Waiting to send" and "Discard". A check-in the server refused is a row above the stops, with "Not sent: <reason>" and "Discard". Rows open nothing yet. The row of the stop the crew is at has "I\'m here too" for someone who has not checked in there: one tap, no screen between.',
   ], html: `
     ${crawlTop}
     <div class="lbl">Stops &middot; 2 of 5</div>
@@ -600,6 +602,7 @@ const screens = {
   'crawl-crew': { name: 'Crawl: Crew', notes: [
     'The strip measures from you and offers directions.',
     'One status line per member: with the crew, how far away, not sharing, or gone home.',
+    'As built so far: "With the crew" under a member who has checked in at the stop the crew is at; no other line until live location is built.',
     'Distance and battery show only for members who share their location.',
     'The target button shows that member on the map.',
     'The location toggle, "Invite" and the crawl settings live here.',
@@ -691,7 +694,7 @@ const screens = {
     'It moves the whole crew: the strip changes and the chat gets a log line. The screen says so.',
     'If you are at the crew\'s current stop and not checked in there, the bar button reads "I\'m here too". One tap adds you, with no screen in between.',
     'No check-out, and no photos here.',
-    'As built so far: the list is the places the crawl has been at, the crew\'s place first with "crew is here" and chosen already; the button then reads "I\'m here too". A place you are checked in at is off, with "You are here". A crawl that has been nowhere shows the name field at once. After the check-in the app shows the Stops tab. The bar button always reads "Check in".',
+    'As built so far: the list is the places the crawl has been at, the crew\'s place first with "crew is here" and chosen already; the button then reads "I\'m here too". A place you are checked in at is off, with "You are here". A crawl that has been nowhere shows the name field at once. After the check-in the app shows the Stops tab. The bar button always reads "Check in"; "I\'m here too" is also on the current stop\'s row of the Stops tab.',
   ], html: `
     <div class="bar"><span data-back>&times;</span><span>Check in</span><span></span></div>
     <div class="lbl">Where is the crew?</div>
@@ -1062,7 +1065,7 @@ const screens = {
     'Read-only, except that a stop still offers "Merge", "No, different place" and "Undo merge".',
     'A crawl you left is listed here too. Until it ends it shows what it held when you left, with "You left this crawl" in place of the montage button. A crawl you were removed from is not listed.',
     'A crawl with no stops has the "Ended" card only: the day it ended and "1 member · No stops".',
-    'As built so far: the card counts the stops, and a check-in of the user\'s own that the server did not take is listed under it with "Not sent" and "Discard". The list of stops comes later.',
+    'As built so far: the card counts the stops, and a check-in of the user\'s own that the server did not take is listed under it with "Not sent" and "Discard". Under the card the stops are listed, the oldest first and numbered, each with its time and how long the crew stayed; of a crawl you left, the stops up to then, the last with its time only. No map, no photos, and a stop opens nothing yet. A stop that holds your own check-in that still waits to be sent says so, with "Discard".',
   ], html: `
     <div class="bar"><span data-go="home">&larr; Friday night</span><span></span></div>
     <div class="item" style="flex-direction: column; align-items: stretch;">

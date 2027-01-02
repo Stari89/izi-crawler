@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.36)
+# Izi Crawler: Product Spec (draft v0.37)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -227,7 +227,7 @@ The crew does not see each other with no connection. Each device shows its own a
 - The join screen offers live location sharing, which is off until the member turns it on.
 
 ### 3. Check in (native)
-- Check in at a venue. The app suggests the nearest venue; the member can also pick one or enter their own. (Built so far: checking in at a place the member names or one the crawl has been at, with and without a connection, and the list of stops. The nearest venue and picking one come with feature 12.)
+- Check in at a venue. The app suggests the nearest venue; the member can also pick one or enter their own. (Built so far: checking in at a place the member names or one the crawl has been at, with and without a connection, "I'm here too" in one tap on the stop the crew is at, the list of stops, and where the crew is on the crawl's strip, on Home and on the Crew tab. The nearest venue and picking one come with feature 12.)
 - Any member can check in, and the check-in counts for the whole crawl.
 - Merge two stops that are the same place, and undo the merge.
 - Photos are not part of a check-in. They go to the chat.
