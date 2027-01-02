@@ -729,13 +729,16 @@ const screens = {
     'The member who made a check-in, and any admin, can undo it. The member who made the stop\'s first check-in, and any admin, can change the venue: the stop moves as a whole, and a new place keeps the old pin. A stop not visited yet has neither, and a crawl that has ended has neither.',
     'It names the member who made the check-in.',
     'The photos are the ones sent in the chat during the stop.',
+    '"Undo" is on a person\'s row, for that person and for any admin, and asks first in the row. "Change venue" opens the crawl\'s other places and a field for another name. Both need a connection. A check-in of one\'s own that waits to send has "Discard" on its row instead.',
   ], html: `
     <div class="bar"><span data-back>&larr; Pivnica Union</span><span></span></div>
     <div class="hint">Stop 1 &middot; Arrived 20:25 &middot; Stayed 35 min</div>
     <div class="box" style="height: 110px;">Small map</div>
-    <div class="lbl">Checked in</div>
-    <div class="item"><span>Damjan, Ana, Luka<small>Checked in by Damjan</small></span></div>
-    <div class="row fill"><div class="btn small">Change venue</div><div class="btn small">Undo check-in</div></div>
+    <div class="btn small">Change venue</div>
+    <div class="lbl">Checked in &middot; 3</div>
+    <div class="item"><span>Damjan<small>Checked the crew in &middot; 20:25</small></span><span class="btn small">Undo</span></div>
+    <div class="item"><span>Ana<small>Here too &middot; 20:31</small></span><span class="btn small">Undo</span></div>
+    <div class="item"><span>Luka<small>Here too &middot; 20:40</small></span><span class="btn small">Undo</span></div>
     <div class="lbl">Photos</div>
     <div class="row fill">
       <div class="box" style="height: 80px;">photo</div>

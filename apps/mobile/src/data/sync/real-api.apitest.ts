@@ -7,6 +7,7 @@ import type { Database } from '../db/types';
 import { type AppData, createAppData } from '../app/app-data';
 import { deleteOnServer } from '../app/delete-my-data';
 import { answerJoinRequest } from '../crawl-join-requests';
+import { changeVenue, undoCheckIn } from '../check-in-changes';
 import { checkIn } from '../check-ins';
 import { saveCrawlSettings } from '../crawl-settings';
 import { startCrawl } from '../crawls';
@@ -699,5 +700,145 @@ describe('the app-wide controller against the real API', () => {
     expect(await app.database.all('SELECT person_id FROM check_ins WHERE name IS NULL')).toEqual([
       { person_id: null },
     ]);
+  }, 90_000);
+
+  it('changes the venue of a stop and undoes check-ins, by the rules of who may; the other device follows', async () => {
+    app = createAppData({
+      open: (fixture) => openAppDatabase(fixture),
+      createApi: () => api,
+      deviceKeyStore: createMemoryKeyStore(),
+    });
+    app.open(null);
+    await until(async () => app.state().kind === 'open', 'the database is open');
+    await setName(app.database, 'Ana');
+    const crawlId = await startCrawl(app.database);
+    const codeOf = async () =>
+      (
+        await app.database.get<{ invite_code: string | null }>(
+          'SELECT invite_code FROM crawl_details WHERE crawl_id = ?',
+          [crawlId],
+        )
+      )?.invite_code ?? null;
+    await until(async () => (await codeOf()) !== null, 'the code came');
+    const code = (await codeOf())!;
+    const synced = async (device: AppData) => expect(await device.syncNow()).toBe(true);
+    const checkInsOn = (on: Database) =>
+      on.all<{ place: string; name: string | null }>(
+        `SELECT p.name AS place, c.name
+         FROM check_ins c JOIN crawl_places p ON p.id = c.place_id
+         WHERE c.crawl_id = ? ORDER BY c.happened_at, c.id`,
+        [crawlId],
+      );
+    const idOf = async (on: Database, name: string) =>
+      (await on.get<{ id: string }>(
+        'SELECT id FROM check_ins WHERE crawl_id = ? AND name = ? ORDER BY happened_at DESC',
+        [crawlId, name],
+      ))!.id;
+
+    const bor = createTestDatabase();
+    await migrate(bor, migrations);
+    const guest = createAppData({
+      open: async () => ({ database: bor, fixture: null }),
+      createApi: () => api,
+      deviceKeyStore: createMemoryKeyStore(),
+    });
+    try {
+      guest.open(null);
+      await until(async () => guest.state().kind === 'open', "the guest's database is open");
+      await setName(bor, 'Bor');
+      expect(await askToJoin(guest, bor, code)).toBe('asked');
+      await synced(app);
+      const request = await app.database.get<{ id: string }>(
+        'SELECT id FROM crawl_join_requests WHERE crawl_id = ?',
+        [crawlId],
+      );
+      expect(await answerJoinRequest(app, crawlId, request!.id, 'let-in')).toBe('done');
+      await synced(guest);
+
+      // Ana makes the stop, with a pin, and Bor adds himself.
+      await checkIn(app.database, {
+        crawlId,
+        place: { name: 'Gostilna Lipa', position: { lat: 46.0511, lng: 14.5051, accuracyM: 9 } },
+      });
+      await synced(app);
+      await synced(guest);
+      const lipa = await bor.get<{ id: string }>('SELECT id FROM crawl_places');
+      await checkIn(bor, { crawlId, place: { placeId: lipa!.id } });
+      await synced(guest);
+      await synced(app);
+      const hers = await idOf(app.database, 'Ana');
+      const his = await idOf(app.database, 'Bor');
+
+      // Bor did not make the stop and is no admin: neither its venue nor her check-in is his.
+      expect(
+        await changeVenue(guest, bor, { crawlId, checkInId: hers, place: { name: 'Drugam' } }),
+      ).toBe('not-yours');
+      expect(await undoCheckIn(guest, crawlId, hers)).toBe('not-yours');
+
+      // Ana moves the stop to a new name: both check-ins go with it, and the new place has
+      // the old one's pin.
+      expect(
+        await changeVenue(app, app.database, {
+          crawlId,
+          checkInId: hers,
+          place: { name: 'Lipa pod gradom' },
+        }),
+      ).toBe('changed');
+      const moved = [
+        { place: 'Lipa pod gradom', name: 'Ana' },
+        { place: 'Lipa pod gradom', name: 'Bor' },
+      ];
+      expect(await checkInsOn(app.database)).toEqual(moved);
+      await synced(guest);
+      expect(await checkInsOn(bor)).toEqual(moved);
+      // (A place's accuracy is in no record, so the device has only the position.)
+      expect(
+        await bor.get('SELECT lat, lng FROM crawl_places WHERE name = ?', ['Lipa pod gradom']),
+      ).toEqual({ lat: 46.0511, lng: 14.5051 });
+      // The same place once more changes nothing and is no error.
+      expect(
+        await changeVenue(app, app.database, {
+          crawlId,
+          checkInId: hers,
+          place: { name: 'lipa POD gradom' },
+        }),
+      ).toBe('changed');
+      expect(
+        await app.database.all('SELECT 1 FROM crawl_places WHERE crawl_id = ?', [crawlId]),
+      ).toHaveLength(2);
+
+      // Bor undoes his own; a second undo is told it is gone, and so is a change of venue
+      // that names it.
+      expect(await undoCheckIn(guest, crawlId, his)).toBe('undone');
+      expect(await checkInsOn(bor)).toEqual([moved[0]]);
+      expect(await undoCheckIn(guest, crawlId, his)).toBe('gone');
+      expect(
+        await changeVenue(app, app.database, { crawlId, checkInId: his, place: { name: 'Rog' } }),
+      ).toBe('stop-changed');
+      await synced(app);
+      expect(await checkInsOn(app.database)).toEqual([moved[0]]);
+
+      // He checks in again, and Ana, an admin, undoes that one.
+      const place = await bor.get<{ id: string }>('SELECT id FROM crawl_places WHERE name = ?', [
+        'Lipa pod gradom',
+      ]);
+      await checkIn(bor, { crawlId, place: { placeId: place!.id } });
+      await synced(guest);
+      await synced(app);
+      expect(await undoCheckIn(app, crawlId, await idOf(app.database, 'Bor'))).toBe('undone');
+      expect(await checkInsOn(app.database)).toEqual([moved[0]]);
+      await synced(guest);
+      expect(await checkInsOn(bor)).toEqual([moved[0]]);
+
+      // Once the crawl has ended nothing of it changes.
+      expect(await app.endCrawl(crawlId)).toBe('ended');
+      expect(await undoCheckIn(app, crawlId, hers)).toBe('ended');
+      expect(
+        await changeVenue(app, app.database, { crawlId, checkInId: hers, place: { name: 'Rog' } }),
+      ).toBe('ended');
+    } finally {
+      await guest.deleteMyData().catch(() => undefined);
+      await guest.close();
+    }
   }, 90_000);
 });

@@ -1,4 +1,5 @@
 import { act, cleanup, waitFor, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { fireEvent, screen } from 'expo-router/testing-library';
 
 import { closeSharedAppData, sharedAppData } from '@/data/app/shared-app-data';
@@ -178,6 +179,18 @@ async function goOnline() {
   await act(async () => setSystemOnline(true));
 }
 
+// A stop's row opens its Stop screen: a waiting check-in's "Discard" is there, not on the row.
+const STOP_SCREEN = /^\/crawl\/[^/]+\/stop\/[^/]+$/;
+async function openStop(app: App, place: string) {
+  await fireEvent.press(await screen.findByRole('button', { name: new RegExp(`^${place}, `) }));
+  await waitFor(() => expect(app.getPathname()).toMatch(STOP_SCREEN));
+  await screen.findByText(/^Checked in · \d+$/);
+}
+async function backFromStop(app: App) {
+  await act(async () => router.back());
+  await waitFor(() => expect(app.getPathname()).not.toMatch(STOP_SCREEN));
+}
+
 // The crawl as the device holds it now, opened by its address in an app started again.
 async function openPast(crawlId: string) {
   await cleanup();
@@ -216,8 +229,8 @@ describe('"I\'m here too" on the Stops tab', () => {
     expect(screen.queryByTestId('stops-said')).toBeNull();
   });
 
-  it('works with no connection: the check-in waits, can be discarded, and is sent later', async () => {
-    const { crawlId } = await asMember();
+  it('works with no connection: the check-in waits, can be discarded on the Stop screen, and is sent later', async () => {
+    const { app, crawlId } = await asMember();
     await borChecksIn(crawlId, LIPA);
     await tab('Stops');
     await goOffline();
@@ -229,8 +242,12 @@ describe('"I\'m here too" on the Stops tab', () => {
     expect(screen.queryByRole('button', { name: /here too/ })).toBeNull();
     expect(server.checkInsOf(crawlId)).toHaveLength(1);
 
-    // Discarded, the person is out of the stop again, and the button is back.
+    // Discarded, on the Stop screen, the person is out of the stop again, and the button is back.
+    expect(screen.queryByRole('button', { name: /^Discard/ })).toBeNull();
+    await openStop(app, 'Gostilna Lipa');
     await fireEvent.press(button('Discard the check-in at Gostilna Lipa'));
+    expect(await screen.findByText('Checked in · 1')).toBeTruthy();
+    await backFromStop(app);
     expect(await screen.findByRole('button', { name: HERE_TOO_LIPA })).toBeTruthy();
     expect(screen.queryByText('Bor and You')).toBeNull();
 
@@ -269,7 +286,11 @@ describe('"I\'m here too" on the Stops tab', () => {
     // Not on the stop the crew has left.
     expect(screen.getAllByRole('button', { name: /here too/ })).toHaveLength(1);
     expect(button("I'm here too, at Pet klobukov")).toBeTruthy();
-    expect(within(screen.getByTestId('stop')).queryByRole('button')).toBeNull();
+    // The stop the crew has left has one button, the row itself, which opens the stop.
+    expect(within(screen.getByTestId('stop')).getAllByRole('button')).toHaveLength(1);
+    expect(
+      within(screen.getByTestId('stop')).getByRole('button', { name: /^Gostilna Lipa, / }),
+    ).toBeTruthy();
 
     // A stop this person made has none: they are in it.
     await checkInAt(app, crawlId, 'Zlata riba');
@@ -335,70 +356,41 @@ describe('"I\'m here too" on the Stops tab', () => {
     expect(screen.getByText('Stops · 2')).toBeTruthy();
   });
 
-  it('one line for the tab: "Discard" takes away what "I\'m here too" said', async () => {
-    const { crawlId } = await asMember();
-    await borChecksIn(crawlId, LIPA);
-    await tab('Stops');
-    await goOffline();
-    aMinuteLater();
-    // The line and a check-in to discard at once, which the screen cannot get by itself: the
-    // check-in is written, and the answer says the crew had moved.
-    const actual = jest.requireActual<typeof import('@/data/stops')>('@/data/stops');
-    jest.mocked(imHereToo).mockImplementationOnce(async (...args) => {
-      await actual.imHereToo(...args);
-      return 'moved';
-    });
-    await fireEvent.press(await screen.findByRole('button', { name: HERE_TOO_LIPA }));
-    expect(await screen.findByTestId('stops-said')).toHaveTextContent(/The crew has moved on/);
-    await fireEvent.press(await screen.findByRole('button', { name: /^Discard/ }));
-    expect(await screen.findByRole('button', { name: HERE_TOO_LIPA })).toBeTruthy();
-    expect(screen.queryByTestId('stops-said')).toBeNull();
-  });
-
-  // Her check-in waits in an older stop, with its "Discard", and the stop the crew is at now
-  // has the button: Bor's move is written as a pull would write it, since with no connection
-  // nothing is pulled and with one her check-in would be sent.
-  const HERE_TOO_KLOBUKI = "I'm here too, at Pet klobukov";
+  // The only "Discard" the tab still has is that of a check-in the server refused: a waiting
+  // one's is on the Stop screen. So the tab has a refused check-in of hers, with its "Discard",
+  // and the stop the crew is at has the button.
+  const DISCARD_RIBA = 'Discard the check-in at Zlata riba';
   async function aDiscardAndAButton() {
-    const { crawlId } = await asMember();
+    const { app, crawlId } = await asMember();
+    server.refuseNext('check-in', 'crawl_full');
+    await checkInAt(app, crawlId, 'Zlata riba');
+    await screen.findByText(/^Not sent:/);
     await borChecksIn(crawlId, LIPA);
-    await tab('Stops');
-    await goOffline();
-    aMinuteLater();
-    await fireEvent.press(await screen.findByRole('button', { name: HERE_TOO_LIPA }));
-    await screen.findByText(MY_WAITING);
-    const newest = (await db().get<{ at: string }>('SELECT max(happened_at) AS at FROM check_ins'))!
-      .at;
-    await act(async () => {
-      await db().run(
-        `INSERT INTO crawl_places (id, crawl_id, name, source) VALUES (?, ?, 'Pet klobukov', 'typed')`,
-        [KLOBUKI.id, crawlId],
-      );
-      await db().run(
-        `INSERT INTO check_ins (id, crawl_id, place_id, person_id, name, happened_at)
-         SELECT ?, crawl_id, ?, person_id, name, ? FROM check_ins
-         WHERE crawl_id = ? AND pending_action_id IS NULL`,
-        [
-          '00000000-0000-7000-8000-0000000e0001',
-          KLOBUKI.id,
-          new Date(Date.parse(newest) + 60_000).toISOString(),
-          crawlId,
-        ],
-      );
-    });
-    await screen.findByRole('button', { name: HERE_TOO_KLOBUKI });
+    await screen.findByRole('button', { name: HERE_TOO_LIPA });
+    expect(button(DISCARD_RIBA)).toBeTruthy();
     jest.mocked(imHereToo).mockClear();
   }
+
+  it('one line for the tab: "Discard" takes away what "I\'m here too" said', async () => {
+    await aDiscardAndAButton();
+    jest.mocked(imHereToo).mockResolvedValueOnce('moved');
+    await fireEvent.press(button(HERE_TOO_LIPA));
+    expect(await screen.findByTestId('stops-said')).toHaveTextContent(/The crew has moved on/);
+    await fireEvent.press(button(DISCARD_RIBA));
+    await waitFor(() => expect(screen.queryByText(/^Not sent:/)).toBeNull());
+    expect(screen.queryByTestId('stops-said')).toBeNull();
+    expect(button(HERE_TOO_LIPA)).toBeTruthy();
+  });
 
   it('one line for the tab: "I\'m here too" takes away what "Discard" said', async () => {
     await aDiscardAndAButton();
     jest.mocked(discard).mockRejectedValueOnce(new Error('the disk is full'));
-    await fireEvent.press(button(/^Discard/));
+    await fireEvent.press(button(DISCARD_RIBA));
     expect(await screen.findByTestId('stops-said')).toHaveTextContent(
       /Could not discard the check-in: the disk is full/,
     );
     aMinuteLater();
-    await fireEvent.press(button(HERE_TOO_KLOBUKI));
+    await fireEvent.press(button(HERE_TOO_LIPA));
     await waitFor(() => expect(screen.queryByRole('button', { name: /here too/ })).toBeNull());
     expect(screen.queryByTestId('stops-said')).toBeNull();
   });
@@ -406,7 +398,7 @@ describe('"I\'m here too" on the Stops tab', () => {
   it('what "Discard" said is gone once the person has been on another tab', async () => {
     await aDiscardAndAButton();
     jest.mocked(discard).mockRejectedValueOnce(new Error('the disk is full'));
-    await fireEvent.press(button(/^Discard/));
+    await fireEvent.press(button(DISCARD_RIBA));
     expect(await screen.findByTestId('stops-said')).toBeTruthy();
     await tab('Map');
     await tab('Stops');
@@ -415,8 +407,8 @@ describe('"I\'m here too" on the Stops tab', () => {
 
   it('a "Discard" and an "I\'m here too" pressed before the screen has drawn again: only the first runs', async () => {
     await aDiscardAndAButton();
-    const hereToo = button(HERE_TOO_KLOBUKI).props as { onClick: () => void };
-    const discardIt = button(/^Discard/).props as { onClick: () => void };
+    const hereToo = button(HERE_TOO_LIPA).props as { onClick: () => void };
+    const discardIt = button(DISCARD_RIBA).props as { onClick: () => void };
     // Both, with no render between.
     await act(async () => {
       discardIt.onClick();
@@ -425,8 +417,9 @@ describe('"I\'m here too" on the Stops tab', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Discard/ })).toBeNull());
     expect(jest.mocked(discard)).toHaveBeenCalledTimes(1);
     expect(jest.mocked(imHereToo)).not.toHaveBeenCalled();
-    expect(await heldCheckIns()).toHaveLength(2);
-    expect(button(HERE_TOO_KLOBUKI)).toBeTruthy();
+    // Bor's alone: the refused one is gone, and she is not in his stop.
+    expect(await heldCheckIns()).toHaveLength(1);
+    expect(button(HERE_TOO_LIPA)).toBeTruthy();
   });
 
   it('on a stop whose place was merged into another: one press, and the place as its check-in has it is sent', async () => {
@@ -697,9 +690,10 @@ describe('the Past crawl', () => {
       ['3', 'Gostilna Lipa'],
     ]);
     for (const [, , detail] of rows) expect(detail).toMatch(new RegExp(`^${TIME} · 1 min$`));
-    // Read-only: nothing to check in at, nothing to discard, and a row opens nothing.
+    // Nothing to check in at and nothing to discard: each row is one button, which opens the
+    // stop (read-only there: flows-stop.test.tsx).
     expect(screen.queryByRole('button', { name: /here too|Discard/ })).toBeNull();
-    expect(within(screen.getByTestId('past-stops')).queryByRole('button')).toBeNull();
+    expect(within(screen.getByTestId('past-stops')).getAllByRole('button')).toHaveLength(3);
   });
 
   it('of a crawl the person left shows the stops as they were then, and all of them once it has ended', async () => {

@@ -4,8 +4,9 @@ import { expect, test, watchProblems } from './problems';
 
 // Checking in against the real API, with two browser profiles: Ana starts a crawl and lets Bor
 // in, Ana checks in at a place she names, and Bor sees the stop and adds himself to it with one
-// tap. Where the crew is shows on the strip, on Home's card and on the Crew tab, and the stops
-// are on the Past crawl once the crawl has ended. The page
+// tap. Where the crew is shows on the strip, on Home's card and on the Crew tab. Ana changes
+// the venue of the stop she made and Bor sees it; Bor undoes his own check-in there and Ana sees
+// that. The stops are on the Past crawl once the crawl has ended, and open read-only. The page
 // is given the location permission and a position: an input the browser test cannot give any
 // other way, which hides no error. No test may get an answer that is not 2xx and none goes
 // offline here (a failed request is a console error): refusals and everything with no connection
@@ -21,7 +22,7 @@ async function deleteMyData(page: Page) {
   await expect(page.getByText('No name yet', { exact: true })).toBeVisible();
 }
 
-test('two people: one checks in at a place she names, the other sees the stop and adds himself; the strip, Home, the Crew tab and the Past crawl follow', async ({
+test('two people: one checks in at a place she names, the other sees the stop and adds himself; the strip, Home and the Crew tab follow; she changes the venue, he undoes his check-in, and the Past crawl has the stops', async ({
   page,
   context,
   browser,
@@ -29,7 +30,7 @@ test('two people: one checks in at a place she names, the other sees the stop an
 }) => {
   // Two profiles and several waits for the poll: more than the default half minute on a busy
   // machine.
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   // What another person changes comes by the poll, every four seconds.
   const soon = { timeout: 20_000 };
   await context.grantPermissions(['geolocation']);
@@ -144,6 +145,48 @@ test('two people: one checks in at a place she names, the other sees the stop an
     await expect(mine.getByText('Pet klobukov', { exact: true })).toBeVisible();
     await expect(page.getByText('You and Bor', { exact: true })).toBeVisible();
 
+    // Ana opens the stop she made: who checked in, whoever made it first.
+    await page.getByRole('button', { name: /^Gostilna Lipa, / }).click();
+    await expect(page).toHaveURL(/\/stop\/[0-9a-f-]{36}$/);
+    const herPeople = page.getByTestId('stop-person');
+    await expect(herPeople).toHaveCount(2);
+    await expect(herPeople.nth(0).getByText('You', { exact: true })).toBeVisible();
+    await expect(herPeople.nth(0).getByText(/^Checked the crew in · /)).toBeVisible();
+    await expect(herPeople.nth(1).getByText('Bor', { exact: true })).toBeVisible();
+    // She changes its venue to another name: the whole stop moves, and the screen shows it.
+    await page.getByRole('button', { name: 'Change venue' }).click();
+    await expect(page).toHaveURL(/\/venue$/);
+    const change = page.getByRole('button', { name: 'Change venue' });
+    await expect(change).toBeDisabled();
+    await page.getByLabel('Name of the place').fill('Lipa pod gradom');
+    await change.click();
+    await expect(page).toHaveURL(/\/stop\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { name: 'Lipa pod gradom' })).toBeVisible();
+    await expect(herPeople).toHaveCount(2);
+
+    // Bor's Stops tab follows by itself. He did not make that stop: he may undo his own
+    // check-in there, and nothing else.
+    const moved = guest.getByRole('button', { name: /^Lipa pod gradom, / });
+    await expect(moved).toBeVisible(soon);
+    await expect(guest.getByText('Gostilna Lipa', { exact: true })).toHaveCount(0);
+    await moved.click();
+    await expect(guest).toHaveURL(/\/stop\/[0-9a-f-]{36}$/);
+    await expect(guest.getByTestId('stop-person')).toHaveCount(2);
+    await expect(guest.getByRole('button', { name: 'Change venue' })).toHaveCount(0);
+    await expect(guest.getByRole('button', { name: /^Undo / })).toHaveCount(1);
+    // It asks first.
+    await guest.getByRole('button', { name: 'Undo your check-in' }).click();
+    await expect(guest.getByText('Undo your check-in?', { exact: true })).toBeVisible();
+    await guest.getByRole('button', { name: 'Undo check-in', exact: true }).click();
+    await expect(guest.getByTestId('stop-person')).toHaveCount(1);
+    await expect(guest.getByRole('button', { name: /^Undo / })).toHaveCount(0);
+    // Ana's open Stop screen loses his row by itself.
+    await expect(herPeople).toHaveCount(1, soon);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/stops$/);
+    await guest.goBack();
+    await expect(guest).toHaveURL(/\/stops$/);
+
     await deleteMyData(guest);
     expect(await guestProblems()).toEqual([]);
   } finally {
@@ -151,10 +194,9 @@ test('two people: one checks in at a place she names, the other sees the stop an
   }
   // Bor's data went with him, and his check-ins stay, with nobody's name.
   await page.goto(page.url().replace(/\/[a-z-]+$/, '/stops'));
-  await expect(page.getByText('You and Someone', { exact: true })).toBeVisible(soon);
-  await expect(
-    page.getByTestId('stop-current').getByText('Someone', { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByTestId('stop-current').getByText('Someone', { exact: true })).toBeVisible(
+    soon,
+  );
 
   // Ana ends the crawl: its Past crawl lists the stops, the oldest first and numbered.
   await page.getByRole('tab', { name: 'Crew' }).click();
@@ -169,8 +211,15 @@ test('two people: one checks in at a place she names, the other sees the stop an
   await expect(page.getByText('1 member · 2 stops', { exact: true })).toBeVisible();
   const rows = page.getByTestId('past-stops').getByTestId('numbered-stop');
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0).getByText('Gostilna Lipa', { exact: true })).toBeVisible();
+  await expect(rows.nth(0).getByText('Lipa pod gradom', { exact: true })).toBeVisible();
   await expect(rows.nth(1).getByText('Pet klobukov', { exact: true })).toBeVisible();
   await expect(rows.nth(0).getByText(/^\d\d:\d\d · \d+ min$/)).toBeVisible();
+  // A stop of a crawl that has ended opens read-only.
+  await rows.nth(0).click();
+  await expect(page).toHaveURL(/\/stop\/[0-9a-f-]{36}$/);
+  await expect(page.getByText(/^Arrived \d\d:\d\d · Stayed \d+ min$/)).toBeVisible();
+  await expect(page.getByTestId('stop-person')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Undo / })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Change venue' })).toHaveCount(0);
   await deleteMyData(page);
 });

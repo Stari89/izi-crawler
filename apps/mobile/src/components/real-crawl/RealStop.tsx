@@ -274,15 +274,12 @@ export function RealStop({ crawlId, stopId }: { crawlId: string; stopId: string 
   const isWaiting = stop.sendState === 'waiting';
   const head = (
     <>
-      <Text accessibilityRole="header" numberOfLines={2} style={styles.place}>
-        {stop.placeName}
-      </Text>
-      <View style={styles.times}>
+      <View style={styles.spread}>
         {stop.isCurrent && <LiveDot />}
         <Text style={styles.sub}>{timesLine(stop, now)}</Text>
       </View>
       {isWaiting && (
-        <View style={styles.times}>
+        <View style={[styles.spread, styles.times]}>
           <Clock size={14} color={colors.mutedForeground} />
           <Text style={styles.sub}>Waiting to send</Text>
         </View>
@@ -538,7 +535,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   place: { fontFamily: fonts.display, fontSize: 19 },
   under: { marginTop: -4 },
-  times: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
+  spread: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  times: { marginTop: 6 },
   person: { paddingVertical: 12, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   nobody: {
