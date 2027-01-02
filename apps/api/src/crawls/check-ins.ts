@@ -4,6 +4,12 @@ import {
   type PlaceInput,
   type PlaceRecord,
   type RefusalCode,
+  type Stop,
+  type StopCheckIn,
+  VENUE_CHANGE_RECORDS_MAX_PER_CRAWL,
+  compareCheckIns,
+  stopOf,
+  workOutStops,
 } from '@izi-crawler/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
@@ -21,7 +27,7 @@ type PlaceRow = {
   same_as_check_in_id: string | null;
 };
 
-type CheckInRow = {
+export type CheckInRow = {
   id: string;
   crawl_id: string;
   place_id: string;
@@ -42,6 +48,12 @@ export type NewCheckIn = {
   happenedAt: Date;
 };
 
+/** A check-in that is there (not undone), as the stops are worked out from it. */
+export type CheckInInStop = StopCheckIn & { row: CheckInRow };
+
+/** What a change of venue came to. Only `'moved'` wrote anything. */
+export type VenueChange = 'moved' | 'nothing-to-do' | 'place-taken' | 'too-many-changes';
+
 export type CheckInOutcome =
   | { status: 'accepted' }
   | { status: 'refused'; code: Extract<RefusalCode, 'crawl_full' | 'invalid_action'> };
@@ -53,6 +65,11 @@ export type CheckInOutcome =
  *
  * Every ID it writes into a record comes from a row, never from what a device sent: a UUID typed
  * in capitals is the same row and must not become a second spelling in a feed.
+ *
+ * **An undone check-in keeps its row** (`undone_at`), and is there for two things only: its ID
+ * stays taken, so the answer to a check-in sent with a known ID never says that one was undone;
+ * and the crawl's cap counts it. Everything else that reads a crawl's check-ins asks for those
+ * that are not undone.
  */
 @Injectable()
 export class CheckIns {
@@ -63,11 +80,12 @@ export class CheckIns {
    * crawl's feed (`place` if it is new, then `check-in`).
    *
    * - The crawl takes `CHECK_INS_MAX_PER_CRAWL` check-ins and no more: then `crawl_full`, looked at
-   *   after the IDs.
+   *   after the IDs. Undone ones count: the cap is on the check-ins ever made, so making and
+   *   undoing one over and over does not grow the feed without end.
    * - A place the crawl has already, by its ID, is used as it is and the copy that was sent is
    *   ignored: the first writer of a place wins.
    * - A check-in ID that is in use, and a place ID that another crawl has, are `invalid_action`.
-   *   Both IDs are unique over all crawls, and are settled by the insert itself (`ON CONFLICT`),
+   *   An undone check-in's ID is in use like any other, for good. Both IDs are unique over all crawls, and are settled by the insert itself (`ON CONFLICT`),
    *   so two pushes that come with one ID at the same moment get one row and one refusal, not an
    *   error. (An insert that meets the same ID not yet committed by a push into another crawl
    *   waits for it. Two pushes of changed apps that each send the other's IDs, crossed, can so
@@ -83,6 +101,7 @@ export class CheckIns {
     now: Date,
     sent: NewCheckIn,
   ): Promise<CheckInOutcome> {
+    // Undone ones too: an undone check-in's ID stays taken.
     const taken: unknown[] = await tx.query('SELECT 1 FROM check_ins WHERE id = $1', [
       sent.checkInId,
     ]);
@@ -94,6 +113,7 @@ export class CheckIns {
     // them a check-in the crew sees. Asked first, an ID of their own old check-in would ask for
     // nothing. (Two people together still can: one holds an ID in a push that is not committed
     // yet, and the other's insert below then loses to it.)
+    // Every check-in the crawl ever took, undone ones too.
     const counted: { count: string }[] = await tx.query(
       'SELECT count(*) AS count FROM check_ins WHERE crawl_id = $1',
       [crawlId],
@@ -161,8 +181,9 @@ export class CheckIns {
    *   in place, those of check-ins undone since too: a feed keeps its history, and whoever may
    *   read it reads it again from its start. They are found by the person's ID in the record,
    *   not by the check-in's ID, which a device chose.
-   * - The check-in rows are made nobody's, and each is appended once more, so a device that had
-   *   the name loses it.
+   * - The check-in rows are made nobody's, undone ones too, and each that is still there is
+   *   appended once more, so a device that had the name loses it. An undone one is not: its last
+   *   change said it is gone, and no device has it.
    * - The places the person made no longer say who made them (that is in no record).
    *
    * In an ended crawl too. The caller holds the crawl's row (`CrawlLocks.lockEveryCrawlOf` takes
@@ -179,10 +200,9 @@ export class CheckIns {
     );
     const theirs: CheckInRow[] = await tx.query(
       `SELECT ${CHECK_IN_COLUMNS} FROM check_ins
-       WHERE crawl_id = $1 AND person_id = $2 ORDER BY happened_at, id`,
+       WHERE crawl_id = $1 AND person_id = $2 AND undone_at IS NULL ORDER BY happened_at, id`,
       [crawlId, personId],
     );
-    if (theirs.length === 0) return;
     await tx.query(
       `UPDATE check_ins SET person_id = NULL, person_name = NULL
        WHERE crawl_id = $1 AND person_id = $2`,
@@ -191,6 +211,142 @@ export class CheckIns {
     for (const row of theirs) {
       await this.appendCheckIn(tx, { ...row, person_id: null, person_name: null });
     }
+  }
+
+  /** The crawl's check-in with this ID, unless it was undone. */
+  async find(
+    tx: EntityManager,
+    crawlId: string,
+    checkInId: string,
+  ): Promise<CheckInRow | undefined> {
+    const rows: CheckInRow[] = await tx.query(
+      `SELECT ${CHECK_IN_COLUMNS} FROM check_ins
+       WHERE id = $1 AND crawl_id = $2 AND undone_at IS NULL`,
+      [checkInId, crawlId],
+    );
+    return rows[0];
+  }
+
+  /**
+   * Undoes a check-in that is there: it is marked, never deleted (see the class), and the crawl's
+   * feed says it is gone. A stop with no check-in left is not a stop any more, and a stop whose
+   * first check-in is undone goes on with the next one as its first: nothing is written for
+   * either, because every reader works the stops out from the check-ins it has.
+   */
+  async undo(tx: EntityManager, checkIn: CheckInRow, now: Date): Promise<void> {
+    await tx.query('UPDATE check_ins SET undone_at = $2 WHERE id = $1 AND undone_at IS NULL', [
+      checkIn.id,
+      now,
+    ]);
+    await this.feeds.appendToCrawl(tx, checkIn.crawl_id, {
+      kind: 'check-in',
+      id: checkIn.id,
+      record: null,
+    });
+  }
+
+  /**
+   * The stop that holds this check-in now, worked out from the crawl's check-ins that are there.
+   * The caller holds the crawl's row, so this is the stop as it is, whatever a device last saw.
+   */
+  async stopWith(
+    tx: EntityManager,
+    crawlId: string,
+    checkInId: string,
+  ): Promise<Stop<CheckInInStop> | undefined> {
+    const rows: CheckInRow[] = await tx.query(
+      `SELECT ${CHECK_IN_COLUMNS} FROM check_ins WHERE crawl_id = $1 AND undone_at IS NULL`,
+      [crawlId],
+    );
+    const places: { id: string; same_as: string | null }[] = await tx.query(
+      'SELECT id, same_as FROM crawl_places WHERE crawl_id = $1',
+      [crawlId],
+    );
+    const stops = workOutStops(
+      rows.map((row) => ({
+        id: row.id,
+        placeId: row.place_id,
+        personId: row.person_id,
+        happenedAt: row.happened_at.toISOString(),
+        row,
+      })),
+      places.map((place) => ({ id: place.id, sameAs: place.same_as })),
+    );
+    return stopOf(stops, checkInId);
+  }
+
+  /**
+   * Moves a stop, as a whole, to another place: one the crawl has (by the ID that was sent; the
+   * copy is ignored, as in a check-in) or a new one. Every check-in of the stop that is at the
+   * stop's own place gets the new place, and its record is written again, after the `place`
+   * record when the place is new.
+   *
+   * - A new place takes the position of the place the stop was at, and that place's accuracy:
+   *   whoever corrects a name an hour later stands somewhere else, so what was sent is not used.
+   * - A place ID that another crawl has cannot be used: `'place-taken'`.
+   * - The place the stop is at already: `'nothing-to-do'`.
+   * - The records all changes of venue write into one crawl's feed are counted on the crawl's
+   *   row; a change that would pass `VENUE_CHANGE_RECORDS_MAX_PER_CRAWL` writes nothing:
+   *   `'too-many-changes'`. Without it, moving a stop to and fro would grow the feed without end.
+   *
+   * The place the stop leaves stays: a place is never gone. Once places can be merged (the
+   * `same_as` mark, a later slice), a stop can hold check-ins at a place merged into its own;
+   * those do not move here, and that slice says what becomes of them.
+   */
+  async moveStop(
+    tx: EntityManager,
+    crawlId: string,
+    stop: Stop<CheckInInStop>,
+    sent: PlaceInput,
+    personId: string,
+    now: Date,
+  ): Promise<VenueChange> {
+    let place = await this.placeById(tx, sent.id);
+    if (place && place.crawl_id !== crawlId) return 'place-taken';
+    if (place && place.id === stop.placeId) return 'nothing-to-do';
+    const moving = stop.checkIns
+      .filter((one) => one.placeId === stop.placeId)
+      .sort(compareCheckIns);
+    if (moving.length === 0) return 'nothing-to-do';
+
+    const records = moving.length + (place ? 0 : 1);
+    const counted: { venue_change_records: number }[] = await tx.query(
+      'SELECT venue_change_records FROM crawls WHERE id = $1',
+      [crawlId],
+    );
+    if (counted[0]!.venue_change_records + records > VENUE_CHANGE_RECORDS_MAX_PER_CRAWL) {
+      return 'too-many-changes';
+    }
+
+    if (!place) {
+      const inserted: PlaceRow[] = await tx.query(
+        `INSERT INTO crawl_places
+           (id, crawl_id, name, lat, lng, accuracy_m, source, created_by, created_at)
+         SELECT $1, $2, $3, was.lat, was.lng, was.accuracy_m, 'user', $4, $5
+         FROM crawl_places was WHERE was.id = $6
+         ON CONFLICT (id) DO NOTHING
+         RETURNING ${PLACE_COLUMNS}`,
+        [sent.id, crawlId, sent.name, personId, now, stop.placeId],
+      );
+      // Another crawl got this ID between the look and the insert.
+      if (inserted.length === 0) return 'place-taken';
+      place = inserted[0]!;
+      await this.feeds.appendToCrawl(tx, crawlId, {
+        kind: 'place',
+        id: place.id,
+        record: toPlaceRecord(place),
+      });
+    }
+    await tx.query('UPDATE check_ins SET place_id = $1 WHERE id = ANY($2::uuid[])', [
+      place.id,
+      moving.map((one) => one.id),
+    ]);
+    for (const one of moving) await this.appendCheckIn(tx, { ...one.row, place_id: place.id });
+    await tx.query(
+      'UPDATE crawls SET venue_change_records = venue_change_records + $2 WHERE id = $1',
+      [crawlId, records],
+    );
+    return 'moved';
   }
 
   private async placeById(tx: EntityManager, placeId: string): Promise<PlaceRow | undefined> {

@@ -837,12 +837,71 @@ describe('migrations', () => {
 
       it('its down takes both tables away, and it runs again', async () => {
         const d = await migrated();
+        // The migration after it (undo and venue) goes first.
+        await d.undoLastMigration();
         await d.undoLastMigration();
         expect(await existingTables(d)).toEqual(
           TABLES.filter((t) => t !== 'crawl_places' && t !== 'check_ins'),
         );
         await d.runMigrations();
         expect(await existingTables(d)).toEqual(TABLES);
+      });
+    });
+
+    describe('undo and venue', () => {
+      const columns = async (d: DataSource) =>
+        (
+          (await d.query(
+            `SELECT table_name || '.' || column_name AS name, data_type, is_nullable, column_default
+             FROM information_schema.columns
+             WHERE (table_name, column_name) IN (('check_ins', 'undone_at'),
+                                                 ('crawls', 'venue_change_records'))
+             ORDER BY 1`,
+          )) as { name: string; data_type: string; is_nullable: string; column_default: unknown }[]
+        ).map((c) => [c.name, c.data_type, c.is_nullable, c.column_default]);
+
+      it('a check-in can be marked undone, and a crawl counts the records of its venue changes from 0', async () => {
+        const d = await migrated();
+        expect(await columns(d)).toEqual([
+          ['check_ins.undone_at', 'timestamp with time zone', 'YES', null],
+          ['crawls.venue_change_records', 'integer', 'NO', '0'],
+        ]);
+      });
+
+      it('a crawl and a check-in from before it get 0 and no mark', async () => {
+        const d = await migrated();
+        await d.undoLastMigration();
+        const crawl = randomUUID();
+        const place = randomUUID();
+        const checkIn = randomUUID();
+        await d.query(`INSERT INTO crawls (id, started_at, created_at) VALUES ($1, now(), now())`, [
+          crawl,
+        ]);
+        await d.query(
+          `INSERT INTO crawl_places (id, crawl_id, name, source, created_at)
+           VALUES ($1, $2, 'Mara', 'user', now())`,
+          [place, crawl],
+        );
+        await d.query(
+          `INSERT INTO check_ins (id, crawl_id, place_id, happened_at, received_at)
+           VALUES ($1, $2, $3, now(), now())`,
+          [checkIn, crawl, place],
+        );
+
+        await d.runMigrations();
+
+        expect(await d.query('SELECT venue_change_records FROM crawls')).toEqual([
+          { venue_change_records: 0 },
+        ]);
+        expect(await d.query('SELECT undone_at FROM check_ins')).toEqual([{ undone_at: null }]);
+      });
+
+      it('its down takes both columns away, and it runs again', async () => {
+        const d = await migrated();
+        await d.undoLastMigration();
+        expect(await columns(d)).toEqual([]);
+        await d.runMigrations();
+        expect(await columns(d)).toHaveLength(2);
       });
     });
   });

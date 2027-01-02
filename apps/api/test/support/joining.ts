@@ -99,6 +99,19 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
   const stepDown = (device: SignedIn, crawlId: string) =>
     as(device, http().post(`/crawls/${crawlId}/step-down`));
 
+  const undo = (device: SignedIn, crawlId: string, checkInId: string) =>
+    as(device, http().post(`/crawls/${crawlId}/check-ins/${checkInId}/undo`));
+  /** "Change venue" of the stop that holds the check-in, to a new place or to the place given. */
+  const changeVenue = (
+    device: SignedIn,
+    crawlId: string,
+    checkInId: string,
+    place: Record<string, unknown> = {},
+  ) =>
+    as(device, http().post(`/crawls/${crawlId}/check-ins/${checkInId}/change-venue`)).send({
+      place: { id: uuidV7(), name: 'Pri Marici', lat: null, lng: null, accuracyM: null, ...place },
+    });
+
   /** The admin removes the member. */
   async function removed(admin: SignedIn, crawlId: string, device: TestDevice): Promise<void> {
     const res = await remove(admin, crawlId, device.personId);
@@ -200,12 +213,97 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
       [crawlId],
     );
 
+  /** The check-ins that were undone: their rows stay, marked. */
+  const undoneRows = (crawlId: string): Promise<{ id: string; undone_at: Date }[]> =>
+    ctx().ds.query(
+      `SELECT id, undone_at FROM check_ins
+       WHERE crawl_id = $1 AND undone_at IS NOT NULL ORDER BY undone_at, id`,
+      [crawlId],
+    );
+  /**
+   * The crawl's stops, worked out here from the rows (no merge marks): each stop's place by its
+   * name and the names on its check-ins, in the shared order.
+   */
+  async function stops(crawlId: string): Promise<{ place: string; by: (string | null)[] }[]> {
+    const rows: { place: string; name: string | null }[] = await ctx().ds.query(
+      `SELECT p.name AS place, k.person_name AS name FROM check_ins k
+         JOIN crawl_places p ON p.id = k.place_id
+       WHERE k.crawl_id = $1 AND k.undone_at IS NULL ORDER BY k.happened_at, k.id`,
+      [crawlId],
+    );
+    const found: { place: string; by: (string | null)[] }[] = [];
+    for (const row of rows) {
+      const last = found.at(-1);
+      if (last && last.place === row.place) last.by.push(row.name);
+      else found.push({ place: row.place, by: [row.name] });
+    }
+    return found;
+  }
+
+  /**
+   * The calls on a check-in (undo, change venue) by someone who is not a member of the crawl now:
+   * a stranger, someone who waits or was declined, someone who left or was removed. Each is the
+   * 404 of a crawl that does not exist, word for word, whatever the check-in's ID is (one of the
+   * crawl, one of another crawl, one nobody has, no ID at all) and whatever place is sent (a new
+   * one, one the crawl has, one another crawl has), and nothing is written anywhere. So the
+   * answer never says that a crawl, a check-in or a place exists.
+   */
+  async function expectCheckInCallsRefused(outsider: SignedIn, crawlId: string): Promise<void> {
+    const written = () =>
+      ctx().ds.query(
+        `SELECT (SELECT count(*) FROM check_ins) AS check_ins,
+                (SELECT count(*) FROM check_ins WHERE undone_at IS NOT NULL) AS undone,
+                (SELECT count(*) FROM crawl_places) AS places,
+                (SELECT count(*) FROM crawl_changes) AS changes,
+                (SELECT count(*) FROM person_changes) AS person_changes,
+                (SELECT sum(venue_change_records) FROM crawls) AS venue_records`,
+      );
+    const inUse: { check_in: string | null; place: string | null }[] = await ctx().ds.query(
+      `SELECT (SELECT id FROM check_ins WHERE crawl_id = $1 AND undone_at IS NULL LIMIT 1)
+                AS check_in,
+              (SELECT id FROM crawl_places WHERE crawl_id = $1 LIMIT 1) AS place
+       UNION ALL
+       SELECT (SELECT id FROM check_ins WHERE crawl_id <> $1 LIMIT 1),
+              (SELECT id FROM crawl_places WHERE crawl_id <> $1 LIMIT 1)
+       UNION ALL
+       SELECT (SELECT id FROM check_ins WHERE crawl_id = $1 AND undone_at IS NOT NULL LIMIT 1),
+              NULL`,
+      [crawlId],
+    );
+    const checkInIds = [uuidV7(), 'not-an-id'];
+    const places: Record<string, unknown>[] = [{}];
+    for (const { check_in, place } of inUse) {
+      if (check_in) checkInIds.push(check_in);
+      if (place) places.push({ id: place });
+    }
+    const before = await written();
+    const answers = new Set<string>();
+    for (const id of [crawlId, uuidV7()]) {
+      for (const checkInId of checkInIds) {
+        const sent = [await undo(outsider, id, checkInId)];
+        for (const place of places) sent.push(await changeVenue(outsider, id, checkInId, place));
+        for (const res of sent) {
+          expect(res.status).toBe(404);
+          expect(res.body).toEqual({
+            statusCode: 404,
+            code: 'crawl_not_found',
+            message: 'No such crawl',
+          });
+          answers.add(JSON.stringify(res.body));
+        }
+      }
+    }
+    expect(answers.size).toBe(1);
+    expect(await written()).toEqual(before);
+  }
+
   /**
    * A check-in by someone who is not in the crawl: refused `not_in_crawl`, word for word as for
    * a crawl that does not exist, for a time now and for an earlier one, and nothing is written
    * anywhere: no place, no check-in, no change in any crawl's feed. With IDs that are in use too,
    * in that crawl and in another: whether they are in the crawl is settled before an ID is looked
-   * at, so the answer never says that an ID exists.
+   * at, so the answer never says that an ID exists. The calls on a check-in are closed to them
+   * in the same way (`expectCheckInCallsRefused`).
    */
   async function expectCheckInRefused(outsider: SignedIn, crawlId: string): Promise<void> {
     const written = () =>
@@ -270,10 +368,16 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
     }
     expect(answers.size).toBe(1);
     expect(await written()).toEqual(before);
+    await expectCheckInCallsRefused(outsider, crawlId);
   }
 
   return {
     expectCheckInRefused,
+    expectCheckInCallsRefused,
+    undo,
+    changeVenue,
+    undoneRows,
+    stops,
     checkInAction,
     checkedIn,
     checkInRows,

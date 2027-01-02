@@ -1,4 +1,4 @@
-# Izi Crawler: Screens (draft v0.18)
+# Izi Crawler: Screens (draft v0.19)
 
 This is the rough design of the app's screens: what each one holds and where its buttons lead. It is not a visual design. `docs/spec.md` holds the product rules; this document follows it.
 
@@ -223,7 +223,7 @@ One screen with four tabs and a "Check in" button, in a bottom bar like the one 
 
 ### Stop
 - Opened from the Stops tab. Shows "Arrived", "Stayed" ("So far" on the current stop), who checked in, and the photos sent during the stop (at most six tiles). It names the member who made the check-in.
-- "Change venue" and "Undo check-in", for the member who made the check-in and for any admin. A stop that was not visited yet has neither. Both need a connection.
+- "Undo check-in", for the member who made that check-in and for any admin. "Change venue", for the member who made the stop's first check-in and for any admin; the stop moves as a whole and a new place keeps the old pin. A stop that was not visited yet has neither, and a crawl that has ended has neither. Both need a connection.
 - A stop whose check-in is waiting to send has "Discard" in their place.
 - **Same place?** A stop with the hint shows "Same place as <name>?" with "Merge" and "No, different place", for the member who made the check-in and for any admin. Everyone else sees the line only. "Merge" does not ask to confirm, because it can be undone: the stop disappears from the Stops tab and the app opens the stop it was merged into. "No, different place" removes the hint for everyone. The hint sends no push notification and writes no chat line. A member who made the check-in and has since left the crawl has no actions; an admin handles it.
 - **A merged stop** has the line "Includes <the other name>" with "Undo merge", for the same people. Undoing brings the other stop back exactly as it was; the hint does not come back. There is no time limit.

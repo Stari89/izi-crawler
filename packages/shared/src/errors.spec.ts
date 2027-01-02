@@ -23,6 +23,11 @@ describe('apiErrorSchema', () => {
       expect.arrayContaining(['invite_not_found', 'too_many_tries', 'crawl_ended']),
     );
   });
+  it('has the codes of undoing a check-in and changing a venue', () => {
+    expect(API_ERROR_CODES).toEqual(
+      expect.arrayContaining(['check_in_gone', 'not_yours', 'place_taken', 'too_many_changes']),
+    );
+  });
   it('has the codes of removing a member and of admins', () => {
     expect(API_ERROR_CODES).toEqual(
       expect.arrayContaining(['target_is_admin', 'only_admin', 'member_gone']),

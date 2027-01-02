@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { PLACE_NAME_MAX_LENGTH, distanceMeters, placeInputSchema } from './index';
+import {
+  PLACE_NAME_MAX_LENGTH,
+  changeVenueRequestSchema,
+  distanceMeters,
+  placeInputSchema,
+} from './index';
 
 const id = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b';
 const place = { id, name: 'Pri Mari', lat: 46.0511, lng: 14.5051, accuracyM: 12.5 };
@@ -60,5 +65,23 @@ describe('distanceMeters', () => {
   });
   it('measures half the globe between opposite points', () => {
     expect(Math.round(distanceMeters({ lat: 0, lng: 0 }, { lat: 0, lng: 180 }) / 1000)).toBe(20015);
+  });
+});
+
+describe('changeVenueRequestSchema', () => {
+  const takes = (value: unknown) => changeVenueRequestSchema.safeParse(value).success;
+  it('takes a place in the shape a check-in sends it, and trims its name', () => {
+    expect(changeVenueRequestSchema.parse({ place: { ...place, name: ' Klet ' } })).toEqual({
+      place: { ...place, name: 'Klet' },
+    });
+    expect(takes({ place: { ...place, lat: null, lng: null, accuracyM: null } })).toBe(true);
+  });
+  it('refuses no place, a place that is none, and a key it does not have', () => {
+    expect(takes({})).toBe(false);
+    expect(takes({ place: null })).toBe(false);
+    expect(takes({ place: { ...place, name: '' } })).toBe(false);
+    expect(takes({ place: { ...place, id: 'nope' } })).toBe(false);
+    expect(takes({ place, checkInId: id })).toBe(false);
+    expect(takes({ place: { ...place, sameAs: id } })).toBe(false);
   });
 });
