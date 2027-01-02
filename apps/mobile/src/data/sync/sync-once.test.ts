@@ -1,6 +1,6 @@
 import { act, waitFor } from '@testing-library/react-native';
 
-import { resetClock } from '../clock';
+import { resetClock, setClock } from '../clock';
 import { startCrawl, useCrawls } from '../crawls';
 import { migrate } from '../db/migrate';
 import { migrations } from '../db/migrations';
@@ -10,8 +10,9 @@ import { ensureIdentity, type Identity } from '../identity/identity';
 import { createMemoryKeyStore, type KeyStore } from '../identity/key-store';
 import { resetIdSource } from '../ids';
 import { setName } from '../me';
-import { pinClockAndIds, renderDataHook } from '../testing/device-database';
+import { pinClockAndIds, PINNED_TIME, renderDataHook } from '../testing/device-database';
 import { ApiResponseError, ApiUnreachableError } from './api';
+import { useLastSyncAt } from './last-ok';
 import { pushOutbox } from './push';
 import { createSession } from './session';
 import { syncOnce } from './sync-once';
@@ -231,5 +232,44 @@ describe('the server forgot the device', () => {
     server.forgetDevice(me.deviceId);
     await syncOnce(deps());
     expect(await names()).toEqual([]);
+  });
+});
+
+describe('when the device last heard from the server', () => {
+  const lastOk = () => db.get("SELECT value FROM meta WHERE key = 'sync.last_ok_at'");
+
+  it('is nothing before the first sync, and the time of a cycle that pushed and pulled', async () => {
+    const seen = await renderDataHook(db, () => useLastSyncAt());
+    await waitFor(() => expect(seen.result.current).toBeNull());
+    await act(async () => {
+      await setName(db, 'Ana');
+      await syncOnce(deps());
+    });
+    expect(await lastOk()).toEqual({ value: PINNED_TIME });
+    await waitFor(() => expect(seen.result.current).toBe(PINNED_TIME));
+
+    // A later cycle moves it, also one that refused an action: the server was heard.
+    const later = new Date(Date.parse(PINNED_TIME) + 60_000);
+    setClock(() => later);
+    server.refuseNext('set-name', 'name_length');
+    await act(async () => {
+      await setName(db, 'Bor');
+      await syncOnce(deps());
+    });
+    await waitFor(() => expect(seen.result.current).toBe(later.toISOString()));
+    await seen.unmount();
+  });
+
+  it('is not written by a cycle whose push or pull failed, or that had no connection', async () => {
+    await setName(db, 'Ana');
+    // The push fails and the pull gets through, then the other way round.
+    server.failNext('push', new ApiResponseError(500, null));
+    await expect(syncOnce(deps())).rejects.toThrow();
+    server.failNext('pull', new ApiResponseError(500, null));
+    await expect(syncOnce(deps())).rejects.toThrow();
+    expect(syncCalls()).toEqual(['push', 'pull', 'push', 'pull']);
+    server.offline(true);
+    await expect(syncOnce(deps())).rejects.toThrow(ApiUnreachableError);
+    expect(await lastOk()).toBeNull();
   });
 });

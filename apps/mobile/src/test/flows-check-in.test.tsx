@@ -829,8 +829,9 @@ describe('the Past crawl', () => {
     await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
     await openPast(crawlId);
     expect(await screen.findByText('2 members · 3 stops')).toBeTruthy();
-    // Nothing of this person's waits: no stop is listed yet.
-    expect(screen.queryByTestId(STOP_ROW)).toBeNull();
+    // The stops are listed, and nothing of this person's waits.
+    expect(screen.getAllByTestId('numbered-stop')).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: /^Discard/ })).toBeNull();
 
     // The crawl's feed has taken everyone out, as when the last member leaves.
     await act(async () => db().run('DELETE FROM crawl_members WHERE crawl_id = ?', [crawlId]));
@@ -861,11 +862,12 @@ describe('the Past crawl', () => {
       await openPast(crawlId);
       expect(await screen.findByText(label)).toBeTruthy();
       expect(screen.getByText('1 member · 1 stop')).toBeTruthy();
-      const stop = screen.getByTestId('stop');
+      const stop = screen.getByTestId('numbered-stop');
       expect(within(stop).getByText('Gostilna Lipa')).toBeTruthy();
       expect(within(stop).getByText(WAITING)).toBeTruthy();
-      expect(within(stop).getByText('You')).toBeTruthy();
-      expect(screen.queryByTestId('stop-current')).toBeNull();
+      // The Past crawl has no stop the crew is at, and nothing to check in at.
+      expect(screen.queryByTestId(STOP_ROW)).toBeNull();
+      expect(screen.queryByRole('button', { name: /here too/ })).toBeNull();
       expect(isOff(DISCARD_LIPA)).toBe(false);
       expect(screen.queryByTestId('past-said')).toBeNull();
 
@@ -874,12 +876,12 @@ describe('the Past crawl', () => {
       expect(await screen.findByTestId('past-said')).toHaveTextContent(
         'Could not discard the check-in: the disk is full',
       );
-      expect(screen.getByTestId('stop')).toBeTruthy();
+      expect(screen.getByTestId('numbered-stop')).toBeTruthy();
       expect(await outbox()).toEqual([{ type: 'check-in', status: 'waiting' }]);
 
       await fireEvent.press(button(DISCARD_LIPA));
       expect(await screen.findByText('1 member · No stops')).toBeTruthy();
-      expect(screen.queryByTestId(STOP_ROW)).toBeNull();
+      expect(screen.queryByTestId('past-stops')).toBeNull();
       expect(screen.queryByTestId('past-said')).toBeNull();
       expect(screen.queryByText(WAITING)).toBeNull();
       expect(await outbox()).toEqual([]);
@@ -888,7 +890,7 @@ describe('the Past crawl', () => {
     },
   );
 
-  it('lists only the stops that hold a check-in still waiting, not the ones the server has', async () => {
+  it('lists every stop, and says "Waiting to send" with "Discard" only on the one the server does not have', async () => {
     const { app, crawlId } = await asAdmin();
     await checkInAt(app, crawlId, 'Gostilna Lipa');
     await waitFor(() => expect(server.checkInsOf(crawlId)).toHaveLength(1));
@@ -906,7 +908,13 @@ describe('the Past crawl', () => {
     await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
     await openPast(crawlId);
     expect(await screen.findByText('1 member · 2 stops')).toBeTruthy();
-    expect(shownStops(['Gostilna Lipa', 'Pet klobukov'])).toEqual(['Pet klobukov']);
+    const [sent, waiting] = screen.getAllByTestId('numbered-stop');
+    expect(within(sent!).getByText('Gostilna Lipa')).toBeTruthy();
+    expect(within(sent!).queryByText(WAITING)).toBeNull();
+    expect(within(sent!).queryByRole('button')).toBeNull();
+    expect(within(waiting!).getByText('Pet klobukov')).toBeTruthy();
+    expect(within(waiting!).getByText(WAITING)).toBeTruthy();
+    expect(within(waiting!).getByRole('button', { name: /^Discard/ })).toBeTruthy();
   });
 });
 

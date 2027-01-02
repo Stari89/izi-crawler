@@ -16,6 +16,7 @@ import { NotFound } from '@/components/NotFound';
 import {
   RealCrawlProvider,
   RequestsToAnswerProvider,
+  StopsOfRealCrawlProvider,
 } from '@/components/real-crawl/real-crawl-context';
 import { useCrawlHref, useEndedExit } from '@/components/real-crawl/use-ended-exit';
 import { RouterTabBar } from '@/components/RouterTabBar';
@@ -118,37 +119,39 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   return (
     <View style={{ flex: 1 }}>
       <RealCrawlProvider value={shown}>
-        <RequestsToAnswerProvider crawlId={crawlId}>
-          {(requests) => (
-            <Tabs
-              screenOptions={{
-                header: () => <CrawlTitleRow name={name} mode="member" />,
-                sceneStyle: { backgroundColor: colors.background },
-              }}
-              tabBar={(props) => (
-                <RouterTabBar
-                  {...props}
-                  icons={icons}
-                  // How many wait for this person's answer: nothing else tells someone on
-                  // another tab that a request came.
-                  badges={{ crew: requests.waiting.length }}
-                  badgeWords={{ crew: 'waiting to join' }}
-                  center={{
-                    label: 'Check in',
-                    icon: MapPinCheck,
-                    onPress: () =>
-                      router.push({
-                        pathname: '/crawl/[crawlId]/check-in',
-                        params: { crawlId, ...(fixture === undefined ? {} : { fixture }) },
-                      }),
-                  }}
-                />
-              )}
-            >
-              {tabScreens}
-            </Tabs>
-          )}
-        </RequestsToAnswerProvider>
+        <StopsOfRealCrawlProvider crawlId={crawlId}>
+          <RequestsToAnswerProvider crawlId={crawlId}>
+            {(requests) => (
+              <Tabs
+                screenOptions={{
+                  header: () => <CrawlTitleRow name={name} mode="member" />,
+                  sceneStyle: { backgroundColor: colors.background },
+                }}
+                tabBar={(props) => (
+                  <RouterTabBar
+                    {...props}
+                    icons={icons}
+                    // How many wait for this person's answer: nothing else tells someone on
+                    // another tab that a request came.
+                    badges={{ crew: requests.waiting.length }}
+                    badgeWords={{ crew: 'waiting to join' }}
+                    center={{
+                      label: 'Check in',
+                      icon: MapPinCheck,
+                      onPress: () =>
+                        router.push({
+                          pathname: '/crawl/[crawlId]/check-in',
+                          params: { crawlId, ...(fixture === undefined ? {} : { fixture }) },
+                        }),
+                    }}
+                  />
+                )}
+              >
+                {tabScreens}
+              </Tabs>
+            )}
+          </RequestsToAnswerProvider>
+        </StopsOfRealCrawlProvider>
       </RealCrawlProvider>
       {data === undefined && (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />

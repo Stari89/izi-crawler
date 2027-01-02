@@ -337,34 +337,40 @@ const checkInId = (n: number) => `00000000-0000-7000-8000-0000000f000${n}`;
 // Bor's crawl, three stops into the night, with Ana a plain member of it. Bor opened the first
 // two, and Cita came to the second; someone who has since deleted their data was at the first.
 // The crew is now at the third, where Bor and Cita have checked in and Ana has not.
-async function insertNight(db: Queries): Promise<void> {
+// With `leftAt`, Ana left the crawl then: she holds it as it was, without herself among the
+// members and with the check-ins up to that moment. With `endedAt`, the crawl ended then.
+async function insertNight(
+  db: Queries,
+  { leftAt = null, endedAt = null }: { leftAt?: string | null; endedAt?: string | null } = {},
+): Promise<void> {
   await insertFixtureIdentity(db, true);
   await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
-  await db.run("INSERT INTO crawls (id, name, started_at) VALUES (?, 'Stag night', ?)", [
-    FIXTURE_CRAWL_ID,
-    STARTED_AT,
-  ]);
+  await db.run(
+    "INSERT INTO crawls (id, name, started_at, ended_at, left_at) VALUES (?, 'Stag night', ?, ?, ?)",
+    [FIXTURE_CRAWL_ID, STARTED_AT, endedAt, leftAt],
+  );
   await insertMember(db, { personId: BOR_ID, name: 'Bor', isAdmin: true, joinedAt: STARTED_AT });
-  await insertMember(db, {
-    personId: PERSON_ID,
-    name: 'Ana',
-    isAdmin: false,
-    joinedAt: '2026-12-18T19:25:00.000Z',
-  });
+  if (leftAt === null) {
+    await insertMember(db, {
+      personId: PERSON_ID,
+      name: 'Ana',
+      isAdmin: false,
+      joinedAt: '2026-12-18T19:25:00.000Z',
+    });
+  }
   await insertMember(db, {
     personId: CITA_ID,
     name: 'Cita',
     isAdmin: false,
     joinedAt: '2026-12-18T19:40:00.000Z',
   });
-  await insertDetails(db, { inviteCode: INVITE_CODE, startedByName: 'Bor' });
+  // A crawl that has ended has no code.
+  await insertDetails(db, {
+    inviteCode: endedAt === null ? INVITE_CODE : null,
+    startedByName: 'Bor',
+  });
   await insertPlace(db, { id: PLACES.lipa, name: 'Gostilna Lipa', position: [46.0511, 14.5051] });
   await insertPlace(db, { id: PLACES.petKlobukov, name: 'Pet klobukov' });
-  await insertPlace(db, {
-    id: PLACES.zlataRiba,
-    name: 'Zlata riba',
-    position: [46.0489, 14.5074],
-  });
   const at = (time: string) => `2026-12-18T${time}:00.000Z`;
   const rows = [
     [1, PLACES.lipa, BOR_ID, 'Bor', at('19:20')],
@@ -376,14 +382,45 @@ async function insertNight(db: Queries): Promise<void> {
     [7, PLACES.zlataRiba, BOR_ID, 'Bor', at('21:28')],
     [8, PLACES.zlataRiba, CITA_ID, 'Cita', at('21:30')],
   ] as const;
-  for (const [n, placeId, personId, name, time] of rows) {
+  // Someone who left holds nothing the crawl's feed got after they went.
+  const held = rows.filter(([, , , , time]) => leftAt === null || time <= leftAt);
+  if (held.some(([, placeId]) => placeId === PLACES.zlataRiba)) {
+    await insertPlace(db, {
+      id: PLACES.zlataRiba,
+      name: 'Zlata riba',
+      position: [46.0489, 14.5074],
+    });
+  }
+  for (const [n, placeId, personId, name, time] of held) {
     await insertCheckIn(db, { id: checkInId(n), placeId, personId, name, at: time });
   }
+  // The device heard from the server a moment ago.
+  await db.run("INSERT INTO meta (key, value) VALUES ('sync.last_ok_at', ?)", [
+    leftAt ?? endedAt ?? '2026-12-18T21:39:40.000Z',
+  ]);
   await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 3)");
-  await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 18)', [FIXTURE_CRAWL_ID]);
+  await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, ?)', [
+    FIXTURE_CRAWL_ID,
+    leftAt === null ? 18 : 14,
+  ]);
 }
 
-export const stops: Fixture = { name: 'stops', clock: CLOCK, load: insertNight };
+export const stops: Fixture = { name: 'stops', clock: CLOCK, load: (db) => insertNight(db) };
+
+// The morning after: the night ended at five past eleven, with its three stops.
+export const pastStops: Fixture = {
+  name: 'past-stops',
+  clock: '2026-12-19T09:30:00.000Z',
+  load: (db) => insertNight(db, { endedAt: '2026-12-18T23:05:00.000Z' }),
+};
+
+// Ana left the night at Pet klobukov, and the crawl is still on. She holds its first two stops,
+// as they were: the second has no end she knows of.
+export const leftStops: Fixture = {
+  name: 'left-stops',
+  clock: CLOCK,
+  load: (db) => insertNight(db, { leftAt: '2026-12-18T20:40:00.000Z' }),
+};
 
 const CHECK_IN_WAITING_ID = '00000000-0000-7000-8000-0000000a0021';
 const CHECK_IN_REFUSED_ID = '00000000-0000-7000-8000-0000000a0022';

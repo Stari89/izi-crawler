@@ -1,7 +1,9 @@
 import { type Stop, whoCheckedIn, workOutStops } from '@izi-crawler/shared';
 import { useMemo } from 'react';
 
+import { checkInWithin, NotInCrawlError } from './check-ins';
 import { isOver } from './crawls';
+import type { Database, Queries } from './db/types';
 import { useRows } from './use-query';
 
 // A crawl's stops, for its screens. A stop is stored nowhere: it is worked out here, from the
@@ -175,44 +177,85 @@ function toStop(
   };
 }
 
-// Undefined until the device has answered; a crawl it does not hold has no stops.
-export function useStops(crawlId: string): CrawlStops | undefined {
-  const checkIns = useRows<CheckInRow>(
-    `SELECT c.id, c.place_id, c.person_id, c.name, c.happened_at, c.pending_action_id,
+const CHECK_INS_SQL = `SELECT c.id, c.place_id, c.person_id, c.name, c.happened_at, c.pending_action_id,
             m.name AS member_name, m.person_id IS NOT NULL AS is_member,
             o.status, o.refusal_reason, o.first_sent_at
      FROM check_ins c
      LEFT JOIN crawl_members m ON m.crawl_id = c.crawl_id AND m.person_id = c.person_id
      LEFT JOIN outbox o ON o.id = c.pending_action_id
-     WHERE c.crawl_id = ?`,
+     WHERE c.crawl_id = ?`;
+const PLACES_SQL = 'SELECT id, name, same_as FROM crawl_places WHERE crawl_id = ?';
+// One row whatever the crawl: the person, and the crawl if the device holds it.
+const CRAWL_SQL = `SELECT c.id, c.ended_at, c.left_at, i.person_id
+     FROM identity i LEFT JOIN crawls c ON c.id = ?`;
+
+type CrawlRow = {
+  id: string | null;
+  ended_at: string | null;
+  left_at: string | null;
+  person_id: string;
+};
+
+function stopsFrom(
+  checkIns: readonly CheckInRow[],
+  places: readonly PlaceRow[],
+  crawl: CrawlRow | undefined,
+): CrawlStops {
+  return buildStops(
+    checkIns,
+    places,
+    { endedAt: crawl?.ended_at ?? null, leftAt: crawl?.left_at ?? null },
+    crawl?.person_id ?? null,
+  );
+}
+
+// Undefined until the device has answered; a crawl it does not hold has no stops.
+export function useStops(crawlId: string): CrawlStops | undefined {
+  const checkIns = useRows<CheckInRow>(
+    CHECK_INS_SQL,
     [crawlId],
     ['check_ins', 'crawl_members', 'outbox'],
   );
-  const places = useRows<PlaceRow>(
-    'SELECT id, name, same_as FROM crawl_places WHERE crawl_id = ?',
-    [crawlId],
-    ['crawl_places'],
-  );
-  const crawls = useRows<{
-    ended_at: string | null;
-    left_at: string | null;
-    person_id: string;
-  }>(
-    `SELECT c.ended_at, c.left_at, i.person_id
-     FROM identity i LEFT JOIN crawls c ON c.id = ?`,
-    [crawlId],
-    ['crawls', 'identity'],
-  );
+  const places = useRows<PlaceRow>(PLACES_SQL, [crawlId], ['crawl_places']);
+  const crawls = useRows<CrawlRow>(CRAWL_SQL, [crawlId], ['crawls', 'identity']);
   return useMemo(() => {
     if (!checkIns || !places || !crawls) return undefined;
-    const crawl = crawls[0];
-    return buildStops(
-      checkIns,
-      places,
-      { endedAt: crawl?.ended_at ?? null, leftAt: crawl?.left_at ?? null },
-      crawl?.person_id ?? null,
-    );
+    return stopsFrom(checkIns, places, crawls[0]);
   }, [checkIns, places, crawls]);
+}
+
+// "I'm here too": one tap that adds this person to the stop the crew is at, with no second
+// stop. `placeId` is the place of the stop the person pressed it on (`CrawlStop.placeId`).
+// - 'done': checked in, waiting to be sent.
+// - 'moved': the crew is no longer at that place (another check-in arrived under the finger).
+//   Nothing is written: a check-in there now would move the whole crew back.
+// - 'here-already': the person has a check-in in that stop. Nothing is written.
+export type ImHereTooOutcome = 'done' | 'moved' | 'here-already';
+
+// Rejects with NotInCrawlError when the person is not in the crawl as far as the device knows.
+export function imHereToo(
+  database: Database,
+  { crawlId, placeId }: { crawlId: string; placeId: string },
+): Promise<ImHereTooOutcome> {
+  // The stops are worked out again inside the transaction that writes the check-in, so what is
+  // checked and what is written are of one moment.
+  return database.transaction(async (tx: Queries) => {
+    const crawl = await tx.get<CrawlRow>(CRAWL_SQL, [crawlId]);
+    if (!crawl || crawl.id === null || isOver({ endedAt: crawl.ended_at, leftAt: crawl.left_at })) {
+      throw new NotInCrawlError();
+    }
+    const { current } = stopsFrom(
+      await tx.all<CheckInRow>(CHECK_INS_SQL, [crawlId]),
+      await tx.all<PlaceRow>(PLACES_SQL, [crawlId]),
+      crawl,
+    );
+    if (current === null || current.placeId !== placeId) return 'moved';
+    if (current.iAmHere) return 'here-already';
+    // With the place the stop's newest check-in has, as it is stored: after a merge the crew's
+    // later check-ins stay with the later place, and come back with it when the merge is undone.
+    await checkInWithin(tx, { crawlId, place: { placeId: current.checkInPlaceId } });
+    return 'done';
+  });
 }
 
 // A place the crawl has been at, for the Check in screen.

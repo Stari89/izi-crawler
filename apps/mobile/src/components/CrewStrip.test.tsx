@@ -8,7 +8,7 @@ const crawl = findCrawl(ACTIVE_CRAWL_ID)!;
 
 test('shows the crew line, the next line and a live dot, and presses through', async () => {
   const onPress = jest.fn();
-  await render(<CrewStrip crawl={crawl} onPress={onPress} />);
+  await render(<CrewStrip line={crawl.crewLine} detail={crawl.nextLine} onPress={onPress} />);
   expect(screen.getByText(crawl.crewLine)).toBeTruthy();
   expect(screen.getByText(crawl.nextLine)).toBeTruthy();
   expect(screen.getByTestId('live-dot')).toBeTruthy();

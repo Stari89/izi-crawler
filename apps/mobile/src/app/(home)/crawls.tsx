@@ -12,6 +12,7 @@ import {
   NEEDS_CONNECTION,
   waitingLine,
 } from '@/components/join-lines';
+import { useCrewLine } from '@/components/real-crawl/crew-line';
 import { RemovalNotice } from '@/components/RemovalNotice';
 import { Text } from '@/components/ui/text';
 import { useAppData } from '@/data/app/AppDataProvider';
@@ -116,7 +117,7 @@ export default function CrawlsScreen() {
 
   const active = crawls ? activeCrawl(crawls) : null;
   // The crew's stop, for the card's line. A crawl the device does not hold has none.
-  const stops = useStops(active?.id ?? '');
+  const crew = useCrewLine(useStops(active?.id ?? ''));
   // A request that was let in or whose crawl ended shows no card.
   const asked =
     request && (request.status === 'waiting' || request.status === 'declined') ? request : null;
@@ -190,11 +191,14 @@ export default function CrawlsScreen() {
               line={
                 active.startActionId !== null
                   ? 'Waiting to send'
-                  : stops === undefined
+                  : crew === undefined
                     ? ''
-                    : stops.current
-                      ? `Crew is at ${stops.current.placeName}`
-                      : 'No stops yet'
+                    : crew === null
+                      ? 'No stops yet'
+                      : // With no connection the line says how old it is: "..., as of 22:40".
+                        offline
+                        ? `${crew.line}, ${crew.detail}`
+                        : crew.line
               }
               onBack={() =>
                 router.push({ pathname: '/crawl/[crawlId]/map', params: { crawlId: active.id } })

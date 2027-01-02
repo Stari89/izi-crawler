@@ -119,6 +119,14 @@ export const screenList: ScreenEntry[] = [
   },
   {
     group: 'Home',
+    title: 'Crawls (crew at a stop)',
+    href: '/crawls?fixture=stops',
+    path: '/crawls',
+    variant: 'crew at a stop',
+    needsFixture: true,
+  },
+  {
+    group: 'Home',
     title: 'Crawls (a past crawl)',
     href: '/crawls?fixture=ended-crawl',
     path: '/crawls',
@@ -259,6 +267,7 @@ export const screenList: ScreenEntry[] = [
     path: '/crawl/[crawlId]/settings',
   },
   fixtureCrawl('Map (real crawl)', 'map', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl('Map (crew strip)', 'map', 'stops', 'crew strip'),
   fixtureCrawl('Stops (real crawl)', 'stops', 'in-a-crawl', 'real crawl'),
   fixtureCrawl('Stops (three stops)', 'stops', 'stops', 'three stops'),
   fixtureCrawl('Stops (waiting to send)', 'stops', 'stops-waiting', 'waiting to send'),
@@ -273,7 +282,9 @@ export const screenList: ScreenEntry[] = [
     needsFixture: true,
   },
   fixtureCrawl('Chat (real crawl)', 'chat', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl('Chat (crew strip)', 'chat', 'stops', 'crew strip'),
   fixtureCrawl('Crew (real crawl)', 'crew', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl('Crew (with the crew)', 'crew', 'stops', 'with the crew'),
   fixtureCrawl('Crawl settings (real crawl)', 'settings', 'in-a-crawl', 'real crawl'),
   fixtureCrawl(
     'Crawl settings (real crawl, waiting to send)',
@@ -379,6 +390,8 @@ export const screenList: ScreenEntry[] = [
     path: '/crawl/[crawlId]/past',
   },
   fixtureCrawl('Past crawl (real crawl)', 'past', 'ended-crawl', 'real crawl'),
+  fixtureCrawl('Past crawl (stops)', 'past', 'past-stops', 'stops'),
+  fixtureCrawl('Past crawl (stops, left and still on)', 'past', 'left-stops', 'stops, left'),
   fixtureCrawl(
     'Past crawl (real crawl, left and still on)',
     'past',

@@ -10,7 +10,7 @@ import { newId, resetIdSource } from './ids';
 import { setName } from './me';
 import { ACTION_KINDS } from './outbox/action-kinds';
 import { CannotDiscardError, discard } from './outbox/outbox';
-import { placesToCheckIn, useStops } from './stops';
+import { imHereToo, placesToCheckIn, useStops } from './stops';
 import {
   createDeviceDatabase,
   pinClockAndIds,
@@ -960,5 +960,123 @@ describe('what the Stops tab reads', () => {
       isCurrent: false,
       leftAt: later(30 * MINUTE),
     });
+  });
+});
+
+describe('imHereToo: one tap on the stop the crew is at', () => {
+  // Bea has checked the crew in at a place, and the server has told this device.
+  async function crewAt(name: string, over: { sameAs?: string } = {}) {
+    await setName(db, 'Ana');
+    const crawlId = await sentCrawl();
+    const placeId = await serverPlace(crawlId, name, over);
+    const theirs = await serverCheckIn(crawlId, placeId, later(MINUTE));
+    clockAt(5 * MINUTE);
+    return { crawlId, placeId, theirs };
+  }
+
+  it("checks this person in at the stop, waiting: no new place, and after names the crew's check-in", async () => {
+    const { crawlId, placeId, theirs } = await crewAt('Daktari');
+    expect(await imHereToo(db, { crawlId, placeId })).toBe('done');
+    const [, mine] = await readCheckIns();
+    expect(mine).toMatchObject({
+      crawl_id: crawlId,
+      place_id: placeId,
+      person_id: identity.personId,
+      name: 'Ana',
+      happened_at: later(5 * MINUTE),
+    });
+    expect(mine!.pending_action_id).not.toBeNull();
+    expect(await readPlaces()).toHaveLength(1);
+    const { row, action } = await entryOf(mine!.id);
+    expect(row).toMatchObject({ status: 'waiting', crawl_id: crawlId, depends_on: '[]' });
+    expect(action).toMatchObject({ place: { id: placeId, name: 'Daktari' }, after: theirs });
+  });
+
+  it('writes nothing when the crew has moved on to another place meanwhile', async () => {
+    const { crawlId, placeId } = await crewAt('Daktari');
+    const next = await serverPlace(crawlId, 'Union');
+    await serverCheckIn(crawlId, next, later(3 * MINUTE));
+    const before = await readAll();
+    expect(await imHereToo(db, { crawlId, placeId })).toBe('moved');
+    expect(await readAll()).toEqual(before);
+  });
+
+  it('checks in at the stop the crew is at now when it has come back to the place', async () => {
+    const { crawlId, placeId } = await crewAt('Daktari');
+    const next = await serverPlace(crawlId, 'Union');
+    await serverCheckIn(crawlId, next, later(2 * MINUTE));
+    await serverCheckIn(crawlId, placeId, later(3 * MINUTE));
+    // The crew is at the place again: a check-in there adds the person to the stop it is at now.
+    expect(await imHereToo(db, { crawlId, placeId })).toBe('done');
+    const stops = await renderDataHook(db, () => useStops(crawlId));
+    await waitFor(() => expect(stops.result.current?.stops).toHaveLength(3));
+    expect(stops.result.current!.current).toMatchObject({ placeId, iAmHere: true });
+    await stops.unmount();
+  });
+
+  it('writes nothing when this person is in the stop already, by a check-in that still waits', async () => {
+    const { crawlId, placeId } = await crewAt('Daktari');
+    expect(await imHereToo(db, { crawlId, placeId })).toBe('done');
+    const before = await readAll();
+    expect(await imHereToo(db, { crawlId, placeId })).toBe('here-already');
+    expect(await readAll()).toEqual(before);
+  });
+
+  it('two at the same moment write one check-in', async () => {
+    const { crawlId, placeId } = await crewAt('Daktari');
+    const outcomes = await Promise.all([
+      imHereToo(db, { crawlId, placeId }),
+      imHereToo(db, { crawlId, placeId }),
+    ]);
+    expect(outcomes.sort()).toEqual(['done', 'here-already']);
+    expect(await readCheckIns()).toHaveLength(2);
+  });
+
+  it('writes nothing in a crawl with no stop', async () => {
+    await setName(db, 'Ana');
+    const crawlId = await sentCrawl();
+    const placeId = await serverPlace(crawlId, 'Daktari');
+    expect(await imHereToo(db, { crawlId, placeId })).toBe('moved');
+    expect(await readCheckIns()).toEqual([]);
+  });
+
+  it('a refused check-in of this person at the place is in no stop: the press checks in', async () => {
+    const { crawlId, placeId } = await crewAt('Daktari');
+    const refusedId = await checkIn(db, { crawlId, place: { placeId } });
+    const { row } = await entryOf(refusedId);
+    await refuseEntry(db, row.id, 'crawl_full', 'This crawl has too many check-ins');
+    expect(await imHereToo(db, { crawlId, placeId })).toBe('done');
+    expect(await readCheckIns()).toHaveLength(3);
+  });
+
+  it('a stop at a place merged into another is pressed by the place it shows, and sent with the one its newest check-in has', async () => {
+    await setName(db, 'Ana');
+    const crawlId = await sentCrawl();
+    const first = await serverPlace(crawlId, 'Daktari');
+    const second = await serverPlace(crawlId, 'Daktari bar', { sameAs: first });
+    await serverCheckIn(crawlId, first, later(MINUTE));
+    await serverCheckIn(crawlId, second, later(2 * MINUTE));
+    clockAt(5 * MINUTE);
+    // The stop shows the first place; the merged one alone is not what the row is of.
+    expect(await imHereToo(db, { crawlId, placeId: second })).toBe('moved');
+    expect(await imHereToo(db, { crawlId, placeId: first })).toBe('done');
+    expect((await readCheckIns()).at(-1)).toMatchObject({ place_id: second });
+  });
+
+  it.each([
+    ['ended', 'ended_at'],
+    ['the person left', 'left_at'],
+  ])('rejects in a crawl that %s, and writes nothing', async (_what, column) => {
+    const { crawlId, placeId } = await crewAt('Daktari');
+    await db.run(`UPDATE crawls SET ${column} = ? WHERE id = ?`, [later(2 * MINUTE), crawlId]);
+    const before = await readAll();
+    await expect(imHereToo(db, { crawlId, placeId })).rejects.toBeInstanceOf(NotInCrawlError);
+    expect(await readAll()).toEqual(before);
+  });
+
+  it('rejects in a crawl the device does not hold', async () => {
+    await expect(imHereToo(db, { crawlId: newId(), placeId: newId() })).rejects.toBeInstanceOf(
+      NotInCrawlError,
+    );
   });
 });

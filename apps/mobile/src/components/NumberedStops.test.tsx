@@ -1,4 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+
+import { Text } from '@/components/ui/text';
 
 import { NumberedStops } from './NumberedStops';
 
@@ -41,4 +44,28 @@ test('with onPress each row is a button named with its detail, and a press passe
   expect(onPress).toHaveBeenCalledWith('a');
   await fireEvent.press(screen.getByRole('button', { name: 'Kavarna Rog' }));
   expect(onPress).toHaveBeenCalledWith('b');
+});
+
+test('a dimmed stop dims its name and detail, and what is drawn below it stays clear', async () => {
+  await render(
+    <NumberedStops
+      stops={[
+        { id: 'a', name: 'Lajbah', detail: '20:55', dimmed: true, below: <Text>Discard it</Text> },
+        { id: 'b', name: 'Kavarna Rog', detail: '22:10' },
+      ]}
+    />,
+  );
+  const opacityAbove = (text: string) => {
+    let node = screen.getByText(text).parent;
+    while (node) {
+      const opacity = StyleSheet.flatten(node.props.style)?.opacity;
+      if (opacity !== undefined) return opacity;
+      node = node.parent;
+    }
+    return 1;
+  };
+  expect(opacityAbove('Lajbah')).toBe(0.55);
+  expect(opacityAbove('20:55')).toBe(0.55);
+  expect(opacityAbove('Discard it')).toBe(1);
+  expect(opacityAbove('Kavarna Rog')).toBe(1);
 });
