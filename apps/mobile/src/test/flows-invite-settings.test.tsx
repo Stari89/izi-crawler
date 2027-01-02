@@ -148,7 +148,8 @@ describe('Invite', () => {
     ).toBeTruthy();
     // Nothing of what is not built: no QR, no link to share, nothing for observers.
     expect(screen.queryByText(/Share/)).toBeNull();
-    expect(screen.queryByText(/QR/)).toBeNull();
+    // As a word: the code itself is drawn as text and can hold the two letters (it did, in CI).
+    expect(screen.queryByText(/\bQR\b/)).toBeNull();
     expect(screen.queryByText(/[Oo]bserver/)).toBeNull();
     expect(screen.queryAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual([
       'Back',
