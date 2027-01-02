@@ -252,7 +252,9 @@ describe('the first check-in of a crawl', () => {
     expect(await screen.findByText('Crew is at Gostilna Lipa')).toBeTruthy();
     expect(screen.queryByText('No stops yet')).toBeNull();
     await waitFor(() => expect(app.getPathname()).toBe('/crawls'));
-  });
+    // The file's first test loads every route for the first time, and then waits two hundred
+    // turns: more than the default five seconds on CI's runner (it timed out there twice).
+  }, 30_000);
 
   it('saves the place without a pin when the location is refused', async () => {
     const { app, crawlId } = await asAdmin();

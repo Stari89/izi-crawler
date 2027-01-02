@@ -170,7 +170,8 @@ describe('"Leave the crawl", for a plain member', () => {
     expect(screen.getByText(KEEP)).toBeTruthy();
     expect(screen.queryByText('End the crawl')).toBeNull();
     expect(screen.queryByText('Discard')).toBeNull();
-  });
+    // The file's first test loads every route for the first time: it timed out once on CI.
+  }, 30_000);
 
   it('asks first, and "Cancel" leaves the person in the crawl', async () => {
     const { app, crawlId, me } = await asMember();
