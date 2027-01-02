@@ -149,17 +149,11 @@ describe('DELETE /me, and what the person checked in', () => {
     expect([await j.personFeed(ana), await j.personFeed(cene)]).toEqual(persons);
   });
 
-  it('a check-in that was undone since loses the name in the feed too, and is not written again', async () => {
+  it('a check-in that was undone since loses the name in the feed too, and in its row, and is not written again', async () => {
     const { ana, borut, borutAtMara } = await aNight();
-    // Undone by hand, as the call of the next slice will: the row goes, the feed says gone.
-    await ds.query('DELETE FROM check_ins WHERE id = $1', [borutAtMara.checkInId]);
-    await ds.query(
-      `WITH n AS (UPDATE crawls SET feed_seq = feed_seq + 1 WHERE id = $1 RETURNING feed_seq)
-       INSERT INTO crawl_changes (crawl_id, seq, kind, record_id, record, created_at)
-       SELECT $1, feed_seq, 'check-in', $2, NULL, $3 FROM n`,
-      [ana.crawlId, borutAtMara.checkInId, clock.now()],
-    );
+    expect((await j.undo(borut, ana.crawlId, borutAtMara.checkInId)).status).toBe(200);
     const before = await j.crawlFeed(ana.crawlId);
+    expect(before.at(-1)).toMatchObject({ record_id: borutAtMara.checkInId, record: null });
 
     await deleted(borut);
 
@@ -170,11 +164,64 @@ describe('DELETE /me, and what the person checked in', () => {
       ['member', borut.personId],
     ]);
     expectForgotten(feed, borut.personId, 'Borut Unique');
+    // The undone row stays (its ID stays taken), and is nobody's like the others.
+    const rows: { id: string; person_id: string | null; person_name: string | null }[] =
+      await ds.query(
+        'SELECT id, person_id, person_name FROM check_ins WHERE undone_at IS NOT NULL',
+      );
+    expect(rows).toEqual([{ id: borutAtMara.checkInId, person_id: null, person_name: null }]);
+    expect(JSON.stringify(await ds.query('SELECT * FROM check_ins'))).not.toContain('Borut Unique');
+    expect(JSON.stringify(await ds.query('SELECT * FROM check_ins'))).not.toContain(borut.personId);
+  });
+
+  it('a person whose check-ins were all undone: the rows and the records are nobody’s, and nothing is written again', async () => {
+    const { ana, borut, borutAtMara, borutAtKlet } = await aNight();
+    for (const one of [borutAtMara, borutAtKlet]) {
+      expect((await j.undo(ana, ana.crawlId, one.checkInId)).status).toBe(200);
+    }
+    const before = await j.crawlFeed(ana.crawlId);
+
+    await deleted(borut);
+
+    const feed = await j.crawlFeed(ana.crawlId);
+    expect(feed.slice(before.length).map((change) => change.kind)).toEqual(['member']);
+    expectForgotten(feed, borut.personId, 'Borut Unique');
+    expect(JSON.stringify(await ds.query('SELECT * FROM check_ins'))).not.toContain(borut.personId);
+  });
+
+  it('a stop whose venue was changed: every record of it, before and after, loses the person', async () => {
+    const { ana, borut, borutAtMara, borutAtKlet } = await aNight();
+    expect((await j.changeVenue(borut, ana.crawlId, borutAtKlet.checkInId)).status).toBe(200);
+    const before = await j.crawlFeed(ana.crawlId);
+
+    await deleted(borut);
+
+    const feed = await j.crawlFeed(ana.crawlId);
+    expect(feed.slice(0, before.length)).toEqual(forgotten(before, borut.personId, 'Borut Unique'));
+    expectForgotten(feed, borut.personId, 'Borut Unique');
+    // What is written again is his two check-ins and nobody else's, each at the place it is at
+    // now: the one at Klet at the place the stop was moved to.
+    const appended = feed.slice(before.length).filter((change) => change.kind === 'check-in');
+    const moved = (await j.placeRows(ana.crawlId)).at(-1)!.id;
+    const at = Object.fromEntries(
+      appended.map((change) => [change.record_id, change.record!.placeId]),
+    );
+    expect(appended).toHaveLength(2);
+    expect(at).toEqual({
+      [borutAtMara.checkInId]: (borutAtMara.place as { id: string }).id,
+      [borutAtKlet.checkInId]: moved,
+    });
+    expect(appended.every((change) => change.record!.personId === null)).toBe(true);
+    // The place he made by changing the venue no longer says who made it.
+    expect(await ds.query('SELECT 1 FROM crawl_places WHERE created_by IS NOT NULL')).toHaveLength(
+      1,
+    );
   });
 
   it('only the records that name the person lose it, whatever check-in ID they carry', async () => {
     const { ana, borut, cene, borutAtMara } = await aNight();
-    // Undone by hand; then Cene's changed app makes a check-in with the same ID.
+    // An undo keeps the row, so an ID is never free again. The blanking does not lean on that:
+    // here the row is deleted by hand, and Cene's changed app makes a check-in with the same ID.
     await ds.query('DELETE FROM check_ins WHERE id = $1', [borutAtMara.checkInId]);
     await j.checkedIn(cene, ana.crawlId, { name: 'Bar' }, { checkInId: borutAtMara.checkInId });
 

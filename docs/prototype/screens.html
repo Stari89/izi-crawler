@@ -719,7 +719,7 @@ const screens = {
 
   'stop': { name: 'Stop', notes: [
     'One visit by the crawl to a venue.',
-    'The member who checked the crew in, and any admin, can change the venue or undo the check-in. A stop not visited yet has neither.',
+    'The member who made a check-in, and any admin, can undo it. The member who made the stop\'s first check-in, and any admin, can change the venue: the stop moves as a whole, and a new place keeps the old pin. A stop not visited yet has neither, and a crawl that has ended has neither.',
     'It names the member who made the check-in.',
     'The photos are the ones sent in the chat during the stop.',
   ], html: `

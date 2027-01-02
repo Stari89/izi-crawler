@@ -246,6 +246,30 @@ describe('leaving a crawl', () => {
       }
       expect(await j.crawlFeed(ana.crawlId)).toEqual(before);
     });
+
+    it('and to the calls on a check-in: their own included, whatever ID and place they send', async () => {
+      const { ana, borut, cene } = await crawlOfThree();
+      const mine = await j.checkedIn(borut, ana.crawlId, { name: 'Mine' });
+      const crews = await j.checkedIn(cene, ana.crawlId, { name: 'Crew' });
+      expect((await j.undo(ana, ana.crawlId, crews.checkInId)).status).toBe(200);
+      const other = await j.adminWithCrawl('Other');
+      await j.checkedIn(other, other.crawlId, { name: 'Elsewhere' });
+      await left(borut, ana.crawlId);
+      const before = await j.crawlFeed(ana.crawlId);
+
+      for (const res of [
+        await j.undo(borut, ana.crawlId, mine.checkInId),
+        await j.changeVenue(borut, ana.crawlId, mine.checkInId),
+      ]) {
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual(NOT_FOUND);
+      }
+      await j.expectCheckInCallsRefused(borut, ana.crawlId);
+      expect(await j.crawlFeed(ana.crawlId)).toEqual(before);
+      // After the end too: they read the crawl then, and still change nothing of it.
+      expect((await j.end(ana, ana.crawlId)).status).toBe(200);
+      await j.expectCheckInCallsRefused(borut, ana.crawlId);
+    });
   });
 
   describe('the admin role', () => {

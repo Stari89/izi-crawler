@@ -34,6 +34,14 @@ export const API_ERROR_CODES = [
   'only_admin',
   // 409: the person is not a member of the crawl (any more), so cannot be made an admin.
   'member_gone',
+  // 409: the check-in is not there (any more): it was undone, or the crawl never had it.
+  'check_in_gone',
+  // 403: only whoever made the check-in (for a change of venue: the stop's first), or an admin, may.
+  'not_yours',
+  // 409: another crawl has a place with this ID.
+  'place_taken',
+  // 409: the crawl's venues were changed as often as a crawl takes.
+  'too_many_changes',
   // 409 from a call on one crawl, 503 from the push and from deleting a person's data.
   'try_again',
   // What the API answers when the framework, not our own code, raised the error.

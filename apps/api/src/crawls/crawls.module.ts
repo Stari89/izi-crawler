@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { FeedsModule } from '../feeds/feeds.module.js';
+import { CheckInChanges } from './check-in-changes.js';
 import { CheckInHandler } from './check-in.handler.js';
+import { CheckInsController } from './check-ins.controller.js';
 import { CheckIns } from './check-ins.js';
 import { CrawlActions } from './crawl-actions.js';
 import { CrawlAdmins } from './crawl-admins.js';
@@ -18,7 +20,7 @@ import { StartCrawlHandler } from './start-crawl.handler.js';
 
 @Module({
   imports: [FeedsModule],
-  controllers: [CrawlsController, InvitesController, JoinRequestsController],
+  controllers: [CrawlsController, CheckInsController, InvitesController, JoinRequestsController],
   providers: [
     CrawlLocks,
     CrawlsService,
@@ -26,6 +28,7 @@ import { StartCrawlHandler } from './start-crawl.handler.js';
     StartCrawlHandler,
     CrawlActions,
     CheckIns,
+    CheckInChanges,
     CheckInHandler,
     CrawlMembersFeed,
     InviteCodes,

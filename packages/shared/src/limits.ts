@@ -20,5 +20,14 @@ export const INVITE_MISS_WINDOW_SECONDS = 600;
 export const JOIN_REQUESTS_WAITING_MAX = 20;
 /** A place's name: up to this many characters. Venue names run longer than people's. */
 export const PLACE_NAME_MAX_LENGTH = 60;
-/** The check-ins one crawl takes. It bounds what one changed app can write into a crawl's feed. */
+/**
+ * The check-ins one crawl takes, undone ones counted too: a check-in that is made and undone, over
+ * and over, must not grow a crawl's feed without end.
+ */
 export const CHECK_INS_MAX_PER_CRAWL = 1000;
+/**
+ * The records that changes of venue may write into one crawl's feed, all together: each change
+ * writes the stop's check-ins again, and a new place when it makes one. Apart from the check-ins'
+ * cap, so that changing venues too often never stops a crew from checking in.
+ */
+export const VENUE_CHANGE_RECORDS_MAX_PER_CRAWL = 2000;
