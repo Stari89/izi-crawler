@@ -43,10 +43,10 @@ export function useEndedExit(crawl: Crawl | null | undefined): EndedExit {
 
 // A screen of the same crawl, for a redirect. A fixture is chosen by the address alone, so the
 // address a fixture's screen leads to has to name it again.
-export function useCrawlHref(crawlId: string, screen: 'map' | 'past'): Href {
+export function useCrawlHref(crawlId: string, screen: 'map' | 'stops' | 'past'): Href {
   const { fixture } = useGlobalSearchParams<{ fixture?: string }>();
   const params = typeof fixture === 'string' ? { crawlId, fixture } : { crawlId };
-  return screen === 'map'
-    ? { pathname: '/crawl/[crawlId]/map', params }
-    : { pathname: '/crawl/[crawlId]/past', params };
+  if (screen === 'map') return { pathname: '/crawl/[crawlId]/map', params };
+  if (screen === 'stops') return { pathname: '/crawl/[crawlId]/stops', params };
+  return { pathname: '/crawl/[crawlId]/past', params };
 }

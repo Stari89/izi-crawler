@@ -555,6 +555,7 @@ const screens = {
     'Off-route check-ins appear where they happened.',
     'Without a route, this is the list of stops so far.',
     'Two members checked in at the same place without a connection, each entering it by hand. That made two stops. The later one asks "Same place as Lajbah?". The app never merges by itself.',
+    'As built so far: the stops so far, the newest first ("Stops · 3"), each with "Arrived 22:10 · Stayed 35 min" and who checked in ("Ana and 2 more"; "Someone" for a person who deleted their data). A stop you made that waits to send is dimmed, with "Waiting to send" and "Discard". A check-in the server refused is a row above the stops, with "Not sent: <reason>" and "Discard". Rows open nothing yet.',
   ], html: `
     ${crawlTop}
     <div class="lbl">Stops &middot; 2 of 5</div>
@@ -690,6 +691,7 @@ const screens = {
     'It moves the whole crew: the strip changes and the chat gets a log line. The screen says so.',
     'If you are at the crew\'s current stop and not checked in there, the bar button reads "I\'m here too". One tap adds you, with no screen in between.',
     'No check-out, and no photos here.',
+    'As built so far: the list is the places the crawl has been at, the crew\'s place first with "crew is here" and chosen already; the button then reads "I\'m here too". A place you are checked in at is off, with "You are here". A crawl that has been nowhere shows the name field at once. After the check-in the app shows the Stops tab. The bar button always reads "Check in".',
   ], html: `
     <div class="bar"><span data-back>&times;</span><span>Check in</span><span></span></div>
     <div class="lbl">Where is the crew?</div>
@@ -704,6 +706,7 @@ const screens = {
   'pick-place': { name: 'Pick a place', notes: [
     'Used for "Somewhere else" at check-in and for adding a stop to a route.',
     'Venues come from OpenStreetMap. Until venue search is built, only "Not listed?" works, plus places the crawl already used.',
+    'As built so far, for a crawl: the name field, "The pin goes where you are standing." and "Check in here", which names the place and checks in with one press. The location is asked for and read only after that press; with none the place has no pin. No search, no "Nearby" and no map yet.',
   ], html: `
     <div class="bar"><span data-back>&larr;</span><span>Pick a place</span><span></span></div>
     <div class="field">Search venues</div>
@@ -1059,6 +1062,7 @@ const screens = {
     'Read-only, except that a stop still offers "Merge", "No, different place" and "Undo merge".',
     'A crawl you left is listed here too. Until it ends it shows what it held when you left, with "You left this crawl" in place of the montage button. A crawl you were removed from is not listed.',
     'A crawl with no stops has the "Ended" card only: the day it ended and "1 member · No stops".',
+    'As built so far: the card counts the stops, and a check-in of the user\'s own that the server did not take is listed under it with "Not sent" and "Discard". The list of stops comes later.',
   ], html: `
     <div class="bar"><span data-go="home">&larr; Friday night</span><span></span></div>
     <div class="item" style="flex-direction: column; align-items: stretch;">

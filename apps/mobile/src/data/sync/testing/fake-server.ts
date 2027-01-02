@@ -18,6 +18,9 @@ import {
   challengeRequestSchema,
   type ChallengeResponse,
   challengeResponseSchema,
+  CHECK_INS_MAX_PER_CRAWL,
+  checkInActionSchema,
+  type CheckInRecord,
   CLOCK_TOLERANCE_SECONDS,
   type CrawlChange,
   type CrawlChangeOnWire,
@@ -51,6 +54,7 @@ import {
   type MyJoinRequestRecord,
   type PersonChange,
   personChangeSchema,
+  type PlaceRecord,
   type PullRequest,
   pullRequestSchema,
   type PullResponse,
@@ -173,6 +177,20 @@ export type FakeServer = SyncApi & {
   ): { requestId: string; personId: string };
   /** The person who asked cancels their waiting request, or closes their declined one. */
   requestCancelled(requestId: string): void;
+  /**
+   * The member with this name checks in at the place, as the check-in action does: the crawl's
+   * feed gets the place when it is new (one the crawl has, by its ID, is used as it is and the
+   * copy is ignored) and the check-in. A crawl that is on and has no member with this name gets
+   * one first, a plain member with no device. `at` is when it was made, by the server's clock
+   * (the server's now when left out), under the action's time rules. Gives the check-in's ID, and
+   * throws where the action would be refused.
+   */
+  someoneChecksIn(crawlId: string, name: string, place: FakePlace, at?: string): string;
+  /**
+   * The check-in is undone, as the undo call does: the crawl's feed says it is gone. Its ID stays
+   * taken and the crawl's cap still counts it.
+   */
+  checkInUndone(checkInId: string): void;
   /** Changes the next pull's answer, once, after the schema check: it can break any rule. */
   corruptNextPull(change: (response: ReceivedPullResponse) => ReceivedPullResponse): void;
   setPageSize(n: number): void;
@@ -193,7 +211,20 @@ export type FakeServer = SyncApi & {
   >;
   /** Who left each crawl or was removed from it, by crawl and person. */
   readonly pastMembers: ReadonlyMap<string, ReadonlyMap<string, PastMember>>;
+  /** The crawl's check-ins that are not undone, in the order they happened. */
+  checkInsOf(crawlId: string): FakeCheckIn[];
+  /** The crawl's places, in the order they were made. */
+  placesOf(crawlId: string): FakePlace[];
 };
+
+/** A place as a test gives it and looks at it. The accuracy is in no record, so it is not here. */
+export type FakePlace = { id: string; name: string; lat: number | null; lng: number | null };
+
+/** A check-in as the server holds it. Nobody's (`personId` and `name` null) once its maker is deleted. */
+export type FakeCheckIn = Pick<
+  CheckInRecord,
+  'id' | 'placeId' | 'personId' | 'name' | 'happenedAt'
+>;
 
 // `feedSeqAt`: the crawl feed's last number when they went. Someone who left reads up to it
 // while the crawl is on.
@@ -221,6 +252,9 @@ type CrawlDetails = {
   startedBy: string | null;
   startedByName: string | null;
 };
+
+// An undone check-in keeps its row: its ID stays taken, and the crawl's cap counts it.
+type CheckInRow = CheckInRecord & { undone: boolean };
 
 type Identity = { personId: string; deviceId: string };
 type Refused = { status: 'refused'; code: string; reason?: string };
@@ -291,6 +325,9 @@ export function createFakeServer(): FakeServer {
   const members = new Map<string, Map<string, Pick<MemberRecord, 'isAdmin' | 'joinedAt'>>>();
   const requests = new Map<string, JoinRequest>();
   const past = new Map<string, Map<string, PastMember>>();
+  // By their own IDs: a place's and a check-in's ID is taken over all crawls.
+  const places = new Map<string, PlaceRecord>();
+  const checkIns = new Map<string, CheckInRow>();
   // The wrong invite codes of a device, in the window that started with its first.
   const misses = new Map<string, { count: number; windowAt: number }>();
   const personFeeds = new Map<string, PersonChange[]>();
@@ -752,6 +789,122 @@ export function createFakeServer(): FakeServer {
     appendToCrawl(crawlId, { kind: 'member', id: personId, gone: true });
   }
 
+  // Check-ins and places.
+
+  // Whether the person may act in the crawl at that time, and the time it then counts as, as the
+  // real API's `mayActAt` answers it. A member may. Someone who left may, for what they did
+  // before they left: they are judged by their leaving first, so they are never told that the
+  // crawl ended. Anyone else, someone removed too, and a crawl that does not exist get the one
+  // answer, before anything of the crawl is looked at.
+  function mayActAt(
+    personId: string,
+    sentCrawlId: string,
+    happenedAt: number,
+  ): { ok: true; crawlId: string; happenedAt: number } | { ok: false; outcome: Refused } {
+    const crawlId = sentCrawlId.toLowerCase();
+    const crawl = crawls.get(crawlId);
+    const isMember = members.get(crawlId)?.has(personId) === true;
+    const row = pastOf(crawlId, personId);
+    if (!crawl || (!isMember && row?.how !== 'left')) {
+      return { ok: false, outcome: refusal('not_in_crawl') };
+    }
+    const tolerance = CLOCK_TOLERANCE_SECONDS * 1000;
+    let at = happenedAt;
+    if (!isMember && row) {
+      const left = Date.parse(row.at);
+      if (at > left + tolerance) return { ok: false, outcome: refusal('not_in_crawl') };
+      at = Math.min(at, left);
+    }
+    if (crawl.endedAt !== null) {
+      const ended = Date.parse(crawl.endedAt);
+      if (at > ended + tolerance) return { ok: false, outcome: refusal('crawl_ended') };
+      at = Math.min(at, ended);
+    }
+    return { ok: true, crawlId, happenedAt: Math.max(at, Date.parse(crawl.startedAt)) };
+  }
+
+  const appendCheckIn = ({ id, crawlId, placeId, personId, name, happenedAt }: CheckInRow) =>
+    appendToCrawl(crawlId, {
+      kind: 'check-in',
+      id,
+      record: { id, crawlId, placeId, personId, name, happenedAt },
+    });
+
+  // Writes one check-in, and its place when the crawl does not have it, in the real API's order:
+  // the two IDs (a check-in's that is in use, an undone one's too, and a place's that another
+  // crawl has), then the cap, which counts every check-in the crawl ever took, then the place if
+  // it is new and the check-in, with the person's name as it is now.
+  function addCheckIn(
+    crawlId: string,
+    personId: string,
+    sent: { checkInId: string; place: FakePlace; happenedAt: number },
+  ): Outcome {
+    // A UUID typed in capitals is the same row.
+    const checkInId = sent.checkInId.toLowerCase();
+    const placeId = sent.place.id.toLowerCase();
+    if (checkIns.has(checkInId)) return refusal('invalid_action');
+    const had = places.get(placeId);
+    if (had && had.crawlId !== crawlId) return refusal('invalid_action');
+    const made = [...checkIns.values()].filter((one) => one.crawlId === crawlId).length;
+    if (made >= CHECK_INS_MAX_PER_CRAWL) return refusal('crawl_full');
+    if (!had) {
+      const { name, lat, lng } = sent.place;
+      const record: PlaceRecord = {
+        id: placeId,
+        crawlId,
+        name,
+        lat,
+        lng,
+        source: 'user',
+        sourceId: null,
+        sameAs: null,
+        sameAsCheckInId: null,
+      };
+      places.set(placeId, record);
+      appendToCrawl(crawlId, { kind: 'place', id: placeId, record });
+    }
+    const row: CheckInRow = {
+      id: checkInId,
+      crawlId,
+      placeId,
+      personId,
+      name: persons.get(personId)!.name,
+      happenedAt: toIso(sent.happenedAt),
+      undone: false,
+    };
+    checkIns.set(checkInId, row);
+    appendCheckIn(row);
+    return ACCEPTED;
+  }
+
+  // The check-in action: who may and when comes first, and only then is the crawl looked at.
+  function checkIn(
+    personId: string,
+    sent: { crawlId: string; checkInId: string; place: FakePlace },
+    happenedAt: number,
+  ): Outcome {
+    const may = mayActAt(personId, sent.crawlId, happenedAt);
+    if (!may.ok) return may.outcome;
+    return addCheckIn(may.crawlId, personId, { ...sent, happenedAt: may.happenedAt });
+  }
+
+  const byTime = (a: CheckInRow, b: CheckInRow) =>
+    a.happenedAt.localeCompare(b.happenedAt) || a.id.localeCompare(b.id);
+
+  // "Delete my data": what the person checked in stays in the crawl, under nobody's name. Every
+  // check-in of theirs is nobody's from now on, undone ones too, and each that is still there is
+  // written to the feed again, so a device that had the name loses it. The records the feed
+  // already holds are blanked with the person's other records, below.
+  function forgetCheckIns(crawlId: string, personId: string) {
+    const theirs = [...checkIns.values()].filter(
+      (one) => one.crawlId === crawlId && one.personId === personId,
+    );
+    for (const one of theirs) checkIns.set(one.id, { ...one, personId: null, name: null });
+    for (const one of theirs.filter(({ undone }) => !undone).sort(byTime)) {
+      appendCheckIn(checkIns.get(one.id)!);
+    }
+  }
+
   // The API calls.
 
   // Runs one call as the network and the script let it. `work` changes the state in one go, with
@@ -913,6 +1066,10 @@ export function createFakeServer(): FakeServer {
     if (action.type === 'start-crawl') {
       const parsed = startCrawlActionSchema.safeParse(action);
       if (parsed.success) return startCrawl(personId, parsed.data.crawlId, happenedAt);
+    }
+    if (action.type === 'check-in') {
+      const parsed = checkInActionSchema.safeParse(action);
+      if (parsed.success) return checkIn(personId, parsed.data, happenedAt);
     }
     return refusal('invalid_action');
   }
@@ -1154,9 +1311,16 @@ export function createFakeServer(): FakeServer {
     );
     // Their own requests go, and nobody is left to tell.
     for (const request of requestsOf(personId)) dropRequest(request, { tellPerson: false });
+    // A crawl that goes takes its places and check-ins with it.
     const deleteCrawl = (crawlId: string) => {
       for (const table of [crawls, members, crawlFeeds, details, past]) table.delete(crawlId);
+      for (const table of [places, checkIns]) {
+        for (const [id, row] of table) if (row.crawlId === crawlId) table.delete(id);
+      }
     };
+    // Their check-ins stay, as nobody's, in every crawl that has one: one they left or were
+    // removed from too, and an ended one. Written before the crawl is told that they are gone.
+    for (const crawlId of [...crawlFeeds.keys()].sort()) forgetCheckIns(crawlId, personId);
     // The person's own rows of an earlier going go first: they are no reader of anything.
     const wentFrom = [...past].filter(([, rows]) => rows.delete(personId)).map(([id]) => id);
     const hasReaders = (crawlId: string) =>
@@ -1198,8 +1362,10 @@ export function createFakeServer(): FakeServer {
     }
     // The person's name goes from what the feeds of the crawls that are kept already hold, in
     // place and with the same numbers: from their older member records, from every record of a
-    // request of theirs and, in a crawl they started, from the older details. The devices that
-    // read those records before are put right by what was appended above.
+    // request of theirs and, in a crawl they started, from the older details. The records of
+    // their check-ins, found by the person in the record, lose the person's ID too, those of
+    // check-ins undone since as well. The devices that read those records before are put right
+    // by what was appended above.
     for (const [crawlId, feed] of crawlFeeds) {
       const blanked = feed.map((change): CrawlChange => {
         if (!('record' in change)) return change;
@@ -1211,6 +1377,9 @@ export function createFakeServer(): FakeServer {
         }
         if (change.kind === 'crawl-details' && started.has(crawlId)) {
           return { ...change, record: { ...change.record, startedByName: null } };
+        }
+        if (change.kind === 'check-in' && change.record.personId === personId) {
+          return { ...change, record: { ...change.record, personId: null, name: null } };
         }
         return change;
       });
@@ -1434,6 +1603,42 @@ export function createFakeServer(): FakeServer {
       if (!request) throw scriptError(`no request ${requestId}`);
       dropRequest(request, { tellPerson: true });
     },
+    someoneChecksIn(crawlId, name, place, at) {
+      const crawl = crawls.get(crawlId);
+      if (!crawl) throw scriptError(`no crawl ${crawlId}`);
+      const crew = members.get(crawlId)!;
+      let personId = [...crew.keys()].find((id) => persons.get(id)?.name === name);
+      if (personId === undefined) {
+        if (crawl.endedAt !== null) {
+          throw scriptError(`no member ${name} in the crawl ${crawlId}, which has ended`);
+        }
+        personId = newId();
+        persons.set(personId, { name });
+        personFeeds.set(personId, []);
+        appendToPerson(personId, { kind: 'profile', id: personId, record: { personId, name } });
+        crew.set(personId, { isAdmin: false, joinedAt: toIso(serverNow()) });
+        appendMember(crawlId, personId);
+        appendToPerson(personId, {
+          kind: 'crawl',
+          id: crawlId,
+          record: { ...crawl, leftAt: null },
+        });
+      }
+      const checkInId = newId();
+      // Never after the server's now, as a pushed action's time.
+      const happenedAt = Math.min(at === undefined ? Infinity : Date.parse(at), serverNow());
+      const outcome = checkIn(personId, { crawlId, checkInId, place }, happenedAt);
+      if (outcome.status === 'refused') {
+        throw scriptError(`the check-in in ${crawlId} is refused: ${outcome.code}`);
+      }
+      return checkInId;
+    },
+    checkInUndone(checkInId) {
+      const row = checkIns.get(checkInId);
+      if (!row || row.undone) throw scriptError(`no check-in ${checkInId}`);
+      checkIns.set(checkInId, { ...row, undone: true });
+      appendToCrawl(row.crawlId, { kind: 'check-in', id: checkInId, gone: true });
+    },
     corruptNextPull(change) {
       corruptPull = change;
     },
@@ -1451,5 +1656,22 @@ export function createFakeServer(): FakeServer {
     requests,
     members,
     pastMembers: past,
+    checkInsOf(crawlId) {
+      return [...checkIns.values()]
+        .filter((one) => one.crawlId === crawlId && !one.undone)
+        .sort(byTime)
+        .map(({ id, placeId, personId, name, happenedAt }) => ({
+          id,
+          placeId,
+          personId,
+          name,
+          happenedAt,
+        }));
+    },
+    placesOf(crawlId) {
+      return [...places.values()]
+        .filter((one) => one.crawlId === crawlId)
+        .map(({ id, name, lat, lng }) => ({ id, name, lat, lng }));
+    },
   };
 }

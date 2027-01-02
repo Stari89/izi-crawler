@@ -40,6 +40,12 @@ jest.mock('expo-network', () => ({
   addNetworkStateListener: () => ({ remove: () => undefined }),
 }));
 
+// No location and no prompt, unless a test says otherwise (`mockLocation` in
+// `@/test/location`): the permission was never asked for, and asking refuses it.
+jest.mock('expo-location', () =>
+  (jest.requireActual('@/test/location') as typeof import('@/test/location')).expoLocationMock(),
+);
+
 // The app holds one database for the whole run. Between tests it is closed and forgotten, after
 // the screens that use it are gone, so each test starts as a first open of an empty device.
 afterEach(async () => {
@@ -51,6 +57,7 @@ afterEach(async () => {
     await cleanup();
     await closeSharedAppData();
   }
+  (jest.requireActual('@/test/location') as typeof import('@/test/location')).resetLocation();
   mockSecureStore.clear();
   for (const engine of mockFiles.values()) await engine.close();
   mockFiles.clear();

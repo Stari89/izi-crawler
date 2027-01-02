@@ -1,4 +1,11 @@
-import { type Href, Redirect, router, Tabs, useLocalSearchParams } from 'expo-router';
+import {
+  type Href,
+  Redirect,
+  router,
+  Tabs,
+  useGlobalSearchParams,
+  useLocalSearchParams,
+} from 'expo-router';
 import { ListOrdered, Map, MapPinCheck, MessageCircle, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -69,11 +76,14 @@ function SampleCrawlTabs({ crawl }: { crawl: SampleCrawl }) {
   );
 }
 
-// Only what is true of the crawl: no SOS pill and no "Check in" until those are built.
+// Only what is true of the crawl: no SOS pill until it is built.
 function RealCrawlTabs({ crawlId }: { crawlId: string }) {
   const data = useCrawl(crawlId);
   const endedExit = useEndedExit(data === null ? null : data?.crawl);
   const pastHref = useCrawlHref(crawlId, 'past');
+  // A fixture is chosen by the address alone: the screen "Check in" opens has to name it again.
+  const params = useGlobalSearchParams<{ fixture?: string }>();
+  const fixture = typeof params.fixture === 'string' ? params.fixture : undefined;
   // What the others change (the name, who is in it, its end, this person being removed) comes
   // within seconds while the crawl is open.
   useLivePull(data != null && isIn(data.crawl));
@@ -123,6 +133,15 @@ function RealCrawlTabs({ crawlId }: { crawlId: string }) {
                   // another tab that a request came.
                   badges={{ crew: requests.waiting.length }}
                   badgeWords={{ crew: 'waiting to join' }}
+                  center={{
+                    label: 'Check in',
+                    icon: MapPinCheck,
+                    onPress: () =>
+                      router.push({
+                        pathname: '/crawl/[crawlId]/check-in',
+                        params: { crawlId, ...(fixture === undefined ? {} : { fixture }) },
+                      }),
+                  }}
                 />
               )}
             >

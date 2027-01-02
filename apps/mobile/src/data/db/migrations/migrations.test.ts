@@ -6,6 +6,7 @@ import { sync } from './0002-sync';
 import { crawlDetails } from './0003-crawl-details';
 import { myJoinRequest } from './0004-my-join-request';
 import { crawlJoinRequests } from './0005-crawl-join-requests';
+import { leavingAndRemoval } from './0006-leaving-and-removal';
 import { migrations } from './index';
 
 async function migrated(): Promise<Database> {
@@ -16,6 +17,9 @@ async function migrated(): Promise<Database> {
 
 // The crawl columns the older migrations knew: what they must keep. `left_at` came with 6.
 const CRAWL_COLUMNS = 'id, name, started_at, ended_at, pending_action_id';
+// The same for the outbox: `crawl_id` came with 7.
+const OUTBOX_COLUMNS =
+  'seq, id, type, action, depends_on, status, refusal_code, refusal_reason, first_sent_at, created_at';
 
 function insertAction(db: Database, id: string, status = 'waiting') {
   return db.run(
@@ -153,12 +157,13 @@ describe('the real migrations', () => {
         me: await db.all('SELECT * FROM me'),
         crawls: await db.all(`SELECT ${CRAWL_COLUMNS} FROM crawls ORDER BY id`),
         members: await db.all('SELECT * FROM crawl_members'),
-        outbox: await db.all('SELECT * FROM outbox'),
+        outbox: await db.all(`SELECT ${OUTBOX_COLUMNS} FROM outbox`),
       });
       const before = await read();
       await migrate(db, migrations);
       expect(await read()).toEqual(before);
       expect(before.crawls).toHaveLength(2);
+      expect(before.outbox).toHaveLength(1);
     });
 
     it('makes crawl_details, empty, with one row per crawl', async () => {
@@ -327,6 +332,131 @@ describe('the real migrations', () => {
       // Removed from the same crawl a second time: a second row.
       await db.run(insert, [CRAWL, '2026-12-31T13:00:00.000Z', TIME]);
       expect(await db.all('SELECT * FROM removal_notices')).toHaveLength(2);
+    });
+  });
+
+  describe('migration 7, on a database that synced before it', () => {
+    const CRAWL = '00000000-0000-7000-8000-0000000c0001';
+    const WAITING = '00000000-0000-7000-8000-0000000c0002';
+    const TIME = '2026-12-31T12:00:00.000Z';
+
+    async function syncedBefore(): Promise<Database> {
+      const db = createTestDatabase();
+      await migrate(db, [
+        meta,
+        sync,
+        crawlDetails,
+        myJoinRequest,
+        crawlJoinRequests,
+        leavingAndRemoval,
+      ]);
+      await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
+      await db.run('INSERT INTO crawls (id, name, started_at) VALUES (?, ?, ?)', [
+        CRAWL,
+        'Stag',
+        TIME,
+      ]);
+      await db.run(
+        "INSERT INTO crawl_members (crawl_id, person_id, name, is_admin, joined_at) VALUES (?, 'p', 'Ana', 1, ?)",
+        [CRAWL, TIME],
+      );
+      // A start that waits, and a name that was refused: the entries an older app wrote.
+      await db.run('INSERT INTO crawls (id, started_at, pending_action_id) VALUES (?, ?, ?)', [
+        WAITING,
+        TIME,
+        'a',
+      ]);
+      await insertAction(db, 'a');
+      await insertAction(db, 'b', 'refused');
+      await db.run("INSERT INTO feed_positions (feed, position) VALUES ('person', 9)");
+      await db.run('INSERT INTO feed_positions (feed, position) VALUES (?, 7)', [CRAWL]);
+      return db;
+    }
+
+    it('sets every feed back to its start and keeps what the device has, the outbox too', async () => {
+      const db = await syncedBefore();
+      const read = async () => ({
+        me: await db.all('SELECT * FROM me'),
+        crawls: await db.all('SELECT * FROM crawls ORDER BY id'),
+        members: await db.all('SELECT * FROM crawl_members'),
+        outbox: await db.all(`SELECT ${OUTBOX_COLUMNS} FROM outbox ORDER BY seq`),
+      });
+      const before = await read();
+      await migrate(db, migrations);
+      expect(await read()).toEqual(before);
+      expect(before.crawls).toHaveLength(2);
+      expect(before.members).toHaveLength(1);
+      expect(before.outbox).toHaveLength(2);
+      expect(await db.all('SELECT feed, position FROM feed_positions ORDER BY feed')).toEqual([
+        { feed: CRAWL, position: 0 },
+        { feed: 'person', position: 0 },
+      ]);
+    });
+
+    it('the entries an older app wrote belong to no crawl, and the numbering goes on', async () => {
+      const db = await syncedBefore();
+      await migrate(db, migrations);
+      expect(await db.all('SELECT id, crawl_id FROM outbox ORDER BY seq')).toEqual([
+        { id: 'a', crawl_id: null },
+        { id: 'b', crawl_id: null },
+      ]);
+      await db.run(
+        `INSERT INTO outbox (id, type, action, depends_on, status, created_at, crawl_id)
+         VALUES ('c', 'check-in', '{}', '[]', 'waiting', ?, ?)`,
+        [TIME, CRAWL],
+      );
+      expect(await db.all('SELECT seq, id, crawl_id FROM outbox ORDER BY seq')).toEqual([
+        { seq: 1, id: 'a', crawl_id: null },
+        { seq: 2, id: 'b', crawl_id: null },
+        { seq: 3, id: 'c', crawl_id: CRAWL },
+      ]);
+    });
+
+    it('makes crawl_places, empty, keyed by the place, with no position and no merge mark by default', async () => {
+      const db = await syncedBefore();
+      await migrate(db, migrations);
+      expect(await db.all('SELECT * FROM crawl_places')).toEqual([]);
+      const insert =
+        "INSERT INTO crawl_places (id, crawl_id, name, source) VALUES ('p', ?, ?, 'user')";
+      await db.run(insert, [CRAWL, 'Pri Mari']);
+      expect(await db.all('SELECT * FROM crawl_places')).toEqual([
+        {
+          id: 'p',
+          crawl_id: CRAWL,
+          name: 'Pri Mari',
+          lat: null,
+          lng: null,
+          accuracy_m: null,
+          source: 'user',
+          source_id: null,
+          same_as: null,
+          same_as_check_in_id: null,
+          pending_action_id: null,
+        },
+      ]);
+      // The ID is the key over all crawls, not per crawl.
+      await expect(db.run(insert, [WAITING, 'Other'])).rejects.toThrow(/UNIQUE/);
+    });
+
+    it("makes check_ins, empty, keyed by the check-in, and takes nobody's", async () => {
+      const db = await syncedBefore();
+      await migrate(db, migrations);
+      expect(await db.all('SELECT * FROM check_ins')).toEqual([]);
+      const insert =
+        "INSERT INTO check_ins (id, crawl_id, place_id, happened_at) VALUES ('c', ?, 'p', ?)";
+      await db.run(insert, [CRAWL, TIME]);
+      expect(await db.all('SELECT * FROM check_ins')).toEqual([
+        {
+          id: 'c',
+          crawl_id: CRAWL,
+          place_id: 'p',
+          person_id: null,
+          name: null,
+          happened_at: TIME,
+          pending_action_id: null,
+        },
+      ]);
+      await expect(db.run(insert, [WAITING, TIME])).rejects.toThrow(/UNIQUE/);
     });
   });
 });

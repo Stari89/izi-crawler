@@ -30,6 +30,12 @@ jest.mock('@/data/crawls', () => ({
   ...jest.requireActual('@/data/crawls'),
   useCrawl: () => mockCrawlData,
 }));
+// The Past crawl also reads the crawl's stops and offers "Discard": no database is open here.
+jest.mock('@/data/stops', () => ({
+  ...jest.requireActual('@/data/stops'),
+  useStops: () => ({ stops: [], current: null, refused: [] }),
+}));
+jest.mock('@/data/DatabaseProvider', () => ({ useDatabase: () => ({}) }));
 
 const live: Crawl = {
   id: 'c1',

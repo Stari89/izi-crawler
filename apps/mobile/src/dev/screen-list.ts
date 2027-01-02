@@ -26,7 +26,7 @@ export type ScreenEntry = {
 
 const fixtureCrawl = (
   title: string,
-  screen: 'map' | 'stops' | 'chat' | 'crew' | 'settings' | 'invite' | 'past',
+  screen: 'map' | 'stops' | 'chat' | 'crew' | 'settings' | 'invite' | 'past' | 'check-in',
   fixture: string,
   variant: string,
 ): ScreenEntry => ({
@@ -260,6 +260,18 @@ export const screenList: ScreenEntry[] = [
   },
   fixtureCrawl('Map (real crawl)', 'map', 'in-a-crawl', 'real crawl'),
   fixtureCrawl('Stops (real crawl)', 'stops', 'in-a-crawl', 'real crawl'),
+  fixtureCrawl('Stops (three stops)', 'stops', 'stops', 'three stops'),
+  fixtureCrawl('Stops (waiting to send)', 'stops', 'stops-waiting', 'waiting to send'),
+  fixtureCrawl('Check in (real crawl, no stops)', 'check-in', 'in-a-crawl', 'real crawl, no stops'),
+  fixtureCrawl('Check in (real crawl)', 'check-in', 'stops', 'real crawl'),
+  {
+    group: 'Crawl',
+    title: 'Pick a place (real crawl)',
+    href: { pathname: '/pick-place', params: { crawlId: FIXTURE_CRAWL_ID, fixture: 'stops' } },
+    path: '/pick-place',
+    variant: 'real crawl',
+    needsFixture: true,
+  },
   fixtureCrawl('Chat (real crawl)', 'chat', 'in-a-crawl', 'real crawl'),
   fixtureCrawl('Crew (real crawl)', 'crew', 'in-a-crawl', 'real crawl'),
   fixtureCrawl('Crawl settings (real crawl)', 'settings', 'in-a-crawl', 'real crawl'),

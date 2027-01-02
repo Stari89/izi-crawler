@@ -13,6 +13,7 @@ import { useAppData, useAppDataState } from '@/data/app/AppDataProvider';
 import { useDatabase } from '@/data/DatabaseProvider';
 import { useMe } from '@/data/me';
 import { useOffline } from '@/data/online';
+import { crawlOf } from '@/data/outbox/entries';
 import { discard, useOutbox } from '@/data/outbox/outbox';
 import {
   setTesterName,
@@ -73,6 +74,7 @@ function Crawls() {
             <>
               <Line>{`Details: ${stored.details.get(crawl.id) ?? 'none'}`}</Line>
               <Line>{`Requests to join held: ${stored.requests.get(crawl.id) ?? 'none'}`}</Line>
+              <Line>{`Held: ${stored.stops.get(crawl.id) ?? '0 places, 0 check-ins'}`}</Line>
               <Line>{`Feed position: ${stored.positions.get(crawl.id) ?? 'none'}`}</Line>
             </>
           )}
@@ -101,6 +103,9 @@ function Outbox({ onDiscard }: { onDiscard: (actionId: string) => void }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Line>{`${entry.type}: ${stateText(entry.status, entry.refusalReason)}`}</Line>
+              {crawlOf(entry.action) !== null && (
+                <Line>{`Crawl ${crawlOf(entry.action)!.slice(0, 8)}`}</Line>
+              )}
             </View>
             <Button
               variant="outline"

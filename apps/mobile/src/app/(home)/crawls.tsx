@@ -22,6 +22,7 @@ import { useMe } from '@/data/me';
 import { useOffline } from '@/data/online';
 import { discard } from '@/data/outbox/outbox';
 import { closeRemovalNotice, useRemovalNotices } from '@/data/removal-notices';
+import { useStops } from '@/data/stops';
 import { useLivePull } from '@/data/sync/use-live-pull';
 import { formatDay } from '@/lib/dates';
 import { startCrawlFlow } from '@/navigation/start-crawl';
@@ -114,6 +115,8 @@ export default function CrawlsScreen() {
   };
 
   const active = crawls ? activeCrawl(crawls) : null;
+  // The crew's stop, for the card's line. A crawl the device does not hold has none.
+  const stops = useStops(active?.id ?? '');
   // A request that was let in or whose crawl ended shows no card.
   const asked =
     request && (request.status === 'waiting' || request.status === 'declined') ? request : null;
@@ -184,7 +187,15 @@ export default function CrawlsScreen() {
               state="active"
               name={crawlTitle(active)}
               // Not `sendState`: that is still "waiting" for a start the server took until its record is pulled.
-              line={active.startActionId !== null ? 'Waiting to send' : 'No stops yet'}
+              line={
+                active.startActionId !== null
+                  ? 'Waiting to send'
+                  : stops === undefined
+                    ? ''
+                    : stops.current
+                      ? `Crew is at ${stops.current.placeName}`
+                      : 'No stops yet'
+              }
               onBack={() =>
                 router.push({ pathname: '/crawl/[crawlId]/map', params: { crawlId: active.id } })
               }

@@ -64,6 +64,23 @@ const config: ExpoConfig = {
       'expo-splash-screen',
       { backgroundColor: '#208AEF', image: './assets/images/splash-icon.png', imageWidth: 76 },
     ],
+    // The location is read once, after a press, for the pin of a place the person names at a
+    // check-in: while the app is in use only, never in the background.
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission:
+          'Your location puts a place you check in at on the map. It is read only when you check in.',
+        // Every other usage text is switched off: the plugin writes its own for each one that
+        // is not, and the app would declare "always" and motion that it never asks for.
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
+        motionUsagePermission: false,
+        locationFullAccuracyPermission: false,
+        isAndroidBackgroundLocationEnabled: false,
+        isIosBackgroundLocationEnabled: false,
+      },
+    ],
   ],
   experiments: { typedRoutes: true },
   extra: { variant, ...(easProjectId ? { eas: { projectId: easProjectId } } : {}) },

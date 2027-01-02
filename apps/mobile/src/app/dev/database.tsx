@@ -21,6 +21,7 @@ import { useAppDataState } from '@/data/app/AppDataProvider';
 import { useDatabase } from '@/data/DatabaseProvider';
 import { fixturesEnabled } from '@/data/fixtures/enabled';
 import { keepSiteData, siteDataState, type SiteDataState } from '@/data/keep-site-data';
+import { locationPermission, readLocationOnce } from '@/lib/location';
 import { isWeb } from '@/theme/platform';
 import { fonts, colors } from '@/theme/tokens';
 
@@ -91,6 +92,46 @@ function SiteData() {
           onPress={() => void keepSiteData().then(setSiteData)}
         />
       )}
+    </>
+  );
+}
+
+// The location package on this device: what the app may do now (read without asking), and one
+// read after a press, as checking in at a typed place makes it.
+function LocationCheck() {
+  const [permission, setPermission] = useState<string | null>(null);
+  const [reading, setReading] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void locationPermission().then((value) => {
+      if (!cancelled) setPermission(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [reading]);
+  const read = async () => {
+    setReading('Reading...');
+    const result = await readLocationOnce();
+    setReading(
+      result.found
+        ? `found: ${result.lat.toFixed(5)}, ${result.lng.toFixed(5)}, within ${
+            result.accuracyM === null ? '?' : Math.round(result.accuracyM)
+          } m`
+        : 'none',
+    );
+  };
+  return (
+    <>
+      <Card>
+        <Text testID="location-permission" variant="muted">
+          {`Location permission: ${permission ?? '-'}`}
+        </Text>
+        {reading !== null && (
+          <Text testID="location-reading" variant="muted">{`Location: ${reading}`}</Text>
+        )}
+      </Card>
+      <Button variant="outline" label="Read the location" onPress={() => void read()} />
     </>
   );
 }
@@ -171,6 +212,7 @@ export default function DatabaseScreen() {
           <Text variant="muted">{`${check.name}: ${check.ok ? 'ok' : 'FAILED'}: ${check.detail}`}</Text>
         </Card>
       ))}
+      <LocationCheck />
       {isWeb && <SiteData />}
     </FormScreen>
   );

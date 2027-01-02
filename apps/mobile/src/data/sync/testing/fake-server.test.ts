@@ -2,6 +2,7 @@ import {
   ACCESS_TOKEN_TTL_SECONDS,
   type ActionEnvelope,
   CHALLENGE_TTL_SECONDS,
+  CHECK_INS_MAX_PER_CRAWL,
   FEED_PAGE_SIZE,
   type MemberRecord,
   PULL_MAX_CRAWLS,
@@ -2856,6 +2857,747 @@ describe('who gets a request to join, and what a crawl keeps of a person', () =>
         { seq: held + 1, kind: 'join-request', id: second.id, gone: true },
       ]);
       expect(await requestsRead(ana, crawlId)).toEqual([]);
+    });
+  });
+});
+
+describe('checking in', () => {
+  const SECOND = 1000;
+  const since = async (device: SignedIn, crawlId: string, after: number) =>
+    (await crawlFeed(device, crawlId, after)).changes;
+  const end = async (device: SignedIn, crawlId: string) =>
+    (await crawlFeed(device, crawlId)).position;
+  const aPlace = (name = 'Pri Mraku', extra: object = {}) => ({
+    id: newId(),
+    name,
+    lat: 46.05,
+    lng: 14.5,
+    accuracyM: 12,
+    ...extra,
+  });
+  const checkIn = (
+    crawlId: string,
+    place: object = aPlace(),
+    extra: object = {},
+  ): ActionEnvelope & { checkInId: string } => ({
+    id: newId(),
+    type: 'check-in',
+    happenedAt: nowIso(),
+    crawlId,
+    checkInId: newId(),
+    place,
+    after: null,
+    ...extra,
+  });
+  const placeRecord = (crawlId: string, { id, name, lat, lng }: ReturnType<typeof aPlace>) => ({
+    id,
+    crawlId,
+    name,
+    lat,
+    lng,
+    source: 'user',
+    sourceId: null,
+    sameAs: null,
+    sameAsCheckInId: null,
+  });
+  // A place as the script takes it.
+  const scriptPlace = (name = 'Pri Mraku') => ({ id: newId(), name, lat: 46.05, lng: 14.5 });
+
+  describe('a member', () => {
+    it("a new place: the crawl's feed gets the place and then the check-in, and no person's feed anything", async () => {
+      const { ana, bor, crawlId } = await crew();
+      const before = await end(ana, crawlId);
+      const mine = (await pull(bor)).person.position;
+      const place = aPlace('  Pri Mraku ');
+      const action = checkIn(crawlId, place);
+      expect(await push(bor, [action])).toEqual([accepted(action)]);
+      const record = placeRecord(crawlId, { ...place, name: 'Pri Mraku' });
+      expect(await since(ana, crawlId, before)).toEqual([
+        { seq: before + 1, kind: 'place', id: place.id, record },
+        {
+          seq: before + 2,
+          kind: 'check-in',
+          id: action.checkInId,
+          record: {
+            id: action.checkInId,
+            crawlId,
+            placeId: place.id,
+            personId: bor.personId,
+            name: 'Bor',
+            happenedAt: at(3 * MINUTE),
+          },
+        },
+      ]);
+      // The accuracy is in no record.
+      expect(JSON.stringify(await since(ana, crawlId, before))).not.toContain('accuracy');
+      expect((await pull(bor)).person.position).toBe(mine);
+      expect(JSON.stringify((await pull(ana)).person.changes)).not.toContain('check-in');
+      expect(server.placesOf(crawlId)).toEqual([
+        { id: place.id, name: 'Pri Mraku', lat: 46.05, lng: 14.5 },
+      ]);
+      expect(server.checkInsOf(crawlId)).toEqual([
+        {
+          id: action.checkInId,
+          placeId: place.id,
+          personId: bor.personId,
+          name: 'Bor',
+          happenedAt: at(3 * MINUTE),
+        },
+      ]);
+    });
+
+    it('a place the crawl has: only the check-in is written, and the copy that was sent is ignored', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const place = aPlace();
+      await push(bor, [checkIn(crawlId, place)]);
+      const before = await end(ana, crawlId);
+      const copy = { ...place, name: 'Another name', lat: 1, lng: 2, accuracyM: 500 };
+      const action = checkIn(crawlId, copy);
+      expect(await push(cita, [action])).toEqual([accepted(action)]);
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        {
+          seq: before + 1,
+          kind: 'check-in',
+          id: action.checkInId,
+          record: { placeId: place.id, personId: cita.personId, name: 'Cita' },
+        },
+      ]);
+      expect(server.placesOf(crawlId)).toEqual([
+        { id: place.id, name: 'Pri Mraku', lat: 46.05, lng: 14.5 },
+      ]);
+      // A second check-in by one person at one place is a fact too.
+      const again = checkIn(crawlId, place);
+      expect(await push(cita, [again])).toEqual([accepted(again)]);
+      expect(server.checkInsOf(crawlId)).toHaveLength(3);
+    });
+
+    it('a place with no position, and the name the person has now', async () => {
+      const ana = await withCrawl();
+      await push(ana, [setName('Anamarija')]);
+      const place = aPlace('Somewhere', { lat: null, lng: null, accuracyM: null });
+      const action = checkIn(ana.crawlId, place);
+      expect(await push(ana, [action])).toEqual([accepted(action)]);
+      expect((await since(ana, ana.crawlId, 0)).slice(-2)).toMatchObject([
+        { kind: 'place', record: { name: 'Somewhere', lat: null, lng: null } },
+        { kind: 'check-in', record: { name: 'Anamarija' } },
+      ]);
+    });
+
+    it('in a crawl started in the same push', async () => {
+      const device = await signedIn();
+      const start = startCrawl();
+      const crawlId = start.crawlId as string;
+      const action = checkIn(crawlId, aPlace(), { dependsOn: [start.id] });
+      expect(await push(device, [setName('Ana'), start, action])).toMatchObject([
+        { status: 'accepted' },
+        accepted(start),
+        accepted(action),
+      ]);
+      expect((await since(device, crawlId, 0)).map((one) => 'kind' in one && one.kind)).toEqual([
+        'crawl',
+        'member',
+        'crawl-details',
+        'place',
+        'check-in',
+      ]);
+      // Into a crawl whose start was refused: refused with it.
+      const other = await signedIn();
+      const refusedStart = startCrawl(crawlId);
+      const late = checkIn(crawlId, aPlace(), { dependsOn: [refusedStart.id] });
+      expect(await push(other, [refusedStart, late])).toEqual([
+        refused(refusedStart, 'invalid_action'),
+        refused(late, 'depends_on_refused'),
+      ]);
+    });
+
+    it('the same action again is answered as before and writes nothing twice', async () => {
+      const ana = await withCrawl();
+      const action = checkIn(ana.crawlId);
+      expect(await push(ana, [action])).toEqual([accepted(action)]);
+      const before = await end(ana, ana.crawlId);
+      expect(await push(ana, [action])).toEqual([accepted(action)]);
+      expect(await end(ana, ana.crawlId)).toBe(before);
+      expect(server.checkInsOf(ana.crawlId)).toHaveLength(1);
+    });
+
+    it('a crawl ID typed in capitals is the same crawl, written as the crawl has it', async () => {
+      const ana = await withCrawl();
+      const action = checkIn(ana.crawlId.toUpperCase());
+      expect(await push(ana, [action])).toEqual([accepted(action)]);
+      expect((await since(ana, ana.crawlId, 0)).at(-1)).toMatchObject({
+        kind: 'check-in',
+        record: { crawlId: ana.crawlId },
+      });
+    });
+  });
+
+  describe('the refusals', () => {
+    it('not in the crawl: a stranger, someone who waits, a crawl nobody has, and an ended crawl says no more', async () => {
+      const { ana, crawlId, code } = await crew();
+      const stranger = await signedIn();
+      await push(stranger, [setName('Dan')]);
+      const before = await end(ana, crawlId);
+      const first = checkIn(crawlId);
+      const nowhere = checkIn(newId());
+      expect(await push(stranger, [first, nowhere])).toEqual([
+        refused(first, 'not_in_crawl'),
+        refused(nowhere, 'not_in_crawl'),
+      ]);
+      await server.askToJoin(stranger.token, { requestId: newId(), code });
+      const waiting = checkIn(crawlId);
+      expect(await push(stranger, [waiting])).toEqual([refused(waiting, 'not_in_crawl')]);
+      // The same answer once the crawl has ended: nothing of the crawl is looked at before it.
+      await server.endCrawl(ana.token, crawlId);
+      moveClock(MINUTE);
+      const late = checkIn(crawlId);
+      expect(await push(stranger, [late])).toEqual([refused(late, 'not_in_crawl')]);
+      expect(server.checkInsOf(crawlId)).toEqual([]);
+      expect(server.placesOf(crawlId)).toEqual([]);
+      expect(
+        (await since(ana, crawlId, before)).some((one) => 'kind' in one && one.kind === 'place'),
+      ).toBe(false);
+    });
+
+    it('someone who was removed: refused whenever it was made, and whatever the crawl is', async () => {
+      const { ana, bor, crawlId } = await crew();
+      const place = aPlace();
+      const own = checkIn(crawlId, place);
+      await push(bor, [own]);
+      moveClock(MINUTE);
+      server.memberRemoved(crawlId, bor.personId);
+      const before = await end(ana, crawlId);
+      // Made before the removal, with an ID of their own that is in use, and after the end.
+      const earlier = checkIn(crawlId, place, { happenedAt: at(3 * MINUTE + SECOND) });
+      const known = checkIn(crawlId, place, { checkInId: own.checkInId });
+      expect(await push(bor, [earlier, known])).toEqual([
+        refused(earlier, 'not_in_crawl'),
+        refused(known, 'not_in_crawl'),
+      ]);
+      await server.endCrawl(ana.token, crawlId);
+      moveClock(MINUTE);
+      const late = checkIn(crawlId, place);
+      expect(await push(bor, [late])).toEqual([refused(late, 'not_in_crawl')]);
+      expect(server.checkInsOf(crawlId)).toHaveLength(1);
+      // They read nothing of it, and the crew got nothing from them.
+      expect((await pull(bor, 0, { crawlId, after: 0 })).crawls).toEqual([
+        { crawlId, status: 'unavailable' },
+      ]);
+      expect(
+        (await since(ana, crawlId, before)).some((one) => 'kind' in one && one.kind === 'check-in'),
+      ).toBe(false);
+    });
+
+    it('what cannot be read: no place, an unknown key, half a position, an accuracy with no position', async () => {
+      const ana = await withCrawl();
+      const actions = [
+        checkIn(ana.crawlId, undefined, { place: undefined }),
+        checkIn(ana.crawlId, aPlace(), { extra: 1 }),
+        checkIn(ana.crawlId, aPlace('Half', { lng: null })),
+        checkIn(ana.crawlId, aPlace('No position', { lat: null, lng: null })),
+        checkIn(ana.crawlId, aPlace('   ')),
+        checkIn(ana.crawlId, aPlace(), { checkInId: 'not-an-id' }),
+        checkIn(ana.crawlId, aPlace(), { after: undefined }),
+      ];
+      expect(await push(ana, actions)).toEqual(
+        actions.map((action) => refused(action, 'invalid_action')),
+      );
+      expect(server.placesOf(ana.crawlId)).toEqual([]);
+    });
+
+    it('a check-in ID that is in use, in this crawl or another, and an undone one too', async () => {
+      const ana = await withCrawl();
+      const eva = await withCrawl('Eva');
+      const place = aPlace();
+      const first = checkIn(ana.crawlId, place);
+      await push(ana, [first]);
+      const before = await end(ana, ana.crawlId);
+      const same = checkIn(ana.crawlId, place, { checkInId: first.checkInId });
+      expect(await push(ana, [same])).toEqual([refused(same, 'invalid_action')]);
+      const capitals = checkIn(ana.crawlId, place, { checkInId: first.checkInId.toUpperCase() });
+      expect(await push(ana, [capitals])).toEqual([refused(capitals, 'invalid_action')]);
+      // In another crawl, with a place of its own: nothing of it is left behind.
+      const elsewhere = checkIn(eva.crawlId, aPlace('Elsewhere'), { checkInId: first.checkInId });
+      expect(await push(eva, [elsewhere])).toEqual([refused(elsewhere, 'invalid_action')]);
+      expect(server.placesOf(eva.crawlId)).toEqual([]);
+      // Undone: the ID stays taken, for good.
+      server.checkInUndone(first.checkInId);
+      const afterUndo = checkIn(ana.crawlId, place, { checkInId: first.checkInId });
+      expect(await push(ana, [afterUndo])).toEqual([refused(afterUndo, 'invalid_action')]);
+      expect(await since(ana, ana.crawlId, before)).toEqual([
+        { seq: before + 1, kind: 'check-in', id: first.checkInId, gone: true },
+      ]);
+    });
+
+    it('a place ID that another crawl has', async () => {
+      const ana = await withCrawl();
+      const eva = await withCrawl('Eva');
+      const place = aPlace();
+      await push(ana, [checkIn(ana.crawlId, place)]);
+      const before = await end(eva, eva.crawlId);
+      const action = checkIn(eva.crawlId, place);
+      expect(await push(eva, [action])).toEqual([refused(action, 'invalid_action')]);
+      expect(await end(eva, eva.crawlId)).toBe(before);
+      expect(server.checkInsOf(eva.crawlId)).toEqual([]);
+    });
+
+    it('a scripted refusal is stored like any other', async () => {
+      const ana = await withCrawl();
+      server.refuseNext('check-in', 'crawl_full');
+      const action = checkIn(ana.crawlId);
+      expect(await push(ana, [action])).toEqual([refused(action, 'crawl_full')]);
+      expect(await push(ana, [action])).toEqual([refused(action, 'crawl_full')]);
+      expect(server.checkInsOf(ana.crawlId)).toEqual([]);
+    });
+  });
+
+  describe('the time', () => {
+    const timeOf = (crawlId: string, checkInId: string) =>
+      server.checkInsOf(crawlId).find((one) => one.id === checkInId)?.happenedAt;
+
+    it('before the start: set to the start', async () => {
+      const ana = await withCrawl();
+      moveClock(MINUTE);
+      const action = checkIn(ana.crawlId, aPlace(), { happenedAt: at(-MINUTE) });
+      expect(await push(ana, [action])).toEqual([accepted(action)]);
+      expect(timeOf(ana.crawlId, action.checkInId)).toBe(at(0));
+    });
+
+    it('after the end: within the tolerance set to the end, beyond it refused', async () => {
+      const ana = await withCrawl();
+      moveClock(MINUTE);
+      await server.endCrawl(ana.token, ana.crawlId);
+      const ended = MINUTE;
+      moveClock(5 * MINUTE);
+      const before = checkIn(ana.crawlId, aPlace('A'), { happenedAt: at(ended - SECOND) });
+      const just = checkIn(ana.crawlId, aPlace('B'), { happenedAt: at(ended + 30 * SECOND) });
+      const beyond = checkIn(ana.crawlId, aPlace('C'), {
+        happenedAt: at(ended + 30 * SECOND + 1),
+      });
+      expect(await push(ana, [before, just, beyond])).toEqual([
+        accepted(before),
+        accepted(just),
+        refused(beyond, 'crawl_ended'),
+      ]);
+      expect(timeOf(ana.crawlId, before.checkInId)).toBe(at(ended - SECOND));
+      expect(timeOf(ana.crawlId, just.checkInId)).toBe(at(ended));
+      // An ended crawl's feed still grows: everyone gets what arrived late.
+      expect((await since(ana, ana.crawlId, 0)).slice(-4)).toMatchObject([
+        { kind: 'place' },
+        { kind: 'check-in', id: before.checkInId },
+        { kind: 'place' },
+        { kind: 'check-in', id: just.checkInId },
+      ]);
+    });
+
+    it('someone who left: before they left as it is, within the tolerance set to the leaving, beyond it not in the crawl', async () => {
+      const { bor, crawlId } = await crew();
+      await server.leaveCrawl(bor.token, crawlId);
+      const left = 3 * MINUTE;
+      moveClock(5 * MINUTE);
+      const before = checkIn(crawlId, aPlace('A'), { happenedAt: at(left - MINUTE) });
+      const just = checkIn(crawlId, aPlace('B'), { happenedAt: at(left + 30 * SECOND) });
+      const beyond = checkIn(crawlId, aPlace('C'), { happenedAt: at(left + 30 * SECOND + 1) });
+      expect(await push(bor, [before, just, beyond])).toEqual([
+        accepted(before),
+        accepted(just),
+        refused(beyond, 'not_in_crawl'),
+      ]);
+      expect(timeOf(crawlId, before.checkInId)).toBe(at(left - MINUTE));
+      expect(timeOf(crawlId, just.checkInId)).toBe(at(left));
+    });
+
+    it('someone who left is never told that the crawl ended', async () => {
+      const { ana, bor, crawlId } = await crew();
+      await server.leaveCrawl(bor.token, crawlId);
+      moveClock(MINUTE);
+      await server.endCrawl(ana.token, crawlId);
+      moveClock(5 * MINUTE);
+      // Made after the leaving and after the end: the leaving answers.
+      const late = checkIn(crawlId);
+      // Made before the leaving: accepted, though the crawl has ended since.
+      const early = checkIn(crawlId, aPlace(), { happenedAt: at(2 * MINUTE + 30 * SECOND) });
+      expect(await push(bor, [late, early])).toEqual([
+        refused(late, 'not_in_crawl'),
+        accepted(early),
+      ]);
+      expect(timeOf(crawlId, early.checkInId)).toBe(at(2 * MINUTE + 30 * SECOND));
+    });
+
+    it("is the server's: a device whose clock is off is put right first", async () => {
+      const ana = await withCrawl();
+      moveClock(10 * MINUTE);
+      // The device is five minutes behind, and made the check-in a minute before it sent it.
+      const action = checkIn(ana.crawlId, aPlace(), { happenedAt: at(4 * MINUTE) });
+      const { results } = await server.push(ana.token, {
+        sentAt: at(5 * MINUTE),
+        actions: [action],
+      });
+      expect(results).toEqual([accepted(action)]);
+      expect(timeOf(ana.crawlId, action.checkInId)).toBe(at(9 * MINUTE));
+    });
+  });
+
+  describe('the cap', () => {
+    it('counts every check-in the crawl ever took, undone ones too, and comes after the IDs', async () => {
+      const ana = await withCrawl();
+      const eva = await withCrawl('Eva');
+      const { crawlId } = ana;
+      const place = scriptPlace();
+      const made: string[] = [];
+      for (let i = 0; i < CHECK_INS_MAX_PER_CRAWL - 1; i++) {
+        made.push(server.someoneChecksIn(crawlId, 'Ana', place));
+      }
+      server.checkInUndone(made[0]!);
+      expect(server.checkInsOf(crawlId)).toHaveLength(CHECK_INS_MAX_PER_CRAWL - 2);
+      const last = checkIn(crawlId, { ...place, accuracyM: null });
+      const over = checkIn(crawlId, aPlace('One more'));
+      expect(await push(ana, [last, over])).toEqual([accepted(last), refused(over, 'crawl_full')]);
+      expect(server.placesOf(crawlId)).toHaveLength(1);
+      // The IDs are looked at first: a full crawl still says so of an ID in use, an undone one's
+      // too, and of a place another crawl has.
+      const elsewhere = aPlace('Elsewhere');
+      await push(eva, [checkIn(eva.crawlId, elsewhere)]);
+      const known = checkIn(crawlId, aPlace(), { checkInId: made[1] });
+      const undone = checkIn(crawlId, aPlace(), { checkInId: made[0] });
+      const taken = checkIn(crawlId, elsewhere);
+      expect(await push(ana, [known, undone, taken])).toEqual([
+        refused(known, 'invalid_action'),
+        refused(undone, 'invalid_action'),
+        refused(taken, 'invalid_action'),
+      ]);
+      // The script is held to it too. Another crawl is not.
+      expect(() => server.someoneChecksIn(crawlId, 'Ana', place)).toThrow('crawl_full');
+      const other = checkIn(eva.crawlId, elsewhere);
+      expect(await push(eva, [other])).toEqual([accepted(other)]);
+    });
+  });
+
+  describe('someone who left or was removed', () => {
+    it("a leaver's late check-in is accepted, the crew gets it, and they read it only once the crawl has ended", async () => {
+      const { ana, bor, crawlId } = await crew();
+      const place = aPlace();
+      await push(bor, [checkIn(crawlId, place)]);
+      moveClock(MINUTE);
+      await server.leaveCrawl(bor.token, crawlId);
+      const cap = server.pastMembers.get(crawlId)!.get(bor.personId)!.feedSeqAt;
+      moveClock(MINUTE);
+      const late = checkIn(crawlId, aPlace('Made with no connection'), {
+        happenedAt: at(3 * MINUTE + 30 * SECOND),
+      });
+      const mine = (await pull(bor)).person.position;
+      expect(await push(bor, [late])).toEqual([accepted(late)]);
+      // The crew has it, beyond the number the leaver reads to.
+      expect(await since(ana, crawlId, cap)).toMatchObject([
+        { seq: cap + 1, kind: 'place', record: { name: 'Made with no connection' } },
+        {
+          seq: cap + 2,
+          kind: 'check-in',
+          id: late.checkInId,
+          record: { personId: bor.personId, name: 'Bor', happenedAt: at(3 * MINUTE + 30 * SECOND) },
+        },
+      ]);
+      // The leaver's numbers stay where they were, in both feeds.
+      expect((await pull(bor, 0, { crawlId, after: cap })).crawls).toEqual([
+        { crawlId, status: 'ok', changes: [], position: cap, more: false },
+      ]);
+      const all = await since(bor, crawlId, 0);
+      expect(all.map(({ seq }) => seq)).toEqual(Array.from({ length: cap }, (_, i) => i + 1));
+      expect(JSON.stringify(all)).not.toContain(late.checkInId);
+      expect((await pull(bor)).person.position).toBe(mine);
+      // What the crew does since is not theirs either.
+      server.someoneChecksIn(crawlId, 'Cita', place);
+      expect(await end(bor, crawlId)).toBe(cap);
+      // The end brings the rest.
+      await server.endCrawl(ana.token, crawlId);
+      const rest = await since(bor, crawlId, cap);
+      expect(rest.slice(0, 3)).toMatchObject([
+        { seq: cap + 1, kind: 'place' },
+        { seq: cap + 2, kind: 'check-in', id: late.checkInId },
+        { seq: cap + 3, kind: 'check-in', record: { name: 'Cita' } },
+      ]);
+    });
+
+    it('leaving and removal change no check-in: it stays with the name it had', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const place = aPlace();
+      const bors = checkIn(crawlId, place);
+      await push(bor, [bors]);
+      moveClock(SECOND);
+      const citas = checkIn(crawlId, place);
+      await push(cita, [citas]);
+      const before = await end(ana, crawlId);
+      await server.leaveCrawl(bor.token, crawlId);
+      server.memberRemoved(crawlId, cita.personId);
+      await push(bor, [setName('Boris')]);
+      expect(server.checkInsOf(crawlId)).toMatchObject([
+        { id: bors.checkInId, personId: bor.personId, name: 'Bor' },
+        { id: citas.checkInId, personId: cita.personId, name: 'Cita' },
+      ]);
+      expect((await since(ana, crawlId, before)).map((one) => 'kind' in one && one.kind)).toEqual([
+        'member',
+        'member',
+      ]);
+    });
+  });
+
+  describe("a person's data deleted", () => {
+    const named = (changes: unknown, text: string) => JSON.stringify(changes).includes(`"${text}"`);
+    const checkInsIn = (changes: Awaited<ReturnType<typeof since>>) =>
+      changes.filter((one) => 'kind' in one && one.kind === 'check-in');
+
+    it('their check-ins stay as nobody’s: the records the feed holds lose the person, and each that is there is written again', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const first = aPlace('First');
+      const second = aPlace('Second');
+      const one = checkIn(crawlId, first);
+      await push(bor, [one]);
+      moveClock(MINUTE);
+      const citas = checkIn(crawlId, first);
+      await push(cita, [citas]);
+      moveClock(MINUTE);
+      const undone = checkIn(crawlId, second);
+      const two = checkIn(crawlId, second);
+      await push(bor, [undone, two]);
+      server.checkInUndone(undone.checkInId);
+      const held = await since(cita, crawlId, 0);
+      expect(checkInsIn(held).filter((change) => named(change, bor.personId))).toHaveLength(3);
+
+      await server.deleteMe(bor.token);
+      const feed = await since(cita, crawlId, 0);
+      // The same numbers; then each check-in that is there once more, in the order they
+      // happened, and only then the member gone. The undone one is not written again.
+      expect(feed.slice(0, held.length).map(({ seq }) => seq)).toEqual(held.map(({ seq }) => seq));
+      const nobodys = { personId: null, name: null };
+      expect(feed.slice(held.length)).toEqual([
+        {
+          seq: held.length + 1,
+          kind: 'check-in',
+          id: one.checkInId,
+          record: {
+            id: one.checkInId,
+            crawlId,
+            placeId: first.id,
+            ...nobodys,
+            happenedAt: at(3 * MINUTE),
+          },
+        },
+        {
+          seq: held.length + 2,
+          kind: 'check-in',
+          id: two.checkInId,
+          record: {
+            id: two.checkInId,
+            crawlId,
+            placeId: second.id,
+            ...nobodys,
+            happenedAt: at(5 * MINUTE),
+          },
+        },
+        { seq: held.length + 3, kind: 'member', id: bor.personId, gone: true },
+      ]);
+      // No check-in record names them any more, the undone one's older record neither.
+      const records = checkInsIn(feed).filter((change) => 'record' in change);
+      expect(named(records, bor.personId)).toBe(false);
+      expect(named(feed, 'Bor')).toBe(false);
+      expect(records.filter((change) => named(change, cita.personId))).toHaveLength(1);
+      expect(
+        records.filter((change) => 'id' in change && change.id === undone.checkInId),
+      ).toMatchObject([{ record: nobodys }]);
+      // The places and the stops stay, and Cita's is as it was.
+      expect(server.placesOf(crawlId).map(({ name }) => name)).toEqual(['First', 'Second']);
+      expect(server.checkInsOf(crawlId)).toEqual([
+        { id: one.checkInId, placeId: first.id, ...nobodys, happenedAt: at(3 * MINUTE) },
+        {
+          id: citas.checkInId,
+          placeId: first.id,
+          personId: cita.personId,
+          name: 'Cita',
+          happenedAt: at(4 * MINUTE),
+        },
+        { id: two.checkInId, placeId: second.id, ...nobodys, happenedAt: at(5 * MINUTE) },
+      ]);
+      // The undone one's ID stays taken.
+      const again = checkIn(crawlId, first, { checkInId: undone.checkInId });
+      expect(await push(ana, [again])).toEqual([refused(again, 'invalid_action')]);
+    });
+
+    it('someone who had left, and someone who was removed: written again in the crawl they are no longer in, an ended one too', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const place = aPlace();
+      const bors = checkIn(crawlId, place);
+      const citas = checkIn(crawlId, place);
+      await push(bor, [bors]);
+      await push(cita, [citas]);
+      await server.leaveCrawl(bor.token, crawlId);
+      server.memberRemoved(crawlId, cita.personId);
+      let before = await end(ana, crawlId);
+      await server.deleteMe(bor.token);
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        { kind: 'check-in', id: bors.checkInId, record: { personId: null, name: null } },
+      ]);
+      await server.endCrawl(ana.token, crawlId);
+      before = await end(ana, crawlId);
+      await server.deleteMe(cita.token);
+      expect(await since(ana, crawlId, before)).toMatchObject([
+        { kind: 'check-in', id: citas.checkInId, record: { personId: null, name: null } },
+      ]);
+      const feed = await since(ana, crawlId, 0);
+      expect(named(feed, 'Bor')).toBe(false);
+      expect(named(feed, 'Cita')).toBe(false);
+    });
+
+    it('what is written again is beyond what another leaver reads, until the end', async () => {
+      const { ana, bor, cita, crawlId } = await crew();
+      const bors = checkIn(crawlId);
+      await push(bor, [bors]);
+      await server.leaveCrawl(cita.token, crawlId);
+      const cap = server.pastMembers.get(crawlId)!.get(cita.personId)!.feedSeqAt;
+      await server.deleteMe(bor.token);
+      // Within what they read, the record is nobody's; the numbers did not move.
+      expect(await end(cita, crawlId)).toBe(cap);
+      expect(named(await since(cita, crawlId, 0), 'Bor')).toBe(false);
+      await server.endCrawl(ana.token, crawlId);
+      expect((await since(cita, crawlId, cap)).slice(0, 2)).toMatchObject([
+        { seq: cap + 1, kind: 'check-in', id: bors.checkInId, record: { name: null } },
+        { seq: cap + 2, kind: 'member', id: bor.personId, gone: true },
+      ]);
+    });
+
+    it('a crawl that goes with its last member takes its places and check-ins with it', async () => {
+      const ana = await withCrawl();
+      const place = aPlace();
+      const action = checkIn(ana.crawlId, place);
+      await push(ana, [action]);
+      await server.deleteMe(ana.token);
+      expect(server.crawls.has(ana.crawlId)).toBe(false);
+      expect(server.checkInsOf(ana.crawlId)).toEqual([]);
+      expect(server.placesOf(ana.crawlId)).toEqual([]);
+      // Their IDs are free again, as after the real cascade.
+      const eva = await withCrawl('Eva');
+      const again = checkIn(eva.crawlId, place, { checkInId: action.checkInId });
+      expect(await push(eva, [again])).toEqual([accepted(again)]);
+    });
+  });
+
+  describe('the script', () => {
+    it('someoneChecksIn: a member with that name checks in, at a new place or one the crawl has', async () => {
+      const { ana, bor, crawlId } = await crew();
+      const before = await end(ana, crawlId);
+      const place = scriptPlace();
+      const first = server.someoneChecksIn(crawlId, 'Bor', place);
+      moveClock(MINUTE);
+      const second = server.someoneChecksIn(crawlId, 'Ana', { ...place, name: 'A copy' });
+      const earlier = server.someoneChecksIn(crawlId, 'Bor', place, at(2 * MINUTE + 30 * SECOND));
+      expect(await since(ana, crawlId, before)).toEqual([
+        {
+          seq: before + 1,
+          kind: 'place',
+          id: place.id,
+          record: placeRecord(crawlId, { ...place, accuracyM: 0 }),
+        },
+        {
+          seq: before + 2,
+          kind: 'check-in',
+          id: first,
+          record: {
+            id: first,
+            crawlId,
+            placeId: place.id,
+            personId: bor.personId,
+            name: 'Bor',
+            happenedAt: at(3 * MINUTE),
+          },
+        },
+        {
+          seq: before + 3,
+          kind: 'check-in',
+          id: second,
+          record: {
+            id: second,
+            crawlId,
+            placeId: place.id,
+            personId: ana.personId,
+            name: 'Ana',
+            happenedAt: at(4 * MINUTE),
+          },
+        },
+        {
+          seq: before + 4,
+          kind: 'check-in',
+          id: earlier,
+          record: {
+            id: earlier,
+            crawlId,
+            placeId: place.id,
+            personId: bor.personId,
+            name: 'Bor',
+            happenedAt: at(2 * MINUTE + 30 * SECOND),
+          },
+        },
+      ]);
+      expect(server.placesOf(crawlId)).toEqual([place]);
+      // In the order they happened, not the order they came.
+      expect(server.checkInsOf(crawlId).map(({ id }) => id)).toEqual([earlier, first, second]);
+    });
+
+    it('someoneChecksIn: a name nobody in the crawl has is a new plain member with no device', async () => {
+      const { ana, crawlId } = await crew();
+      const before = await end(ana, crawlId);
+      const id = server.someoneChecksIn(crawlId, 'Dora', scriptPlace());
+      const feed = await since(ana, crawlId, before);
+      expect(feed).toMatchObject([
+        { kind: 'member', record: { name: 'Dora', isAdmin: false, joinedAt: at(3 * MINUTE) } },
+        { kind: 'place' },
+        { kind: 'check-in', id, record: { name: 'Dora' } },
+      ]);
+      const dora = server.checkInsOf(crawlId)[0]!.personId!;
+      expect(server.members.get(crawlId)!.get(dora)).toEqual({
+        isAdmin: false,
+        joinedAt: at(3 * MINUTE),
+      });
+      expect(server.persons.get(dora)).toEqual({ name: 'Dora' });
+      // The same member the next time.
+      server.someoneChecksIn(crawlId, 'Dora', scriptPlace('Next'));
+      expect(server.members.get(crawlId)!.size).toBe(4);
+      expect(server.checkInsOf(crawlId).map((one) => one.personId)).toEqual([dora, dora]);
+    });
+
+    it('someoneChecksIn keeps the time rules, and throws where the action would be refused', async () => {
+      const { ana, crawlId } = await crew();
+      const eva = await withCrawl('Eva');
+      const place = scriptPlace();
+      const early = server.someoneChecksIn(crawlId, 'Ana', place, at(-HOUR));
+      const ahead = server.someoneChecksIn(crawlId, 'Ana', place, at(HOUR));
+      expect(server.checkInsOf(crawlId)).toMatchObject([
+        { id: early, happenedAt: at(0) },
+        { id: ahead, happenedAt: at(3 * MINUTE) },
+      ]);
+      expect(() => server.someoneChecksIn(newId(), 'Ana', place)).toThrow('no crawl');
+      expect(() => server.someoneChecksIn(eva.crawlId, 'Eva', place)).toThrow('invalid_action');
+      await server.endCrawl(ana.token, crawlId);
+      moveClock(MINUTE);
+      expect(() => server.someoneChecksIn(crawlId, 'Ana', place)).toThrow('crawl_ended');
+      expect(() => server.someoneChecksIn(crawlId, 'Nobody', place)).toThrow('has ended');
+      // Made before the end, it arrives after it.
+      const late = server.someoneChecksIn(crawlId, 'Ana', place, at(2 * MINUTE));
+      expect(server.checkInsOf(crawlId).map(({ id }) => id)).toContain(late);
+    });
+
+    it('checkInUndone: gone in the feed and from checkInsOf, once', async () => {
+      const ana = await withCrawl();
+      const place = scriptPlace();
+      const first = server.someoneChecksIn(ana.crawlId, 'Ana', place);
+      const second = server.someoneChecksIn(ana.crawlId, 'Ana', place);
+      const before = await end(ana, ana.crawlId);
+      server.checkInUndone(first);
+      expect(await since(ana, ana.crawlId, before)).toEqual([
+        { seq: before + 1, kind: 'check-in', id: first, gone: true },
+      ]);
+      expect(server.checkInsOf(ana.crawlId).map(({ id }) => id)).toEqual([second]);
+      // The place stays: a place is never gone.
+      expect(server.placesOf(ana.crawlId)).toEqual([place]);
+      expect(() => server.checkInUndone(first)).toThrow(first);
+      expect(() => server.checkInUndone(newId())).toThrow('no check-in');
     });
   });
 });

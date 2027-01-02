@@ -1,4 +1,4 @@
-# Izi Crawler: Product Spec (draft v0.35)
+# Izi Crawler: Product Spec (draft v0.36)
 
 The screens are described in `docs/screens.md`. The order of the work is in `docs/roadmap.md`.
 
@@ -41,7 +41,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - The identity is made on the device. The server first hears of it when the device has something to send: a name, a crawl, or an invite code the person asks about. An install that only looks around is never registered. Opening an invite link is looking around: the page shows the link's code and "Show the crawl", and nothing is sent before that press. A code typed on "Join a crawl" and sent with "Join" is the asking itself.
 - "Delete my data" on Profile deletes the person's data on the server and on the device, and the device starts again with a new identity. Once the server knows the device, it needs a connection.
 - With it the person's name goes from every crawl they were in or asked to join, also from what those crawls recorded earlier. The others no longer have them in the crew, and a crawl they started no longer says who started it, an ended one too. Their name stays only on the card of someone who had asked to join a crawl they started ([#111](https://github.com/Stari89/izi-crawler/issues/111)).
-- What they checked in stays in those crawls, under nobody's name: the stops, their times and their places are the crawl's, and only who made them goes. (Built so; whether they should go too is open, [#118](https://github.com/Stari89/izi-crawler/issues/118).)
+- What they checked in stays in those crawls, under nobody's name: the stops, their times and their places are the crawl's, and only who made them goes. The app shows such a check-in as made by "Someone" and never makes a name up for it. (Decided by Damjan, 2 Jan 2027.)
 - The app asks for a name and an optional photo, once, when they are first needed: on first starting or joining a crawl, or on first making a route public. The name is required and is 1 to 40 characters; the photo can be skipped. A name changed later shows in the crawls the person is in that are still on; an ended crawl keeps the names it ended with.
 - Signing in is optional and adds two things: the same crawls and routes on every device signed in to the account, and a backup. Without an account the device is the only key, and a lost or reset phone (or cleared browser data) loses its crawls and routes for good.
 - Signing in on a device that already has crawls and routes adds them to the account. Nothing is thrown away.
@@ -91,14 +91,14 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 
 ### Location sharing
 - Location sharing is off by default.
-- **At check-in:** the app reads the location once, to suggest the nearby venue.
+- **At check-in:** the app reads the location once, to suggest the nearby venue. Until venue search is built it is read only for a place the member names themselves, after the press that checks in, and it becomes that place's pin. Checking in at a place the crawl has been at reads no location. When the phone gives none, or the member does not allow it, the check-in is made all the same and the place has no pin.
 - **Live sharing:** each member can turn it on for themselves during a crawl. It is off by default, but the app encourages it. The encouragement comes once, when joining a crawl: the join screen offers the option and explains the benefit ("your crew can find you"). The app does not ask again after that, in keeping with the no-nagging principle.
 - **SOS:** the sender's live location is shared automatically until the SOS is resolved.
 - The app asks for background location permission when someone joins a crawl, with the reason given as SOS. This means the permission prompt never appears during an emergency.
 
 ### Check-in trigger
 - Check-in is manual only. The app never suggests or prompts a check-in on its own.
-- When a member checks in, the app suggests the nearest venue.
+- When a member checks in, the app suggests the nearest venue (with venue search, feature 12; until then the member names the place).
 - A check-in counts for the whole crawl. The first check-in at a venue creates a stop. A member who checks in at the current stop is added to it.
 - There is no check-out. A stop lasts until the next check-in elsewhere.
 - **The same place checked in twice.** Two members with no connection can each check in at the same place without knowing about the other, by entering it by hand or by picking it differently. That makes two stops. The app never merges stops by itself: it does not change the crawl's history on a guess.
@@ -227,7 +227,7 @@ The crew does not see each other with no connection. Each device shows its own a
 - The join screen offers live location sharing, which is off until the member turns it on.
 
 ### 3. Check in (native)
-- Check in at a venue. The app suggests the nearest venue; the member can also pick one or enter their own.
+- Check in at a venue. The app suggests the nearest venue; the member can also pick one or enter their own. (Built so far: checking in at a place the member names or one the crawl has been at, with and without a connection, and the list of stops. The nearest venue and picking one come with feature 12.)
 - Any member can check in, and the check-in counts for the whole crawl.
 - Merge two stops that are the same place, and undo the merge.
 - Photos are not part of a check-in. They go to the chat.

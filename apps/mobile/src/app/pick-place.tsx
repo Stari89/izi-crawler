@@ -6,7 +6,8 @@ import { CardRows } from '@/components/CardRows';
 import { FormScreen } from '@/components/FormScreen';
 import { MapPinMarker } from '@/components/MapPinMarker';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
-import { nearbyVenues } from '@/sample';
+import { RealPickPlace } from '@/components/real-crawl/RealCheckIn';
+import { findCrawl, nearbyVenues } from '@/sample';
 import { Button } from '@/components/ui/button';
 import { GradientIcon } from '@/components/ui/gradient-icon';
 import { Text } from '@/components/ui/text';
@@ -14,8 +15,15 @@ import { TextField } from '@/components/ui/text-field';
 import { goBack } from '@/navigation/go-back';
 import { colors, fonts } from '@/theme/tokens';
 
-// Opened for a crawl (crawlId) or a route (routeId). It ignores both: choosing only goes back.
+// Opened for a crawl (crawlId) or a route (routeId). For a crawl from the device's database it
+// is the real screen; for a sample crawl, a route or nothing it is the sample, which ignores
+// what it was opened for: choosing only goes back.
 export default function PickPlaceScreen() {
+  const { crawlId } = useLocalSearchParams<{ crawlId?: string }>();
+  return crawlId && !findCrawl(crawlId) ? <RealPickPlace crawlId={crawlId} /> : <SamplePickPlace />;
+}
+
+function SamplePickPlace() {
   const { crawlId, routeId } = useLocalSearchParams<{ crawlId?: string; routeId?: string }>();
   // Loaded directly in the browser, the screen it was opened from is what the phone has beneath.
   const opener: Href = crawlId

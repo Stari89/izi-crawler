@@ -22,6 +22,12 @@ export async function forgottenByServer(tx: Queries): Promise<void> {
   await tx.run(
     `DELETE FROM crawl_join_requests WHERE crawl_id IN (SELECT id FROM crawls WHERE ${UNSEEN})`,
   );
+  await tx.run(`DELETE FROM check_ins WHERE crawl_id IN (SELECT id FROM crawls WHERE ${UNSEEN})`);
+  await tx.run(
+    `DELETE FROM crawl_places WHERE crawl_id IN (SELECT id FROM crawls WHERE ${UNSEEN})`,
+  );
+  // What waits to be sent into them would go to a person who is in no such crawl.
+  await tx.run(`DELETE FROM outbox WHERE crawl_id IN (SELECT id FROM crawls WHERE ${UNSEEN})`);
   await tx.run(`DELETE FROM crawls WHERE ${UNSEEN}`);
   // A notice that is hidden because the person was let back in is over. The crawl goes with the
   // next pull, which tells the new person nothing of it, and the notice would show again.
