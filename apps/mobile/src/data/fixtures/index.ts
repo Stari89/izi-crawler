@@ -6,6 +6,8 @@ import {
   inACrawl,
   joinDeclined,
   leftCrawl,
+  leftStops,
+  pastStops,
   removed,
   startedOffline,
   startRefused,
@@ -44,5 +46,7 @@ export const fixtureLibrary: {
     removed,
     stops,
     'stops-waiting': stopsWaiting,
+    'past-stops': pastStops,
+    'left-stops': leftStops,
   },
 };

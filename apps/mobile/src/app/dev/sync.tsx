@@ -15,6 +15,7 @@ import { useMe } from '@/data/me';
 import { useOffline } from '@/data/online';
 import { crawlOf } from '@/data/outbox/entries';
 import { discard, useOutbox } from '@/data/outbox/outbox';
+import { useLastSyncAt } from '@/data/sync/last-ok';
 import {
   setTesterName,
   startDevCrawl,
@@ -120,6 +121,14 @@ function Outbox({ onDiscard }: { onDiscard: (actionId: string) => void }) {
   );
 }
 
+// When a sync cycle last pushed and pulled with no failure: what "as of" on the crew strip
+// shows with no connection.
+function LastSyncLine() {
+  const lastSyncAt = useLastSyncAt();
+  if (lastSyncAt === undefined) return null;
+  return <Line>{`Last sync that ended well: ${lastSyncAt ?? 'never'}`}</Line>;
+}
+
 const SYNC_OFF: Record<SyncOff, string> = {
   fixture: 'off: a fixture never syncs',
   'no-api-url': 'off: API URL not configured',
@@ -164,6 +173,7 @@ export default function SyncScreen() {
           ) : (
             <Line>{`Sync: ${syncOff === null ? '-' : SYNC_OFF[syncOff]}`}</Line>
           )}
+          <LastSyncLine />
           <NameLine />
         </View>
       </Card>

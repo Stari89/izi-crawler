@@ -20,7 +20,11 @@ export function MapTab({ crawl, mode }: Props) {
         }
       />
       <View style={{ position: 'absolute', top: 4, left: 12, right: 12 }}>
-        <CrewStrip crawl={crawl} onPress={() => openStopsTab(mode, crawl.id)} />
+        <CrewStrip
+          line={crawl.crewLine}
+          detail={crawl.nextLine}
+          onPress={() => openStopsTab(mode, crawl.id)}
+        />
       </View>
     </View>
   );

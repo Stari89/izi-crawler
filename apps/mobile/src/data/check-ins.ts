@@ -126,7 +126,10 @@ async function placeFor(
 
 // The newest check-in of the crawl the device holds, in the shared order, its own unsent ones
 // included. One the server refused is not in the crawl and does not count.
-async function newestCheckIn(tx: Queries, crawlId: string): Promise<string | null> {
+async function newestCheckIn(
+  tx: Queries,
+  crawlId: string,
+): Promise<{ id: string; happenedAt: string } | null> {
   const rows = await tx.all<{ id: string; place_id: string; happened_at: string }>(
     `SELECT c.id, c.place_id, c.happened_at
      FROM check_ins c LEFT JOIN outbox o ON o.id = c.pending_action_id
@@ -141,54 +144,77 @@ async function newestCheckIn(tx: Queries, crawlId: string): Promise<string | nul
       happenedAt: row.happened_at,
     }))
     .sort(compareCheckIns);
-  return ordered.at(-1)?.id ?? null;
+  const newest = ordered.at(-1);
+  return newest ? { id: newest.id, happenedAt: newest.happenedAt } : null;
+}
+
+// The time of this device's row of a check-in made now: the device's clock, but never at or
+// before the newest check-in the device holds. Those have the server's times, and a device whose
+// clock is behind would otherwise put its own row before them: not in the stop the person is
+// at, and "I'm here too" would be offered again and again. It is the row's time only, until the
+// server's record replaces the row: the action is sent with the device's own clock, which is
+// what the server corrects by the difference between the two clocks.
+function timeAfter(newest: { happenedAt: string } | null): string {
+  const now = nowIso();
+  if (newest === null) return now;
+  // As times, not as text: a time can be spelled with an offset.
+  const held = new Date(newest.happenedAt).getTime();
+  return new Date(now).getTime() > held ? now : new Date(held + 1).toISOString();
 }
 
 // Returns the check-in's ID. Rejects with NotInCrawlError when the person is not in the crawl as
 // far as the device knows, and with the name schema's ZodError on a bad name.
 export function checkIn(
   database: Database,
+  input: { crawlId: string; place: CheckInPlace },
+): Promise<string> {
+  return database.transaction((tx) => checkInWithin(tx, input));
+}
+
+// The same inside a transaction the caller has open, for a check-in that depends on what the
+// caller read there.
+export async function checkInWithin(
+  tx: Queries,
   { crawlId, place }: { crawlId: string; place: CheckInPlace },
 ): Promise<string> {
-  return database.transaction(async (tx) => {
-    const identity = await readIdentity(tx);
-    if (!identity) throw new Error('Checking in needs an identity');
-    // The crawl, if the person is in it: on, not left, and its start not refused.
-    const crawl = await tx.get<{ id: string; start_action_id: string | null }>(
-      `SELECT c.id, o.id AS start_action_id
-       FROM crawls c LEFT JOIN outbox o ON o.id = c.pending_action_id
-       WHERE c.id = ? AND c.ended_at IS NULL AND c.left_at IS NULL
-         AND o.status IS NOT 'refused'`,
-      [crawlId],
-    );
-    if (!crawl) throw new NotInCrawlError();
+  const identity = await readIdentity(tx);
+  if (!identity) throw new Error('Checking in needs an identity');
+  // The crawl, if the person is in it: on, not left, and its start not refused.
+  const crawl = await tx.get<{ id: string; start_action_id: string | null }>(
+    `SELECT c.id, o.id AS start_action_id
+     FROM crawls c LEFT JOIN outbox o ON o.id = c.pending_action_id
+     WHERE c.id = ? AND c.ended_at IS NULL AND c.left_at IS NULL
+       AND o.status IS NOT 'refused'`,
+    [crawlId],
+  );
+  if (!crawl) throw new NotInCrawlError();
 
-    const id = newId();
-    const checkInId = newId();
-    const happenedAt = nowIso();
-    // Before the row of this check-in is there.
-    const after = await newestCheckIn(tx, crawl.id);
-    const sent = await placeFor(tx, crawl.id, place, id);
-    const me = await tx.get<{ name: string | null }>('SELECT name FROM me WHERE id = 1');
-    await tx.run(
-      `INSERT INTO check_ins (id, crawl_id, place_id, person_id, name, happened_at, pending_action_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [checkInId, crawl.id, sent.id, identity.personId, me?.name ?? null, happenedAt, id],
-    );
-    await enqueue(tx, {
-      id,
-      type: 'check-in',
-      happenedAt,
-      // A crawl whose start has not reached the server: a check-in into a crawl that is then
-      // refused is refused with it, and discarding the start takes the check-in along.
-      ...(crawl.start_action_id === null ? {} : { dependsOn: [crawl.start_action_id] }),
-      crawlId: crawl.id,
-      checkInId,
-      place: sent,
-      after,
-    });
-    return checkInId;
+  const id = newId();
+  const checkInId = newId();
+  // Before the row of this check-in is there.
+  const newest = await newestCheckIn(tx, crawl.id);
+  const after = newest?.id ?? null;
+  const happenedAt = nowIso();
+  const sent = await placeFor(tx, crawl.id, place, id);
+  const me = await tx.get<{ name: string | null }>('SELECT name FROM me WHERE id = 1');
+  await tx.run(
+    `INSERT INTO check_ins (id, crawl_id, place_id, person_id, name, happened_at, pending_action_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [checkInId, crawl.id, sent.id, identity.personId, me?.name ?? null, timeAfter(newest), id],
+  );
+  await enqueue(tx, {
+    id,
+    type: 'check-in',
+    happenedAt,
+    // A crawl whose start has not reached the server: a check-in into a crawl that is then
+    // refused is refused with it, and discarding the start takes the check-in along.
+    ...(crawl.start_action_id === null ? {} : { dependsOn: [crawl.start_action_id] }),
+    crawlId: crawl.id,
+    checkInId,
+    place: sent,
+    after,
   });
+  return checkInId;
 }
 
 export const checkInKind: ActionKind = {

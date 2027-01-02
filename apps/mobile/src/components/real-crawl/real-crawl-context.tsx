@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 
 import { type CrawlJoinRequest, useRequestsToAnswer } from '@/data/crawl-join-requests';
 import type { Crawl, CrawlDetails, CrawlMember } from '@/data/crawls';
+import { type CrawlStops, useStops } from '@/data/stops';
 
 export type RealCrawl = { crawl: Crawl; members: CrawlMember[]; details: CrawlDetails | null };
 
@@ -59,4 +60,27 @@ export function useRequestsOfRealCrawl(): RequestsToAnswer {
   if (!value)
     throw new Error('useRequestsOfRealCrawl must be used inside a real crawl tabs layout');
   return value;
+}
+
+// The crawl's stops, for its tabs: the Stops tab, the crew strip on Map and Chat, and "With the
+// crew" on the Crew tab. Read once in the tabs layout, so that they never disagree.
+const StopsContext = createContext<{ stops: CrawlStops | undefined } | null>(null);
+
+export function StopsOfRealCrawlProvider({
+  crawlId,
+  children,
+}: {
+  crawlId: string;
+  children: ReactNode;
+}) {
+  const stops = useStops(crawlId);
+  const value = useMemo(() => ({ stops }), [stops]);
+  return <StopsContext.Provider value={value}>{children}</StopsContext.Provider>;
+}
+
+// Undefined until the device has answered.
+export function useStopsOfRealCrawl(): CrawlStops | undefined {
+  const value = useContext(StopsContext);
+  if (!value) throw new Error('useStopsOfRealCrawl must be used inside a real crawl tabs layout');
+  return value.stops;
 }

@@ -3,6 +3,7 @@ import { ChevronRight, Settings } from 'lucide-react-native';
 import { useState, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { CrewStrip } from '@/components/CrewStrip';
 import { NEEDS_CONNECTION, NO_SERVER, UNREACHED } from '@/components/join-lines';
 import { MapPlaceholder } from '@/components/MapPlaceholder';
 import { Avatar } from '@/components/ui/avatar';
@@ -22,18 +23,45 @@ import { useOffline } from '@/data/online';
 import { webKeyActivation } from '@/theme/platform';
 import { colors, fonts } from '@/theme/tokens';
 
-import { type RealCrawl, useRealCrawl, useRequestsOfRealCrawl } from './real-crawl-context';
+import { useCrewLine } from './crew-line';
+import {
+  type RealCrawl,
+  useRealCrawl,
+  useRequestsOfRealCrawl,
+  useStopsOfRealCrawl,
+} from './real-crawl-context';
+import { useCrawlHref } from './use-ended-exit';
 
 // The four tabs of a crawl from the device's database. Each shows only what is true of the
 // crawl today; the parts whose feature is not built are left out, not filled with samples.
 
 // What stands for a member whose name the device does not have.
 const NO_NAME = 'Someone';
+// A member's status line: they have checked in at the stop the crew is at.
+const WITH_THE_CREW = 'With the crew';
+
+// Where the crew is and for how long; with no connection, how old that is. A tap opens the
+// Stops tab. Nothing before the first stop: there is nothing to say of the crew. No next stop
+// and no distance until routes and the map are built.
+function RealCrewStrip() {
+  const { crawl } = useRealCrawl();
+  const crew = useCrewLine(useStopsOfRealCrawl());
+  const stopsHref = useCrawlHref(crawl.id, 'stops');
+  if (crew == null) return null;
+  return (
+    <View testID="crew-strip">
+      <CrewStrip line={crew.line} detail={crew.detail} onPress={() => router.navigate(stopsHref)} />
+    </View>
+  );
+}
 
 export function RealMapTab() {
   return (
     <View style={styles.fill}>
       <MapPlaceholder fill label="Map: members who share location, the route, the stops" />
+      <View style={styles.overMap}>
+        <RealCrewStrip />
+      </View>
     </View>
   );
 }
@@ -54,11 +82,16 @@ function startLine(details: RealCrawl['details'], members: RealCrawl['members'])
 export function RealChatTab() {
   const { members, details } = useRealCrawl();
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={styles.lines}>
-      <View style={styles.log}>
-        <Text style={styles.logText}>{startLine(details, members)}</Text>
+    <View style={styles.fill}>
+      <View style={styles.overChat}>
+        <RealCrewStrip />
       </View>
-    </ScrollView>
+      <ScrollView style={styles.fill} contentContainerStyle={styles.lines}>
+        <View style={styles.log}>
+          <Text style={styles.logText}>{startLine(details, members)}</Text>
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -209,6 +242,10 @@ function WantsToJoin({ crawlId }: { crawlId: string }) {
 export function RealCrewTab() {
   const { crawl, members } = useRealCrawl();
   const me = useMe();
+  // Whoever has a check-in in the stop the crew is at, this person's own unsent one included.
+  // It is all the app knows of where a member is until live location is built.
+  const current = useStopsOfRealCrawl()?.current ?? null;
+  const withTheCrew = new Set(current?.people.map((one) => one.personId));
   const iAmAdmin = members.some((member) => member.personId === me?.personId && member.isAdmin);
   const invite = () =>
     router.push({ pathname: '/crawl/[crawlId]/invite', params: { crawlId: crawl.id } });
@@ -244,12 +281,20 @@ export function RealCrewTab() {
       <Card className="py-1">
         {members.map((member, index) => {
           const name = member.name ?? NO_NAME;
+          const isWithTheCrew = withTheCrew.has(member.personId);
           const row = (
             <View style={styles.memberRow}>
               <Avatar name={name} />
-              <Text numberOfLines={1} style={styles.name}>
-                {name}
-              </Text>
+              <View style={styles.memberText}>
+                <Text numberOfLines={1} style={styles.name}>
+                  {name}
+                </Text>
+                {isWithTheCrew && (
+                  <Text numberOfLines={1} style={styles.status}>
+                    {WITH_THE_CREW}
+                  </Text>
+                )}
+              </View>
               {member.isAdmin && <Pill label="Admin" />}
             </View>
           );
@@ -258,12 +303,12 @@ export function RealCrewTab() {
           // oneself.
           const opens = iAmAdmin && !member.isAdmin;
           return (
-            <View key={member.personId}>
+            <View key={member.personId} testID="member-row">
               {index > 0 && <View style={styles.separator} />}
               {opens ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={name}
+                  accessibilityLabel={isWithTheCrew ? `${name}, ${WITH_THE_CREW}` : name}
                   accessibilityHint="Make admin, or remove from the crawl"
                   onPress={() => openMember(member.personId)}
                   style={styles.memberButton}
@@ -296,6 +341,9 @@ export function RealCrewTab() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  // The strip floats over the top of the map.
+  overMap: { position: 'absolute', top: 4, left: 12, right: 12 },
+  overChat: { paddingHorizontal: 16 },
   lines: {
     flexGrow: 1,
     justifyContent: 'flex-end',
@@ -323,6 +371,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   name: { flexShrink: 1, minWidth: 0, fontFamily: fonts.bodySemibold, fontSize: 14.5 },
+  memberText: { flexShrink: 1, minWidth: 0 },
+  status: { fontFamily: fonts.body, fontSize: 12.5, color: colors.mutedForeground, marginTop: 1 },
   requests: { gap: 10, marginBottom: 6 },
   requestRow: { paddingVertical: 9 },
   requestTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },

@@ -134,7 +134,11 @@ export function ChatTab({ crawl, mode }: Props) {
         keyboardVerticalOffset={ios ? offset : undefined}
       >
         <View style={styles.strip}>
-          <CrewStrip crawl={crawl} onPress={() => openStopsTab(mode, crawl.id)} />
+          <CrewStrip
+            line={crawl.crewLine}
+            detail={crawl.nextLine}
+            onPress={() => openStopsTab(mode, crawl.id)}
+          />
         </View>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.lines}>
           {crawl.chat.map((line) => (
