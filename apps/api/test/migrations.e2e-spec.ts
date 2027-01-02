@@ -822,6 +822,19 @@ describe('migrations', () => {
         expect([await count(d, 'crawl_places'), await count(d, 'check_ins')]).toEqual([1, 1]);
       });
 
+      it('has the indexes the API reads by', async () => {
+        const d = await migrated();
+        const rows: { indexname: string; indexdef: string }[] = await d.query(
+          `SELECT indexname, indexdef FROM pg_indexes
+           WHERE tablename IN ('crawl_places', 'check_ins') ORDER BY indexname`,
+        );
+        const defs = Object.fromEntries(rows.map((row) => [row.indexname, row.indexdef]));
+        expect(defs.crawl_places_crawl_id).toMatch(/\(crawl_id\)$/);
+        expect(defs.check_ins_crawl_time).toMatch(/\(crawl_id, happened_at, id\)$/);
+        expect(defs.check_ins_place_id).toMatch(/\(place_id\)$/);
+        expect(defs.check_ins_person_id).toMatch(/\(person_id\) WHERE \(person_id IS NOT NULL\)$/);
+      });
+
       it('its down takes both tables away, and it runs again', async () => {
         const d = await migrated();
         await d.undoLastMigration();

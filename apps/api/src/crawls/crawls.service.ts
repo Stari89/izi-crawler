@@ -202,7 +202,8 @@ export class CrawlsService implements OnModuleInit {
    * from a wrong code. (The database does not insist on it: see the migration.)
    *
    * No request outlives the crawl. The crawl's feed gets a gone for each waiting one first, so
-   * it ends on its `crawl` and `crawl-details` records.
+   * the end's own records are its `crawl` and `crawl-details`, written last. (The feed does not
+   * end there: a check-in that arrives late is written after them.)
    *
    * The record in a person's own feed is built per person: for someone who left it carries when
    * they left, and one record for all would clear that on their device. From the end on, those

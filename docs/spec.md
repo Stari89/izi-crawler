@@ -27,7 +27,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 | **Venue** | A place the crawl can stop at. It comes from OpenStreetMap or is entered by a user. |
 | **Route** | A reusable, ordered list of venues with a name. It belongs to its author and has no date and no members. It is private, shared by link, or public. |
 | **Crawl route** | A crawl's own ordered list of planned venues. It is optional, and is copied from a route or built in the crawl. |
-| **Check-in** | A member marking the crawl as being at a venue: the venue, a timestamp and a location. |
+| **Check-in** | A member marking the crawl as being at a venue: the venue and a timestamp. A venue the member typed in has the location of the phone that made it. |
 | **Stop** | One visit by the crawl to a venue. The first check-in there creates it, and it lasts until the next check-in elsewhere. |
 | **Chat** | A crawl's message stream: text and photos from members, and log lines the app writes for crawl events. |
 | **SOS** | A help request from one member to the rest of the crawl. Its status is `active` or `resolved`. |
@@ -41,7 +41,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 - The identity is made on the device. The server first hears of it when the device has something to send: a name, a crawl, or an invite code the person asks about. An install that only looks around is never registered. Opening an invite link is looking around: the page shows the link's code and "Show the crawl", and nothing is sent before that press. A code typed on "Join a crawl" and sent with "Join" is the asking itself.
 - "Delete my data" on Profile deletes the person's data on the server and on the device, and the device starts again with a new identity. Once the server knows the device, it needs a connection.
 - With it the person's name goes from every crawl they were in or asked to join, also from what those crawls recorded earlier. The others no longer have them in the crew, and a crawl they started no longer says who started it, an ended one too. Their name stays only on the card of someone who had asked to join a crawl they started ([#111](https://github.com/Stari89/izi-crawler/issues/111)).
-- What they checked in stays in those crawls, under nobody's name: the stops, their times and their places are the crawl's, and only who made them goes.
+- What they checked in stays in those crawls, under nobody's name: the stops, their times and their places are the crawl's, and only who made them goes. (Built so; whether they should go too is open, [#118](https://github.com/Stari89/izi-crawler/issues/118).)
 - The app asks for a name and an optional photo, once, when they are first needed: on first starting or joining a crawl, or on first making a route public. The name is required and is 1 to 40 characters; the photo can be skipped. A name changed later shows in the crawls the person is in that are still on; an ended crawl keeps the names it ended with.
 - Signing in is optional and adds two things: the same crawls and routes on every device signed in to the account, and a backup. Without an account the device is the only key, and a lost or reset phone (or cleared browser data) loses its crawls and routes for good.
 - Signing in on a device that already has crawls and routes adds them to the account. Nothing is thrown away.
@@ -153,7 +153,7 @@ Rules for what arrives late:
 6. A waiting item can be discarded before it is sent.
 7. After a crawl ends, something that happened before the end is accepted whenever it arrives, and the montage is recomputed. Something done after the end is refused, except merging two stops, undoing a merge and "No, different place". Two clocks can differ by half a minute, so something timed up to 30 seconds after the end counts as done at the end.
 8. Something that depends on a refused item is refused too.
-9. What a removed member had not sent yet for that crawl is not sent. It goes with the crawl, and the line "You were removed from this crawl" covers it. What a member made before leaving is accepted when it arrives, with the same 30 seconds as in rule 7. They are told only that it was accepted, and see it in the crawl once the crawl has ended.
+9. What a removed member had not sent yet for that crawl is not sent. It goes with the crawl, and the line "You were removed from this crawl" covers it. What a member made before leaving is accepted when it arrives, with the same 30 seconds as in rule 7. They are told only whether it was taken, and see it in the crawl once the crawl has ended.
 
 The crew does not see each other with no connection. Each device shows its own actions and the crew's last known state.
 

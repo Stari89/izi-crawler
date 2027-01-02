@@ -18,7 +18,9 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  *
  * Safe while the API of the version before still runs, in the moment between a deploy's migration
  * and its swap: that API never reads or writes these tables, and its deletes of a crawl cascade
- * into them.
+ * into them. That holds only for that moment: an API of the version before that is run again
+ * over check-ins that are there (a rollback without the dump) deletes a person without making
+ * their check-ins nobody's, and their ID and name stay in the rows and in the feed's records.
  */
 export class CheckIns1798776000000 implements MigrationInterface {
   name = 'CheckIns1798776000000';

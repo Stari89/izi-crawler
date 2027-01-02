@@ -1,4 +1,10 @@
-/** What `workOutStops` needs of a check-in. A caller's check-ins may carry more. */
+/**
+ * What `workOutStops` needs of a check-in. A caller's check-ins may carry more.
+ *
+ * Every ID here is in the one spelling rows and records have (lower case), and every time is one
+ * `Date.parse` reads: the server's records are so, and a device's own rows are made by its
+ * `newId()` and its clock. These functions compare IDs as they are given.
+ */
 export type StopCheckIn = {
   id: string;
   placeId: string;
@@ -34,13 +40,12 @@ export type Stop<C extends StopCheckIn = StopCheckIn> = {
 /**
  * The one order of a crawl's check-ins: by the time they happened, and by ID when two times are
  * equal. The ID is only the tie-break, there so that every device and the server agree; it does
- * not say which happened first. IDs are compared as lower-case text.
+ * not say which happened first.
  */
 export function compareCheckIns(a: StopCheckIn, b: StopCheckIn): number {
   const byTime = Date.parse(a.happenedAt) - Date.parse(b.happenedAt);
   if (byTime !== 0) return byTime;
-  const [idA, idB] = [a.id.toLowerCase(), b.id.toLowerCase()];
-  return idA < idB ? -1 : idA > idB ? 1 : 0;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /**
@@ -106,13 +111,13 @@ export function workOutStops<C extends StopCheckIn>(
   return stops;
 }
 
-/** The stop that holds this check-in now, if any. */
+/** The stop that holds this check-in now, if any. The wanted ID may come from an address, in any case. */
 export function stopOf<C extends StopCheckIn>(
   stops: readonly Stop<C>[],
   checkInId: string,
 ): Stop<C> | undefined {
   const wanted = checkInId.toLowerCase();
-  return stops.find((stop) => stop.checkIns.some((one) => one.id.toLowerCase() === wanted));
+  return stops.find((stop) => stop.checkIns.some((one) => one.id === wanted));
 }
 
 /**
@@ -124,9 +129,8 @@ export function whoCheckedIn<C extends StopCheckIn>(stop: Stop<C>): C[] {
   const seen = new Set<string>();
   return stop.checkIns.filter((one) => {
     if (one.personId === null) return true;
-    const key = one.personId.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
+    if (seen.has(one.personId)) return false;
+    seen.add(one.personId);
     return true;
   });
 }

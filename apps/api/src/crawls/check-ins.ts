@@ -62,7 +62,8 @@ export class CheckIns {
    * Writes one check-in, and its place when the crawl does not have it yet: the rows, then the
    * crawl's feed (`place` if it is new, then `check-in`).
    *
-   * - The crawl takes `CHECK_INS_MAX_PER_CRAWL` check-ins and no more: then `crawl_full`.
+   * - The crawl takes `CHECK_INS_MAX_PER_CRAWL` check-ins and no more: then `crawl_full`, looked at
+   *   after the IDs.
    * - A place the crawl has already, by its ID, is used as it is and the copy that was sent is
    *   ignored: the first writer of a place wins.
    * - A check-in ID that is in use, and a place ID that another crawl has, are `invalid_action`.
@@ -82,11 +83,6 @@ export class CheckIns {
     now: Date,
     sent: NewCheckIn,
   ): Promise<CheckInOutcome> {
-    const counted: { count: string }[] = await tx.query(
-      'SELECT count(*) AS count FROM check_ins WHERE crawl_id = $1',
-      [crawlId],
-    );
-    if (Number(counted[0]!.count) >= CHECK_INS_MAX_PER_CRAWL) return refused('crawl_full');
     const taken: unknown[] = await tx.query('SELECT 1 FROM check_ins WHERE id = $1', [
       sent.checkInId,
     ]);
@@ -94,6 +90,13 @@ export class CheckIns {
 
     let place = await this.placeById(tx, sent.place.id);
     if (place && place.crawl_id !== crawlId) return refused('invalid_action');
+    // Only now, after the IDs: someone who left may be told `crawl_full`, and it must cost them a
+    // check-in the crew sees. Asked first, an ID of their own old check-in would ask for nothing.
+    const counted: { count: string }[] = await tx.query(
+      'SELECT count(*) AS count FROM check_ins WHERE crawl_id = $1',
+      [crawlId],
+    );
+    if (Number(counted[0]!.count) >= CHECK_INS_MAX_PER_CRAWL) return refused('crawl_full');
     const isNewPlace = !place;
     if (!place) {
       const { id, name, lat, lng, accuracyM } = sent.place;

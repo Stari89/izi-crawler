@@ -89,8 +89,8 @@ describe('workOutStops', () => {
     expect(shape(without, places(MARA, KLET))).toEqual([[MARA, [uuid(1), uuid(3)]]]);
   });
 
-  it('equal times are ordered by ID, as lower-case text, whatever order they come in', () => {
-    const lower = { ...checkIn(0xab, MARA, 10), id: uuid(0xab).toUpperCase() };
+  it('equal times are ordered by ID, whatever order they come in', () => {
+    const lower = checkIn(0xab, MARA, 10);
     const higher = checkIn(0xac, KLET, 10);
     for (const all of [
       [lower, higher],

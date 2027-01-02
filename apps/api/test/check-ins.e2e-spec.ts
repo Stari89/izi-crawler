@@ -315,25 +315,36 @@ describe('checking in', () => {
 
       const res = await j.push(ana, [action]);
 
-      const [result] = results(res) as { status: string }[];
-      // Whatever the schema makes of capitals, nothing in the feed is spelled with them.
-      if (result!.status === 'accepted') {
-        expect(await j.placeRows(ana.crawlId)).toHaveLength(1);
-        expect((await j.crawlFeed(ana.crawlId)).at(-1)).toMatchObject({
-          kind: 'check-in',
-          record_id: action.checkInId.toLowerCase(),
-          record: {
-            id: action.checkInId.toLowerCase(),
-            crawlId: ana.crawlId,
-            placeId,
-          },
-        });
-      } else {
-        expect(result).toMatchObject({ code: 'invalid_action' });
-      }
+      expect(results(res)).toEqual([accepted(action)]);
+      expect(await j.placeRows(ana.crawlId)).toHaveLength(1);
+      expect((await j.crawlFeed(ana.crawlId)).at(-1)).toMatchObject({
+        kind: 'check-in',
+        record_id: action.checkInId.toLowerCase(),
+        record: {
+          id: action.checkInId.toLowerCase(),
+          crawlId: ana.crawlId,
+          placeId,
+        },
+      });
       const text = JSON.stringify(await j.crawlFeed(ana.crawlId));
       expect(text).not.toContain(action.checkInId);
+      expect(text).not.toContain(placeId.toUpperCase());
       expect(text).not.toContain(ana.crawlId.toUpperCase());
+    });
+
+    it('a new place whose ID is typed in capitals is written in the row’s spelling', async () => {
+      const ana = await j.adminWithCrawl();
+      const placeId = uuidV7();
+      const action = j.checkInAction(ana.crawlId, { id: placeId.toUpperCase() });
+
+      expect(results(await j.push(ana, [action]))).toEqual([accepted(action)]);
+
+      const feed = await j.crawlFeed(ana.crawlId);
+      expect(feed.slice(-2)).toMatchObject([
+        { kind: 'place', record_id: placeId, record: { id: placeId } },
+        { kind: 'check-in', record: { placeId } },
+      ]);
+      expect(JSON.stringify(feed)).not.toContain(placeId.toUpperCase());
     });
   });
 
@@ -503,6 +514,31 @@ describe('checking in', () => {
       expect(await j.placeRows(ana.crawlId)).toEqual(places);
       expect(await j.checkInRows(ana.crawlId)).toHaveLength(CHECK_INS_MAX_PER_CRAWL);
     });
+
+    it('is each crawl’s own: a full crawl does not fill another', async () => {
+      const ana = await j.adminWithCrawl('Ana');
+      const dora = await j.adminWithCrawl('Dora');
+      const first = await j.checkedIn(ana, ana.crawlId);
+      await fill(ana.crawlId, (first.place as { id: string }).id);
+
+      await j.checkedIn(dora, dora.crawlId);
+      expect(await j.checkInRows(dora.crawlId)).toHaveLength(1);
+    });
+
+    it('is looked at after the IDs: an ID that is in use is answered as at any time, so asking costs a check-in', async () => {
+      const ana = await j.adminWithCrawl('Ana');
+      const dora = await j.adminWithCrawl('Dora');
+      const theirs = await j.checkedIn(dora, dora.crawlId);
+      const first = await j.checkedIn(ana, ana.crawlId);
+      await fill(ana.crawlId, (first.place as { id: string }).id);
+
+      const used = j.checkInAction(ana.crawlId, {}, { checkInId: first.checkInId });
+      const foreign = j.checkInAction(ana.crawlId, theirs.place as Record<string, unknown>);
+      expect(results(await j.push(ana, [used, foreign]))).toEqual([
+        refused(used, 'invalid_action'),
+        refused(foreign, 'invalid_action'),
+      ]);
+    });
   });
 
   describe('the time', () => {
@@ -615,7 +651,12 @@ describe('checking in', () => {
       const { ana, borut, endedAt } = await ended();
       const before = await everything(ana.crawlId, ana, borut);
 
-      for (const at of [later(endedAt, 31), later(endedAt, 300), clock.now()]) {
+      for (const at of [
+        later(endedAt, 30.001),
+        later(endedAt, 31),
+        later(endedAt, 300),
+        clock.now(),
+      ]) {
         const action = j.checkInAction(ana.crawlId, {}, { happenedAt: iso(at) });
         expect(results(await j.push(borut, [action]))).toEqual([refused(action, 'crawl_ended')]);
       }
@@ -687,7 +728,12 @@ describe('checking in', () => {
       const { ana, borut, cene, leftAt } = await borutLeft();
       const before = await everything(ana.crawlId, ana, borut, cene);
 
-      for (const at of [later(leftAt, 31), later(leftAt, 300), clock.now()]) {
+      for (const at of [
+        later(leftAt, 30.001),
+        later(leftAt, 31),
+        later(leftAt, 300),
+        clock.now(),
+      ]) {
         const action = j.checkInAction(ana.crawlId, {}, { happenedAt: iso(at) });
         expect(results(await j.push(borut, [action]))).toEqual([refused(action, 'not_in_crawl')]);
       }
@@ -725,6 +771,34 @@ describe('checking in', () => {
       expect(results(await j.push(borut, [after]))).toEqual([refused(after, 'not_in_crawl')]);
       const before = j.checkInAction(ana.crawlId, {}, { happenedAt: iso(later(leftAt, -120)) });
       expect(results(await j.push(borut, [before]))).toEqual([refused(before, 'crawl_full')]);
+    });
+
+    it('with one of their own old check-in IDs they are answered as at any time, full or not', async () => {
+      const { ana, borut, leftAt } = await borutLeft();
+      const at = { happenedAt: iso(later(leftAt, -120)) };
+      const own = await j.checkedIn(borut, ana.crawlId, {}, at);
+      const again = () => j.checkInAction(ana.crawlId, {}, { ...at, checkInId: own.checkInId });
+
+      const notFull = again();
+      expect(results(await j.push(borut, [notFull]))).toEqual([refused(notFull, 'invalid_action')]);
+      await fill(ana.crawlId, (own.place as { id: string }).id);
+      const full = again();
+      expect(results(await j.push(borut, [full]))).toEqual([refused(full, 'invalid_action')]);
+    });
+
+    it('a member with a row of an earlier leaving beside their own is a member: the row is not looked at', async () => {
+      const ana = await j.adminWithCrawl('Ana');
+      const borut = await member(ana, 'Borut');
+      // As an API of an earlier version could leave it: nothing makes this state now.
+      await ds.query(
+        `INSERT INTO crawl_past_members (crawl_id, person_id, how, at, feed_seq_at)
+         VALUES ($1, $2, 'left', $3, 2)`,
+        [ana.crawlId, borut.personId, clock.now()],
+      );
+      clock.advance(120);
+
+      await j.checkedIn(borut, ana.crawlId);
+      expect(await j.checkInRows(ana.crawlId)).toMatchObject([{ happened_at: clock.now() }]);
     });
 
     it('let back in, they check in as a member again, at any time', async () => {

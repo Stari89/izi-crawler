@@ -54,7 +54,8 @@ describe('a check-in, at the same moment as something else', () => {
   /** Sends the request now; supertest sends only when the request is awaited. */
   const sent = (req: PromiseLike<Response>): Promise<Response> => Promise.resolve(req);
   const PERSONS = /FROM persons/;
-  const CRAWLS = /crawls/;
+  // The statement that takes a crawl's row: the push's, or a call's. Not a later write to it.
+  const CRAWLS = /crawls[\s\S]*FOR UPDATE/;
 
   /**
    * Runs two requests on the crawl so that the first takes the crawl's row before the second. The
@@ -288,6 +289,86 @@ describe('a check-in, at the same moment as something else', () => {
       expect(await kindsFrom(ana.crawlId, from)).toEqual(['place', 'check-in']);
       expect(await j.placeRows(ana.crawlId)).toHaveLength(1);
       expect(await makers(ana.crawlId)).toEqual([ana.personId]);
+      expectQuiet();
+    });
+
+    /**
+     * Two pushes into two crawls, both past their looks and stopped at the insert of a place: the
+     * test holds, not committed, places with the IDs they send (in a third crawl), and takes
+     * them away again before it lets go. From there the inserts settle it between the two.
+     */
+    async function bothAtThePlaceInsert(
+      placeIds: string[],
+      first: () => PromiseLike<Response>,
+      second: () => PromiseLike<Response>,
+    ): Promise<[Response, Response]> {
+      const third = await j.adminWithCrawl('Third');
+      const hold = await holdTransaction(ds);
+      held.push(hold);
+      for (const id of placeIds) {
+        await hold.query(
+          `INSERT INTO crawl_places (id, crawl_id, name, source, created_at)
+           VALUES ($1, $2, 'Held', 'user', $3)`,
+          [id, third.crawlId, clock.now()],
+        );
+      }
+      const both = [sent(first()), sent(second())] as const;
+      await waitForWaiting(ds, /INSERT INTO crawl_places/, 2);
+      await hold.query('DELETE FROM crawl_places WHERE id = ANY($1::uuid[])', [placeIds]);
+      await hold.release();
+      return Promise.all(both);
+    }
+
+    it('one check-in ID sent into two crawls at the same moment: one check-in, and the other crawl keeps nothing of it', async () => {
+      const ana = await j.adminWithCrawl('Ana');
+      const dora = await j.adminWithCrawl('Dora');
+      const checkInId = uuidV7();
+      const actions = [ana, dora].map((one) => j.checkInAction(one.crawlId, {}, { checkInId }));
+      const placeIds = actions.map((action) => (action.place as { id: string }).id);
+
+      const answers = await bothAtThePlaceInsert(
+        placeIds,
+        () => j.push(ana, [actions[0]!]),
+        () => j.push(dora, [actions[1]!]),
+      );
+
+      expect(answers.map((res) => res.status)).toEqual([200, 200]);
+      const won = answers.map((res) => result(res).status === 'accepted');
+      expect([...won].sort()).toEqual([false, true]);
+      const [winner, loser] = won[0] ? [ana, dora] : [dora, ana];
+      expect(result(answers[won[0] ? 1 : 0]!)).toMatchObject({ code: 'invalid_action' });
+      expect(await j.checkInRows(winner.crawlId)).toMatchObject([{ id: checkInId }]);
+      expect(await j.placeRows(winner.crawlId)).toHaveLength(1);
+      // Not the place that came with it either.
+      expect(await j.checkInRows(loser.crawlId)).toEqual([]);
+      expect(await j.placeRows(loser.crawlId)).toEqual([]);
+      expect(await kindsFrom(loser.crawlId, 3)).toEqual([]);
+      expectQuiet();
+    });
+
+    it('one place ID sent into two crawls at the same moment: the place is one crawl’s, and the other’s check-in is refused', async () => {
+      const ana = await j.adminWithCrawl('Ana');
+      const dora = await j.adminWithCrawl('Dora');
+      const placeId = uuidV7();
+
+      const answers = await bothAtThePlaceInsert(
+        [placeId],
+        () => j.push(ana, [j.checkInAction(ana.crawlId, { id: placeId, name: 'Ana’s' })]),
+        () => j.push(dora, [j.checkInAction(dora.crawlId, { id: placeId, name: 'Dora’s' })]),
+      );
+
+      expect(answers.map((res) => res.status)).toEqual([200, 200]);
+      const won = answers.map((res) => result(res).status === 'accepted');
+      expect([...won].sort()).toEqual([false, true]);
+      const [winner, loser] = won[0] ? [ana, dora] : [dora, ana];
+      expect(result(answers[won[0] ? 1 : 0]!)).toMatchObject({ code: 'invalid_action' });
+      expect(await j.placeRows(winner.crawlId)).toMatchObject([
+        { id: placeId, name: winner === ana ? 'Ana’s' : 'Dora’s' },
+      ]);
+      expect(await j.checkInRows(winner.crawlId)).toHaveLength(1);
+      expect(await j.placeRows(loser.crawlId)).toEqual([]);
+      expect(await j.checkInRows(loser.crawlId)).toEqual([]);
+      expect(await kindsFrom(loser.crawlId, 3)).toEqual([]);
       expectQuiet();
     });
 

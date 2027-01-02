@@ -203,7 +203,9 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
   /**
    * A check-in by someone who is not in the crawl: refused `not_in_crawl`, word for word as for
    * a crawl that does not exist, for a time now and for an earlier one, and nothing is written
-   * anywhere: no place, no check-in, no change in any crawl's feed.
+   * anywhere: no place, no check-in, no change in any crawl's feed. With IDs that are in use too,
+   * in that crawl and in another: whether they are in the crawl is settled before an ID is looked
+   * at, so the answer never says that an ID exists.
    */
   async function expectCheckInRefused(outsider: SignedIn, crawlId: string): Promise<void> {
     const written = () =>
@@ -213,12 +215,27 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
                 (SELECT count(*) FROM crawl_changes) AS changes,
                 (SELECT count(*) FROM person_changes) AS person_changes`,
       );
+    const inUse: { check_in: string | null; place: string | null }[] = await ctx().ds.query(
+      `SELECT (SELECT id FROM check_ins WHERE crawl_id = $1 LIMIT 1) AS check_in,
+              (SELECT id FROM crawl_places WHERE crawl_id = $1 LIMIT 1) AS place
+       UNION ALL
+       SELECT (SELECT id FROM check_ins WHERE crawl_id <> $1 LIMIT 1),
+              (SELECT id FROM crawl_places WHERE crawl_id <> $1 LIMIT 1)`,
+      [crawlId],
+    );
+    const ids: [Record<string, unknown>, Record<string, unknown>][] = [[{}, {}]];
+    for (const { check_in, place } of inUse) {
+      if (check_in) ids.push([{}, { checkInId: check_in, after: check_in }]);
+      if (place) ids.push([{ id: place }, {}]);
+    }
     const before = await written();
     const answers = new Set<string>();
     for (const id of [crawlId, uuidV7()]) {
-      for (const secondsAgo of [0, 3600]) {
+      for (const [secondsAgo, [place, more]] of [0, 3600].flatMap((ago) =>
+        ids.map((one) => [ago, one] as const),
+      )) {
         const happenedAt = new Date(ctx().clock.now().getTime() - secondsAgo * 1000).toISOString();
-        const action = checkInAction(id, {}, { happenedAt });
+        const action = checkInAction(id, place, { happenedAt, ...more });
         const res = await push(outsider, [action]);
         expect(res.status).toBe(200);
         expect(res.body).toEqual({
