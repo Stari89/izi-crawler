@@ -86,7 +86,8 @@ describe('removing a member', () => {
   /**
    * The rule for someone who was removed: from the removal on they have nothing of the crawl.
    * Its feed is `unavailable` from any position, every call on it is the 404 of a crawl that does
-   * not exist, and what their own feed has gained since the removal is nothing but records of a
+   * not exist, a check-in of theirs is refused as a stranger's and writes nothing, and what their
+   * own feed has gained since the removal is nothing but records of a
    * request of their own, with the keys any requester gets. Until they are let back in such a
    * record says of the crawl what their removal said and no more: the name it had then and its
    * start, nobody who started it and no count of members. `since` is the length of their feed
@@ -144,6 +145,8 @@ describe('removing a member', () => {
         expect(res.body).toEqual(NOT_FOUND);
       }
     }
+    // A check-in of theirs, whenever it was made, is a stranger's.
+    await j.expectCheckInRefused(removed, crawlId);
   }
 
   describe('the call', () => {

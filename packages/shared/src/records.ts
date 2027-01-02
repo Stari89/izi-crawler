@@ -100,6 +100,41 @@ export const removalRecordSchema = z.object({
 });
 export type RemovalRecord = z.infer<typeof removalRecordSchema>;
 
+/**
+ * A place the crawl stopped at: a name and, when the device that made it could read one, a
+ * position. It never changes but for its merge mark: `sameAs` says this place counts as that one,
+ * and `sameAsCheckInId` which check-in's hint was merged. Both have a default, so the records
+ * written before merging existed are read as not merged. `source` is plain text, not a list: a
+ * place from a source an app has not heard of must still draw its stop.
+ */
+export const placeRecordSchema = z.object({
+  id: idSchema,
+  crawlId: idSchema,
+  name: z.string(),
+  lat: z.number().nullable(),
+  lng: z.number().nullable(),
+  source: z.string(),
+  sourceId: z.string().nullable(),
+  sameAs: idSchema.nullable().default(null),
+  sameAsCheckInId: idSchema.nullable().default(null),
+});
+export type PlaceRecord = z.infer<typeof placeRecordSchema>;
+
+/**
+ * A check-in: who said the crew is at which place, and when, by the server's clock. `name` is the
+ * person's name as it was when the check-in was accepted. Both are null once the person has
+ * deleted their data.
+ */
+export const checkInRecordSchema = z.object({
+  id: idSchema,
+  crawlId: idSchema,
+  placeId: idSchema,
+  personId: idSchema.nullable(),
+  name: z.string().nullable(),
+  happenedAt: timeSchema,
+});
+export type CheckInRecord = z.infer<typeof checkInRecordSchema>;
+
 const seqSchema = z.number().int().nonnegative();
 
 export const personChangeSchema = z.union([
@@ -162,10 +197,23 @@ export const crawlChangeSchema = z.union([
     id: idSchema,
     record: crawlJoinRequestRecordSchema,
   }),
-  // A `crawl-details` record is never gone: ending writes it again with no code.
   z.object({
     seq: seqSchema,
-    kind: z.enum(['crawl', 'member', 'join-request']),
+    kind: z.literal('place'),
+    id: idSchema,
+    record: placeRecordSchema,
+  }),
+  z.object({
+    seq: seqSchema,
+    kind: z.literal('check-in'),
+    id: idSchema,
+    record: checkInRecordSchema,
+  }),
+  // A `crawl-details` record is never gone: ending writes it again with no code. A `place` is
+  // never gone either: it goes with its crawl. A `check-in` is gone when it was undone.
+  z.object({
+    seq: seqSchema,
+    kind: z.enum(['crawl', 'member', 'join-request', 'check-in']),
     id: idSchema,
     gone: z.literal(true),
   }),

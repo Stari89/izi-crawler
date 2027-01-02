@@ -6,6 +6,7 @@ import { InvitesAndSettings1798761600000 } from './1798761600000-InvitesAndSetti
 import { JoinRequests1798765200000 } from './1798765200000-JoinRequests.js';
 import { PastMembers1798768800000 } from './1798768800000-PastMembers.js';
 import { JoinPrivacy1798772400000 } from './1798772400000-JoinPrivacy.js';
+import { CheckIns1798776000000 } from './1798776000000-CheckIns.js';
 
 // Explicit list instead of a glob: globs differ between src (.ts, Vitest) and dist (.js + .d.ts).
 // Every new migration file MUST be added here, in order.
@@ -18,4 +19,5 @@ export const migrations = [
   JoinRequests1798765200000,
   PastMembers1798768800000,
   JoinPrivacy1798772400000,
+  CheckIns1798776000000,
 ];

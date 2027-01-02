@@ -549,6 +549,55 @@ describe('leaving a crawl', () => {
       expect(late.seen).toEqual(Array.from({ length: last }, (_, i) => i + 1));
     });
 
+    it('a late check-in of their own is the crew’s and not theirs: their numbers stay 1, 2, 3 across it and the end', async () => {
+      const { ana, borut, cene, member, cap, borutFeed } = await leftAndThenMuchHappened();
+      const leftAt = (borutFeed.at(-1)!.record as { leftAt: string }).leftAt;
+      const madeAt = new Date(new Date(leftAt).getTime() - 30_000).toISOString();
+      await member.read();
+      expect(member.position).toBe(cap);
+
+      // Made before they left, sent after: accepted, and written beyond their number.
+      const mine = j.checkInAction(ana.crawlId, { name: 'Late Place' }, { happenedAt: madeAt });
+      const res = await j.push(borut, [mine]);
+      expect(res.body).toEqual({ results: [{ id: mine.id, status: 'accepted' }] });
+      const crews = await j.checkedIn(cene, ana.crawlId, { name: 'Crew Place' });
+      expect(await feedSeq(ana.crawlId)).toBeGreaterThan(cap + 3);
+
+      await member.read();
+      await member.read();
+      expect(member.position).toBe(cap);
+      expect(member.seen).toEqual(Array.from({ length: cap }, (_, i) => i + 1));
+      for (const after of [0, cap, cap + 1, 1000]) {
+        const { crawl, person, text } = await j.pull(borut, ana.crawlId, after, borutFeed.length);
+        expect(crawl).toMatchObject({ status: 'ok', position: cap, more: false });
+        expect(person.changes).toEqual([]);
+        for (const word of ['Late Place', 'Crew Place', mine.checkInId, crews.checkInId]) {
+          expect(text).not.toContain(word);
+        }
+      }
+      // One made after they left is not theirs to make, and the answer says nothing of the crawl.
+      const tooLate = j.checkInAction(ana.crawlId);
+      expect((await j.push(borut, [tooLate])).body).toEqual({
+        results: [
+          {
+            id: tooLate.id,
+            status: 'refused',
+            code: 'not_in_crawl',
+            reason: 'You are not in this crawl',
+          },
+        ],
+      });
+
+      clock.advance(60);
+      expect((await j.end(ana, ana.crawlId)).status).toBe(200);
+      const last = await feedSeq(ana.crawlId);
+      await member.read();
+      // From the end on all of it, their own check-in among it, and every number once.
+      expect(member.position).toBe(last);
+      expect(member.seen).toEqual(Array.from({ length: last }, (_, i) => i + 1));
+      expect((await j.pull(borut, ana.crawlId, cap)).text).toContain(mine.checkInId);
+    });
+
     it('the end tells them, with when they left, and a member with no leaving time', async () => {
       const { ana, borut, cene, borutFeed } = await leftAndThenMuchHappened();
       const leftAt = (borutFeed.at(-1)!.record as { leftAt: string }).leftAt;

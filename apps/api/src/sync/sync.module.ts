@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CheckInHandler } from '../crawls/check-in.handler.js';
 import { CrawlsModule } from '../crawls/crawls.module.js';
 import { StartCrawlHandler } from '../crawls/start-crawl.handler.js';
 import { FeedsModule } from '../feeds/feeds.module.js';
@@ -15,7 +16,7 @@ import { SyncService } from './sync.service.js';
     SyncService,
     {
       provide: ACTION_HANDLERS,
-      inject: [SetNameHandler, StartCrawlHandler],
+      inject: [SetNameHandler, StartCrawlHandler, CheckInHandler],
       useFactory: (...handlers: ActionHandler<unknown>[]) => handlers,
     },
   ],

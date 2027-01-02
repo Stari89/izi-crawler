@@ -14,6 +14,7 @@ import { FeedService } from '../feeds/feed.service.js';
 import { Person } from '../identity/person.entity.js';
 import type { Identity } from '../identity/token.service.js';
 import type { ActionContext, ActionOutcome } from '../sync/action-handler.js';
+import { CheckIns } from './check-ins.js';
 import { CrawlLocks, crawlEnded, crawlNotFound } from './crawl-locks.js';
 import {
   toCrawlDetailsRecord,
@@ -42,6 +43,7 @@ export class CrawlsService implements OnModuleInit {
     @Inject(PersonEvents) private readonly events: PersonEvents,
     @Inject(InviteCodes) private readonly codes: InviteCodes,
     @Inject(JoinRequests) private readonly requests: JoinRequests,
+    @Inject(CheckIns) private readonly checkIns: CheckIns,
   ) {}
 
   onModuleInit(): void {
@@ -398,6 +400,9 @@ export class CrawlsService implements OnModuleInit {
    *   may read it reads it again from its start: after this it has nothing that names them. The
    *   devices that read those records before are put right by what is appended: the member is
    *   gone, a waiting request is gone, and the details are written again.
+   * - What the person checked in stays, under nobody's name (`CheckIns.forget`): the stops are
+   *   the crawl's. Their ID and name go from every `check-in` record the feed holds, and each
+   *   check-in that is still there is written again.
    * - The person is taken out of it. Others remain: a member gone change, and when the person
    *   was the last admin the role passes to the member who has been in the crawl longest (on a
    *   tie the lowest ID), in an ended crawl too: a crawl with members has an admin. Nobody
@@ -428,6 +433,7 @@ export class CrawlsService implements OnModuleInit {
       if (requestIds.length > 0) {
         await this.feeds.blankInCrawl(tx, crawlId, 'join-request', requestIds, 'name', '');
       }
+      await this.checkIns.forget(tx, crawlId, personId);
       const started = crawl.startedBy === personId;
       if (started) {
         crawl.startedBy = null;

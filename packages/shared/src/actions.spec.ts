@@ -3,6 +3,7 @@ import {
   ACTION_DEPENDS_ON_MAX,
   actionEnvelopeSchema,
   actionSchema,
+  checkInActionSchema,
   REFUSALS,
   setNameActionSchema,
   startCrawlActionSchema,
@@ -84,5 +85,49 @@ describe('actionEnvelopeSchema', () => {
 describe('REFUSALS', () => {
   it('has the exact copy', () => {
     expect(REFUSALS.already_in_crawl).toBe('You are already in a crawl');
+  });
+});
+
+describe('checkInActionSchema', () => {
+  const place = { id: id(), name: 'Pri Mari', lat: 46.05, lng: 14.5, accuracyM: 10 };
+  const checkIn = {
+    id: id(),
+    type: 'check-in',
+    happenedAt,
+    crawlId: id(),
+    checkInId: id(),
+    place,
+    after: null,
+  };
+  it('parses a check-in, with and without a check-in before it', () => {
+    expect(checkInActionSchema.parse(checkIn)).toEqual(checkIn);
+    expect(
+      checkInActionSchema.safeParse({ ...checkIn, after: id(), dependsOn: [id()] }).success,
+    ).toBe(true);
+  });
+  it('is not an action a device writes yet', () => {
+    expect(actionSchema.safeParse(checkIn).success).toBe(false);
+  });
+  it('is read by the envelope with its crawl at the top', () => {
+    expect(actionEnvelopeSchema.parse(checkIn).crawlId).toBe(checkIn.crawlId);
+  });
+  it('refuses a missing part, an unknown key and a bad place', () => {
+    expect(checkInActionSchema.safeParse({ ...checkIn, after: undefined }).success).toBe(false);
+    expect(checkInActionSchema.safeParse({ ...checkIn, note: 'x' }).success).toBe(false);
+    expect(checkInActionSchema.safeParse({ ...checkIn, crawlId: 'x' }).success).toBe(false);
+    expect(checkInActionSchema.safeParse({ ...checkIn, checkInId: null }).success).toBe(false);
+    for (const bad of [
+      { ...place, name: '' },
+      { ...place, lat: null },
+      { ...place, extra: 1 },
+      { ...place, id: 'x' },
+    ]) {
+      expect(checkInActionSchema.safeParse({ ...checkIn, place: bad }).success).toBe(false);
+    }
+  });
+  it('has a reason for each of its refusals', () => {
+    expect(REFUSALS.not_in_crawl).toBe('You are not in this crawl');
+    expect(REFUSALS.crawl_ended).toBe('The crawl has ended');
+    expect(REFUSALS.crawl_full).toBe('This crawl has too many check-ins');
   });
 });

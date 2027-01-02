@@ -285,6 +285,10 @@ async function writeCrawlChange(
   change: ReceivedCrawlChange,
 ): Promise<void> {
   if ('skipped' in change) return;
+  // Places and check-ins (feature 3) are not stored yet, so they are passed over by name. The
+  // migration that adds their tables sets every feed's position back to 0, and they are read
+  // again then.
+  if (change.kind === 'place' || change.kind === 'check-in') return;
   if ('gone' in change) {
     // A request that was answered or cancelled, or whose crawl ended.
     if (change.kind === 'join-request') {

@@ -67,6 +67,30 @@ export class FeedService {
     );
   }
 
+  /**
+   * Sets keys to null in the records a crawl's feed already holds of one kind, where the record
+   * names this person under `personKey`. For "Delete my data" only, like `blankInCrawl`, for
+   * records that are not found by their own ID: a check-in's ID is chosen by a device, and only
+   * the person in the record says whose it was. No number changes and nothing is appended. The
+   * caller holds the crawl's row.
+   */
+  async blankByPersonInCrawl(
+    tx: EntityManager,
+    crawlId: string,
+    kind: string,
+    personKey: string,
+    personId: string,
+    keys: string[],
+  ): Promise<void> {
+    const blank = Object.fromEntries(keys.map((key) => [key, null]));
+    await tx.query(
+      `UPDATE crawl_changes SET record = record || $5::jsonb
+       WHERE crawl_id = $1 AND kind = $2 AND record IS NOT NULL
+         AND lower(record->>$3) = lower($4)`,
+      [crawlId, kind, personKey, personId, JSON.stringify(blank)],
+    );
+  }
+
   async readPerson(
     tx: EntityManager,
     personId: string,
