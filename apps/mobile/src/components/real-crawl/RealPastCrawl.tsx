@@ -45,7 +45,9 @@ export function RealPastCrawl({ crawlId }: { crawlId: string }) {
   // the stack: a redirect from beneath would take the place of the screen on top.
   if (!isOver(crawl)) return isFocused ? <Redirect href={mapHref} /> : blank;
   // Once it has ended it is an ended crawl, for someone who left it too.
-  const hasEnded = crawl.endedAt !== null;
+  // Not yet while the device holds it only as it was when the person left: its end has come,
+  // and the rest of it has not.
+  const hasEnded = crawl.endedAt !== null && !stops.restArrives;
   // When the last member leaves, the crawl's feed has taken everyone out: there is nobody to
   // count.
   const count = stops.stops.length;
@@ -61,7 +63,7 @@ export function RealPastCrawl({ crawlId }: { crawlId: string }) {
         <View style={{ gap: 10 }}>
           <Text variant="label">{hasEnded ? 'Ended' : 'You left this crawl'}</Text>
           <Text style={{ fontFamily: fonts.display, fontSize: 17 }}>
-            {formatDay((crawl.endedAt ?? crawl.leftAt)!)}
+            {formatDay((hasEnded ? crawl.endedAt : crawl.leftAt)!)}
           </Text>
           <Text variant="muted">{crew}</Text>
         </View>

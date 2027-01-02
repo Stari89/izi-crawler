@@ -6,6 +6,7 @@ import { DatabaseChangingError } from '@/data/app/switching-database';
 import { NotInCrawlError } from '@/data/check-ins';
 import { resetClock, setClock } from '@/data/clock';
 import { resetOnline, setSystemOnline } from '@/data/online';
+import { discard } from '@/data/outbox/outbox';
 import { imHereToo } from '@/data/stops';
 import { createHttpApi } from '@/data/sync/http-api';
 import { createFakeServer, type FakeServer } from '@/data/sync/testing/fake-server';
@@ -22,6 +23,10 @@ import { renderApp } from './render-app';
 jest.mock('@/data/sync/http-api', () => ({ createHttpApi: jest.fn() }));
 
 // The real one, which a test can make fail once: nothing else makes a write on the device fail.
+jest.mock('@/data/outbox/outbox', () => {
+  const actual = jest.requireActual<typeof import('@/data/outbox/outbox')>('@/data/outbox/outbox');
+  return { ...actual, discard: jest.fn(actual.discard) };
+});
 jest.mock('@/data/stops', () => {
   const actual = jest.requireActual<typeof import('@/data/stops')>('@/data/stops');
   return { ...actual, imHereToo: jest.fn(actual.imHereToo) };
@@ -81,7 +86,10 @@ const appData = () =>
     throw new Error('the app is not rendered');
   });
 const db = () => appData().database;
-const sync = () => act(async () => appData().requestSync());
+const sync = () =>
+  act(async () => {
+    await appData().syncNow();
+  });
 const myId = async () =>
   (await db().get<{ person_id: string }>('SELECT person_id FROM identity'))!.person_id;
 const lastSyncAt = async () =>
@@ -345,6 +353,80 @@ describe('"I\'m here too" on the Stops tab', () => {
     await fireEvent.press(await screen.findByRole('button', { name: /^Discard/ }));
     expect(await screen.findByRole('button', { name: HERE_TOO_LIPA })).toBeTruthy();
     expect(screen.queryByTestId('stops-said')).toBeNull();
+  });
+
+  // Her check-in waits in an older stop, with its "Discard", and the stop the crew is at now
+  // has the button: Bor's move is written as a pull would write it, since with no connection
+  // nothing is pulled and with one her check-in would be sent.
+  const HERE_TOO_KLOBUKI = "I'm here too, at Pet klobukov";
+  async function aDiscardAndAButton() {
+    const { crawlId } = await asMember();
+    await borChecksIn(crawlId, LIPA);
+    await tab('Stops');
+    await goOffline();
+    aMinuteLater();
+    await fireEvent.press(await screen.findByRole('button', { name: HERE_TOO_LIPA }));
+    await screen.findByText(MY_WAITING);
+    const newest = (await db().get<{ at: string }>('SELECT max(happened_at) AS at FROM check_ins'))!
+      .at;
+    await act(async () => {
+      await db().run(
+        `INSERT INTO crawl_places (id, crawl_id, name, source) VALUES (?, ?, 'Pet klobukov', 'typed')`,
+        [KLOBUKI.id, crawlId],
+      );
+      await db().run(
+        `INSERT INTO check_ins (id, crawl_id, place_id, person_id, name, happened_at)
+         SELECT ?, crawl_id, ?, person_id, name, ? FROM check_ins
+         WHERE crawl_id = ? AND pending_action_id IS NULL`,
+        [
+          '00000000-0000-7000-8000-0000000e0001',
+          KLOBUKI.id,
+          new Date(Date.parse(newest) + 60_000).toISOString(),
+          crawlId,
+        ],
+      );
+    });
+    await screen.findByRole('button', { name: HERE_TOO_KLOBUKI });
+    jest.mocked(imHereToo).mockClear();
+  }
+
+  it('one line for the tab: "I\'m here too" takes away what "Discard" said', async () => {
+    await aDiscardAndAButton();
+    jest.mocked(discard).mockRejectedValueOnce(new Error('the disk is full'));
+    await fireEvent.press(button(/^Discard/));
+    expect(await screen.findByTestId('stops-said')).toHaveTextContent(
+      /Could not discard the check-in: the disk is full/,
+    );
+    aMinuteLater();
+    await fireEvent.press(button(HERE_TOO_KLOBUKI));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /here too/ })).toBeNull());
+    expect(screen.queryByTestId('stops-said')).toBeNull();
+  });
+
+  it('what "Discard" said is gone once the person has been on another tab', async () => {
+    await aDiscardAndAButton();
+    jest.mocked(discard).mockRejectedValueOnce(new Error('the disk is full'));
+    await fireEvent.press(button(/^Discard/));
+    expect(await screen.findByTestId('stops-said')).toBeTruthy();
+    await tab('Map');
+    await tab('Stops');
+    expect(screen.queryByTestId('stops-said')).toBeNull();
+  });
+
+  it('a "Discard" and an "I\'m here too" pressed before the screen has drawn again: only the first runs', async () => {
+    await aDiscardAndAButton();
+    const hereToo = button(HERE_TOO_KLOBUKI).props as { onClick: () => void };
+    const discardIt = button(/^Discard/).props as { onClick: () => void };
+    // Both, with no render between.
+    await act(async () => {
+      discardIt.onClick();
+      hereToo.onClick();
+    });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Discard/ })).toBeNull());
+    expect(jest.mocked(discard)).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(imHereToo)).not.toHaveBeenCalled();
+    expect(await heldCheckIns()).toHaveLength(2);
+    expect(button(HERE_TOO_KLOBUKI)).toBeTruthy();
   });
 
   it('on a stop whose place was merged into another: one press, and the place as its check-in has it is sent', async () => {
@@ -637,6 +719,27 @@ describe('the Past crawl', () => {
     expect(pastRows()).toEqual([['1', 'Gostilna Lipa', expect.stringMatching(`^${TIME}$`)]]);
     expect(screen.queryByText('Pet klobukov')).toBeNull();
 
+    // The crawl's end reaches her own feed first, and the rest of the crawl in a request after
+    // it, which can fail: until then it is still the crawl as she left it, and the crawl's end
+    // is not the end of the last stop she holds.
+    aMinuteLater();
+    await act(async () => {
+      await db().run('UPDATE crawls SET ended_at = ? WHERE id = ?', [
+        new Date(Date.now() + 5 * 60_000).toISOString(),
+        crawlId,
+      ]);
+    });
+    expect(await db().get('SELECT ended_at FROM crawls WHERE id = ?', [crawlId])).not.toEqual({
+      ended_at: null,
+    });
+    expect(screen.getByText('You left this crawl')).toBeTruthy();
+    expect(screen.queryByText('Ended')).toBeNull();
+    expect(pastRows()).toEqual([['1', 'Gostilna Lipa', expect.stringMatching(`^${TIME}$`)]]);
+    expect(screen.getByText(/The rest arrives when the crawl ends/)).toBeTruthy();
+    await act(async () => {
+      await db().run('UPDATE crawls SET ended_at = NULL WHERE id = ?', [crawlId]);
+    });
+
     aMinuteLater();
     server.crawlEnds(crawlId);
     await sync();
@@ -644,7 +747,7 @@ describe('the Past crawl', () => {
     await waitFor(() => expect(screen.getAllByTestId('numbered-stop')).toHaveLength(2));
     expect(pastRows()).toEqual([
       ['1', 'Gostilna Lipa', expect.stringMatching(`^${TIME} · 2 min$`)],
-      ['2', 'Pet klobukov', expect.stringMatching(`^${TIME} · 1 min$`)],
+      ['2', 'Pet klobukov', expect.stringMatching(`^${TIME} · 2 min$`)],
     ]);
   });
 

@@ -914,7 +914,9 @@ describe('what the Stops tab reads', () => {
     await setName(db, 'Ana');
     const crawlId = await sentCrawl();
     const { result } = await renderDataHook(db, () => useStops(crawlId));
-    await waitFor(() => expect(result.current).toEqual({ stops: [], current: null, refused: [] }));
+    await waitFor(() =>
+      expect(result.current).toEqual({ stops: [], current: null, refused: [], restArrives: false }),
+    );
 
     const checkInId = await checkIn(db, { crawlId, place: typed('Pri Mari') });
     const { action } = await entryOf(checkInId);
@@ -957,7 +959,9 @@ describe('what the Stops tab reads', () => {
     ]);
 
     await discard(db, action.id);
-    await waitFor(() => expect(result.current).toEqual({ stops: [], current: null, refused: [] }));
+    await waitFor(() =>
+      expect(result.current).toMatchObject({ stops: [], current: null, refused: [] }),
+    );
   });
 
   it("another member's check-in has their name, and a crawl that is over has no current stop", async () => {

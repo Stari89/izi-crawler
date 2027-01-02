@@ -17,8 +17,9 @@ export async function markSyncedNow(db: Queries): Promise<void> {
   await db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [KEY, now]);
 }
 
-// ISO 8601 UTC, so the minute is the first 16 characters. A held time that is later than now
-// (the clock was set back) is written over.
+// ISO 8601 UTC, so the minute is the first 16 characters. It is the minute of the clock: two
+// writes can be a second apart across its turn, and a held time of another minute, a later one
+// too (the clock was set back), is written over.
 const sameMinute = (a: string, b: string) => a.slice(0, 16) === b.slice(0, 16);
 
 // Undefined until the device has answered; null when no sync has ended well on this device.

@@ -186,38 +186,59 @@ const CHECK_INS_SQL = `SELECT c.id, c.place_id, c.person_id, c.name, c.happened_
      WHERE c.crawl_id = ?`;
 const PLACES_SQL = 'SELECT id, name, same_as FROM crawl_places WHERE crawl_id = ?';
 // One row whatever the crawl: the person, and the crawl if the device holds it.
-const CRAWL_SQL = `SELECT c.id, c.ended_at, c.left_at, i.person_id
-     FROM identity i LEFT JOIN crawls c ON c.id = ?`;
+// The invite code is the row's own, not `useCrawl().details`, which hides it once the crawl
+// has ended: here it says whether the end has been read (below).
+const CRAWL_SQL = `SELECT c.id, c.ended_at, c.left_at, i.person_id, d.invite_code
+     FROM identity i LEFT JOIN crawls c ON c.id = ?
+     LEFT JOIN crawl_details d ON d.crawl_id = c.id`;
 
 type CrawlRow = {
   id: string | null;
   ended_at: string | null;
   left_at: string | null;
   person_id: string;
+  invite_code: string | null;
 };
+
+// The stops of a crawl as the device holds it. `restArrives`: the person left the crawl and the
+// device has not read it to its end, so the stops are those up to their leaving and the last
+// one has no end.
+export type HeldStops = CrawlStops & { restArrives: boolean };
+
+// Someone who left gets the crawl's end on their own feed first and the rest of the crawl's
+// feed in a request after it, which can fail or wait for a connection. Until that is read the
+// device holds the stops as they were when the person left, and the crawl's end is not the end
+// of the last of them. The end's last record takes the invite code away, so a code that is
+// still held says the crawl's feed has not been read to its end.
+function restArrives(crawl: CrawlRow | undefined): boolean {
+  if (!crawl || crawl.left_at === null) return false;
+  return crawl.ended_at === null || crawl.invite_code !== null;
+}
 
 function stopsFrom(
   checkIns: readonly CheckInRow[],
   places: readonly PlaceRow[],
   crawl: CrawlRow | undefined,
-): CrawlStops {
-  return buildStops(
+): HeldStops {
+  const rest = restArrives(crawl);
+  const stops = buildStops(
     checkIns,
     places,
-    { endedAt: crawl?.ended_at ?? null, leftAt: crawl?.left_at ?? null },
+    { endedAt: rest ? null : (crawl?.ended_at ?? null), leftAt: crawl?.left_at ?? null },
     crawl?.person_id ?? null,
   );
+  return { ...stops, restArrives: rest };
 }
 
 // Undefined until the device has answered; a crawl it does not hold has no stops.
-export function useStops(crawlId: string): CrawlStops | undefined {
+export function useStops(crawlId: string): HeldStops | undefined {
   const checkIns = useRows<CheckInRow>(
     CHECK_INS_SQL,
     [crawlId],
     ['check_ins', 'crawl_members', 'outbox'],
   );
   const places = useRows<PlaceRow>(PLACES_SQL, [crawlId], ['crawl_places']);
-  const crawls = useRows<CrawlRow>(CRAWL_SQL, [crawlId], ['crawls', 'identity']);
+  const crawls = useRows<CrawlRow>(CRAWL_SQL, [crawlId], ['crawls', 'identity', 'crawl_details']);
   return useMemo(() => {
     if (!checkIns || !places || !crawls) return undefined;
     return stopsFrom(checkIns, places, crawls[0]);

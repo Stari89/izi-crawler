@@ -267,14 +267,28 @@ export function RealStopsTab() {
   // kinds never run at once.
   const busy = discarding.busy || hereToo.busy;
   const { said } = discarding;
-  const onDiscard = (actionId: string) => {
-    hereToo.clear();
-    return discarding.onDiscard(actionId);
+  // The same, known at once: two presses of different kinds can come before the render that
+  // turns the buttons off.
+  const acting = useRef(false);
+  const alone = async (press: () => Promise<void>) => {
+    if (acting.current) return;
+    acting.current = true;
+    try {
+      await press();
+    } finally {
+      acting.current = false;
+    }
   };
-  const onHereToo = (stop: CrawlStop) => {
-    discarding.clear();
-    return hereToo.onHereToo(stop);
-  };
+  const onDiscard = (actionId: string) =>
+    alone(() => {
+      hereToo.clear();
+      return discarding.onDiscard(actionId);
+    });
+  const onHereToo = (stop: CrawlStop) =>
+    alone(() => {
+      discarding.clear();
+      return hereToo.onHereToo(stop);
+    });
   const isFocused = useIsFocused();
   // A line about a press does not wait for the person on another tab.
   if (!isFocused && hereToo.said !== null) hereToo.clear();

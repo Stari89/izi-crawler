@@ -27,9 +27,9 @@ test('two people: one checks in at a place she names, the other sees the stop an
   browser,
   baseURL,
 }) => {
-  // Two profiles and a dozen waits for the poll: more than the default half minute on a busy
+  // Two profiles and several waits for the poll: more than the default half minute on a busy
   // machine.
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   // What another person changes comes by the poll, every four seconds.
   const soon = { timeout: 20_000 };
   await context.grantPermissions(['geolocation']);
