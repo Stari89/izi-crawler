@@ -60,7 +60,10 @@ const current = async (accuracy: Location.Accuracy) =>
     // Android would otherwise bring up a second dialog, to change the phone's location
     // settings, which stays on the screen after the time is up and the check-in is made.
     mayShowUserSettingsDialog: false,
-  });
+    // A browser would otherwise answer with a position it kept, however old (the library asks
+    // it for one of any age). The phones' libraries take no such option and read afresh.
+    ...(isWeb ? { maximumAge: LAST_KNOWN_MAX_AGE_MS } : {}),
+  } as Location.LocationOptions);
 
 // Asks for the permission if it was not given yet, then reads where the device is: the current
 // position, given LOCATION_READ_MS, else the last known one if it is fresh. Never rejects and
@@ -101,7 +104,11 @@ export async function locationPermission(): Promise<LocationPermission> {
     if (permission.granted) return 'granted';
     // Refused, but the system would still ask (Android after one refusal): the press brings
     // the prompt up again, so this is not yet "may not".
-    return permission.canAskAgain ? 'not-asked' : 'denied';
+    // A browser never asks again once it was refused, whatever the library says of it.
+    const isFinal = isWeb
+      ? permission.status === Location.PermissionStatus.DENIED
+      : !permission.canAskAgain;
+    return isFinal ? 'denied' : 'not-asked';
   } catch {
     return 'unknown';
   }

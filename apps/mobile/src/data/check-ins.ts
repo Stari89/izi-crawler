@@ -32,9 +32,22 @@ export function isValidPlaceName(name: string): boolean {
   return placeNameSchema.safeParse(name).success;
 }
 
+// A name as it is compared: one Unicode form, and capitals folded the same way on every phone,
+// whatever its language (through the capitals and back, so that "Straße" is "STRASSE" and a
+// dotless i is an i; the dot a capital İ leaves behind is dropped). Accents count: "Žaba" is
+// not "Zaba".
+const folded = (name: string) =>
+  name
+    .trim()
+    .normalize('NFC')
+    .toUpperCase()
+    .toLowerCase()
+    .normalize('NFC')
+    .replaceAll('\u0307', '');
+
 // Whether two names are one place's: the same but for their capitals, in any alphabet.
 export function isSameName(a: string, b: string): boolean {
-  return a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+  return folded(a) === folded(b);
 }
 
 type PlaceRow = {

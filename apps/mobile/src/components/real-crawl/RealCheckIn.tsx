@@ -198,6 +198,7 @@ export function RealCheckIn({ crawlId }: { crawlId: string }) {
   // choice, unless they are there already.
   const [chosen, setChosen] = useState<string>();
   const [first, setFirst] = useState<string | null>();
+  const [openedEmpty, setOpenedEmpty] = useState<boolean>();
   const { fixture } = useGlobalSearchParams<{ fixture?: string }>();
 
   if (instead !== null) return instead;
@@ -214,8 +215,11 @@ export function RealCheckIn({ crawlId }: { crawlId: string }) {
   );
   if (stops === undefined) return <FormScreen pinBottom>{header}</FormScreen>;
   const places = placesToCheckIn(stops);
-  // A crawl that has been nowhere has no list: the name field is here at once.
-  if (places.length === 0) {
+  // A crawl that has been nowhere has no list: the name field is here at once. It stays for as
+  // long as the screen is open, also when someone else's first check-in arrives meanwhile: the
+  // name being typed must not go, and the button under the finger must not become another.
+  if (openedEmpty === undefined) setOpenedEmpty(places.length === 0);
+  if (openedEmpty ?? places.length === 0) {
     return (
       <FormScreen pinBottom>
         {header}

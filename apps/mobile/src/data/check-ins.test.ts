@@ -394,6 +394,25 @@ describe('checkIn: the place', () => {
     });
   });
 
+  it.each([
+    ['istiklal', 'İSTİKLAL'],
+    ['Kırmızı', 'KIRMIZI'],
+    ['Straße', 'STRASSE'],
+    ['Cafe\u0301 Central', 'Caf\u00e9 Central'],
+  ])('%s and %s are one name', async (held, again) => {
+    const crawlId = await sentCrawl();
+    await checkIn(db, { crawlId, place: typed(held) });
+    await checkIn(db, { crawlId, place: typed(again) });
+    expect(await readPlaces()).toHaveLength(1);
+  });
+
+  it('an accent makes another name', async () => {
+    const crawlId = await sentCrawl();
+    await checkIn(db, { crawlId, place: typed('Žaba') });
+    await checkIn(db, { crawlId, place: typed('Zaba') });
+    expect(await readPlaces()).toHaveLength(2);
+  });
+
   it('capitals outside a to z count as capitals too', async () => {
     const crawlId = await sentCrawl();
     const placeId = await serverPlace(crawlId, 'Pri Žabi', { lat: 46.05, lng: 14.5 });

@@ -989,6 +989,27 @@ describe('what is selected on Check in', () => {
   });
 });
 
+describe('the first stop being named when someone else checks in first', () => {
+  it('keeps the name field and what was typed, and the press checks in at the typed place', async () => {
+    const { crawlId } = await asMember();
+    mockLocation(HERE);
+    await fireEvent.press(button('Check in'));
+    await fireEvent.changeText(await screen.findByLabelText('Name of the place'), 'Zlata riba');
+
+    server.someoneChecksIn(crawlId, 'Bor', LIPA);
+    await sync();
+    await eventually(async () => expect(await heldCheckIns()).toHaveLength(1));
+    // No list took the field's place, and the button is the one that was there.
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByLabelText('Name of the place').props.value).toBe('Zlata riba');
+    aMinuteLater();
+    await fireEvent.press(button('Check in here'));
+    const stop = await screen.findByTestId('stop-current');
+    expect(within(stop).getByText('Zlata riba')).toBeTruthy();
+    expect(screen.getByText('Stops · 2')).toBeTruthy();
+  });
+});
+
 describe('a typed name of a place the crawl holds but has no stop at', () => {
   it('reads no location: the place of a refused check-in is used as it is', async () => {
     const { app, crawlId } = await asAdmin();
