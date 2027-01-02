@@ -215,6 +215,19 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
                 (SELECT count(*) FROM crawl_changes) AS changes,
                 (SELECT count(*) FROM person_changes) AS person_changes`,
       );
+    // The crawl gets a check-in when it has none, by hand: the fixtures that end here have nobody
+    // left who would make one, and without one no ID in use would be sent.
+    await ctx().ds.query(
+      `WITH place AS (
+         INSERT INTO crawl_places (id, crawl_id, name, source, created_at)
+         SELECT $2, c.id, 'By hand', 'user', $4 FROM crawls c
+         WHERE c.id = $1 AND NOT EXISTS (SELECT 1 FROM check_ins k WHERE k.crawl_id = c.id)
+         RETURNING id, crawl_id
+       )
+       INSERT INTO check_ins (id, crawl_id, place_id, happened_at, received_at)
+       SELECT $3, crawl_id, id, $4, $4 FROM place`,
+      [crawlId, uuidV7(), uuidV7(), ctx().clock.now()],
+    );
     const inUse: { check_in: string | null; place: string | null }[] = await ctx().ds.query(
       `SELECT (SELECT id FROM check_ins WHERE crawl_id = $1 LIMIT 1) AS check_in,
               (SELECT id FROM crawl_places WHERE crawl_id = $1 LIMIT 1) AS place
@@ -228,6 +241,10 @@ export function joining(ctx: () => { app: INestApplication; ds: DataSource; cloc
       if (check_in) ids.push([{}, { checkInId: check_in, after: check_in }]);
       if (place) ids.push([{ id: place }, {}]);
     }
+    const isThere: unknown[] = await ctx().ds.query('SELECT 1 FROM crawls WHERE id = $1', [
+      crawlId,
+    ]);
+    if (isThere.length > 0) expect(ids.length).toBeGreaterThanOrEqual(3);
     const before = await written();
     const answers = new Set<string>();
     for (const id of [crawlId, uuidV7()]) {

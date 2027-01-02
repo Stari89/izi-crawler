@@ -27,7 +27,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 | **Venue** | A place the crawl can stop at. It comes from OpenStreetMap or is entered by a user. |
 | **Route** | A reusable, ordered list of venues with a name. It belongs to its author and has no date and no members. It is private, shared by link, or public. |
 | **Crawl route** | A crawl's own ordered list of planned venues. It is optional, and is copied from a route or built in the crawl. |
-| **Check-in** | A member marking the crawl as being at a venue: the venue and a timestamp. A venue the member typed in has the location of the phone that made it. |
+| **Check-in** | A member marking the crawl as being at a venue: the venue and a timestamp. A venue the member typed in has the location of the phone that made it, when the phone gave one. |
 | **Stop** | One visit by the crawl to a venue. The first check-in there creates it, and it lasts until the next check-in elsewhere. |
 | **Chat** | A crawl's message stream: text and photos from members, and log lines the app writes for crawl events. |
 | **SOS** | A help request from one member to the rest of the crawl. Its status is `active` or `resolved`. |

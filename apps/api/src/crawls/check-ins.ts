@@ -90,8 +90,10 @@ export class CheckIns {
 
     let place = await this.placeById(tx, sent.place.id);
     if (place && place.crawl_id !== crawlId) return refused('invalid_action');
-    // Only now, after the IDs: someone who left may be told `crawl_full`, and it must cost them a
-    // check-in the crew sees. Asked first, an ID of their own old check-in would ask for nothing.
+    // Only now, after the IDs: someone who left may be told `crawl_full`, and asking should cost
+    // them a check-in the crew sees. Asked first, an ID of their own old check-in would ask for
+    // nothing. (Two people together still can: one holds an ID in a push that is not committed
+    // yet, and the other's insert below then loses to it.)
     const counted: { count: string }[] = await tx.query(
       'SELECT count(*) AS count FROM check_ins WHERE crawl_id = $1',
       [crawlId],
