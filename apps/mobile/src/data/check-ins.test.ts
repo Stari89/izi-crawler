@@ -260,9 +260,10 @@ describe('checkIn: after', () => {
     const second = await checkIn(db, { crawlId, place: typed('Daktari') });
     const entry = await entryOf(second);
     expect(entry.action.after).toBe(first);
-    // A millisecond after the first, in its row and in what is sent.
+    // Its row is a millisecond after the first. What is sent has the device's own clock: the
+    // server corrects that by the difference between the two clocks.
     expect(await timeOf(second)).toBe(later(2 * MINUTE + 1));
-    expect(entry.action.happenedAt).toBe(later(2 * MINUTE + 1));
+    expect(entry.action.happenedAt).toBe(later(1 * MINUTE));
     // The clock is right again: its own time.
     clockAt(3 * MINUTE);
     const third = await checkIn(db, { crawlId, place: typed('Union') });
@@ -302,6 +303,16 @@ describe('checkIn: after', () => {
     const next = await checkIn(db, { crawlId, place: { placeId } });
     expect((await entryOf(next)).action.after).toBe(mine);
     expect(await timeOf(next)).toBe(later(20 * MINUTE));
+  });
+
+  it('a time spelled with an offset is compared as a time, not as text', async () => {
+    const crawlId = await sentCrawl();
+    const placeId = await serverPlace(crawlId, 'Pri Mari');
+    // 18:10 in UTC; as text it sorts after 18:20 of the device.
+    await serverCheckIn(crawlId, placeId, '2026-12-31T19:10:00+01:00');
+    clockAt(20 * MINUTE);
+    const mine = await checkIn(db, { crawlId, place: { placeId } });
+    expect(await timeOf(mine)).toBe(later(20 * MINUTE));
   });
 
   it('does not count a check-in the server refused, nor one of another crawl', async () => {
@@ -1016,9 +1027,10 @@ describe('imHereToo: one tap on the stop the crew is at', () => {
     expect(await imHereToo(db, { crawlId, placeId: first })).toBe('done');
     const mine = (await readCheckIns()).at(-1)!;
     expect(mine.happened_at).toBe(later(20 * MINUTE + 1));
+    // Sent with the device's own clock, for the server to correct.
     expect((await entryOf(mine.id)).action).toMatchObject({
       after: back,
-      happenedAt: later(20 * MINUTE + 1),
+      happenedAt: later(5 * MINUTE),
     });
     // Not a stop of its own before the crew's, and no second check-in.
     expect(await imHereToo(db, { crawlId, placeId: first })).toBe('here-already');

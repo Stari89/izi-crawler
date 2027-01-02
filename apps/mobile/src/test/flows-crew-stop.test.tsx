@@ -297,6 +297,56 @@ describe('"I\'m here too" on the Stops tab', () => {
     expect(screen.queryByTestId('stops-said')).toBeNull();
   });
 
+  it("on a device whose clock is an hour behind the server's, with no connection: in the stop at one press, and it lands when it happened", async () => {
+    server.setServerClockOffset(60 * 60_000);
+    const { crawlId } = await asMember();
+    await borChecksIn(crawlId, LIPA);
+    await tab('Stops');
+    await goOffline();
+    aMinuteLater();
+    await fireEvent.press(await screen.findByRole('button', { name: HERE_TOO_LIPA }));
+    // Bor's check-in has the server's time, an hour after the device's clock: she is in his stop
+    // all the same, and the button is gone.
+    expect(await screen.findByText('Bor and You')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /here too/ })).toBeNull();
+
+    // The crew moves on before her check-in is sent.
+    for (let minute = 0; minute < 10; minute++) aMinuteLater();
+    server.someoneChecksIn(crawlId, 'Bor', KLOBUKI);
+    for (let minute = 0; minute < 10; minute++) aMinuteLater();
+    await goOnline();
+    await waitFor(() => expect(server.checkInsOf(crawlId)).toHaveLength(3));
+    // Hers is between the two, where it happened: it does not move the crew back.
+    const byTime = [...server.checkInsOf(crawlId)].sort((a, b) =>
+      a.happenedAt.localeCompare(b.happenedAt),
+    );
+    expect(byTime.map((one) => one.placeId)).toEqual([LIPA.id, LIPA.id, KLOBUKI.id]);
+    await waitFor(() =>
+      expect(within(screen.getByTestId('stop-current')).getByText('Pet klobukov')).toBeTruthy(),
+    );
+    expect(screen.getByText('Stops · 2')).toBeTruthy();
+  });
+
+  it('one line for the tab: "Discard" takes away what "I\'m here too" said', async () => {
+    const { crawlId } = await asMember();
+    await borChecksIn(crawlId, LIPA);
+    await tab('Stops');
+    await goOffline();
+    aMinuteLater();
+    // The line and a check-in to discard at once, which the screen cannot get by itself: the
+    // check-in is written, and the answer says the crew had moved.
+    const actual = jest.requireActual<typeof import('@/data/stops')>('@/data/stops');
+    jest.mocked(imHereToo).mockImplementationOnce(async (...args) => {
+      await actual.imHereToo(...args);
+      return 'moved';
+    });
+    await fireEvent.press(await screen.findByRole('button', { name: HERE_TOO_LIPA }));
+    expect(await screen.findByTestId('stops-said')).toHaveTextContent(/The crew has moved on/);
+    await fireEvent.press(await screen.findByRole('button', { name: /^Discard/ }));
+    expect(await screen.findByRole('button', { name: HERE_TOO_LIPA })).toBeTruthy();
+    expect(screen.queryByTestId('stops-said')).toBeNull();
+  });
+
   it('on a stop whose place was merged into another: one press, and the place as its check-in has it is sent', async () => {
     const { crawlId } = await asMember();
     await borChecksIn(crawlId, LIPA);

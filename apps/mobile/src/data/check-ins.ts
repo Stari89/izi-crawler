@@ -148,10 +148,12 @@ async function newestCheckIn(
   return newest ? { id: newest.id, happenedAt: newest.happenedAt } : null;
 }
 
-// The time of a check-in made now: the device's clock, but never at or before the newest
-// check-in the device holds. Those have the server's times, and a device whose clock is behind
-// would otherwise put its check-in before them: not in the stop the person is at, and "I'm here
-// too" would be offered again and again.
+// The time of this device's row of a check-in made now: the device's clock, but never at or
+// before the newest check-in the device holds. Those have the server's times, and a device whose
+// clock is behind would otherwise put its own row before them: not in the stop the person is
+// at, and "I'm here too" would be offered again and again. It is the row's time only, until the
+// server's record replaces the row: the action is sent with the device's own clock, which is
+// what the server corrects by the difference between the two clocks.
 function timeAfter(newest: { happenedAt: string } | null): string {
   const now = nowIso();
   if (newest === null) return now;
@@ -192,13 +194,13 @@ export async function checkInWithin(
   // Before the row of this check-in is there.
   const newest = await newestCheckIn(tx, crawl.id);
   const after = newest?.id ?? null;
-  const happenedAt = timeAfter(newest);
+  const happenedAt = nowIso();
   const sent = await placeFor(tx, crawl.id, place, id);
   const me = await tx.get<{ name: string | null }>('SELECT name FROM me WHERE id = 1');
   await tx.run(
     `INSERT INTO check_ins (id, crawl_id, place_id, person_id, name, happened_at, pending_action_id)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [checkInId, crawl.id, sent.id, identity.personId, me?.name ?? null, happenedAt, id],
+    [checkInId, crawl.id, sent.id, identity.personId, me?.name ?? null, timeAfter(newest), id],
   );
   await enqueue(tx, {
     id,

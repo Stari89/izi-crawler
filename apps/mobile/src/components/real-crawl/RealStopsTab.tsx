@@ -263,8 +263,10 @@ export function RealStopsTab() {
   const now = useNow();
   const discarding = useDiscardCheckIn();
   const hereToo = useImHereToo(crawl.id);
-  // One line for the tab: a press takes away what the other kind of press said.
-  const { busy, said } = discarding;
+  // One line for the tab: a press takes away what the other kind of press said, and the two
+  // kinds never run at once.
+  const busy = discarding.busy || hereToo.busy;
+  const { said } = discarding;
   const onDiscard = (actionId: string) => {
     hereToo.clear();
     return discarding.onDiscard(actionId);
@@ -276,6 +278,7 @@ export function RealStopsTab() {
   const isFocused = useIsFocused();
   // A line about a press does not wait for the person on another tab.
   if (!isFocused && hereToo.said !== null) hereToo.clear();
+  if (!isFocused && discarding.said !== null) discarding.clear();
 
   if (data === undefined) return <View style={styles.fill} />;
   const { stops, refused } = data;
@@ -309,7 +312,7 @@ export function RealStopsTab() {
           key={stop.id}
           stop={stop}
           now={now}
-          busy={busy || hereToo.busy}
+          busy={busy}
           onDiscard={(actionId) => void onDiscard(actionId)}
           onHereToo={stop.isCurrent && !stop.iAmHere ? () => void onHereToo(stop) : undefined}
         />
