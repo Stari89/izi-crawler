@@ -27,6 +27,9 @@ test('two people: one checks in at a place she names, the other sees the stop an
   browser,
   baseURL,
 }) => {
+  // Two profiles and a dozen waits for the poll: more than the default half minute on a busy
+  // machine.
+  test.setTimeout(120_000);
   // What another person changes comes by the poll, every four seconds.
   const soon = { timeout: 20_000 };
   await context.grantPermissions(['geolocation']);
@@ -128,6 +131,7 @@ test('two people: one checks in at a place she names, the other sees the stop an
     ).toBeVisible();
     // Home's card says the same.
     await page.goto('/crawls');
+    await expect(page.getByText('Live now', { exact: true })).toBeVisible();
     await expect(page.getByText('Crew is at Pet klobukov', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back to crawl' }).click();
     await page.getByRole('tab', { name: 'Stops' }).click();
