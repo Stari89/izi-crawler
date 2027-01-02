@@ -1,6 +1,11 @@
 import { REFUSALS } from '@izi-crawler/shared';
 
-import { FIXTURE_CRAWL_ID, FIXTURE_INVITE_CODE, FIXTURE_MEMBER_ID } from '@/dev/fixture-ids';
+import {
+  FIXTURE_CRAWL_ID,
+  fixtureCheckInId,
+  FIXTURE_INVITE_CODE,
+  FIXTURE_MEMBER_ID,
+} from '@/dev/fixture-ids';
 
 import type { Queries } from '../db/types';
 import { enqueue } from '../outbox/entries';
@@ -332,7 +337,7 @@ async function insertCheckIn(
   );
 }
 
-const checkInId = (n: number) => `00000000-0000-7000-8000-0000000f000${n}`;
+const checkInId = fixtureCheckInId;
 
 // Bor's crawl, three stops into the night, with Ana a plain member of it. Bor opened the first
 // two, and Cita came to the second; someone who has since deleted their data was at the first.
@@ -341,7 +346,11 @@ const checkInId = (n: number) => `00000000-0000-7000-8000-0000000f000${n}`;
 // members and with the check-ins up to that moment. With `endedAt`, the crawl ended then.
 async function insertNight(
   db: Queries,
-  { leftAt = null, endedAt = null }: { leftAt?: string | null; endedAt?: string | null } = {},
+  {
+    leftAt = null,
+    endedAt = null,
+    asAdmin = false,
+  }: { leftAt?: string | null; endedAt?: string | null; asAdmin?: boolean } = {},
 ): Promise<void> {
   await insertFixtureIdentity(db, true);
   await db.run("INSERT INTO me (id, name, server_name) VALUES (1, 'Ana', 'Ana')");
@@ -354,7 +363,7 @@ async function insertNight(
     await insertMember(db, {
       personId: PERSON_ID,
       name: 'Ana',
-      isAdmin: false,
+      isAdmin: asAdmin,
       joinedAt: '2026-12-18T19:25:00.000Z',
     });
   }
@@ -406,6 +415,14 @@ async function insertNight(
 }
 
 export const stops: Fixture = { name: 'stops', clock: CLOCK, load: (db) => insertNight(db) };
+
+// The same night with Ana an admin of it, beside Bor: she may change every stop's venue and
+// undo every check-in.
+export const stopsAdmin: Fixture = {
+  name: 'stops-admin',
+  clock: CLOCK,
+  load: (db) => insertNight(db, { asAdmin: true }),
+};
 
 // The morning after: the night ended at five past eleven, with its three stops.
 export const pastStops: Fixture = {

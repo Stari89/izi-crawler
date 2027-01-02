@@ -90,6 +90,7 @@ export function NumberedStops({
         return onPress ? (
           <Pressable
             key={stop.id}
+            testID="numbered-stop"
             accessibilityRole="button"
             accessibilityLabel={stop.detail ? `${stop.name}, ${stop.detail}` : stop.name}
             onPress={() => onPress(stop.id)}

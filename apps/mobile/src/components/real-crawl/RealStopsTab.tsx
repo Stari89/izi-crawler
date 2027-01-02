@@ -1,7 +1,7 @@
-import { useIsFocused } from 'expo-router';
-import { Clock } from 'lucide-react-native';
+import { router, useIsFocused } from 'expo-router';
+import { ChevronRight, Clock } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Card, GradientCard } from '@/components/ui/card';
@@ -23,6 +23,7 @@ import { useNow } from '@/lib/use-now';
 import { colors, fonts } from '@/theme/tokens';
 
 import { useRealCrawl, useStopsOfRealCrawl } from './real-crawl-context';
+import { useStopHref } from './use-ended-exit';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -47,8 +48,21 @@ export function timesLine(stop: CrawlStop, now: string): string {
 const ON_ITS_WAY =
   'A try to send it has gone out. It can be discarded only once the server has answered.';
 
-// The person's own check-in here that has not been sent, with "Discard". A check-in that made
-// the stop says so on the stop itself; one that only added the person to it says so here.
+// The line of a stop's row for the person's own check-in there that has not been sent. A
+// check-in that made the stop says so on the stop itself; one that only added the person to it
+// says whose it is. Its "Discard" is on the Stop screen, which the row opens.
+export function WaitingLine({ madeTheStop }: { madeTheStop: boolean }) {
+  return (
+    <View style={[styles.waiting, styles.waitingLine]}>
+      <Clock size={14} color={colors.mutedForeground} />
+      <Text style={styles.sub}>
+        {madeTheStop ? 'Waiting to send' : 'Your check-in is waiting to send'}
+      </Text>
+    </View>
+  );
+}
+
+// The person's own check-in that has not been sent, with "Discard", on the Stop screen.
 export function Unsent({
   unsent,
   placeName,
@@ -85,43 +99,54 @@ export function Unsent({
   );
 }
 
-// `onHereToo` is given for the stop the crew is at, while this person has no check-in there:
-// the row then has "I'm here too".
+// The row opens the Stop screen. `onHereToo` is given for the stop the crew is at, while this
+// person has no check-in there: the row then has "I'm here too", beside the part that opens the
+// stop and never inside it, so that neither press takes the other's.
 export function StopRow({
   stop,
   now,
   busy,
-  onDiscard,
+  onOpen,
   onHereToo,
 }: {
   stop: CrawlStop;
   now: string;
   busy: boolean;
-  onDiscard: (actionId: string) => void;
+  onOpen: () => void;
   onHereToo?: () => void;
 }) {
   const isWaiting = stop.sendState === 'waiting';
+  const times = timesLine(stop, now);
+  const people = peopleLine(stop.people);
   const body = (
     <>
-      {/* Only what the server has not got is dimmed; its "Discard" stays clear. */}
-      <View style={isWaiting ? styles.dimmed : null}>
-        <Text numberOfLines={1} style={styles.name}>
-          {stop.placeName}
-        </Text>
-        <View style={styles.subRow}>
-          {stop.isCurrent && (
-            <View style={styles.dot}>
-              <LiveDot />
-            </View>
-          )}
-          <Text numberOfLines={1} style={styles.sub}>
-            {timesLine(stop, now)}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${stop.placeName}, ${times}, ${people}`}
+        onPress={onOpen}
+        style={styles.spread}
+      >
+        {/* Only what the server has not got is dimmed. */}
+        <View style={[styles.fill, isWaiting ? styles.dimmed : null]}>
+          <Text numberOfLines={1} style={styles.name}>
+            {stop.placeName}
+          </Text>
+          <View style={styles.subRow}>
+            {stop.isCurrent && (
+              <View style={styles.dot}>
+                <LiveDot />
+              </View>
+            )}
+            <Text numberOfLines={1} style={styles.sub}>
+              {times}
+            </Text>
+          </View>
+          <Text numberOfLines={1} style={[styles.sub, styles.people]}>
+            {people}
           </Text>
         </View>
-        <Text numberOfLines={1} style={[styles.sub, styles.people]}>
-          {peopleLine(stop.people)}
-        </Text>
-      </View>
+        <ChevronRight size={18} color={colors.mutedForeground} />
+      </Pressable>
       {onHereToo && (
         <View style={styles.hereToo}>
           {/* Named with its place: the Check in screen, which can be open over this tab, has a
@@ -136,14 +161,7 @@ export function StopRow({
         </View>
       )}
       {stop.myUnsent.map((unsent, index) => (
-        <Unsent
-          key={unsent.checkInId}
-          unsent={unsent}
-          placeName={stop.placeName}
-          madeTheStop={isWaiting && index === 0}
-          busy={busy}
-          onDiscard={onDiscard}
-        />
+        <WaitingLine key={unsent.checkInId} madeTheStop={isWaiting && index === 0} />
       ))}
     </>
   );
@@ -254,9 +272,10 @@ export function useImHereToo(crawlId: string) {
 }
 
 // The Stops tab of a crawl from the device's database: every stop, the newest first, with when
-// the crew arrived, how long it stayed and who checked in. A stop this person made with no
-// connection shows at once, dimmed, with "Waiting to send" and "Discard". The stop the crew is
-// at has "I'm here too" for a person who has not checked in there.
+// the crew arrived, how long it stayed and who checked in. A row opens the Stop screen. A stop
+// this person made with no connection shows at once, dimmed, with "Waiting to send" (its
+// "Discard" is on the Stop screen). The stop the crew is at has "I'm here too" for a person who
+// has not checked in there.
 export function RealStopsTab() {
   const { crawl } = useRealCrawl();
   const data = useStopsOfRealCrawl();
@@ -289,6 +308,7 @@ export function RealStopsTab() {
       discarding.clear();
       return hereToo.onHereToo(stop);
     });
+  const stopHref = useStopHref(crawl.id);
   const isFocused = useIsFocused();
   // A line about a press does not wait for the person on another tab.
   if (!isFocused && hereToo.said !== null) hereToo.clear();
@@ -327,7 +347,7 @@ export function RealStopsTab() {
           stop={stop}
           now={now}
           busy={busy}
-          onDiscard={(actionId) => void onDiscard(actionId)}
+          onOpen={() => router.push(stopHref(stop.id))}
           onHereToo={stop.isCurrent && !stop.iAmHere ? () => void onHereToo(stop) : undefined}
         />
       ))}
@@ -349,5 +369,6 @@ const styles = StyleSheet.create({
   hereToo: { marginTop: 10, alignItems: 'flex-start' },
   unsent: { marginTop: 10, gap: 6 },
   waiting: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  waitingLine: { flex: 0, marginTop: 8 },
   said: { fontSize: 12.5 },
 });

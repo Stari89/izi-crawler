@@ -1,4 +1,4 @@
-import { Redirect, Stack, useIsFocused } from 'expo-router';
+import { Redirect, router, Stack, useIsFocused } from 'expo-router';
 import { View } from 'react-native';
 
 import { FormScreen } from '@/components/FormScreen';
@@ -11,8 +11,8 @@ import { type CrawlStop, useStops } from '@/data/stops';
 import { formatDay, formatDuration, formatTime } from '@/lib/dates';
 import { colors, fonts } from '@/theme/tokens';
 
-import { RefusedRow, Unsent, useDiscardCheckIn } from './RealStopsTab';
-import { useCrawlHref } from './use-ended-exit';
+import { RefusedRow, useDiscardCheckIn, WaitingLine } from './RealStopsTab';
+import { useCrawlHref, useStopHref } from './use-ended-exit';
 
 // "22:10 · 35 min": when the crew arrived and how long it stayed. The time alone where nothing
 // says how long: the last stop of a crawl the person left, which is still on.
@@ -25,15 +25,16 @@ export function pastStopLine(stop: CrawlStop): string {
 
 // The Past crawl of a crawl from the device's database: only what is true of it. The card says
 // how many stops there were, and under it they are listed, the oldest first and numbered, each
-// with when the crew arrived and how long it stayed. Their map and "Watch the montage" come
-// with their features, and a stop opens nothing until the Stop screen is built. A check-in of
-// the person's own that the server refused, or that still waits to be sent, is here to be
-// discarded (the crawl's own screens are closed by now). A crawl the person left is a past
+// with when the crew arrived and how long it stayed; a stop opens the Stop screen, read-only.
+// Their map and "Watch the montage" come with their features. A check-in of the person's own
+// that the server refused is here to be discarded (the crawl's own screens are closed by now);
+// one that still waits to be sent says so on its stop, and is discarded on the Stop screen. A crawl the person left is a past
 // crawl for them while it is still on: the device holds it as it was when they left, and the
 // rest of it arrives when it ends.
 export function RealPastCrawl({ crawlId }: { crawlId: string }) {
   const data = useCrawl(crawlId);
   const mapHref = useCrawlHref(crawlId, 'map');
+  const stopHref = useStopHref(crawlId);
   const isFocused = useIsFocused();
   const stops = useStops(crawlId);
   const { busy, said, onDiscard } = useDiscardCheckIn();
@@ -89,22 +90,19 @@ export function RealPastCrawl({ crawlId }: { crawlId: string }) {
               id: stop.id,
               name: stop.placeName,
               detail: pastStopLine(stop),
-              // Only what the server has not got is dimmed; its "Discard" stays clear.
+              // Only what the server has not got is dimmed.
               dimmed: stop.sendState === 'waiting',
               below:
                 stop.myUnsent.length === 0
                   ? undefined
                   : stop.myUnsent.map((unsent, index) => (
-                      <Unsent
+                      <WaitingLine
                         key={unsent.checkInId}
-                        unsent={unsent}
-                        placeName={stop.placeName}
                         madeTheStop={stop.sendState === 'waiting' && index === 0}
-                        busy={busy}
-                        onDiscard={(actionId) => void onDiscard(actionId)}
                       />
                     )),
             }))}
+            onPress={(stopId) => router.push(stopHref(stopId))}
           />
         </View>
       )}

@@ -168,9 +168,7 @@ test("a crawl shows its details and its feed's position as the device stores the
   server.someoneAsks(crawlId!, 'Dora');
   server.someoneAsks(crawlId!, 'Edo', { removedEarlier: true });
   await press('Sync now');
-  expect(
-    await screen.findByText('Requests to join held: 2 (1 removed earlier)'),
-  ).toBeTruthy();
+  expect(await screen.findByText('Requests to join held: 2 (1 removed earlier)')).toBeTruthy();
 
   server.crawlEnds(crawlId!);
   await press('Sync now');

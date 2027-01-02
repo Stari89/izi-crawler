@@ -79,11 +79,7 @@ export default function RouteScreen() {
               >
                 {stop.name}
               </Text>
-              <IconButton
-                icon={Trash2}
-                label={`Remove ${stop.name}`}
-                onPress={() => {}}
-              />
+              <IconButton icon={Trash2} label={`Remove ${stop.name}`} onPress={() => {}} />
             </View>
           ))}
         </CardRows>

@@ -8,7 +8,12 @@ import {
   PLANNED_CRAWL_ID,
 } from '@/sample';
 
-import { FIXTURE_CRAWL_ID, FIXTURE_INVITE_CODE, FIXTURE_MEMBER_ID } from './fixture-ids';
+import {
+  FIXTURE_CRAWL_ID,
+  fixtureCheckInId,
+  FIXTURE_INVITE_CODE,
+  FIXTURE_MEMBER_ID,
+} from './fixture-ids';
 
 export type ScreenEntry = {
   group: string;
@@ -37,6 +42,32 @@ const fixtureCrawl = (
   variant,
   needsFixture: true,
 });
+
+// The Stop screen of the fixtures' night, or its "Change venue", for the stop that holds the
+// check-in with this number.
+const fixtureStop = (
+  title: string,
+  checkIn: number,
+  fixture: string,
+  variant: string,
+  screen: 'stop' | 'venue' = 'stop',
+): ScreenEntry => {
+  const path =
+    screen === 'venue'
+      ? ('/crawl/[crawlId]/stop/[stopId]/venue' as const)
+      : ('/crawl/[crawlId]/stop/[stopId]' as const);
+  return {
+    group: fixture === 'past-stops' || fixture === 'left-stops' ? 'After the crawl' : 'Crawl',
+    title,
+    href: {
+      pathname: path,
+      params: { crawlId: FIXTURE_CRAWL_ID, stopId: fixtureCheckInId(checkIn), fixture },
+    },
+    path,
+    variant,
+    needsFixture: true,
+  };
+};
 
 // A member's sheet, of Bor in the fixtures' crawl.
 const memberSheet = (title: string, fixture: string, variant?: string): ScreenEntry => ({
@@ -281,6 +312,11 @@ export const screenList: ScreenEntry[] = [
     variant: 'real crawl',
     needsFixture: true,
   },
+  fixtureStop('Stop (real crawl, a member)', 1, 'stops', 'real crawl'),
+  fixtureStop('Stop (real crawl, an admin)', 1, 'stops-admin', 'admin'),
+  fixtureStop('Stop (real crawl, the current one)', 7, 'stops-admin', 'current'),
+  fixtureStop('Stop (waiting to send)', 9, 'stops-waiting', 'waiting to send'),
+  fixtureStop('Change venue', 4, 'stops-admin', 'real crawl', 'venue'),
   fixtureCrawl('Chat (real crawl)', 'chat', 'in-a-crawl', 'real crawl'),
   fixtureCrawl('Chat (crew strip)', 'chat', 'stops', 'crew strip'),
   fixtureCrawl('Crew (real crawl)', 'crew', 'in-a-crawl', 'real crawl'),
@@ -392,6 +428,8 @@ export const screenList: ScreenEntry[] = [
   fixtureCrawl('Past crawl (real crawl)', 'past', 'ended-crawl', 'real crawl'),
   fixtureCrawl('Past crawl (stops)', 'past', 'past-stops', 'stops'),
   fixtureCrawl('Past crawl (stops, left and still on)', 'past', 'left-stops', 'stops, left'),
+  fixtureStop('Stop (past crawl)', 4, 'past-stops', 'past crawl'),
+  fixtureStop('Stop (left and still on)', 4, 'left-stops', 'left'),
   fixtureCrawl(
     'Past crawl (real crawl, left and still on)',
     'past',

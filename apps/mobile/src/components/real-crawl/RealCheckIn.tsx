@@ -43,7 +43,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 // The crawl of a screen that checks in: what every screen of a crawl that is on does first.
 // `leave` goes to the crawl's Stops tab, where the new stop shows.
-function useCheckInCrawl(crawlId: string) {
+export function useCheckInCrawl(crawlId: string) {
   const data = useCrawl(crawlId);
   const endedExit = useEndedExit(data === null ? null : data?.crawl);
   const pastHref = useCrawlHref(crawlId, 'past');
@@ -60,7 +60,7 @@ function useCheckInCrawl(crawlId: string) {
 
 // Whether the screen is still the one the person is looking at: it is mounted and on top. An
 // answer that comes after they went back must not act for them.
-function useIsOpen() {
+export function useIsOpen() {
   const isFocused = useIsFocused();
   const isOpen = useRef(false);
   useEffect(() => {

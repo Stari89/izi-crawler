@@ -14,7 +14,11 @@ import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { colors, fonts } from '@/theme/tokens';
 
-const fieldLabel = { fontFamily: fonts.bodySemibold, fontSize: 12.5, color: colors.mutedForeground };
+const fieldLabel = {
+  fontFamily: fonts.bodySemibold,
+  fontSize: 12.5,
+  color: colors.mutedForeground,
+};
 
 export default function PlanScreen() {
   const { routeId } = useLocalSearchParams<{ routeId?: string }>();

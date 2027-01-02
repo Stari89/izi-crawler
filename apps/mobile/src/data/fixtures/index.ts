@@ -12,6 +12,7 @@ import {
   startedOffline,
   startRefused,
   stops,
+  stopsAdmin,
   stopsWaiting,
   waitingToJoin,
 } from './crawl-fixtures';
@@ -45,6 +46,7 @@ export const fixtureLibrary: {
     'left-crawl': leftCrawl,
     removed,
     stops,
+    'stops-admin': stopsAdmin,
     'stops-waiting': stopsWaiting,
     'past-stops': pastStops,
     'left-stops': leftStops,

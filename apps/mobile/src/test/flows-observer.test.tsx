@@ -50,7 +50,7 @@ test('the Crew tab has no distance from the observer and no Directions', async (
   expect(screen.getByText(`Members · ${crawl.members.length}`)).toBeTruthy();
 });
 
-test("the chat shows \"Observers can't write in this crawl.\"", async () => {
+test('the chat shows "Observers can\'t write in this crawl."', async () => {
   await renderApp(`${base}/chat`);
   expect(screen.getByText("Observers can't write in this crawl.")).toBeTruthy();
   expect(screen.queryByPlaceholderText('Message')).toBeNull();

@@ -50,3 +50,18 @@ export function useCrawlHref(crawlId: string, screen: 'map' | 'stops' | 'past'):
   if (screen === 'stops') return { pathname: '/crawl/[crawlId]/stops', params };
   return { pathname: '/crawl/[crawlId]/past', params };
 }
+
+// The Stop screen of the same crawl, or its "Change venue", for the stop that holds this
+// check-in: a stop is named by any of its check-ins. The fixture is named again, as above.
+export function useStopHref(crawlId: string): (checkInId: string, venue?: 'venue') => Href {
+  const { fixture } = useGlobalSearchParams<{ fixture?: string }>();
+  return (checkInId, venue) => {
+    const params =
+      typeof fixture === 'string'
+        ? { crawlId, stopId: checkInId, fixture }
+        : { crawlId, stopId: checkInId };
+    return venue
+      ? { pathname: '/crawl/[crawlId]/stop/[stopId]/venue', params }
+      : { pathname: '/crawl/[crawlId]/stop/[stopId]', params };
+  };
+}

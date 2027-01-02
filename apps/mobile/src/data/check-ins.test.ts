@@ -897,7 +897,7 @@ describe('what the Stops tab reads', () => {
     }
     const { result } = await renderDataHook(db, () => useStops(crawlId));
     await waitFor(() => expect(result.current?.stops).toHaveLength(1));
-    expect(result.current!.stops[0]!.people).toEqual([
+    expect(result.current!.stops[0]!.people).toMatchObject([
       { checkInId: theirs, personId: 'bea', name: 'Bea', isMe: false },
     ]);
 
@@ -928,11 +928,24 @@ describe('what the Stops tab reads', () => {
       arrivedAt: PINNED_TIME,
       leftAt: null,
       isCurrent: true,
-      people: [{ checkInId, personId: identity.personId, name: 'Ana', isMe: true }],
+      people: [
+        {
+          checkInId,
+          personId: identity.personId,
+          name: 'Ana',
+          isMe: true,
+          at: PINNED_TIME,
+          count: 1,
+          // It waits: it is discarded, not undone.
+          undo: null,
+        },
+      ],
       sendState: 'waiting',
       iAmHere: true,
       checkInPlaceId: action.place.id,
       myUnsent: [{ checkInId, actionId: action.id, onItsWay: false }],
+      checkInIds: [checkInId],
+      changeVenueWith: null,
     });
     expect(result.current!.current).toBe(result.current!.stops[0]);
     expect(placesToCheckIn(result.current!)).toEqual([
