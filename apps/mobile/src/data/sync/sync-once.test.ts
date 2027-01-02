@@ -260,6 +260,33 @@ describe('when the device last heard from the server', () => {
     await seen.unmount();
   });
 
+  it('is written once a minute at most, however often the device syncs', async () => {
+    const at = (ms: number) => setClock(() => new Date(Date.parse(PINNED_TIME) + ms));
+    const written = jest.fn();
+    const stop = db.onChange((tables) => {
+      if (tables.has('meta')) written();
+    });
+    await syncOnce(deps());
+    expect(written).toHaveBeenCalledTimes(1);
+    at(4_000);
+    await syncOnce(deps());
+    at(59_000);
+    await syncOnce(deps());
+    expect(written).toHaveBeenCalledTimes(1);
+    expect(await lastOk()).toEqual({ value: PINNED_TIME });
+    at(60_000);
+    await syncOnce(deps());
+    expect(written).toHaveBeenCalledTimes(2);
+    expect(await lastOk()).toEqual({
+      value: new Date(Date.parse(PINNED_TIME) + 60_000).toISOString(),
+    });
+    // The clock was set back: the time held is later than now, and is written over.
+    at(0);
+    await syncOnce(deps());
+    expect(await lastOk()).toEqual({ value: PINNED_TIME });
+    stop();
+  });
+
   it('is not written by a cycle whose push or pull failed, or that had no connection', async () => {
     await setName(db, 'Ana');
     // The push fails and the pull gets through, then the other way round.

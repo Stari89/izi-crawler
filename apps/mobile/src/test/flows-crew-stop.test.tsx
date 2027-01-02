@@ -2,6 +2,8 @@ import { act, cleanup, waitFor, within } from '@testing-library/react-native';
 import { fireEvent, screen } from 'expo-router/testing-library';
 
 import { closeSharedAppData, sharedAppData } from '@/data/app/shared-app-data';
+import { DatabaseChangingError } from '@/data/app/switching-database';
+import { NotInCrawlError } from '@/data/check-ins';
 import { resetClock, setClock } from '@/data/clock';
 import { resetOnline, setSystemOnline } from '@/data/online';
 import { imHereToo } from '@/data/stops';
@@ -295,6 +297,46 @@ describe('"I\'m here too" on the Stops tab', () => {
     expect(screen.queryByTestId('stops-said')).toBeNull();
   });
 
+  it('on a stop whose place was merged into another: one press, and the place as its check-in has it is sent', async () => {
+    const { crawlId } = await asMember();
+    await borChecksIn(crawlId, LIPA);
+    await borChecksIn(crawlId, KLOBUKI);
+    await tab('Stops');
+    await screen.findByText('Stops · 2');
+    // Someone said the second place is the first: one stop, shown as Gostilna Lipa.
+    await act(async () => {
+      await db().run('UPDATE crawl_places SET same_as = ? WHERE id = ?', [LIPA.id, KLOBUKI.id]);
+    });
+    await screen.findByText('Stops · 1');
+    aMinuteLater();
+    await fireEvent.press(await screen.findByRole('button', { name: HERE_TOO_LIPA }));
+    expect(await screen.findByText('Bor and You')).toBeTruthy();
+    expect(screen.queryByTestId('stops-said')).toBeNull();
+    expect((await heldCheckIns()).at(-1)).toMatchObject({ place_id: KLOBUKI.id });
+  });
+
+  it('says nothing when the person is no longer in the crawl as the button is pressed', async () => {
+    const { crawlId } = await asMember();
+    await borChecksIn(crawlId, LIPA);
+    await tab('Stops');
+    jest.mocked(imHereToo).mockRejectedValueOnce(new NotInCrawlError());
+    await fireEvent.press(await screen.findByRole('button', { name: HERE_TOO_LIPA }));
+    await waitFor(() => expect(jest.mocked(imHereToo)).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button(HERE_TOO_LIPA)).toBeEnabled());
+    expect(screen.queryByTestId('stops-said')).toBeNull();
+  });
+
+  it('says "Could not check in just now" while the database is changing', async () => {
+    const { crawlId } = await asMember();
+    await borChecksIn(crawlId, LIPA);
+    await tab('Stops');
+    jest.mocked(imHereToo).mockRejectedValueOnce(new DatabaseChangingError());
+    await fireEvent.press(await screen.findByRole('button', { name: HERE_TOO_LIPA }));
+    expect(await screen.findByTestId('stops-said')).toHaveTextContent(
+      'Could not check in just now. Try again.',
+    );
+  });
+
   it('says "Could not check in" when the device cannot write it, and works on the next press', async () => {
     const { crawlId } = await asMember();
     await borChecksIn(crawlId, LIPA);
@@ -362,7 +404,11 @@ describe('the crew strip', () => {
     const { app, crawlId } = await asAdmin();
     await checkInAt(app, crawlId, 'Gostilna Lipa');
     await waitFor(() => expect(server.checkInsOf(crawlId)).toHaveLength(1));
-    await sync();
+    // The last sync is a minute after the stop began, so the two times read differently.
+    aMinuteLater();
+    await act(async () => {
+      await appData().syncNow();
+    });
     await tab('Map');
     const strip = await screen.findByTestId('crew-strip');
     expect(within(strip).getByText(AT_LIPA)).toBeTruthy();
@@ -480,13 +526,23 @@ describe('"With the crew" on the Crew tab', () => {
     expect(screen.queryByText(WITH_THE_CREW)).toBeNull();
   });
 
-  it('an admin sees it on the rows that open a sheet too, and the row is named with it', async () => {
+  it('in the fixture: on Bor and Cita, who are at Zlata riba, and not on Ana', async () => {
     await renderApp(`/crawl/${FIXTURE_CRAWL_ID}/crew?fixture=stops`);
     await screen.findByText('Members · 3');
-    // Bor and Cita are at Zlata riba; Ana is not.
     expect(isWithTheCrew('Bor')).toBe(true);
     expect(isWithTheCrew('Cita')).toBe(true);
     expect(isWithTheCrew('Ana')).toBe(false);
+  });
+
+  it('an admin sees it on the rows that open a sheet too, and the row is named with it', async () => {
+    const { crawlId } = await asAdmin();
+    await borChecksIn(crawlId, LIPA);
+    await tab('Crew');
+    await screen.findByText('Members · 2');
+    await waitFor(() => expect(isWithTheCrew('Bor')).toBe(true));
+    expect(isWithTheCrew('Ana')).toBe(false);
+    // Bor's row is a button for the admin, and its name says the line too.
+    expect(screen.getByRole('button', { name: 'Bor, With the crew' })).toBeTruthy();
   });
 });
 

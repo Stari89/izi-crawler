@@ -126,7 +126,10 @@ async function placeFor(
 
 // The newest check-in of the crawl the device holds, in the shared order, its own unsent ones
 // included. One the server refused is not in the crawl and does not count.
-async function newestCheckIn(tx: Queries, crawlId: string): Promise<string | null> {
+async function newestCheckIn(
+  tx: Queries,
+  crawlId: string,
+): Promise<{ id: string; happenedAt: string } | null> {
   const rows = await tx.all<{ id: string; place_id: string; happened_at: string }>(
     `SELECT c.id, c.place_id, c.happened_at
      FROM check_ins c LEFT JOIN outbox o ON o.id = c.pending_action_id
@@ -141,7 +144,20 @@ async function newestCheckIn(tx: Queries, crawlId: string): Promise<string | nul
       happenedAt: row.happened_at,
     }))
     .sort(compareCheckIns);
-  return ordered.at(-1)?.id ?? null;
+  const newest = ordered.at(-1);
+  return newest ? { id: newest.id, happenedAt: newest.happenedAt } : null;
+}
+
+// The time of a check-in made now: the device's clock, but never at or before the newest
+// check-in the device holds. Those have the server's times, and a device whose clock is behind
+// would otherwise put its check-in before them: not in the stop the person is at, and "I'm here
+// too" would be offered again and again.
+function timeAfter(newest: { happenedAt: string } | null): string {
+  const now = nowIso();
+  if (newest === null) return now;
+  // As times, not as text: a time can be spelled with an offset.
+  const held = new Date(newest.happenedAt).getTime();
+  return new Date(now).getTime() > held ? now : new Date(held + 1).toISOString();
 }
 
 // Returns the check-in's ID. Rejects with NotInCrawlError when the person is not in the crawl as
@@ -173,9 +189,10 @@ export async function checkInWithin(
 
   const id = newId();
   const checkInId = newId();
-  const happenedAt = nowIso();
   // Before the row of this check-in is there.
-  const after = await newestCheckIn(tx, crawl.id);
+  const newest = await newestCheckIn(tx, crawl.id);
+  const after = newest?.id ?? null;
+  const happenedAt = timeAfter(newest);
   const sent = await placeFor(tx, crawl.id, place, id);
   const me = await tx.get<{ name: string | null }>('SELECT name FROM me WHERE id = 1');
   await tx.run(

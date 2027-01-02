@@ -216,7 +216,7 @@ export function useDiscardCheckIn() {
     discarding.current = false;
     setBusy(false);
   };
-  return { busy, said, onDiscard };
+  return { busy, said, onDiscard, clear: () => setSaid(null) };
 }
 
 // "I'm here too" on the stop the crew is at: one tap adds this person to it, with no screen
@@ -261,8 +261,18 @@ export function RealStopsTab() {
   const { crawl } = useRealCrawl();
   const data = useStopsOfRealCrawl();
   const now = useNow();
-  const { busy, said, onDiscard } = useDiscardCheckIn();
+  const discarding = useDiscardCheckIn();
   const hereToo = useImHereToo(crawl.id);
+  // One line for the tab: a press takes away what the other kind of press said.
+  const { busy, said } = discarding;
+  const onDiscard = (actionId: string) => {
+    hereToo.clear();
+    return discarding.onDiscard(actionId);
+  };
+  const onHereToo = (stop: CrawlStop) => {
+    discarding.clear();
+    return hereToo.onHereToo(stop);
+  };
   const isFocused = useIsFocused();
   // A line about a press does not wait for the person on another tab.
   if (!isFocused && hereToo.said !== null) hereToo.clear();
@@ -277,7 +287,6 @@ export function RealStopsTab() {
     );
   }
   const newestFirst = [...stops].reverse();
-  // What was said last, of either press.
   const line = hereToo.said ?? said;
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -302,9 +311,7 @@ export function RealStopsTab() {
           now={now}
           busy={busy || hereToo.busy}
           onDiscard={(actionId) => void onDiscard(actionId)}
-          onHereToo={
-            stop.isCurrent && !stop.iAmHere ? () => void hereToo.onHereToo(stop) : undefined
-          }
+          onHereToo={stop.isCurrent && !stop.iAmHere ? () => void onHereToo(stop) : undefined}
         />
       ))}
     </ScrollView>

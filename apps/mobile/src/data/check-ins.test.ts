@@ -236,58 +236,72 @@ describe('checkIn, at a place typed by the person', () => {
 });
 
 describe('checkIn: after', () => {
-  it('is the newest check-in the device holds by the time it happened, its own unsent ones too', async () => {
+  const timeOf = async (checkInId: string) =>
+    (await readCheckIns()).find((row) => row.id === checkInId)!.happened_at;
+
+  it('is the newest check-in the device holds, its own unsent ones too', async () => {
     const crawlId = await sentCrawl();
     clockAt(2 * MINUTE);
     const first = await checkIn(db, { crawlId, place: typed('Pri Mari') });
     expect((await entryOf(first)).action.after).toBeNull();
-    // The clock was put back: made later, and it happened earlier.
-    clockAt(1 * MINUTE);
+    clockAt(3 * MINUTE);
     const second = await checkIn(db, { crawlId, place: typed('Daktari') });
     expect((await entryOf(second)).action.after).toBe(first);
-    clockAt(3 * MINUTE);
-    const third = await checkIn(db, { crawlId, place: typed('Union') });
-    // Not the one made last.
-    expect((await entryOf(third)).action.after).toBe(first);
     clockAt(4 * MINUTE);
-    const fourth = await checkIn(db, { crawlId, place: typed('Pri Mari') });
-    expect((await entryOf(fourth)).action.after).toBe(third);
+    const third = await checkIn(db, { crawlId, place: typed('Pri Mari') });
+    expect((await entryOf(third)).action.after).toBe(second);
   });
 
-  it('two at the same time: the ID decides, as in the shared order, not which was made last', async () => {
+  it('a clock that was put back: the check-in still comes after the newest one held', async () => {
     const crawlId = await sentCrawl();
-    // The clock stands still, and each ID sorts before the one made earlier.
+    clockAt(2 * MINUTE);
+    const first = await checkIn(db, { crawlId, place: typed('Pri Mari') });
+    clockAt(1 * MINUTE);
+    const second = await checkIn(db, { crawlId, place: typed('Daktari') });
+    const entry = await entryOf(second);
+    expect(entry.action.after).toBe(first);
+    // A millisecond after the first, in its row and in what is sent.
+    expect(await timeOf(second)).toBe(later(2 * MINUTE + 1));
+    expect(entry.action.happenedAt).toBe(later(2 * MINUTE + 1));
+    // The clock is right again: its own time.
+    clockAt(3 * MINUTE);
+    const third = await checkIn(db, { crawlId, place: typed('Union') });
+    expect((await entryOf(third)).action.after).toBe(second);
+    expect(await timeOf(third)).toBe(later(3 * MINUTE));
+  });
+
+  it('a clock that stands still: each check-in comes after the one before, whatever the IDs', async () => {
+    const crawlId = await sentCrawl();
     const first = await checkIn(db, { crawlId, place: typed('Pri Mari') });
     const second = await checkIn(db, { crawlId, place: typed('Daktari') });
     const third = await checkIn(db, { crawlId, place: typed('Union') });
+    // Each ID sorts before the one made earlier, and the order is still the order of the presses.
     expect(second < first).toBe(true);
     expect((await entryOf(second)).action.after).toBe(first);
-    expect((await entryOf(third)).action.after).toBe(first);
-
+    expect((await entryOf(third)).action.after).toBe(second);
     const held = (await readCheckIns()).map((row) => ({
       id: row.id,
       placeId: row.place_id,
       personId: row.person_id,
       happenedAt: row.happened_at,
     }));
-    const fourth = await checkIn(db, { crawlId, place: typed('Pri Mari') });
-    expect((await entryOf(fourth)).action.after).toBe(held.sort(compareCheckIns).at(-1)!.id);
+    expect(held.sort(compareCheckIns).map((one) => one.id)).toEqual([first, second, third]);
   });
 
-  it("counts the other members' check-ins, in another spelling of the time too", async () => {
+  it("comes after the other members' check-ins, in another spelling of the time too", async () => {
     const crawlId = await sentCrawl();
     const placeId = await serverPlace(crawlId, 'Pri Mari');
     // 18:10 in UTC, written with an offset: as text it sorts after every time of the device.
     const theirs = await serverCheckIn(crawlId, placeId, '2026-12-31T19:10:00+01:00');
+    // The device's clock is five minutes behind the server's.
     clockAt(5 * MINUTE);
     const mine = await checkIn(db, { crawlId, place: { placeId } });
     expect((await entryOf(mine)).action.after).toBe(theirs);
+    expect(await timeOf(mine)).toBe(later(10 * MINUTE + 1));
     clockAt(20 * MINUTE);
     const next = await checkIn(db, { crawlId, place: { placeId } });
-    expect((await entryOf(next)).action.after).toBe(theirs);
-    clockAt(21 * MINUTE);
-    const last = await checkIn(db, { crawlId, place: { placeId } });
-    expect((await entryOf(last)).action.after).toBe(next);
+    expect((await entryOf(next)).action.after).toBe(mine);
+    expect(await timeOf(next)).toBe(later(20 * MINUTE));
   });
 
   it('does not count a check-in the server refused, nor one of another crawl', async () => {
@@ -990,6 +1004,25 @@ describe('imHereToo: one tap on the stop the crew is at', () => {
     const { row, action } = await entryOf(mine!.id);
     expect(row).toMatchObject({ status: 'waiting', crawl_id: crawlId, depends_on: '[]' });
     expect(action).toMatchObject({ place: { id: placeId, name: 'Daktari' }, after: theirs });
+  });
+
+  it("a device whose clock is behind the server's: the person is in the stop after one press", async () => {
+    const { crawlId, placeId: first } = await crewAt('Daktari');
+    // The crew went on and came back, by the server's clock; the device's says it is earlier.
+    const next = await serverPlace(crawlId, 'Union');
+    await serverCheckIn(crawlId, next, later(10 * MINUTE));
+    const back = await serverCheckIn(crawlId, first, later(20 * MINUTE));
+    clockAt(5 * MINUTE);
+    expect(await imHereToo(db, { crawlId, placeId: first })).toBe('done');
+    const mine = (await readCheckIns()).at(-1)!;
+    expect(mine.happened_at).toBe(later(20 * MINUTE + 1));
+    expect((await entryOf(mine.id)).action).toMatchObject({
+      after: back,
+      happenedAt: later(20 * MINUTE + 1),
+    });
+    // Not a stop of its own before the crew's, and no second check-in.
+    expect(await imHereToo(db, { crawlId, placeId: first })).toBe('here-already');
+    expect(await readCheckIns()).toHaveLength(4);
   });
 
   it('writes nothing when the crew has moved on to another place meanwhile', async () => {

@@ -8,9 +8,18 @@ import { useRows } from '../use-query';
 
 const KEY = 'sync.last_ok_at';
 
+// Written once a minute at most: a screen shows it to the minute, and a crawl that is open
+// syncs every few seconds, each write running every query that reads `meta` again.
 export async function markSyncedNow(db: Queries): Promise<void> {
-  await db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [KEY, nowIso()]);
+  const now = nowIso();
+  const held = await db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', [KEY]);
+  if (held && sameMinute(held.value, now)) return;
+  await db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [KEY, now]);
 }
+
+// ISO 8601 UTC, so the minute is the first 16 characters. A held time that is later than now
+// (the clock was set back) is written over.
+const sameMinute = (a: string, b: string) => a.slice(0, 16) === b.slice(0, 16);
 
 // Undefined until the device has answered; null when no sync has ended well on this device.
 export function useLastSyncAt(): string | null | undefined {
