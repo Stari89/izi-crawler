@@ -16,6 +16,12 @@ export const LOCATION_READ_MS = 5000;
 // own. On the phones the system's prompt covers the app until it is answered.
 export const LOCATION_ASK_MS = 20000;
 
+// The last known position stands in for a read that got nothing only when it is this new and
+// this close, and looking it up gets this long.
+export const LAST_KNOWN_MAX_AGE_MS = 60_000;
+export const LAST_KNOWN_ACCURACY_M = 100;
+export const LAST_KNOWN_MS = 1000;
+
 const NONE: LocationReading = { found: false };
 
 const isCoordinate = (value: unknown, max: number): value is number =>
@@ -57,7 +63,7 @@ const current = async (accuracy: Location.Accuracy) =>
   });
 
 // Asks for the permission if it was not given yet, then reads where the device is: the current
-// position, given LOCATION_READ_MS, else the last known one (the phones only). Never rejects and
+// position, given LOCATION_READ_MS, else the last known one if it is fresh. Never rejects and
 // never waits for ever: with no permission, no fix in time or any failure there is no location.
 export async function readLocationOnce(): Promise<LocationReading> {
   try {
@@ -71,7 +77,17 @@ export async function readLocationOnce(): Promise<LocationReading> {
       (await within(current(Location.Accuracy.Balanced), until - Date.now())) ??
       (await within(current(Location.Accuracy.High), until - Date.now()));
     if (found) return toReading(found);
-    return toReading(await within(Location.getLastKnownPositionAsync(), LOCATION_READ_MS));
+    // Only a position the phone had a moment ago, and a close one: an older one is where the
+    // person was, not where they stand, and the pin would stay there for the whole crew.
+    return toReading(
+      await within(
+        Location.getLastKnownPositionAsync({
+          maxAge: LAST_KNOWN_MAX_AGE_MS,
+          requiredAccuracy: LAST_KNOWN_ACCURACY_M,
+        }),
+        LAST_KNOWN_MS,
+      ),
+    );
   } catch {
     return NONE;
   }
@@ -83,7 +99,9 @@ export async function locationPermission(): Promise<LocationPermission> {
     const permission = await within(Location.getForegroundPermissionsAsync(), LOCATION_READ_MS);
     if (!permission) return 'unknown';
     if (permission.granted) return 'granted';
-    return permission.status === Location.PermissionStatus.UNDETERMINED ? 'not-asked' : 'denied';
+    // Refused, but the system would still ask (Android after one refusal): the press brings
+    // the prompt up again, so this is not yet "may not".
+    return permission.canAskAgain ? 'not-asked' : 'denied';
   } catch {
     return 'unknown';
   }

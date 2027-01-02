@@ -1,6 +1,7 @@
 import { type Stop, whoCheckedIn, workOutStops } from '@izi-crawler/shared';
 import { useMemo } from 'react';
 
+import { isOver } from './crawls';
 import { useRows } from './use-query';
 
 // A crawl's stops, for its screens. A stop is stored nowhere: it is worked out here, from the
@@ -128,7 +129,7 @@ export function buildStops(
     inCrawl,
     places.map((place) => ({ id: place.id, sameAs: place.same_as })),
   );
-  const isOn = crawl.endedAt === null && crawl.leftAt === null;
+  const isOn = !isOver(crawl);
   const stops = worked.map((stop, index) => {
     const isLast = index === worked.length - 1;
     return toStop(stop, names, myPersonId, {

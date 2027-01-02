@@ -56,7 +56,7 @@ Feature 3 is in progress ([#40](https://github.com/Stari89/izi-crawler/issues/40
 1. ~~API: check-ins and places (the `check-in` outbox action, the `place` and `check-in` change kinds, stops worked out in shared code, the push's lock on the crawls its actions name, late arrivals, "Delete my data")~~ (built)
 2. ~~API: undo a check-in and change venue (an undone check-in keeps its row and its ID, the cap counts the check-ins ever made, a stop moves as a whole to a place the crawl has or a new one, and the venue changes have a bound of their own)~~ (built)
 3. ~~Device: checking in, with and without a connection (the device tables, a removed member's unsent items dropped, the location read for a typed place, Check in, Pick a place, the Stops tab)~~ (built)
-4. Device: the crew's stop everywhere ("I'm here too", the crew strip, Home's card, "With the crew", the Past crawl's stops)
+4. Device: the crew's stop everywhere ("I'm here too", the crew strip, Home's card (its line "Crew is at ..." came with slice 3), "With the crew", the Past crawl's stops)
 5. Device: the Stop screen, change venue and undo
 6. API: the same place twice (the hint, merge, undo merge, "No, different place", also after the end)
 7. Device: the same place twice (the hint's line and the three actions, the Past crawl)

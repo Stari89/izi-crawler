@@ -98,7 +98,7 @@ Izi Crawler is a pub crawl companion. At its simplest, it records where the grou
 
 ### Check-in trigger
 - Check-in is manual only. The app never suggests or prompts a check-in on its own.
-- When a member checks in, the app suggests the nearest venue.
+- When a member checks in, the app suggests the nearest venue (with venue search, feature 12; until then the member names the place).
 - A check-in counts for the whole crawl. The first check-in at a venue creates a stop. A member who checks in at the current stop is added to it.
 - There is no check-out. A stop lasts until the next check-in elsewhere.
 - **The same place checked in twice.** Two members with no connection can each check in at the same place without knowing about the other, by entering it by hand or by picking it differently. That makes two stops. The app never merges stops by itself: it does not change the crawl's history on a guess.
@@ -227,7 +227,7 @@ The crew does not see each other with no connection. Each device shows its own a
 - The join screen offers live location sharing, which is off until the member turns it on.
 
 ### 3. Check in (native)
-- Check in at a venue. The app suggests the nearest venue; the member can also pick one or enter their own.
+- Check in at a venue. The app suggests the nearest venue; the member can also pick one or enter their own. (Built so far: checking in at a place the member names or one the crawl has been at, with and without a connection, and the list of stops. The nearest venue and picking one come with feature 12.)
 - Any member can check in, and the check-in counts for the whole crawl.
 - Merge two stops that are the same place, and undo the merge.
 - Photos are not part of a check-in. They go to the chat.

@@ -56,6 +56,26 @@ const toInput = (row: PlaceRow): PlaceInput => ({
   accuracyM: row.lat === null ? null : row.accuracy_m,
 });
 
+// The place of the crawl that has this name, if one does. Compared here and not in SQL, whose
+// lower() knows only the letters a to z: "Pri Žabi" and "pri žabi" are one place. Of two places
+// with one name the server's comes first, then the lower ID: that is no order of time, only
+// the same pick every time.
+async function placeNamed(db: Queries, crawlId: string, name: string): Promise<PlaceRow | null> {
+  const places = await db.all<PlaceRow>(
+    `SELECT ${PLACE_COLUMNS} FROM crawl_places
+     WHERE crawl_id = ? AND same_as IS NULL
+     ORDER BY pending_action_id IS NOT NULL, id`,
+    [crawlId],
+  );
+  return places.find((row) => isSameName(row.name, name)) ?? null;
+}
+
+// Whether the crawl has a place of this name already, so that a check-in under the name makes
+// no new place: the screen asks before it reads a location, which only a new place needs.
+export async function hasPlaceNamed(db: Queries, crawlId: string, name: string): Promise<boolean> {
+  return (await placeNamed(db, crawlId, name)) !== null;
+}
+
 // The place the check-in is at, as the action carries it: whole, also for a place the crawl
 // has, so the check-in stands by itself. A name the crawl already has a place for (whatever its
 // capitals) is that place: typing a listed pub again must not make a second one.
@@ -74,15 +94,7 @@ async function placeFor(
     return toInput(row);
   }
   const name = placeNameSchema.parse(place.name);
-  // Compared here and not in SQL, whose lower() knows only the letters a to z: "Pri Žabi" and
-  // "pri žabi" are one place.
-  const places = await tx.all<PlaceRow>(
-    `SELECT ${PLACE_COLUMNS} FROM crawl_places
-     WHERE crawl_id = ? AND same_as IS NULL
-     ORDER BY pending_action_id IS NOT NULL, id`,
-    [crawlId],
-  );
-  const same = places.find((row) => isSameName(row.name, name));
+  const same = await placeNamed(tx, crawlId, name);
   if (same) return toInput(same);
   const made: PlaceInput = {
     id: newId(),

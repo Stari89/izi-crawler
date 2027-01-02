@@ -8,9 +8,10 @@ import { Text } from '@/components/ui/text';
 import { crawlTitle, isOver, useCrawl } from '@/data/crawls';
 import { useStops } from '@/data/stops';
 import { formatDay } from '@/lib/dates';
+import { useNow } from '@/lib/use-now';
 import { colors, fonts } from '@/theme/tokens';
 
-import { RefusedRow, useDiscardCheckIn } from './RealStopsTab';
+import { RefusedRow, StopRow, useDiscardCheckIn } from './RealStopsTab';
 import { useCrawlHref } from './use-ended-exit';
 
 // The Past crawl of a crawl from the device's database: only what is true of it. The list of
@@ -25,6 +26,7 @@ export function RealPastCrawl({ crawlId }: { crawlId: string }) {
   const isFocused = useIsFocused();
   const stops = useStops(crawlId);
   const { busy, said, onDiscard } = useDiscardCheckIn();
+  const now = useNow();
   const blank = <View style={{ flex: 1, backgroundColor: colors.background }} />;
   if (data === undefined || stops === undefined) return blank;
   if (data === null || data.crawl.sendState === 'refused') return <NotFound what="Crawl" />;
@@ -62,7 +64,25 @@ export function RealPastCrawl({ crawlId }: { crawlId: string }) {
           onDiscard={(actionId) => void onDiscard(actionId)}
         />
       ))}
-      {said !== null && <Text variant="muted">{said}</Text>}
+      {/* Until the list of stops is here: the stops that hold a check-in of the person's own
+          that is still waiting to be sent, so that it is seen and can be discarded. */}
+      {[...stops.stops]
+        .reverse()
+        .filter((stop) => stop.myUnsent.length > 0)
+        .map((stop) => (
+          <StopRow
+            key={stop.id}
+            stop={stop}
+            now={now}
+            busy={busy}
+            onDiscard={(actionId) => void onDiscard(actionId)}
+          />
+        ))}
+      {said !== null && (
+        <Text testID="past-said" variant="muted">
+          {said}
+        </Text>
+      )}
       {!hasEnded && (
         <Text variant="muted" style={{ fontSize: 12.5 }}>
           It is shown as it was when you left. The rest arrives when the crawl ends.

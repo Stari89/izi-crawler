@@ -1,8 +1,23 @@
 import * as Location from 'expo-location';
 
-import { locationAsks, mockLocation, mockLocationRefused } from '@/test/location';
+import {
+  lastKnownAsks,
+  locationAsks,
+  locationReads,
+  mockLocation,
+  mockLocationRead,
+  mockLocationRefused,
+} from '@/test/location';
 
-import { LOCATION_READ_MS, locationPermission, readLocationOnce } from './location';
+import {
+  LAST_KNOWN_ACCURACY_M,
+  LAST_KNOWN_MAX_AGE_MS,
+  LAST_KNOWN_MS,
+  LOCATION_READ_MS,
+  locationPermission,
+  type LocationReading,
+  readLocationOnce,
+} from './location';
 
 // The stand-in for expo-location is set in src/test/setup.ts, which also puts it back to "never
 // asked, and asking refuses" after every test.
@@ -116,7 +131,105 @@ describe('readLocationOnce', () => {
   });
 });
 
+// What a promise has answered so far, for a test that holds the clock.
+function watch<T>(work: Promise<T>) {
+  const seen: { answer?: T } = {};
+  void work.then((answer) => {
+    seen.answer = answer;
+  });
+  return seen;
+}
+
+describe('readLocationOnce: how the device is asked', () => {
+  it('reads with balanced accuracy and never lets Android show its settings dialog', async () => {
+    mockLocation(LJUBLJANA);
+    await readLocationOnce();
+    expect(locationReads()).toEqual([
+      { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
+    ]);
+    expect(lastKnownAsks()).toEqual([]);
+  });
+
+  it('a balanced read that fails is followed by a high one, whose position is the answer', async () => {
+    mockLocation(null, OLDER);
+    mockLocationRead('balanced', 'fails');
+    mockLocationRead('high', LJUBLJANA);
+    expect(await readLocationOnce()).toEqual({ found: true, ...LJUBLJANA });
+    expect(locationReads()).toEqual([
+      { accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false },
+      { accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: false },
+    ]);
+    // The last known position is not looked at when a read answered.
+    expect(lastKnownAsks()).toEqual([]);
+  });
+
+  it('the high read gets what is left of the time, and then the last known position is used', async () => {
+    jest.useFakeTimers();
+    mockLocation(null, OLDER);
+    mockLocationRead('balanced', 'fails');
+    mockLocationRead('high', 'never');
+    const seen = watch(readLocationOnce());
+    await jest.advanceTimersByTimeAsync(LOCATION_READ_MS - 1);
+    expect(seen.answer).toBeUndefined();
+    expect(lastKnownAsks()).toEqual([]);
+    await jest.advanceTimersByTimeAsync(2);
+    expect(seen.answer).toEqual({ found: true, ...OLDER });
+  });
+
+  it('asks for a last known position only if it is new and close', async () => {
+    mockLocation(null, OLDER);
+    expect(await readWithNoFix()).toEqual({ found: true, ...OLDER });
+    expect(LAST_KNOWN_MAX_AGE_MS).toBe(60_000);
+    expect(LAST_KNOWN_ACCURACY_M).toBe(100);
+    expect(lastKnownAsks()).toEqual([
+      { maxAge: LAST_KNOWN_MAX_AGE_MS, requiredAccuracy: LAST_KNOWN_ACCURACY_M },
+    ]);
+  });
+
+  it('gives the look for the last known position its own short time, then goes on with none', async () => {
+    jest.useFakeTimers();
+    mockLocation(null, OLDER);
+    jest.spyOn(Location, 'getLastKnownPositionAsync').mockReturnValue(new Promise(() => undefined));
+    const seen = watch<LocationReading>(readLocationOnce());
+    await jest.advanceTimersByTimeAsync(LOCATION_READ_MS + 1);
+    expect(Location.getLastKnownPositionAsync).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(LAST_KNOWN_MS - 2);
+    expect(seen.answer).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(2);
+    expect(seen.answer).toEqual({ found: false });
+    expect(LAST_KNOWN_MS).toBeLessThan(LOCATION_READ_MS);
+  });
+});
+
 describe('locationPermission', () => {
+  it('is not yet "may not" after a refusal the system would ask about again', async () => {
+    mockLocationRefused({ asksAgain: true });
+    expect(await readLocationOnce()).toEqual({ found: false });
+    expect(await locationPermission()).toBe('not-asked');
+    // The press asks again, and only that.
+    expect(locationAsks()).toBe(1);
+    await readLocationOnce();
+    expect(locationAsks()).toBe(2);
+  });
+
+  it('is denied after a refusal the system will not ask about again', async () => {
+    mockLocationRefused({ asksAgain: false });
+    await readLocationOnce();
+    expect(await locationPermission()).toBe('denied');
+  });
+
+  it('is unknown after its own time when the device never answers', async () => {
+    jest.useFakeTimers();
+    jest
+      .spyOn(Location, 'getForegroundPermissionsAsync')
+      .mockReturnValue(new Promise(() => undefined));
+    const seen = watch(locationPermission());
+    await jest.advanceTimersByTimeAsync(LOCATION_READ_MS - 1);
+    expect(seen.answer).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(seen.answer).toBe('unknown');
+  });
+
   it('says what the app may do, and asks nothing', async () => {
     expect(await locationPermission()).toBe('not-asked');
     mockLocation(LJUBLJANA);

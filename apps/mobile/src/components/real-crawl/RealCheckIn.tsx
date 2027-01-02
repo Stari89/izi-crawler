@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { FormScreen } from '@/components/FormScreen';
+import { DatabaseChangingError } from '@/data/app/switching-database';
 import { NotFound } from '@/components/NotFound';
 import { OptionRow } from '@/components/OptionRow';
 import { Button } from '@/components/ui/button';
@@ -24,7 +25,7 @@ import { TextField } from '@/components/ui/text-field';
 import {
   checkIn,
   type CheckInPlace,
-  isSameName,
+  hasPlaceNamed,
   isValidPlaceName,
   NotInCrawlError,
 } from '@/data/check-ins';
@@ -90,18 +91,27 @@ function useCheckIn(crawlId: string, leave: () => void) {
       const where = await place();
       if (where !== null && isOpen.current) {
         await checkIn(database, { crawlId, place: where });
-        if (isOpen.current) leave();
+        if (isOpen.current) {
+          // The screen is on its way out and stays busy: a press that lands before it is gone
+          // must not check in a second time.
+          leave();
+          return;
+        }
       }
     } catch (error) {
       // The crawl closed at this moment: the screen is leaving with it.
       if (!(error instanceof NotInCrawlError)) {
-        setSaid(`Could not check in: ${messageOf(error)}`);
+        setSaid(
+          error instanceof DatabaseChangingError
+            ? 'Could not check in just now. Try again.'
+            : `Could not check in: ${messageOf(error)}`,
+        );
       }
     }
     sending.current = false;
     setBusy(false);
   };
-  return { busy, said, run };
+  return { busy, said, run, database };
 }
 
 const DENIED = 'The app may not read your location, so the place is saved without a pin.';
@@ -111,19 +121,15 @@ const DENIED = 'The app may not read your location, so the place is saved withou
 function NewPlace({
   crawlId,
   leave,
-  knownNames,
   label,
 }: {
   // What the name field is called: the question it answers where it stands.
   label: string;
   crawlId: string;
   leave: () => void;
-  // The names of the places the crawl has: a check-in at one of them makes no
-  // new place, so no location is read for it.
-  knownNames: readonly string[];
 }) {
   const [name, setName] = useState('');
-  const { busy, said, run } = useCheckIn(crawlId, leave);
+  const { busy, said, run, database } = useCheckIn(crawlId, leave);
   const [permission, setPermission] = useState<LocationPermission | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -139,8 +145,8 @@ function NewPlace({
   const onCheckIn = () =>
     run(async () => {
       const typed = name.trim();
-      if (knownNames.some((known) => isSameName(known, typed)))
-        return { name: typed, position: null };
+      // A name the crawl has a place for makes no new place, so no location is read for it.
+      if (await hasPlaceNamed(database, crawlId, typed)) return { name: typed, position: null };
       const reading = await readLocationOnce();
       return {
         name: typed,
@@ -191,6 +197,7 @@ export function RealCheckIn({ crawlId }: { crawlId: string }) {
   // What the person chose. Undefined until they choose: the place the crew is at is then the
   // choice, unless they are there already.
   const [chosen, setChosen] = useState<string>();
+  const [first, setFirst] = useState<string | null>();
   const { fixture } = useGlobalSearchParams<{ fixture?: string }>();
 
   if (instead !== null) return instead;
@@ -212,13 +219,18 @@ export function RealCheckIn({ crawlId }: { crawlId: string }) {
     return (
       <FormScreen pinBottom>
         {header}
-        <NewPlace label="The first stop" crawlId={crawlId} leave={leave} knownNames={[]} />
+        <NewPlace label="The first stop" crawlId={crawlId} leave={leave} />
       </FormScreen>
     );
   }
 
-  const current = places.find((place) => place.isCurrent && !place.iAmHere);
-  const selected = places.find((place) => !place.iAmHere && place.placeId === chosen) ?? current;
+  // What is selected before the person chooses is the crew's stop as it was when the list was
+  // first drawn. It does not follow the crew after that: a check-in that arrives while the
+  // screen is open must not move the selection under the finger.
+  const crewIsAt = places.find((place) => place.isCurrent && !place.iAmHere)?.placeId ?? null;
+  if (first === undefined) setFirst(crewIsAt);
+  const wanted = chosen ?? (first === undefined ? crewIsAt : first);
+  const selected = places.find((place) => !place.iAmHere && place.placeId === wanted);
   const pickPlace: Href = {
     pathname: '/pick-place',
     params: { crawlId, ...(typeof fixture === 'string' ? { fixture } : {}) },
@@ -274,13 +286,11 @@ export function RealCheckIn({ crawlId }: { crawlId: string }) {
 // search field and no "Nearby": only a place the person names.
 export function RealPickPlace({ crawlId }: { crawlId: string }) {
   const { instead, leave } = useCheckInCrawl(crawlId);
-  const stops = useStops(crawlId);
   if (instead !== null) return instead;
-  const knownNames = stops ? placesToCheckIn(stops).map((place) => place.name) : [];
   return (
     <FormScreen pinBottom>
       <Stack.Screen options={{ title: 'Pick a place' }} />
-      <NewPlace label="Not listed?" crawlId={crawlId} leave={leave} knownNames={knownNames} />
+      <NewPlace label="Not listed?" crawlId={crawlId} leave={leave} />
     </FormScreen>
   );
 }

@@ -41,7 +41,8 @@ test('two people: one checks in at a place she names, the other sees the stop an
   const code = (await page.getByLabel(/^Invite code /).innerText()).trim();
   await page.goBack();
 
-  // Bor: another profile, so another device. He is given no location and is asked for none.
+  // Bor: another profile, so another device. His browser is given no position: when the app
+  // asks for one (for the place he names) the browser refuses by itself.
   const other = await browser.newContext({ baseURL });
   const guest = await other.newPage();
   const guestProblems = watchProblems(guest);
@@ -71,7 +72,7 @@ test('two people: one checks in at a place she names, the other sees the stop an
     // Sent: nothing waits.
     await expect(page.getByText('Waiting to send', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Discard/ })).toHaveCount(0);
-    // Back from Stops leaves the crawl: Check in is not beneath it.
+    // The Check in screen is gone.
     await expect(page.getByText('Where is the crew?', { exact: true })).toHaveCount(0);
 
     // Bor's Stops tab gets the stop by itself, with who made it.

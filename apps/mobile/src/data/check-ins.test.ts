@@ -692,6 +692,31 @@ describe('checkInKind', () => {
     ]);
   });
 
+  it('accepted: only its own place stops waiting, not another waiting place of the crawl', async () => {
+    const crawlId = await sentCrawl();
+    const first = await checkIn(db, { crawlId, place: typed('Pri Mari') });
+    const second = await checkIn(db, { crawlId, place: typed('Daktari') });
+    const { action } = await entryOf(first);
+    const other = (await entryOf(second)).action;
+    await db.transaction(async (tx) => {
+      await tx.run('DELETE FROM outbox WHERE id = ?', [action.id]);
+      await checkInKind.accepted(tx, action);
+    });
+    expect(await readPlaces()).toMatchObject([
+      { id: action.place.id, name: 'Pri Mari', pending_action_id: null },
+      { id: other.place.id, name: 'Daktari', pending_action_id: other.id },
+    ]);
+    expect(await readCheckIns()).toMatchObject([
+      { id: first, pending_action_id: null },
+      { id: second, pending_action_id: other.id },
+    ]);
+
+    // So the other one's discard still takes its place along: the server never had it.
+    await discard(db, other.id);
+    expect(await readPlaces()).toMatchObject([{ id: action.place.id }]);
+    expect(await readPlaces()).toHaveLength(1);
+  });
+
   it('refused: the rows stay as they were, until the entry is discarded', async () => {
     const crawlId = await sentCrawl();
     const checkInId = await checkIn(db, { crawlId, place: typed('Pri Mari') });
@@ -806,6 +831,41 @@ describe("discarding a crawl's waiting start", () => {
 });
 
 describe('what the Stops tab reads', () => {
+  it("a member of another crawl on the device is no member of this one: the check-in's own name, once", async () => {
+    const crawlId = await sentCrawl();
+    const placeId = await serverPlace(crawlId, 'Pri Mari');
+    const theirs = await serverCheckIn(crawlId, placeId, PINNED_TIME);
+    // Bea is in two other crawls the device holds, under other names, and not in this one.
+    for (const [other, name] of [
+      ['00000000-0000-7000-8000-00000000c0a1', 'Beatrice'],
+      ['00000000-0000-7000-8000-00000000c0a2', 'Bee'],
+    ] as const) {
+      await db.run('INSERT INTO crawls (id, name, started_at, ended_at) VALUES (?, ?, ?, ?)', [
+        other,
+        'Another night',
+        PINNED_TIME,
+        PINNED_TIME,
+      ]);
+      await db.run(
+        "INSERT INTO crawl_members (crawl_id, person_id, name, is_admin, joined_at) VALUES (?, 'bea', ?, 0, ?)",
+        [other, name, PINNED_TIME],
+      );
+    }
+    const { result } = await renderDataHook(db, () => useStops(crawlId));
+    await waitFor(() => expect(result.current?.stops).toHaveLength(1));
+    expect(result.current!.stops[0]!.people).toEqual([
+      { checkInId: theirs, personId: 'bea', name: 'Bea', isMe: false },
+    ]);
+
+    // In this crawl too: now the member's name.
+    await db.run(
+      "INSERT INTO crawl_members (crawl_id, person_id, name, is_admin, joined_at) VALUES (?, 'bea', 'Bea B.', 0, ?)",
+      [crawlId, PINNED_TIME],
+    );
+    await waitFor(() => expect(result.current!.stops[0]!.people[0]!.name).toBe('Bea B.'));
+    expect(result.current!.stops[0]!.people).toHaveLength(1);
+  });
+
   it('a check-in shows at once, waiting, under the name I have now, and follows its entry', async () => {
     await setName(db, 'Ana');
     const crawlId = await sentCrawl();

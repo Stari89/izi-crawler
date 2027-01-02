@@ -82,7 +82,7 @@ function Unsent({
   );
 }
 
-function StopRow({
+export function StopRow({
   stop,
   now,
   busy,

@@ -71,6 +71,12 @@ const config: ExpoConfig = {
       {
         locationWhenInUsePermission:
           'Your location puts a place you check in at on the map. It is read only when you check in.',
+        // Every other usage text is switched off: the plugin writes its own for each one that
+        // is not, and the app would declare "always" and motion that it never asks for.
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
+        motionUsagePermission: false,
+        locationFullAccuracyPermission: false,
         isAndroidBackgroundLocationEnabled: false,
         isIosBackgroundLocationEnabled: false,
       },
